@@ -17,18 +17,21 @@ RUN pnpm install --frozen-lockfile \
 
 FROM node:24.21.0-alpine3.23@sha256:9ec4a2e289874ed0d722e1772ec2de45d2801541db8612f3638b26f128c69ac2 AS runtime
 # Keep the signed package inventory for vulnerability scans while removing install tools.
-RUN wget -q -O /tmp/libcrypto3.apk https://dl-cdn.alpinelinux.org/alpine/v3.23/main/x86_64/libcrypto3-3.5.9-r0.apk \
-  && echo "9c82c86f051f3372445ecdbae5068ccc39dbc423ba8f779eaa84549fef1cfc77  /tmp/libcrypto3.apk" | sha256sum -c - \
-  && wget -q -O /tmp/libssl3.apk https://dl-cdn.alpinelinux.org/alpine/v3.23/main/x86_64/libssl3-3.5.9-r0.apk \
-  && echo "b5ad11f5955b3b7ddfd8c32e8c1fdd79878d208bb4dfa9bbd8f35ddc59187242  /tmp/libssl3.apk" | sha256sum -c - \
-  && wget -q -O /tmp/zlib.apk https://dl-cdn.alpinelinux.org/alpine/v3.23/main/x86_64/zlib-1.3.2-r1.apk \
-  && echo "ee62e1864c235901e2aa4d1868c7ae8f7cc5d0740a98c48a2525332eb4bfda73  /tmp/zlib.apk" | sha256sum -c - \
-  && apk add --no-network /tmp/libcrypto3.apk /tmp/libssl3.apk /tmp/zlib.apk ca-certificates-bundle \
-  && apk info -e "libcrypto3=3.5.9-r0" \
-  && apk info -e "libssl3=3.5.9-r0" \
-  && apk info -e "zlib=1.3.2-r1" \
+RUN wget -q -O /tmp/libcrypto3.apk https://dl-cdn.alpinelinux.org/alpine/v3.23/main/x86_64/libcrypto3-3.5.10-r0.apk \
+  && echo "e36330f81a5177dcb9d77d14ea8a19563269a45d5bf7e8f8b6f4d54d4a51f86f  /tmp/libcrypto3.apk" | sha256sum -c - \
+  && wget -q -O /tmp/libssl3.apk https://dl-cdn.alpinelinux.org/alpine/v3.23/main/x86_64/libssl3-3.5.10-r0.apk \
+  && echo "789b9a61675f4c0318818a892b3d5764837d3e9d72683cd86b92d392385c4fa3  /tmp/libssl3.apk" | sha256sum -c - \
+  && wget -q -O /tmp/zlib.apk https://dl-cdn.alpinelinux.org/alpine/v3.23/main/x86_64/zlib-1.4-r0.apk \
+  && echo "22ff5ae6b704ac1786d6565dcb3f5dde489e44a5038297a565382b76f656ee08  /tmp/zlib.apk" | sha256sum -c - \
+  && wget -q -O /tmp/musl.apk https://dl-cdn.alpinelinux.org/alpine/v3.23/main/x86_64/musl-1.2.5-r24.apk \
+  && echo "d49d703392f1a6d2fe822db1b57e61735063077e1ad846d5f40d79fe507ec727  /tmp/musl.apk" | sha256sum -c - \
+  && apk add --no-network /tmp/musl.apk /tmp/libcrypto3.apk /tmp/libssl3.apk /tmp/zlib.apk ca-certificates-bundle \
+  && apk info -e "musl=1.2.5-r24" \
+  && apk info -e "libcrypto3=3.5.10-r0" \
+  && apk info -e "libssl3=3.5.10-r0" \
+  && apk info -e "zlib=1.4-r0" \
   && apk del apk-tools \
-  && rm -f /tmp/libcrypto3.apk /tmp/libssl3.apk /tmp/zlib.apk \
+  && rm -f /tmp/musl.apk /tmp/libcrypto3.apk /tmp/libssl3.apk /tmp/zlib.apk \
   && rm -rf /usr/local/lib/node_modules /opt/yarn-v1.22.22 \
   && rm -f /usr/local/bin/corepack /usr/local/bin/docker-entrypoint.sh /usr/local/bin/nodejs \
     /usr/local/bin/npm /usr/local/bin/npx /usr/local/bin/yarn /usr/local/bin/yarnpkg \
