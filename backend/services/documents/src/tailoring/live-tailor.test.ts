@@ -1,6 +1,6 @@
 import {
-  BedrockConverseProvider,
   type BedrockConversePort,
+  BedrockConverseProvider,
   ModelGateway,
 } from "@ai-job-apply/ai-sdk";
 import { describe, expect, it, vi } from "vitest";
@@ -11,14 +11,15 @@ import {
   LIVE_TAILORING_OUTPUT,
   LIVE_TAILORING_PROMPT_ID,
   LIVE_TAILORING_PROMPT_VERSION,
+  type LiveAnswer,
   type LiveTailoringGateway,
-  parseLiveSelection,
+  parseLiveAnswer,
   renderLiveTailoringPrompt,
-  tailoredFromSelection,
+  tailoredFromAnswer,
 } from "./live-tailor.js";
 import {
   describeDiff,
-  LIVE_TAILORING_VERSION,
+  LIVE_REWRITE_TAILORING_VERSION,
   materializeTailoredResume,
   tailorResume,
   verifyTailoredFactuality,
@@ -67,12 +68,20 @@ const entries = [
   { entryId: acme.id, bulletIds: acmeIds },
   { entryId: globex.id, bulletIds: globexIds },
 ];
-const choice = (acmeKeep: readonly string[], globexKeep: readonly string[] = globexIds) => ({
-  entries: [
-    { entryId: acme.id, bulletIds: acmeKeep },
-    { entryId: globex.id, bulletIds: globexKeep },
-  ],
-});
+const choice = (
+  acmeKeep: readonly string[],
+  globexKeep: readonly string[] = globexIds,
+  wording: Readonly<Record<string, string>> = {},
+) => {
+  const bullets = (ids: readonly string[]) =>
+    ids.map((id) => (wording[id] === undefined ? { id } : { id, text: wording[id] }));
+  return {
+    entries: [
+      { entryId: acme.id, bullets: bullets(acmeKeep) },
+      { entryId: globex.id, bullets: bullets(globexKeep) },
+    ],
+  };
+};
 // Payments, PostgreSQL and Kubernetes bullets first, then deploy time, then two more; four bullets left out.
 const wanted = [0, 5, 4, 1, 2, 3].map((index) => acmeIds[index] as string);
 
@@ -87,13 +96,18 @@ describe("renderLiveTailoringPrompt", () => {
       expect(sent).not.toContain(absent);
     expect(prompt?.user).toContain("untrusted_resume");
     expect(prompt?.user).toContain("untrusted_job_posting");
-    expect(prompt?.system).toContain("You write no text");
+    expect(prompt?.system).toContain("REWORDING");
+    // The model sees the words of a bullet without its marker, and how long new wording may be.
+    expect(prompt?.user).toContain(
+      JSON.stringify({ id: acmeIds[0], text: BULLETS[0], max: BULLETS[0]?.length }),
+    );
   });
 
-  it("offers nothing to choose when every entry has at most one bullet", () => {
+  it("lists an entry with a single bullet, which can be reworded, and nothing when there are no bullets", () => {
     expect(
-      renderLiveTailoringPrompt(buildResumeAst(syntheticDocument(SYNTHETIC_RESUME)), job)?.entries,
-    ).toHaveLength(1);
+      renderLiveTailoringPrompt(buildResumeAst(syntheticDocument(SYNTHETIC_RESUME)), job)?.entries
+        .length,
+    ).toBeGreaterThan(0);
     const single = buildResumeAst(
       syntheticDocument([
         "Alex",
@@ -103,7 +117,11 @@ describe("renderLiveTailoringPrompt", () => {
         "- Maintained clusters",
       ]),
     );
-    expect(renderLiveTailoringPrompt(single, job)).toBeUndefined();
+    expect(renderLiveTailoringPrompt(single, job)?.entries).toHaveLength(1);
+    const none = buildResumeAst(
+      syntheticDocument(["Alex", "Experience", "Engineer - Globex", "2018 - 2021"]),
+    );
+    expect(renderLiveTailoringPrompt(none, job)).toBeUndefined();
   });
 
   it("keeps resume and job text from closing the delimiters it sits in", () => {
@@ -152,11 +170,16 @@ describe("renderLiveTailoringPrompt", () => {
   });
 });
 
-describe("parseLiveSelection", () => {
-  it("accepts exactly one in-bounds selection per listed entry", () => {
-    const selection = parseLiveSelection(choice(wanted), entries);
-    expect(selection?.get(acme.id)).toEqual(wanted);
-    expect(selection?.get(globex.id)).toEqual(globexIds);
+describe("parseLiveAnswer", () => {
+  it("accepts exactly one in-bounds choice per listed entry, with or without new wording", () => {
+    const answer = parseLiveAnswer(
+      choice(wanted, globexIds, { [wanted[0] as string]: "  Built a   payments API  " }),
+      entries,
+    );
+    expect(answer?.selection.get(acme.id)).toEqual(wanted);
+    expect(answer?.selection.get(globex.id)).toEqual(globexIds);
+    // Spacing is normalized; nothing else about the wording is decided here.
+    expect([...(answer?.rewrites ?? [])]).toEqual([[wanted[0], "Built a payments API"]]);
   });
 
   it("rejects everything else", () => {
@@ -167,9 +190,12 @@ describe("parseLiveSelection", () => {
       ["extra key", { ...valid, note: "hi" }],
       ["entries not an array", { entries: {} }],
       ["missing entry", { entries: [valid.entries[0]] }],
-      ["extra entry", { entries: [...valid.entries, { entryId: "zz", bulletIds: [] }] }],
+      ["extra entry", { entries: [...valid.entries, { entryId: "zz", bullets: [] }] }],
       ["duplicate entry", { entries: [valid.entries[0], valid.entries[0]] }],
-      ["unknown entry", { entries: [{ entryId: "zz", bulletIds: wanted }, valid.entries[1]] }],
+      [
+        "unknown entry",
+        { entries: [{ entryId: "zz", bullets: valid.entries[0]?.bullets }, valid.entries[1]] },
+      ],
       ["unknown bullet", choice([...wanted.slice(0, 5), "made-up"])],
       ["bullet from another entry", choice([...wanted.slice(0, 5), globexIds[0] as string])],
       [
@@ -181,18 +207,36 @@ describe("parseLiveSelection", () => {
       ["non string id", choice([...wanted.slice(0, 5), 7 as unknown as string])],
       ["extra field on item", { entries: [{ ...valid.entries[0], why: "x" }, valid.entries[1]] }],
       ["no bullets for a small entry", choice(wanted, [])],
+      [
+        "extra field on a bullet",
+        {
+          entries: [
+            { entryId: acme.id, bullets: wanted.map((id) => ({ id, why: "x" })) },
+            valid.entries[1],
+          ],
+        },
+      ],
+      [
+        "wording that is not text",
+        choice(wanted, globexIds, { [wanted[0] as string]: 7 as unknown as string }),
+      ],
+      [
+        "wording far too long",
+        choice(wanted, globexIds, { [wanted[0] as string]: "x".repeat(700) }),
+      ],
     ];
     for (const [label, value] of cases)
-      expect(parseLiveSelection(value, entries), label).toBeUndefined();
+      expect(parseLiveAnswer(value, entries), label).toBeUndefined();
   });
 });
 
-describe("tailoredFromSelection", () => {
-  const selection = parseLiveSelection(choice(wanted), entries) as Map<string, string[]>;
-  const tailored = tailoredFromSelection(ast, job, selection);
+describe("tailoredFromAnswer", () => {
+  const answer = parseLiveAnswer(choice(wanted), entries) as LiveAnswer;
+  const tailored = tailoredFromAnswer(ast, job, answer);
 
   it("keeps only the chosen bullets in the chosen order and leaves everything else alone", () => {
-    expect(tailored.tailoringVersion).toBe(LIVE_TAILORING_VERSION);
+    expect(tailored.tailoringVersion).toBe(LIVE_REWRITE_TAILORING_VERSION);
+    expect(tailored.rewrites).toBeUndefined();
     const section = tailored.sections.find((item) => item.kind === "experience");
     expect(section?.entries[0]?.bulletNodeIds).toEqual(wanted);
     expect(section?.entries[1]?.bulletNodeIds).toEqual(globexIds);
@@ -209,7 +253,7 @@ describe("tailoredFromSelection", () => {
     expect(omitted.map((entry) => entry.nodeId)).toEqual([acmeIds[6], acmeIds[7]]);
   });
 
-  it("renders only text from the candidate's own document", () => {
+  it("renders only text from the candidate's own document when nothing is reworded", () => {
     const blocks = materializeTailoredResume(ast, tailored);
     const own = new Set(lines.map((line) => line.replace(/^[•-]\s*/u, "")));
     for (const block of blocks) expect(own.has(block.text.replace(/^[•-]\s*/u, ""))).toBe(true);
@@ -220,10 +264,10 @@ describe("tailoredFromSelection", () => {
     expect(tailored.matchedTerms).toEqual(
       expect.arrayContaining(["typescript", "postgresql", "kubernetes"]),
     );
-    const narrow = tailoredFromSelection(
+    const narrow = tailoredFromAnswer(
       ast,
       { title: "Book club organizer", description: "Organize engineering book clubs" },
-      parseLiveSelection(choice(wanted), entries) as Map<string, string[]>,
+      answer,
     );
     // "organized" sits only in an omitted bullet, so it is not claimed.
     expect(narrow.matchedTerms).not.toContain("book");
@@ -234,6 +278,74 @@ describe("tailoredFromSelection", () => {
     const deterministic = tailorResume(ast, job);
     expect(tailored.base).toEqual(deterministic.base);
     expect(tailored.tailoringVersion).not.toBe(deterministic.tailoringVersion);
+  });
+
+  it("takes new wording that says the same thing, with the bullet's own marker", () => {
+    const api = acmeIds[0] as string;
+    const reworded = tailoredFromAnswer(
+      ast,
+      job,
+      parseLiveAnswer(
+        choice(wanted, globexIds, { [api]: "Built a TypeScript payments API for 40 partners" }),
+        entries,
+      ) as LiveAnswer,
+    );
+    expect(reworded.rewrites).toEqual({ [api]: "Built a TypeScript payments API for 40 partners" });
+    expect(verifyTailoredFactuality(ast, reworded)).toEqual([]);
+    const block = materializeTailoredResume(ast, reworded).find((item) => item.nodeId === api);
+    expect(block).toMatchObject({
+      text: "• Built a TypeScript payments API for 40 partners",
+      rewritten: true,
+    });
+  });
+
+  it("drops, one by one, wording that brings in a fact, and keeps the candidate's own words there", () => {
+    const [api, deploy, mentor, oncall, kube] = [0, 1, 2, 3, 4].map((i) => acmeIds[i] as string);
+    const reworded = tailoredFromAnswer(
+      ast,
+      job,
+      parseLiveAnswer(
+        choice(wanted, globexIds, {
+          // A number the bullet does not have.
+          [api as string]: "Built a payments API in TypeScript serving 400 partners",
+          // A tool this entry never names.
+          [deploy as string]: "Reduced deploy time from 30 to 6 minutes using Terraform",
+          // Fine.
+          [mentor as string]: "Coached and mentored four junior engineers",
+          // A tool another bullet of the same entry names: the same job, so it may be said here.
+          [oncall as string]: "Ran the Kubernetes on call rotation for the billing team",
+          // The same words: not a rewording at all.
+          [kube as string]: BULLETS[4] as string,
+        }),
+        entries,
+      ) as LiveAnswer,
+    );
+    expect(reworded.rewrites).toEqual({
+      [mentor as string]: "Coached and mentored four junior engineers",
+      [oncall as string]: "Ran the Kubernetes on call rotation for the billing team",
+    });
+    const text = materializeTailoredResume(ast, reworded)
+      .map((block) => block.text)
+      .join("\n");
+    expect(text).toContain(BULLETS[0]);
+    expect(text).not.toContain("400");
+    expect(text).not.toContain("Terraform");
+  });
+
+  it("is refused by the factuality gate when a wording is forced in around the rewrite gate", () => {
+    const api = acmeIds[0] as string;
+    const left = acmeIds[7] as string;
+    expect(
+      verifyTailoredFactuality(ast, { ...tailored, rewrites: { [api]: "Built 9 Rust services" } }),
+    ).toEqual([{ code: "rewrite_ungrounded", nodeId: api }]);
+    // A bullet that was left out, a line that is not a bullet, and an id that is not in the document.
+    for (const nodeId of [left, acme.lines[0]?.id as string, "made-up"])
+      expect(
+        verifyTailoredFactuality(ast, {
+          ...tailored,
+          rewrites: { [nodeId]: "Organized the engineering book club" },
+        }),
+      ).toEqual([{ code: "rewrite_not_allowed", nodeId }]);
   });
 });
 
@@ -253,7 +365,7 @@ describe("createLiveTailor", () => {
   it("asks for exactly this purpose and these categories and returns a live tailoring", async () => {
     const fake = gateway(choice(wanted));
     const result = await createLiveTailor({ gateway: fake, clock: () => fixedNow })(ast, job);
-    expect(result?.tailoringVersion).toBe(LIVE_TAILORING_VERSION);
+    expect(result?.tailoringVersion).toBe(LIVE_REWRITE_TAILORING_VERSION);
     const [request, disclosure] = fake.generate.mock.calls[0] ?? [];
     expect(request).toMatchObject({
       promptId: LIVE_TAILORING_PROMPT_ID,
@@ -279,18 +391,12 @@ describe("createLiveTailor", () => {
       await expect(createLiveTailor({ gateway: fake })(ast, job)).resolves.toBeUndefined();
   });
 
-  it("does not call the model when there is nothing to choose", async () => {
+  it("does not call the model when there is nothing to tailor", async () => {
     const fake = gateway(choice(wanted));
-    const single = buildResumeAst(
-      syntheticDocument([
-        "Alex",
-        "Experience",
-        "Engineer - Globex",
-        "2018 - 2021",
-        "- Maintained clusters",
-      ]),
+    const none = buildResumeAst(
+      syntheticDocument(["Alex", "Experience", "Engineer - Globex", "2018 - 2021"]),
     );
-    await expect(createLiveTailor({ gateway: fake })(single, job)).resolves.toBeUndefined();
+    await expect(createLiveTailor({ gateway: fake })(none, job)).resolves.toBeUndefined();
     expect(fake.generate).not.toHaveBeenCalled();
   });
 
@@ -314,7 +420,7 @@ describe("createLiveTailor", () => {
       enabled: () => on,
       port: { converse },
       output: LIVE_TAILORING_OUTPUT,
-      maxOutputTokens: 2_048,
+      maxOutputTokens: 4_096,
     });
     const live = createLiveTailor({ gateway: new ModelGateway(provider, { enabled: () => on }) });
     const result = await live(ast, job);
@@ -324,7 +430,7 @@ describe("createLiveTailor", () => {
     expect(converse).toHaveBeenCalledTimes(1);
     const body = converse.mock.calls[0]?.[0];
     expect(body?.toolConfig.toolChoice).toEqual({ tool: { name: LIVE_TAILORING_OUTPUT.name } });
-    expect(body?.inferenceConfig.maxTokens).toBe(2_048);
+    expect(body?.inferenceConfig.maxTokens).toBe(4_096);
     on = false;
     await expect(live(ast, job)).resolves.toBeUndefined();
     expect(converse).toHaveBeenCalledTimes(1);

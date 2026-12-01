@@ -38,6 +38,9 @@ and orders verbatim base bullets by job-term overlap and never adds or rewords t
    download. It must not log or persist it, and its logs continue to carry method, path, status, and
    timing only.
 7. Generative rewrites and cover letters are a separate path (ADR-030) and remain blocked on D3-012.
+   *(2026-12-01: the live tailor may reword kept bullets, see
+   [ADR-059](059-live-generation-through-amazon-bedrock.md), amendment of 2026-12-01. The deterministic tailor of
+   this record still never rewords.)*
 8. **The normalized resume AST (D3-002) is never persisted either, for the same reason.** The AST
    (`resume-ast/types.ts`, `astVersion: "resume-ast.v1"`) is a deterministic, total mapping from one
    immutable normalized document to sections and entries; it depends only on that document and is

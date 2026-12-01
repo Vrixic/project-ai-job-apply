@@ -20,11 +20,24 @@ export type OriginalEditReason =
   | "STATE_DIFFERS"
   | "UNSAFE_OBJECT"
   | "RESOURCE_UNSUPPORTED"
-  | "OUTPUT_TOO_LARGE";
+  | "OUTPUT_TOO_LARGE"
+  | "REWRITE_UNFIT";
 
 export class OriginalEditUnsupported extends Error {
   constructor(readonly reasonCode: OriginalEditReason) {
     super("The original resume page cannot be edited in place");
     this.name = "OriginalEditUnsupported";
+  }
+}
+
+/**
+ * New wording for these blocks cannot be put on the original page (it needs more lines than the bullet
+ * had, a letter no usable font has, or text the page writes together with other lines). The caller
+ * takes those wordings back, so the bullets keep the candidate's own words, and edits again.
+ */
+export class RewriteUnfit extends OriginalEditUnsupported {
+  constructor(readonly nodeIds: readonly string[]) {
+    super("REWRITE_UNFIT");
+    this.name = "RewriteUnfit";
   }
 }

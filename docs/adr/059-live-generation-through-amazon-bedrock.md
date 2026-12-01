@@ -132,18 +132,21 @@ Residual risks, recorded plainly:
 
 ## Addendum 2026-11-13: live resume tailoring (D3.2-003)
 
-8. **Selection only.** The model never writes resume text. It is shown the candidate's experience and project entries
-   that offer a real choice (two or more bullets), with their bullet ids, and the job, and answers through one forced
-   tool with the ids to keep per entry, most relevant first, three to six per entry (all when fewer than three).
-   Contact details, education, skills and the summary are not sent. Every word on the tailored resume is therefore a
-   node of the candidate's own document: the same structure and the same factuality gate as the deterministic tailor
-   (`verifyTailoredFactuality`), and the matched job terms are computed from the kept bullets, never taken from the
-   model. Rewriting bullet text is a later decision with its own grounding and layout work (the in-place PDF edit of
-   ADR-058 is sized for the candidate's own lines).
-9. **Fallback and honesty.** Any refusal, denial, timeout (12 seconds, so a slow model cannot outlast the task's boot
+8. **Selection and rewording.** *(Replaced 2026-12-01 by owner decision; the first version was "Selection only":
+   the model returned bullet ids and wrote no text, which left a tailored resume barely different from the
+   original. See the amendment of 2026-12-01 below.)* The model is shown the candidate's experience and project
+   entries that have bullets, with their bullet ids, and the job. It answers through one forced tool with the
+   bullets to keep per entry, most relevant first, three to six per entry (all when fewer than three), and may give
+   new wording for a kept bullet. Contact details, education, skills and the summary are not sent. New wording is
+   the only text the model writes and each one must pass the rewrite gate; every other word on the tailored resume
+   is a node of the candidate's own document under the same factuality gate as the deterministic tailor
+   (`verifyTailoredFactuality`). The matched job terms are computed from the kept bullets, never taken from the
+   model.
+9. **Fallback and honesty.** Any refusal, denial, timeout (25 seconds since 2026-12-01, 12 before, so a slow model cannot outlast the task's boot
    budget), unusable answer, oversized resume or failed gate returns to the deterministic tailor and the generation
-   continues. The path that ran is recorded as the tailoring version (`tailoring.live.v1` or `tailoring.v1`) and is part
-   of the content hash the candidate's approval binds to.
+   continues. The path that ran is recorded as the tailoring version (`tailoring.live.v2`, or `tailoring.v1` for the
+   deterministic tailor; `tailoring.live.v1` was the selection-only version) and is part of the content hash the
+   candidate's approval binds to.
 10. **Consent.** Purpose `resume_tailoring`, categories `resume_content` and `job_posting`. As for narrative answers
     (ADR-057 decision 4), consent comes from the Terms of Service and the disclosure the gateway checks is created inside
     the task at the moment of the call; no disclosure record, prompt or answer is stored. Before any real candidate
@@ -225,3 +228,50 @@ Residual risks, recorded plainly:
 | 2026-11-13 | Bedrock in our account with Claude Sonnet 4.6, model id as configuration. | `gpt-6-luna` is not available to the account and would not meet ADR-038 without zero retention; owner agreed. |
 | 2026-11-13 | $20 a month development ceiling, alarms at 50% and 80%, kill switch off by default. | Owner agreed to the recommendation. |
 | 2026-11-13 | Cover letters on Bedrock under the new notice `bedrock-cover-letter.v1`, model bound to the notice (addendum 12 to 16). | The disclosure names the model; one live path; the OpenAI notice would be false. |
+
+## Amendment 2026-12-01: the model may reword kept bullets
+
+Owner decision: decision 8 ("Selection only") is removed. With it, a resume whose entries have six bullets or
+fewer could only have its bullets reordered, so the generated resume was not catered to the job. The model may
+now change wording, not only move bullets.
+
+14. **What may change.** Only the words of an experience or project bullet that is kept. Lines (titles,
+    employers, dates), headings, contact details, education, skills and the summary are not sent and not
+    changed. Bullets are never merged, split or added. The bullet keeps its marker.
+15. **The rewrite gate.** Each new wording is checked against the bullet it replaces and the entry that bullet
+    belongs to (`tailoring/rewrite-gate.ts`), and is dropped on any failure so that bullet keeps the candidate's
+    own words; one failed wording never costs the others or the generation:
+    - every number in the new wording is a number of the original bullet;
+    - every named thing (a word written with a capital that does not merely open a sentence, a digit, `+` or `#`:
+      tools, products, employers, certifications, acronyms) is a word of the same entry, so a technology cannot
+      arrive in a job the candidate did not list it under;
+    - it is one line of text the standard fonts can draw, and not materially longer than the original.
+
+    The gate catches the facts that can be checked exactly. Ordinary wording (a verb, an adjective, the job's own
+    phrase for the same thing) is governed by the prompt, which forbids adding or inflating anything the bullet
+    does not state, and is read by the candidate in the review step, which shows the final wording, before they
+    approve. The approval binds to the content hash, which covers the new wording. The same checks are repeated
+    by `verifyTailoredFactuality`, which also refuses new wording for anything that is not a kept experience or
+    project bullet.
+16. **Layout: the page does not change shape.** New wording is set into the lines its bullet had, with the
+    bullet's own left edges, baselines, size and color, and never takes more lines than the bullet had. A
+    wording that would is taken back before anything is hashed or shown (`unfitRewrites`), so that bullet keeps
+    the candidate's own words. Nothing below a bullet moves down and the page count cannot grow.
+17. **Fonts on the candidate's own page** ([ADR-058](058-edit-the-candidates-own-pdf-in-place.md)). A PDF usually
+    carries only the letters its text uses. The words of a reworded bullet are drawn in the font that drew the
+    original words when that font's own character table (`ToUnicode`) names a glyph, with a width, for every
+    character of the new wording; a font without such a table is never used for new text. Otherwise that
+    bullet's words are set in the nearest standard font (Helvetica, Times or Courier in the right weight) and the
+    marker still comes from the original font. The text of the reworded bullet is taken out of the page as whole
+    blocks; a page that writes a bullet's text together with other lines in one block cannot take new wording for
+    that bullet, which is then taken back. An underline or link over reworded text is dropped, because it
+    pointed at words that are gone. The edited page must still read back as exactly the intended text; if it
+    does not, every new wording is taken back rather than giving up the candidate's own page.
+18. **What the candidate is told.** By owner decision the review step does not mark which lines were reworded: it
+    shows the resume with its final wording. The Terms must say that resume wording may be rewritten by the model
+    (D6, with decision 10).
+19. **Limits known at decision time.** The gate cannot prove that ordinary rewording kept the meaning; that rests
+    on the prompt and the candidate's review. Skills order and the summary are unchanged (a later decision).
+    Resumes whose bullets are drawn as shapes without a marker glyph are not read as bullets by the parser and
+    are therefore neither selected from nor reworded; exports that write a whole page as one block (Chrome
+    print) take selection and rewording only through the redraw of ADR-051, not on the original page.

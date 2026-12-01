@@ -141,3 +141,14 @@ still holds: tailoring keeps, moves or omits the candidate's own lines and adds 
   delivered file is that original edited in place (it fails on the r3 image).
 - The Lambda tailoring service keeps producing the ADR-051 redraw; it is not used when native
   preparation is on.
+
+## Amendment 2026-12-01: new wording on the original page
+
+The editor may now also replace the words of a bullet the model reworded
+([ADR-059](059-live-generation-through-amazon-bedrock.md), amendment of 2026-12-01, decisions 16 and 17). The
+text blocks of that bullet are not written; in the place of the first one the new words are drawn in plain page
+coordinates (the matrix in force there is undone first, and every text setting is set inside one `q ... Q`), at the
+baselines and left edges the bullet had. The font is the one that drew the original words when its `ToUnicode`
+table covers the new wording, else the nearest standard font, which is added to the page's fonts as a plain Type 1
+font. Everything in this record about what is kept, moved, dropped and never carried over is unchanged, and an
+edit without new wording runs exactly the code it ran before.

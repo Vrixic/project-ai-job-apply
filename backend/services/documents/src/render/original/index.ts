@@ -1,6 +1,6 @@
 import type { AstLine, ResumeAst } from "../../resume-ast/types.js";
 
-export { type OriginalEditReason, OriginalEditUnsupported } from "./errors.js";
+export { type OriginalEditReason, OriginalEditUnsupported, RewriteUnfit } from "./errors.js";
 export { editOriginalPdf } from "./write.js";
 
 /** Every source line of the resume, as parsed: what the editor needs to know about what was left out. */

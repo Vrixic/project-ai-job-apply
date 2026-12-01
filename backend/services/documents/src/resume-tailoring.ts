@@ -27,6 +27,7 @@ import {
   type RenderBlock,
   TAILORING_VERSION,
   type TailoredResume,
+  tailoredNodeText,
   tailorResume,
   verifyTailoredFactuality,
 } from "./tailoring/tailor.js";
@@ -82,8 +83,14 @@ export function buildTailoredView(ast: ResumeAst, tailored: TailoredResume): Tai
         const baseEntry = baseEntries.get(entry.entryId);
         const kept: TailoredBulletView[] = entry.bulletNodeIds.map((id) => {
           const terms = moved.get(id);
+          const node = nodes.get(id);
           return {
-            text: nodes.get(id)?.text ?? "",
+            // A reworded bullet is shown with the wording the finished resume carries.
+            text: node
+              ? tailored.rewrites?.[id]
+                ? tailoredNodeText(node, tailored)
+                : node.text
+              : "",
             change: terms ? "moved_up" : "kept",
             ...(terms ? { matchedTerms: terms } : {}),
           } as TailoredBulletView;

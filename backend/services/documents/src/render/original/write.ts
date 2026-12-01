@@ -18,8 +18,10 @@ import type { RenderBlock } from "../../tailoring/tailor.js";
 import { digest, type RenderedDocument } from "../pdf-text.js";
 import { CONTENT_LIMITS, nameOf, operations, tokenize } from "./content-stream.js";
 import { OriginalEditUnsupported } from "./errors.js";
+import { type FontCodec, pageFontCodec } from "./fonts.js";
 import { type PageUnits, pageUnits, type Rect } from "./page-units.js";
 import { planEdits } from "./plan.js";
+import { buildReplacements, drawReplacement, type Replacements } from "./replace.js";
 
 const MAX_PAGES = 10;
 const MAX_OUTPUT_BYTES = 1_500_000;
@@ -296,11 +298,28 @@ async function editOriginal(input: {
     contents.push(bytes);
     units.push(pageUnits(bytes, operations(bytes, tokenize(bytes))));
   }
+  // New wording (ADR-059 amendment 2026-12-01): only when a block carries some. Without any, nothing
+  // below differs from an edit that only keeps, moves and drops the candidate's own lines.
+  let replacements: Replacements | undefined;
+  if (input.blocks.some((block) => block.rewritten)) {
+    const codecs = new Map<string, FontCodec | undefined>();
+    replacements = buildReplacements({
+      blocks: input.blocks,
+      page: input.page,
+      units,
+      codec(pageIndex, resourceName) {
+        const key = `${pageIndex}:${resourceName}`;
+        if (!codecs.has(key)) codecs.set(key, pageFontCodec(source, pageIndex, resourceName));
+        return codecs.get(key);
+      },
+    });
+  }
   const plans = planEdits({
-    blocks: input.blocks,
+    blocks: replacements?.blocks ?? input.blocks,
     sourceLines: input.sourceLines,
     page: input.page,
     pages: units,
+    ...(replacements ? { rewrites: replacements.lines } : {}),
   });
 
   // Stage 1: copy the pages into a scratch document and rewrite their content and resources.
@@ -317,6 +336,7 @@ async function editOriginal(input: {
     if (!plan || !unit || !bytes) throw new OriginalEditUnsupported("CONTENT_MALFORMED");
     const body: string[] = [];
     const keptGroups: Array<{ start: number; end: number }> = [];
+    const newTextFonts = new Set<string>();
     let anyText = false;
     // Text is written in its new reading order, into the places the page's text held, so a reader
     // that follows the file (a text extractor, an applicant tracking system) sees what the page shows.
@@ -339,6 +359,19 @@ async function editOriginal(input: {
       const groupIndex = takes.get(slot) ?? slot;
       const group = unit.groups[groupIndex];
       if (!group) throw new OriginalEditUnsupported("CONTENT_MALFORMED");
+      const replaced = plan.replace[groupIndex];
+      if (replaced !== undefined) {
+        // This block's own text is not written: the reworded bullet's new text stands in its place.
+        const replacement = replacements?.byNode.get(replaced);
+        const drawn = replacement
+          ? drawReplacement(replacement, index + 1, group.matrix, plan.baselineOf)
+          : undefined;
+        if (!drawn) throw new OriginalEditUnsupported("CONTENT_MALFORMED");
+        for (const font of drawn.fonts) newTextFonts.add(font);
+        anyText = true;
+        body.push(drawn.content);
+        continue;
+      }
       const text = Buffer.from(bytes.subarray(group.start, group.end)).toString("latin1");
       const info = unit.info[groupIndex];
       if (info && info.texts.length > 0) anyText = true;
@@ -371,6 +404,7 @@ async function editOriginal(input: {
         throw new OriginalEditUnsupported("RESOURCE_UNSUPPORTED");
     }
     const used = usedNames(bytes, keptGroups);
+    for (const font of newTextFonts) used.fonts.add(font);
     for (const [category, names] of [
       ["Font", used.fonts],
       ["XObject", used.xobjects],
@@ -378,6 +412,29 @@ async function editOriginal(input: {
       const dict = resources.lookupMaybe(PDFName.of(category), PDFDict);
       if (!dict) continue;
       for (const key of dict.keys()) if (!names.has(key.asString())) dict.delete(key);
+    }
+    // Standard fonts for new wording the page's own fonts could not spell.
+    const standard = replacements?.standardFonts.get(index);
+    if (standard && [...standard.values()].some((name) => newTextFonts.has(name))) {
+      let fontDict = resources.lookupMaybe(PDFName.of("Font"), PDFDict);
+      if (!fontDict) {
+        fontDict = scratch.context.obj({});
+        resources.set(PDFName.of("Font"), fontDict);
+      }
+      for (const [font, name] of standard) {
+        if (!newTextFonts.has(name)) continue;
+        if (fontDict.has(PDFName.of(name.slice(1))))
+          throw new OriginalEditUnsupported("RESOURCE_UNSUPPORTED");
+        fontDict.set(
+          PDFName.of(name.slice(1)),
+          scratch.context.obj({
+            Type: "Font",
+            Subtype: "Type1",
+            BaseFont: font,
+            Encoding: "WinAnsiEncoding",
+          }),
+        );
+      }
     }
 
     const rebuilt: SourceLink[] = [];
