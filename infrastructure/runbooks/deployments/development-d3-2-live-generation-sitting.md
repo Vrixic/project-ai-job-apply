@@ -80,6 +80,21 @@ A new image with `liveGeneration.modelId` needs a new revision, as r4 did ([ADR-
 3. Add `native_resume_task_releases` and `native_resume_preparation_releases` entries for r5, enable it, retire r3
    once drained (the r4 pattern). `live_generation` stays `enabled = false` until section 6.
 
+### Resume r6 (reworded bullets, skills order), released 2026-12-01
+
+The same pattern carried the ADR-059 amendment of 2026-12-01 (`tailoring.live.v2`), built from `f6ff8682`:
+
+1. Platform stage a: retire r4, add r6 source access. Bootstrap: the r6 control releases.
+2. Image from clean `main` with a local `configuration.r6.json` (git-ignored, never committed), smoke test in both
+   scenarios (redraw and original page), push, read the scan. The scan showed only the musl finding already
+   accepted; the OpenSSL and zlib findings went away with the package pins of #896.
+3. Platform stage b: r6 task and preparation release, dark. The apply stops once on the known race with the two
+   registry endpoints; plan again and apply the remainder, then confirm a plan with 0 changes.
+4. Platform stage c: r5 schedule off; r6 new launch, route creation and schedule on. Confirm a plan with 0 changes.
+
+Not observed in this release: a generation through the deployed app on r6. The environment was shut down the same
+day under the shutoff rule in `AGENTS.md`.
+
 ## 4. Cover letters, first release
 
 Order, from the module validations (*inferred*; the resume releases are the precedent):
