@@ -22,6 +22,8 @@ export interface ReflowPlan {
   styleRun: { line: AstLine; x: number };
   /** Left edge of the text on the first line and on the lines that continue it. */
   firstX: number;
+  /** Spaces the first run of the text opened with: the gap after a label, which the new text keeps. */
+  lead: number;
   nextX: number;
 }
 
@@ -79,6 +81,7 @@ export function reflowPlan(block: RenderBlock): ReflowPlan | undefined {
     style: styleOf(chosen.run),
     styleRun: { line: chosen.line, x: chosen.run.x },
     firstX: firstBody.run.x,
+    lead: prefix.length > 0 ? firstBody.run.text.length - firstBody.run.text.trimStart().length : 0,
     nextX: second ? Math.min(...second.runs.map((run) => run.x)) : firstBody.run.x,
   };
 }
@@ -114,11 +117,14 @@ export function layoutRewrite(
   measure: (text: string) => number | undefined,
 ): AstLine[] | undefined {
   const words = plan.body.split(" ").filter(Boolean);
+  const gap = plan.lead > 0 ? measure(" ".repeat(plan.lead)) : 0;
+  if (gap === undefined) return undefined;
+  const firstX = plan.firstX + gap;
   const rows: Array<{ text: string; width: number }> = [];
   let current = "";
   let currentWidth = 0;
   for (const word of words) {
-    const x = rows.length === 0 ? plan.firstX : plan.nextX;
+    const x = rows.length === 0 ? firstX : plan.nextX;
     const candidate = current ? `${current} ${word}` : word;
     const width = measure(candidate);
     if (width === undefined) return undefined;
@@ -147,7 +153,7 @@ export function layoutRewrite(
       runs: [
         ...(index === 0 ? plan.prefix.map((run) => ({ ...run })) : []),
         {
-          x: index === 0 ? plan.firstX : plan.nextX,
+          x: index === 0 ? firstX : plan.nextX,
           w: row.width,
           text: row.text,
           ...plan.style,
