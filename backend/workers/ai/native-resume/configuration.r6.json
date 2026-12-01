@@ -1,0 +1,24 @@
+{
+  "schemaVersion": 1,
+  "enabled": true,
+  "deployment": {
+    "clusterArn": "arn:aws:ecs:us-east-2:362544434697:cluster/ai-job-apply-development",
+    "taskDefinitionArn": "arn:aws:ecs:us-east-2:362544434697:task-definition/ai-job-apply-development-native-resume:6",
+    "containerName": "native-resume"
+  },
+  "ownerFunctionArn": "arn:aws:lambda:us-east-2:362544434697:function:ai-job-apply-development-resume-owner-r6:1",
+  "sourceFunctionArn": "arn:aws:lambda:us-east-2:362544434697:function:ai-job-apply-development-resume-source-r6:1",
+  "tlsSecret": {
+    "arn": "arn:aws:secretsmanager:us-east-2:362544434697:secret:ai-job-apply/development/native-material/tls-bCk556",
+    "versionId": "27c77a90-55c7-4180-9453-b42cf1b0ee5c"
+  },
+  "apiOrigin": "https://lemwm7dvi4.execute-api.us-east-2.amazonaws.com",
+  "issuer": "https://dev-chikw7y3dqdi6dyi21.us.auth0.com/",
+  "audience": "ai-job-apply-api",
+  "origin": "https://ai-job-apply-candidate.vercel.app",
+  "baseHost": "materials.dev.applydash.ai",
+  "port": 8443,
+  "liveGeneration": {
+    "modelId": "us.anthropic.claude-sonnet-4-6"
+  }
+}
