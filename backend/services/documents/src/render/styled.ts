@@ -2,6 +2,7 @@ import type { LayoutRun, PageGeometry } from "../parsing/layout.js";
 import type { AstLine } from "../resume-ast/types.js";
 import type { RenderBlock } from "../tailoring/tailor.js";
 import { digest, pdfString, RenderError, type RenderedDocument, winAnsiCode } from "./pdf-text.js";
+import { layoutRewrite, type RunStyle, reflowPlan, rewriteRightLimit } from "./reflow.js";
 import { STANDARD_FONT_WIDTHS, type StandardFont } from "./standard-font-widths.js";
 
 const MAX_BLOCKS = 2_000;
@@ -40,7 +41,7 @@ export function hasSourceLines(blocks: readonly RenderBlock[]): boolean {
   );
 }
 
-function fontOf(run: LayoutRun): StandardFont {
+export function fontOf(run: Pick<LayoutRun, "bold" | "italic" | "family">): StandardFont {
   const bold = run.bold === true;
   const italic = run.italic === true;
   if (run.family === "mono")
@@ -68,7 +69,7 @@ function fontOf(run: LayoutRun): StandardFont {
       : "Helvetica";
 }
 
-function textWidth(text: string, font: StandardFont, size: number): number {
+export function textWidth(text: string, font: StandardFont, size: number): number {
   let units = 0;
   const table = STANDARD_FONT_WIDTHS[font];
   for (const character of text) {
@@ -92,6 +93,31 @@ interface Placement {
   y: number;
 }
 
+/** The width of text in the standard font nearest a look, or undefined when that font cannot draw it. */
+export function standardWidth(text: string, style: RunStyle): number | undefined {
+  try {
+    return textWidth(text, fontOf(style), style.size);
+  } catch {
+    return undefined;
+  }
+}
+
+/** A reworded block's lines with the new wording set in the nearest standard font, when it fits. */
+function refill(block: RenderBlock, blocks: readonly RenderBlock[]): AstLine[] | undefined {
+  const plan = reflowPlan(block);
+  if (!plan) return undefined;
+  return layoutRewrite(plan, block.lines ?? [], rewriteRightLimit(blocks, block), (text) =>
+    standardWidth(text, plan.style),
+  );
+}
+
+/** The reworded blocks whose new wording does not fit the lines they had when drawn from layout. */
+export function styledUnfitRewrites(blocks: readonly RenderBlock[]): string[] {
+  return blocks
+    .filter((block) => block.rewritten && !refill(block, blocks))
+    .map((block) => block.nodeId);
+}
+
 /**
  * Draws the tailored resume the way the candidate's own PDF was set: each kept source line keeps its
  * runs, sizes, left edge, colors, rules and the spacing it had after the line before it. Lines that
@@ -100,11 +126,18 @@ interface Placement {
  * order are exactly the blocks' words.
  */
 export function renderStyledPdf(
-  blocks: readonly RenderBlock[],
+  given: readonly RenderBlock[],
   page: PageGeometry,
 ): RenderedDocument {
-  if (blocks.length === 0) throw new RenderError("EMPTY_DOCUMENT");
-  if (blocks.length > MAX_BLOCKS) throw new RenderError("TOO_LONG");
+  if (given.length === 0) throw new RenderError("EMPTY_DOCUMENT");
+  if (given.length > MAX_BLOCKS) throw new RenderError("TOO_LONG");
+  // New wording is set into the lines its bullet had; the caller has already taken back any that does not fit.
+  const blocks = given.map((block) => {
+    if (!block.rewritten) return block;
+    const lines = refill(block, given);
+    if (!lines) throw new RenderError("TOO_LONG");
+    return { ...block, lines };
+  });
   const all = blocks.flatMap((block) => block.lines ?? []);
   const firstBaseline = all[0]?.y ?? 0;
   const lowest = Math.max(...all.map((line) => line.y));

@@ -25,6 +25,8 @@ export interface TextAnchor {
   /** Its baseline. */
   y: number;
   size: number;
+  /** The font resource in force when it was shown (with its slash), or an empty string. */
+  font: string;
 }
 
 export interface GroupInfo {
@@ -113,6 +115,7 @@ function measure(bytes: Uint8Array, group: Group): GroupInfo {
   let ctm: Matrix = base;
   let path: Array<[number, number]> = [];
   let fontSize = 0;
+  let fontName = "";
   let inText = false;
   // The text matrix and the start of the current text line, which `Td` moves relative to.
   let tm: Matrix = IDENTITY;
@@ -147,6 +150,7 @@ function measure(bytes: Uint8Array, group: Group): GroupInfo {
       if (op === "Tf") {
         const size = operation.operands.at(-1);
         fontSize = Math.abs(numberOf(bytes, size));
+        fontName = operation.operands.length >= 2 ? nameOf(bytes, operation.operands[0]) : "";
       } else if (op === "Tm") {
         tm = numbers(bytes, operation, 6) as Matrix;
         tlm = tm;
@@ -158,7 +162,7 @@ function measure(bytes: Uint8Array, group: Group): GroupInfo {
         // Where the shown text starts, through the text matrix and the page's own matrix.
         const [x, y] = apply(ctm, tm[4], tm[5]);
         const scale = Math.hypot(tm[0], tm[1]) * Math.hypot(ctm[0], ctm[1]);
-        info.texts.push({ x, y, size: Math.max(fontSize * (scale || 1), 1) });
+        info.texts.push({ x, y, size: Math.max(fontSize * (scale || 1), 1), font: fontName });
       }
       continue;
     }

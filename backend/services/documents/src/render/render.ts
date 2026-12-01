@@ -2,9 +2,9 @@ import { ZipFile } from "yazl";
 import type { PageGeometry } from "../parsing/layout.js";
 import type { AstLine } from "../resume-ast/types.js";
 import type { RenderBlock } from "../tailoring/tailor.js";
-import { editOriginalPdf } from "./original/index.js";
+import { editOriginalPdf, RewriteUnfit } from "./original/index.js";
 import { digest, pdfString, RenderError, type RenderedDocument } from "./pdf-text.js";
-import { canRenderStyled, hasSourceLines, renderStyledPdf } from "./styled.js";
+import { canRenderStyled, hasSourceLines, renderStyledPdf, styledUnfitRewrites } from "./styled.js";
 import { verifyRenderedResume } from "./verify.js";
 
 export { RenderError, type RenderedDocument } from "./pdf-text.js";
@@ -191,4 +191,42 @@ export async function renderTailoredPdf(
     }
   }
   return renderPdf(blocks, page);
+}
+
+/**
+ * Which reworded blocks cannot be drawn with their new wording, by the way `renderTailoredPdf` would
+ * draw this resume. The caller takes those wordings back (the bullets keep the candidate's own words)
+ * and asks again, so a wording that does not fit never costs the candidate their own page design or
+ * the generation.
+ *
+ * - On the candidate's own page: the blocks the editor names. If the edited page does not read back as
+ *   exactly the intended text, every wording is taken back, because the page without new wording is
+ *   known to read back.
+ * - Drawn from layout: the blocks whose wording does not fit the lines they had.
+ * - Plain text takes any wording.
+ */
+export async function unfitRewrites(
+  blocks: readonly RenderBlock[],
+  page: PageGeometry | undefined,
+  original?: { bytes: Uint8Array; sourceLines: readonly AstLine[]; maximumBytes?: number },
+): Promise<string[]> {
+  const rewritten = blocks.filter((block) => block.rewritten).map((block) => block.nodeId);
+  if (rewritten.length === 0) return [];
+  if (original && page && hasSourceLines(blocks)) {
+    try {
+      const edited = await editOriginalPdf({
+        original: original.bytes,
+        blocks,
+        sourceLines: original.sourceLines,
+        page,
+      });
+      const fits = edited.bytes.byteLength <= (original.maximumBytes ?? Number.POSITIVE_INFINITY);
+      return fits && (await verifyRenderedResume(edited, blocks)).ok ? [] : rewritten;
+    } catch (error) {
+      if (error instanceof RewriteUnfit) return [...error.nodeIds];
+      // Not editable in place for another reason: it will be drawn from layout.
+    }
+  }
+  if (canRenderStyled(blocks, page)) return styledUnfitRewrites(blocks);
+  return [];
 }

@@ -8,7 +8,7 @@ import {
   parseNormalizedResumeDocument,
 } from "./parsing/normalize.js";
 import { sourceLinesOf } from "./render/original/index.js";
-import { type RenderedDocument, renderTailoredPdf } from "./render/render.js";
+import { type RenderedDocument, renderTailoredPdf, unfitRewrites } from "./render/render.js";
 import { verifyRenderedResume } from "./render/verify.js";
 import { buildResumeAst } from "./resume-ast/build.js";
 import type { AstLine } from "./resume-ast/types.js";
@@ -21,6 +21,7 @@ import {
   type TailoredResume,
   tailorResume,
   verifyTailoredFactuality,
+  withoutRewrites,
 } from "./tailoring/tailor.js";
 import {
   GENERATED_MATERIAL_LIFETIME_MS,
@@ -255,9 +256,36 @@ export function createNativeResumeSession(options: NativeResumeSessionOptions) {
         const ownPdf = ast.page
           ? decodeOriginalPdf(loaded.originalPdfBase64, document.sourceSha256)
           : undefined;
-        ownPdf?.fill(0);
+        let blocks = materializeTailoredResume(ast, tailored);
+        try {
+          // New wording that cannot be drawn in the lines its bullet had is taken back, so that bullet
+          // keeps the candidate's own words. Taking one back never makes another unfit, so this ends.
+          for (let round = 0; tailored.rewrites && round < 3; round += 1) {
+            const unfit = await unfitRewrites(
+              blocks,
+              ast.page,
+              ownPdf
+                ? {
+                    bytes: ownPdf,
+                    sourceLines: sourceLinesOf(ast),
+                    maximumBytes: MAXIMUM_ARTIFACT_BYTES,
+                  }
+                : undefined,
+            );
+            if (unfit.length === 0) break;
+            tailored = withoutRewrites(tailored, round < 2 ? unfit : "all");
+            blocks = materializeTailoredResume(ast, tailored);
+          }
+        } catch {
+          tailored = withoutRewrites(tailored, "all");
+          blocks = materializeTailoredResume(ast, tailored);
+        } finally {
+          ownPdf?.fill(0);
+        }
+        await check(signal);
+        if (verifyTailoredFactuality(ast, tailored).length) throw unavailable();
         held = {
-          blocks: materializeTailoredResume(ast, tailored),
+          blocks,
           ...(ast.page ? { page: ast.page } : {}),
           ...(ownPdf && loaded.originalPdfBase64
             ? {

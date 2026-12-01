@@ -1,7 +1,7 @@
 import type { PageGeometry } from "../../parsing/layout.js";
 import type { AstLine } from "../../resume-ast/types.js";
 import type { RenderBlock } from "../../tailoring/tailor.js";
-import { OriginalEditUnsupported } from "./errors.js";
+import { OriginalEditUnsupported, RewriteUnfit } from "./errors.js";
 import type { PageUnits, Rect } from "./page-units.js";
 
 /** Tolerances, in points. Source positions come from the same file, so these are tight. */
@@ -28,9 +28,25 @@ export interface PagePlan {
   order: Array<number | undefined>;
   /** For a link or any rectangle: the line that owns it, if any. */
   ownerOf(rect: Rect): { kept: boolean; move: number } | undefined;
+  /**
+   * Per block: the reworded block whose new text is written in this block's place. The block's own
+   * content is not written. Absent for every other block.
+   */
+  replace: Array<string | undefined>;
+  /** The baseline a kept source line has after the edit, in page coordinates (origin bottom left). */
+  baselineOf(line: AstLine): number | undefined;
 }
 
-const keyOf = (line: {
+/** What the planner needs to know about a source line of a reworded block. */
+export interface RewrittenLine {
+  nodeId: string;
+  /** Left edge of the words: a shape left of it is the marker and stays. */
+  bodyX: number;
+  /** The new wording no longer uses this line. */
+  dropped: boolean;
+}
+
+export const keyOf = (line: {
   page: number;
   zone?: number;
   y: number;
@@ -98,8 +114,11 @@ export function planEdits(input: {
   sourceLines: readonly AstLine[];
   page: PageGeometry;
   pages: readonly PageUnits[];
+  /** Source lines of reworded blocks, by `keyOf`. Their text is replaced, not kept or moved. */
+  rewrites?: ReadonlyMap<string, RewrittenLine>;
 }): PagePlan[] {
   const { blocks, sourceLines, page, pages } = input;
+  const rewriteOf = (line: AstLine) => input.rewrites?.get(keyOf(line));
   const { baselines, rank } = newBaselines(blocks, sourceLines);
   // No zone may end lower than it did, beyond a small allowance: that would need another page.
   const bottomOf = new Map<string, number>();
@@ -135,16 +154,24 @@ export function planEdits(input: {
       if (matches.length > 1) throw new OriginalEditUnsupported("LINE_NOT_FOUND");
       return matches[0];
     };
-    /** The lines above an anchor that are close enough to be its neighbours, nearest first. */
-    const linesAbove = (anchor: { x: number; y: number }, size: number, reach = 4): AstLine[] =>
+    /**
+     * The lines above an anchor that are close enough to be its neighbours, nearest first. An anchor
+     * with a width (a rule across the page) neighbours every line it reaches over, so the rule under
+     * a short heading belongs to that heading and not to a longer line further up.
+     */
+    const linesAbove = (
+      anchor: { x: number; y: number; x0?: number; x1?: number },
+      size: number,
+      reach = 4,
+    ): AstLine[] =>
       lines
         .map((line) => ({ line, gap: pdfBaseline(line) - anchor.y }))
         .filter(
           ({ line, gap }) =>
             gap > BASELINE_TOLERANCE &&
             gap <= reach * Math.max(size, sizeOf(line)) &&
-            anchor.x >= minX(line) - 40 &&
-            anchor.x <= maxX(line) + X_TOLERANCE,
+            (anchor.x1 ?? anchor.x) >= minX(line) - 40 &&
+            (anchor.x0 ?? anchor.x) <= maxX(line) + X_TOLERANCE,
         )
         .sort((a, b) => a.gap - b.gap)
         .map(({ line }) => line);
@@ -178,6 +205,8 @@ export function planEdits(input: {
     const keep: boolean[] = [];
     const move: number[] = [];
     const order: Array<number | undefined> = [];
+    const replace: Array<string | undefined> = [];
+    const hosted = new Set<string>();
     const rankOf = (line: AstLine) => rank.get(keyOf(line));
     units.groups.forEach((group, index) => {
       const info = units.info[index];
@@ -193,6 +222,28 @@ export function planEdits(input: {
         // An exporter may write several lines into one block (a two-line header). The block then moves or
         // goes as a whole, so every line in it must be treated the same way.
         const owned = [...owners].sort((a, b) => (rankOf(a) ?? 0) - (rankOf(b) ?? 0));
+        if (owned.some((line) => rewriteOf(line))) {
+          // The text of a reworded block is replaced as a whole. A block of the page that also holds
+          // text of another line cannot be taken out without that line.
+          const nodeIds = new Set(owned.map((line) => rewriteOf(line)?.nodeId));
+          const [nodeId] = nodeIds;
+          if (nodeIds.size !== 1 || nodeId === undefined)
+            throw new RewriteUnfit([...nodeIds].filter((id): id is string => id !== undefined));
+          // The new text stands where the first of the block's text stood on this page.
+          const ranks = lines
+            .filter((line) => rewriteOf(line)?.nodeId === nodeId && !rewriteOf(line)?.dropped)
+            .map((line) => rankOf(line))
+            .filter((value): value is number => value !== undefined);
+          const host = ranks.length > 0 && !hosted.has(nodeId);
+          if (host) {
+            hosted.add(nodeId);
+            replace[index] = nodeId;
+          }
+          keep.push(host);
+          move.push(0);
+          order.push(host ? Math.min(...ranks) : undefined);
+          return;
+        }
         const firstShift = owned[0] ? shiftOf(owned[0]) : undefined;
         if (
           firstShift &&
@@ -271,7 +322,7 @@ export function planEdits(input: {
         const top = Math.max(...info.paints.map((rect) => rect.y1));
         const left = Math.min(...info.paints.map((rect) => rect.x0));
         const right = Math.max(...info.paints.map((rect) => rect.x1));
-        const anchor = { x: (left + right) / 2, y: top };
+        const anchor = { x: (left + right) / 2, y: top, x0: left, x1: right };
         const follows = linesAbove(anchor, 12, 8)
           .map(shiftOf)
           .find((shift) => shift.kept);
@@ -281,7 +332,13 @@ export function planEdits(input: {
         return;
       }
       const shift = shiftOf(owner);
-      keep.push(shift.kept);
+      const rewritten = rewriteOf(owner);
+      // Of a reworded line only the marker shape stays; an underline or highlight belonged to words
+      // that are no longer there.
+      const marker =
+        !rewritten ||
+        (!rewritten.dropped && info.paints.every((rect) => rect.x1 <= rewritten.bodyX + 1));
+      keep.push(shift.kept && marker);
       move.push(shift.move);
       order.push(undefined);
     });
@@ -289,8 +346,15 @@ export function planEdits(input: {
       keep,
       move,
       order,
+      replace,
+      baselineOf(line: AstLine) {
+        const y = baselines.get(keyOf(line));
+        return y === undefined ? undefined : page.height - y;
+      },
       ownerOf(rect: Rect) {
         const owner = lineForRect(rect);
+        // A link over reworded text pointed at words that are gone.
+        if (owner && rewriteOf(owner)) return { kept: false, move: 0 };
         return owner ? shiftOf(owner) : undefined;
       },
     };

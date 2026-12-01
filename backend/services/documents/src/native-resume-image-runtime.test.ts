@@ -1,6 +1,6 @@
 import { readFileSync } from "node:fs";
-import { expect, it, vi } from "vitest";
 import type { ConverseCommand } from "@aws-sdk/client-bedrock-runtime";
+import { expect, it, vi } from "vitest";
 import {
   composeNativeLiveTailor,
   startNativeResumeImage,
@@ -124,7 +124,9 @@ it("composes the live tailor on the task role path and stays inert while disable
             toolUse: {
               toolUseId: "t",
               name: LIVE_TAILORING_OUTPUT.name,
-              input: { entries: [{ entryId: entry.entryId, bulletIds: wanted }] },
+              input: {
+                entries: [{ entryId: entry.entryId, bullets: wanted.map((id) => ({ id })) }],
+              },
             },
           },
         ],
@@ -141,13 +143,13 @@ it("composes the live tailor on the task role path and stays inert while disable
     testBedrockClient: { send: send as never },
   });
   const tailored = await composed.liveTailor(ast, job);
-  expect(tailored?.tailoringVersion).toBe("tailoring.live.v1");
+  expect(tailored?.tailoringVersion).toBe("tailoring.live.v2");
   expect(
     tailored?.sections.find((section) => section.kind === "experience")?.entries[0]?.bulletNodeIds,
   ).toEqual(wanted);
   const sent = send.mock.calls[0]?.[0].input;
   expect(sent?.modelId).toBe(live.modelId);
-  expect(sent?.inferenceConfig).toEqual({ maxTokens: 2_048, temperature: 0 });
+  expect(sent?.inferenceConfig).toEqual({ maxTokens: 4_096, temperature: 0 });
   expect(JSON.stringify(sent)).not.toContain("Alex Example");
   on = false;
   await expect(composed.liveTailor(ast, job)).resolves.toBeUndefined();

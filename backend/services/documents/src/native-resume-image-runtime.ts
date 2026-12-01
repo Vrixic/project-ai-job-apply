@@ -104,9 +104,10 @@ export function validateNativeResumeImageConfiguration(
   }
 }
 
-/** The model path of D3.2-003: Bedrock Converse on the task role through the model gateway, answering only with bullet ids.
- * The gateway timeout is short on purpose: the task has a fixed boot budget, so a slow model must fall back to the
- * deterministic tailor rather than outlast it. */
+/** The model path of D3.2-003: Bedrock Converse on the task role through the model gateway. The model answers with the
+ * bullets to keep and, where it rewords one, the new wording (ADR-059 amendment 2026-12-01), which is a longer answer
+ * than ids alone. The gateway timeout stays well inside the task's fixed 50 second boot budget, so a slow model falls
+ * back to the deterministic tailor rather than outlast it. */
 export function composeNativeLiveTailor(options: {
   modelId: string;
   accountId: string;
@@ -125,13 +126,13 @@ export function composeNativeLiveTailor(options: {
     enabled: options.enabled,
     port,
     output: LIVE_TAILORING_OUTPUT,
-    maxOutputTokens: 2_048,
+    maxOutputTokens: 4_096,
   });
   const gateway = new ModelGateway(provider, {
     enabled: options.enabled,
-    timeoutMs: 12_000,
+    timeoutMs: 25_000,
     maxInputChars: 60_000,
-    maxOutputChars: 8_000,
+    maxOutputChars: 16_000,
   });
   return { liveTailor: createLiveTailor({ gateway }), destroy: () => port.destroy() };
 }

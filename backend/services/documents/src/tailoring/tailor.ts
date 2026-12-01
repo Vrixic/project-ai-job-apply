@@ -1,10 +1,14 @@
 import { canonicalizeLeadingBullet } from "../leading-bullet.js";
 import type { AstEntry, AstLine, AstNode, AstSection, ResumeAst } from "../resume-ast/types.js";
+import { entryVocabulary, rewriteProblem } from "./rewrite-gate.js";
 
 export const TAILORING_VERSION = "tailoring.v1" as const;
 /** Same structure and the same factuality gate; only the choice of which existing bullets to keep and in what order
  * comes from a model (ADR-059). It writes no text. */
 export const LIVE_TAILORING_VERSION = "tailoring.live.v1" as const;
+/** The model may also reword the bullets it keeps (ADR-059 amendment 2026-12-01). Every new wording passes the
+ * rewrite gate, and everything else is still a node of the candidate's own document. */
+export const LIVE_REWRITE_TAILORING_VERSION = "tailoring.live.v2" as const;
 export const DEFAULT_MAX_BULLETS_PER_ENTRY = 6;
 
 export interface JobTextFacts {
@@ -36,12 +40,17 @@ export type DiffOp =
   | { op: "omit"; nodeId: string; reason: "lower_relevance" };
 
 /**
- * A tailored variant only ever references nodes of one immutable base tree, so no text can be
- * added, reworded, or moved into a different entry. Generated rewrites are a separate, grounded
- * path that must pass factuality checks (see D3-004).
+ * A tailored variant references nodes of one immutable base tree, so no line can be added or moved
+ * into a different entry. The only new text is `rewrites`: new wording for bullets that are kept, each
+ * of which must pass the rewrite gate against its own bullet and entry.
  */
 export interface TailoredResume {
-  tailoringVersion: typeof TAILORING_VERSION | typeof LIVE_TAILORING_VERSION;
+  tailoringVersion:
+    | typeof TAILORING_VERSION
+    | typeof LIVE_TAILORING_VERSION
+    | typeof LIVE_REWRITE_TAILORING_VERSION;
+  /** New wording for kept bullets, by node id: the words after the bullet marker. */
+  rewrites?: Record<string, string>;
   base: { documentId: string; documentVersion: number; sourceSha256: string };
   /** Job terms that already appear in the candidate's own content. Never terms merely wished for. */
   matchedTerms: string[];
@@ -206,13 +215,29 @@ export interface FactualityIssue {
     | "unknown_section"
     | "unknown_entry"
     | "base_mismatch"
-    | "heading_mismatch";
+    | "heading_mismatch"
+    | "rewrite_not_allowed"
+    | "rewrite_ungrounded";
   nodeId?: string;
 }
 
+/** A leading bullet marker with the space after it: a symbol, or a short number or letter with a dot or bracket. */
+const MARKER = /^(?:[^\p{L}\p{N}\s]{1,2}|\d{1,2}[.)]|[A-Za-z][.)])\s+/u;
+
+/** The marker a bullet starts with (with its space), or an empty string. */
+export function bulletMarker(text: string): string {
+  return MARKER.exec(text)?.[0] ?? "";
+}
+
+/** The words of a bullet, without its marker. */
+export function bulletBody(text: string): string {
+  return text.slice(bulletMarker(text).length);
+}
+
 /**
- * Structural factuality gate for a tailored variant: it may only rearrange or omit nodes of the
- * exact base tree, and a node can never leave the entry (employer, dates) it belongs to.
+ * Factuality gate for a tailored variant: it may only rearrange or omit nodes of the exact base tree,
+ * a node can never leave the entry (employer, dates) it belongs to, and new wording is accepted only
+ * for a kept experience or project bullet and only when it passes the rewrite gate.
  */
 export function verifyTailoredFactuality(
   ast: ResumeAst,
@@ -228,6 +253,7 @@ export function verifyTailoredFactuality(
   }
   const sections = new Map(ast.sections.map((section) => [section.id, section]));
   const seen = new Set<string>();
+  const rewritten = new Set<string>();
   const use = (nodeId: string): boolean => {
     if (seen.has(nodeId)) {
       issues.push({ code: "duplicate_node", nodeId });
@@ -267,8 +293,20 @@ export function verifyTailoredFactuality(
         if (!bullets.has(nodeId)) issues.push({ code: "node_in_wrong_entry", nodeId });
         else use(nodeId);
       }
+      const vocabulary = entryVocabulary(baseEntry);
+      for (const bullet of baseEntry.bullets) {
+        const rewrite = tailored.rewrites?.[bullet.id];
+        if (rewrite === undefined) continue;
+        rewritten.add(bullet.id);
+        if (!TAILORABLE_KINDS.includes(base.kind) || !entry.bulletNodeIds.includes(bullet.id))
+          issues.push({ code: "rewrite_not_allowed", nodeId: bullet.id });
+        else if (rewriteProblem(bulletBody(canonicalRenderText(bullet.text)), rewrite, vocabulary))
+          issues.push({ code: "rewrite_ungrounded", nodeId: bullet.id });
+      }
     }
   }
+  for (const nodeId of Object.keys(tailored.rewrites ?? {}))
+    if (!rewritten.has(nodeId)) issues.push({ code: "rewrite_not_allowed", nodeId });
   return issues;
 }
 
@@ -279,6 +317,27 @@ export interface RenderBlock {
   nodeId: string;
   /** How the source lines of this block looked, when the document carries layout. */
   lines?: AstLine[];
+  /** The text is new wording: `lines` still describe the source lines, which the renderer refills. */
+  rewritten?: true;
+}
+
+/** The text a tailored variant shows for one node: its own text, or the marker it had and its new wording. */
+export function tailoredNodeText(node: AstNode, tailored: TailoredResume): string {
+  const text = canonicalRenderText(node.text);
+  const rewrite = tailored.rewrites?.[node.id];
+  return rewrite === undefined ? text : `${bulletMarker(text)}${rewrite}`;
+}
+
+/** The same variant with some of its new wordings taken back: those bullets keep the candidate's own words. */
+export function withoutRewrites(
+  tailored: TailoredResume,
+  nodeIds: readonly string[] | "all",
+): TailoredResume {
+  const kept = Object.entries(tailored.rewrites ?? {}).filter(
+    ([nodeId]) => nodeIds !== "all" && !nodeIds.includes(nodeId),
+  );
+  const { rewrites: _dropped, ...rest } = tailored;
+  return kept.length > 0 ? { ...rest, rewrites: Object.fromEntries(kept) } : rest;
 }
 
 /** Text as drawn in generated documents: only a leading visual bullet marker is canonicalized. */
@@ -299,9 +358,10 @@ export function materializeTailoredResume(ast: ResumeAst, tailored: TailoredResu
     if (!node) throw new Error("Tailored resume references a node outside its base tree");
     return {
       kind,
-      text: canonicalRenderText(node.text),
+      text: tailoredNodeText(node, tailored),
       nodeId,
       ...(node.lines ? { lines: structuredClone(node.lines) } : {}),
+      ...(tailored.rewrites?.[nodeId] !== undefined ? { rewritten: true as const } : {}),
     };
   };
   return tailored.sections.flatMap((section) => [
