@@ -99,7 +99,15 @@ export function buildTailoredView(ast: ResumeAst, tailored: TailoredResume): Tai
           .filter((bullet) => omitted.has(bullet.id))
           .map((bullet) => ({ text: bullet.text, change: "omitted" as const }));
         return {
-          lines: entry.lineNodeIds.map((id) => nodes.get(id)?.text ?? ""),
+          lines: entry.lineNodeIds.map((id) => {
+            const node = nodes.get(id);
+            // A skills line is shown in the order the finished resume has it.
+            return node
+              ? tailored.rewrites?.[id]
+                ? tailoredNodeText(node, tailored)
+                : node.text
+              : "";
+          }),
           bullets: [...kept, ...dropped],
         };
       }),

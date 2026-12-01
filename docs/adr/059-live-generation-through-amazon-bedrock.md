@@ -274,9 +274,17 @@ now change wording, not only move bullets.
     shows the resume with its final wording. The Terms must say that resume wording may be rewritten by the model
     (D6, with decision 10).
 19. **Limits known at decision time.** The gate cannot prove that ordinary rewording kept the meaning; that rests
-    on the prompt and the candidate's review. Skills order and the summary are unchanged (a later decision).
+    on the prompt and the candidate's review. The summary is unchanged (a later decision).
     White text in a bullet (invisible on a white page) never sets the look of new words, and is not carried into
     a reworded bullet, because the model does not repeat it.
     Resumes whose bullets are drawn as shapes without a marker glyph are not read as bullets by the parser and
     are therefore neither selected from nor reworded; exports that write a whole page as one block (Chrome
     print) take selection and rewording only through the redraw of ADR-051, not on the original page.
+20. **Skills in the order the job cares about** (added 2026-12-01, part of the proposal the owner accepted). A
+    skills line that is a flat comma list, with or without a label ("Languages: C++, C#, Python"), has the items
+    the job names moved to the front; both groups keep the candidate's own order. An item is named when one of
+    its words is a word of the job title or description. This is decided in code, not by the model, and only on
+    the live path. `verifyTailoredFactuality` accepts a changed line only in a skills section and only when it is
+    the same label and exactly the same items in another order (`tailoring/skills-order.ts`); a line with
+    brackets, fewer than three items or any other shape is left alone. The line is drawn like reworded text
+    (decisions 16 and 17): a bold label stays exactly as it was and the items follow it.

@@ -6,11 +6,14 @@ import type {
 } from "@ai-job-apply/ai-sdk";
 import type { AstEntry, ResumeAst } from "../resume-ast/types.js";
 import { entryVocabulary, REWRITE_MAX_CHARS, rewriteProblem } from "./rewrite-gate.js";
+import { reorderSkillLine } from "./skills-order.js";
 import {
   buildTailored,
   bulletBody,
+  bulletMarker,
   canonicalRenderText,
   DEFAULT_MAX_BULLETS_PER_ENTRY,
+  extractTerms,
   type JobTextFacts,
   LIVE_REWRITE_TAILORING_VERSION,
   TAILORABLE_KINDS,
@@ -254,7 +257,29 @@ export function tailoredFromAnswer(
       }
     }
   }
+  Object.assign(rewrites, skillsInJobOrder(ast, job));
   return Object.keys(rewrites).length > 0 ? { ...tailored, rewrites } : tailored;
+}
+
+/**
+ * Skills lines with the items this job names put first (decision 20). It is decided here, not by the
+ * model: an item is named when one of its words is a word of the job.
+ */
+export function skillsInJobOrder(ast: ResumeAst, job: JobTextFacts): Record<string, string> {
+  const jobTerms = new Set(extractTerms(`${job.title} ${job.description}`));
+  const named = (item: string) => extractTerms(item).some((term) => jobTerms.has(term));
+  const reordered: Record<string, string> = {};
+  for (const section of ast.sections) {
+    if (section.kind !== "skills") continue;
+    for (const entry of section.entries)
+      for (const line of entry.lines) {
+        const text = canonicalRenderText(line.text);
+        if (bulletMarker(text)) continue;
+        const next = reorderSkillLine(text, named);
+        if (next !== undefined) reordered[line.id] = next;
+      }
+  }
+  return reordered;
 }
 
 export interface LiveTailoringGateway {

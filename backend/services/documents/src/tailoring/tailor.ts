@@ -1,6 +1,7 @@
 import { canonicalizeLeadingBullet } from "../leading-bullet.js";
 import type { AstEntry, AstLine, AstNode, AstSection, ResumeAst } from "../resume-ast/types.js";
 import { entryVocabulary, rewriteProblem } from "./rewrite-gate.js";
+import { isSkillsReorder } from "./skills-order.js";
 
 export const TAILORING_VERSION = "tailoring.v1" as const;
 /** Same structure and the same factuality gate; only the choice of which existing bullets to keep and in what order
@@ -49,7 +50,10 @@ export interface TailoredResume {
     | typeof TAILORING_VERSION
     | typeof LIVE_TAILORING_VERSION
     | typeof LIVE_REWRITE_TAILORING_VERSION;
-  /** New wording for kept bullets, by node id: the words after the bullet marker. */
+  /**
+   * New text by node id: for a kept bullet the words after its marker, for a skills line the same
+   * line with its items in another order.
+   */
   rewrites?: Record<string, string>;
   base: { documentId: string; documentVersion: number; sourceSha256: string };
   /** Job terms that already appear in the candidate's own content. Never terms merely wished for. */
@@ -236,8 +240,9 @@ export function bulletBody(text: string): string {
 
 /**
  * Factuality gate for a tailored variant: it may only rearrange or omit nodes of the exact base tree,
- * a node can never leave the entry (employer, dates) it belongs to, and new wording is accepted only
- * for a kept experience or project bullet and only when it passes the rewrite gate.
+ * a node can never leave the entry (employer, dates) it belongs to, and new text is accepted only for
+ * a kept experience or project bullet that passes the rewrite gate, or for a skills line whose items
+ * are only put in another order.
  */
 export function verifyTailoredFactuality(
   ast: ResumeAst,
@@ -293,6 +298,16 @@ export function verifyTailoredFactuality(
         if (!bullets.has(nodeId)) issues.push({ code: "node_in_wrong_entry", nodeId });
         else use(nodeId);
       }
+      for (const line of baseEntry.lines) {
+        const rewrite = tailored.rewrites?.[line.id];
+        if (rewrite === undefined) continue;
+        rewritten.add(line.id);
+        // A line may change only as a skills list whose items are put in another order.
+        if (base.kind !== "skills" || !entry.lineNodeIds.includes(line.id))
+          issues.push({ code: "rewrite_not_allowed", nodeId: line.id });
+        else if (!isSkillsReorder(canonicalRenderText(line.text), rewrite))
+          issues.push({ code: "rewrite_ungrounded", nodeId: line.id });
+      }
       const vocabulary = entryVocabulary(baseEntry);
       for (const bullet of baseEntry.bullets) {
         const rewrite = tailored.rewrites?.[bullet.id];
@@ -321,7 +336,7 @@ export interface RenderBlock {
   rewritten?: true;
 }
 
-/** The text a tailored variant shows for one node: its own text, or the marker it had and its new wording. */
+/** The text a tailored variant shows for one node: its own text, or the marker it had and its new text. */
 export function tailoredNodeText(node: AstNode, tailored: TailoredResume): string {
   const text = canonicalRenderText(node.text);
   const rewrite = tailored.rewrites?.[node.id];
