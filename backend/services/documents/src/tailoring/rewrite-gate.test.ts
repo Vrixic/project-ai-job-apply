@@ -23,13 +23,15 @@ const problem = (rewrite: string) => rewriteProblem(ORIGINAL, rewrite, vocabular
 describe("rewriteProblem", () => {
   it("accepts new wording that states only what the bullet states", () => {
     for (const rewrite of [
-      "Delivered a TypeScript and Node.js payments API for 40 partners, cutting errors by 18%",
+      "Built a TypeScript and Node.js payments API for 40 partners, cutting errors by 18%",
+      // The bullet may open with another action it states, in another form.
       "Cut errors by 18% by building a payments API in TypeScript serving 40 partners",
+      "Served 40 partners with a payments API built in TypeScript",
       // A named thing of the same entry may be said in this bullet.
       "Built a payments API on AWS in TypeScript, serving 40 partners",
       "Built a payments API with CI/CD in TypeScript for 40 partners",
       // A sentence may open with a capital; that names nothing.
-      "Engineered a payments API in TypeScript. Served 40 partners",
+      "Built a payments API in TypeScript. Served 40 partners",
     ])
       expect(problem(rewrite), rewrite).toBeUndefined();
   });
@@ -54,6 +56,15 @@ describe("rewriteProblem", () => {
       "Built a payments API in TypeScript at Globex serving 40 partners",
     ])
       expect(problem(rewrite), rewrite).toBe("new_named_term");
+  });
+
+  it("refuses a bullet that opens with an action the original does not state", () => {
+    for (const rewrite of [
+      "Optimized a payments API in TypeScript serving 40 partners",
+      "Led a payments API in TypeScript serving 40 partners",
+      "Architected a payments API in TypeScript serving 40 partners",
+    ])
+      expect(problem(rewrite), rewrite).toBe("new_action");
   });
 
   it("refuses wording that is empty, far longer than the bullet, or not drawable", () => {

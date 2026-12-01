@@ -154,16 +154,24 @@ export function planEdits(input: {
       if (matches.length > 1) throw new OriginalEditUnsupported("LINE_NOT_FOUND");
       return matches[0];
     };
-    /** The lines above an anchor that are close enough to be its neighbours, nearest first. */
-    const linesAbove = (anchor: { x: number; y: number }, size: number, reach = 4): AstLine[] =>
+    /**
+     * The lines above an anchor that are close enough to be its neighbours, nearest first. An anchor
+     * with a width (a rule across the page) neighbours every line it reaches over, so the rule under
+     * a short heading belongs to that heading and not to a longer line further up.
+     */
+    const linesAbove = (
+      anchor: { x: number; y: number; x0?: number; x1?: number },
+      size: number,
+      reach = 4,
+    ): AstLine[] =>
       lines
         .map((line) => ({ line, gap: pdfBaseline(line) - anchor.y }))
         .filter(
           ({ line, gap }) =>
             gap > BASELINE_TOLERANCE &&
             gap <= reach * Math.max(size, sizeOf(line)) &&
-            anchor.x >= minX(line) - 40 &&
-            anchor.x <= maxX(line) + X_TOLERANCE,
+            (anchor.x1 ?? anchor.x) >= minX(line) - 40 &&
+            (anchor.x0 ?? anchor.x) <= maxX(line) + X_TOLERANCE,
         )
         .sort((a, b) => a.gap - b.gap)
         .map(({ line }) => line);
@@ -314,7 +322,7 @@ export function planEdits(input: {
         const top = Math.max(...info.paints.map((rect) => rect.y1));
         const left = Math.min(...info.paints.map((rect) => rect.x0));
         const right = Math.max(...info.paints.map((rect) => rect.x1));
-        const anchor = { x: (left + right) / 2, y: top };
+        const anchor = { x: (left + right) / 2, y: top, x0: left, x1: right };
         const follows = linesAbove(anchor, 12, 8)
           .map(shiftOf)
           .find((shift) => shift.kept);

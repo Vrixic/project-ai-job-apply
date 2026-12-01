@@ -9,7 +9,10 @@ import type { AstEntry } from "../resume-ast/types.js";
  * - a number: every figure in the new wording is a figure of the bullet it replaces;
  * - a named thing (a tool, product, employer, certification, acronym): every word written with a
  *   capital, a digit or a `+`/`#` is a word of the same entry, so a technology can not arrive in a job
- *   the candidate did not list it under.
+ *   the candidate did not list it under;
+ * - the action: the word a bullet opens with says what the candidate did, so the new wording must open
+ *   with a word of the original bullet (in any form: "Profiled" for "by profiling"). The order of a
+ *   bullet may change; "implemented" may not become "optimized" or "led".
  *
  * Everything else is ordinary wording, which the prompt governs and the candidate reads before
  * approving. A wording that fails is dropped and the bullet keeps the candidate's own words.
@@ -25,8 +28,11 @@ export type RewriteProblem =
   | "too_long"
   | "unsupported_character"
   | "new_number"
-  | "new_named_term";
+  | "new_named_term"
+  | "new_action";
 
+/** Enough letters to tell one verb from another while letting its form change (profiled, profiling). */
+const STEM_LENGTH = 4;
 const EDGE_PUNCTUATION =
   /^[\s"'\u201c\u201d\u2018\u2019([{<]+|[\s"'\u201c\u201d\u2018\u2019)\]}>.,;:!?]+$/gu;
 const SENTENCE_END = /[.!?:]$/u;
@@ -77,6 +83,9 @@ export function rewriteProblem(
     return "unsupported_character";
   }
   const originalForms = new Set(tokens(original).flatMap((token) => forms(strip(token))));
+  const opening = strip(tokens(text)[0] ?? "").toLowerCase();
+  const stem = opening.slice(0, STEM_LENGTH);
+  if (!stem || ![...originalForms].some((form) => form.startsWith(stem))) return "new_action";
   let sentenceStart = true;
   for (const raw of tokens(text)) {
     const token = strip(raw);

@@ -61,11 +61,15 @@ export function reflowPlan(block: RenderBlock): ReflowPlan | undefined {
   ];
   const firstBody = bodyRuns[0];
   if (!firstBody || !body.trim()) return undefined;
+  // White text is not something a reader sees on a page, so it never sets the look of new words
+  // (unless the whole bullet is white, on a dark page).
+  const seen = bodyRuns.filter(({ run }) => run.color !== "#ffffff");
+  const considered = seen.length > 0 ? seen : bodyRuns;
   const weight = new Map<string, number>();
-  for (const { run } of bodyRuns)
+  for (const { run } of considered)
     weight.set(styleKey(run), (weight.get(styleKey(run)) ?? 0) + run.text.trim().length);
-  let chosen = firstBody;
-  for (const candidate of bodyRuns)
+  let chosen = considered[0] ?? firstBody;
+  for (const candidate of considered)
     if ((weight.get(styleKey(candidate.run)) ?? 0) > (weight.get(styleKey(chosen.run)) ?? 0))
       chosen = candidate;
   const second = lines[1];

@@ -311,7 +311,7 @@ describe("tailoredFromAnswer", () => {
           // A tool this entry never names.
           [deploy as string]: "Reduced deploy time from 30 to 6 minutes using Terraform",
           // Fine.
-          [mentor as string]: "Coached and mentored four junior engineers",
+          [mentor as string]: "Mentored and coached four junior engineers",
           // A tool another bullet of the same entry names: the same job, so it may be said here.
           [oncall as string]: "Ran the Kubernetes on call rotation for the billing team",
           // The same words: not a rewording at all.
@@ -321,7 +321,7 @@ describe("tailoredFromAnswer", () => {
       ) as LiveAnswer,
     );
     expect(reworded.rewrites).toEqual({
-      [mentor as string]: "Coached and mentored four junior engineers",
+      [mentor as string]: "Mentored and coached four junior engineers",
       [oncall as string]: "Ran the Kubernetes on call rotation for the billing team",
     });
     const text = materializeTailoredResume(ast, reworded)

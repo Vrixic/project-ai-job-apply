@@ -245,6 +245,9 @@ now change wording, not only move bullets.
     - every named thing (a word written with a capital that does not merely open a sentence, a digit, `+` or `#`:
       tools, products, employers, certifications, acronyms) is a word of the same entry, so a technology cannot
       arrive in a job the candidate did not list it under;
+    - it opens with an action word of the original bullet, in any form ("Profiled" for "by profiling"), so the
+      order of a bullet may change but "implemented" cannot become "optimized" or "led" (added after the first
+      runs against the model on 2026-12-01 showed that swap);
     - it is one line of text the standard fonts can draw, and not materially longer than the original.
 
     The gate catches the facts that can be checked exactly. Ordinary wording (a verb, an adjective, the job's own
@@ -272,6 +275,8 @@ now change wording, not only move bullets.
     (D6, with decision 10).
 19. **Limits known at decision time.** The gate cannot prove that ordinary rewording kept the meaning; that rests
     on the prompt and the candidate's review. Skills order and the summary are unchanged (a later decision).
+    White text in a bullet (invisible on a white page) never sets the look of new words, and is not carried into
+    a reworded bullet, because the model does not repeat it.
     Resumes whose bullets are drawn as shapes without a marker glyph are not read as bullets by the parser and
     are therefore neither selected from nor reworded; exports that write a whole page as one block (Chrome
     print) take selection and rewording only through the redraw of ADR-051, not on the original page.
