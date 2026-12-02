@@ -103,6 +103,10 @@
         {
           "version": "0002_candidate_rights",
           "checksum": "d99303245eb56aa3e926487acac2911b447993f0b057829822b96944ad332812"
+        },
+        {
+          "version": "0003_metered_usage",
+          "checksum": "a91e8c26476e600c8f058fdd0916a5e741fd16832a88cd38ac6c35d7df4f5ba2"
         }
       ],
       "relations": [
@@ -110,6 +114,7 @@
         "billing.entitlement_changes",
         "billing.entitlement_command_receipts",
         "billing.entitlement_outbox",
+        "billing.metered_usage",
         "billing.schema_migrations"
       ]
     },

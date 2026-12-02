@@ -61,20 +61,20 @@ describe("bounded restored whole-row preservation", () => {
     expect(PRESERVATION_RELATIONS).toEqual(
       manifest.contributors.flatMap((c: { relations: string[] }) => c.relations),
     );
-    expect(new Set(PRESERVATION_RELATIONS).size).toBe(105);
+    expect(new Set(PRESERVATION_RELATIONS).size).toBe(106);
     expect(Object.isFrozen(PRESERVATION_RELATIONS)).toBe(true);
   });
   it("returns only an aggregate and accounts shared work across passes", async () => {
     const h = harness();
     const b = budget();
     const first = await digestRestoredData(h.sql, [], b);
-    expect(first).toMatchObject({ relationCount: 105, rowCount: 105, byteCount: 4200 });
+    expect(first).toMatchObject({ relationCount: 106, rowCount: 106, byteCount: 4240 });
     expect(Object.keys(first).sort()).toEqual(["byteCount", "relationCount", "rowCount", "sha256"]);
     const second = await digestRestoredData(h.sql, [], b);
     expect(second).toEqual(first);
-    expect(b.rowCount).toBe(210);
-    expect(b.byteCount).toBe(8400);
-    expect(h.calls.filter((q) => q.startsWith("WITH row_hashes"))).toHaveLength(210);
+    expect(b.rowCount).toBe(212);
+    expect(b.byteCount).toBe(8480);
+    expect(h.calls.filter((q) => q.startsWith("WITH row_hashes"))).toHaveLength(212);
   });
   it.each([
     { rows: "10001" },

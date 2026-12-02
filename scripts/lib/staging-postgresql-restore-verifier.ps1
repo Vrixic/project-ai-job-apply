@@ -293,8 +293,8 @@ function Get-D1RestoreManifestBoundary {
     (@($migrationIdentities | Select-Object -Unique)).Count -ne $migrationIdentities.Count -or
     $contributors.Count -ne 8 -or
     $schemaNames.Count -ne 13 -or
-    $relationCount -ne 105 -or
-    $migrationCount -ne 92
+    $relationCount -ne 106 -or
+    $migrationCount -ne 93
   ) {
     throw "The restore manifest does not match the exact Phase 3 contributor boundary."
   }

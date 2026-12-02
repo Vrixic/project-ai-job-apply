@@ -70,10 +70,10 @@ describeWithDatabase("PostgresBillingStore", () => {
       env: environment,
     });
     expect(first.stdout.trim()).toBe(
-      "Billing migrations through 0002_candidate_rights applied and verified.",
+      "Billing migrations through 0003_metered_usage applied and verified.",
     );
     expect(replay.stdout.trim()).toBe(
-      "Billing migrations through 0002_candidate_rights applied and verified.",
+      "Billing migrations through 0003_metered_usage applied and verified.",
     );
     await store.ping();
   });
@@ -716,6 +716,59 @@ describeWithDatabase("PostgresBillingStore", () => {
         ${uuidv7()}, ${uuidv7()}, ${"9007199254740992"}, 'free', ${occurredAt}, ${occurredAt}
       )
     `).rejects.toThrow();
+  });
+
+  it("counts metered use atomically up to the limit, per candidate, feature and day", async () => {
+    const user = uuidv7();
+    const other = uuidv7();
+    const take = (userId: string, day: string, limit = 3) =>
+      store.takeMeteredUsage({ userId, feature: "narrative_answer", day, limit });
+    // Ten concurrent requests against a limit of three: exactly three are counted.
+    const results = await Promise.all(Array.from({ length: 10 }, () => take(user, "2026-12-01")));
+    expect(results.filter(Boolean)).toHaveLength(3);
+    expect(await take(user, "2026-12-01")).toBe(false);
+    // Another feature, candidate and day each have their own count.
+    expect(
+      await store.takeMeteredUsage({
+        userId: user,
+        feature: "choice_answer",
+        day: "2026-12-01",
+        limit: 3,
+      }),
+    ).toBe(true);
+    expect(await take(other, "2026-12-01")).toBe(true);
+    expect(await take(user, "2026-12-02")).toBe(true);
+    // Two days later the oldest day is gone; yesterday is kept.
+    expect(await take(user, "2026-12-03")).toBe(true);
+    const days = await client<{ day: string; used: number }[]>`
+      SELECT usage_day::text AS day, used FROM billing.metered_usage
+      WHERE user_id = ${user} AND feature = 'narrative_answer' ORDER BY usage_day
+    `;
+    expect(days).toEqual([
+      { day: "2026-12-02", used: 1 },
+      { day: "2026-12-03", used: 1 },
+    ]);
+    // Only a count is stored, and bad input is refused before any statement runs.
+    const columns = await client<{ name: string }[]>`
+      SELECT column_name AS name FROM information_schema.columns
+      WHERE table_schema = 'billing' AND table_name = 'metered_usage' ORDER BY ordinal_position
+    `;
+    expect(columns.map((column) => column.name)).toEqual([
+      "user_id",
+      "feature",
+      "usage_day",
+      "used",
+    ]);
+    for (const bad of [
+      { userId: "not-a-uuid", day: "2026-12-01", limit: 3 },
+      { userId: user, day: "2026-12-1", limit: 3 },
+      { userId: user, day: "2026-12-01", limit: 0 },
+      { userId: user, day: "2026-12-01", limit: 1.5 },
+    ])
+      await expect(
+        store.takeMeteredUsage({ ...bad, feature: "narrative_answer" }),
+      ).rejects.toThrow();
+    await client`DELETE FROM billing.metered_usage WHERE user_id IN (${user}, ${other})`;
   });
 
   it("fails readiness for a missing or stale ledger and a missing required relation", async () => {

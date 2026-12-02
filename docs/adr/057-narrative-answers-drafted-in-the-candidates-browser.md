@@ -58,7 +58,9 @@ Terms of Service, not a prompt at each use.
    turns drafting off without a code release. Each candidate gets a burst limit (6 a minute) and a
    daily limit (60), held in the Gateway instance's memory, so it is best effort across instances.
    The hard ceilings are the Gateway's reserved concurrency and a spending cap the owner sets on the
-   OpenAI project. A durable, plan-driven quota (ADR-032) is a launch prerequisite and is not built.
+   OpenAI project. A durable, plan-driven quota (ADR-032) is a launch prerequisite; it was built on
+   2026-12-01 (ADR-032 amendment: a per-day count in Billing, 60 a day on both plans, fail closed)
+   and takes effect with the next Billing migration and Gateway release.
 8. **Provider retention.** OpenAI may keep prompts for abuse monitoring for up to 30 days
    ([D3-012](../security/d3-012-accountable-disposition.md)); that is longer than ADR-038's
    30-minute rule for cover letters and resumes, which this ADR does not relax. The owner accepted

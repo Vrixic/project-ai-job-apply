@@ -11,6 +11,7 @@ import { restrictedPacketWriterFromEnvironment } from "@ai-job-apply/application
 import { createOidcIdTokenVerifier, createOidcVerifier } from "@ai-job-apply/auth";
 import {
   BillingEntitlementService,
+  createMeteredQuota,
   EntitlementCache,
   PostgresBillingStore,
 } from "@ai-job-apply/billing-service";
@@ -238,13 +239,17 @@ const nativeMaterialDisposal = nativeMaterialDisposalFromEnvironment(
   config.DATABASE_URL,
   process.env,
 );
+// The durable daily quota of the candidate's plan, counted in Billing (ADR-032 amendment).
+const aiQuota = createMeteredQuota({ entitlements, usage: billingStore });
 const narrativeAnswers = narrativeAnswersFromEnvironment(process.env, {
   catalog,
   profile: profileSections,
+  quota: (userId) => aiQuota.take(userId, "narrative_answer"),
 });
 // Off unless CHOICE_ANSWERS_ENABLED=true and a TypeSafe key is configured (ADR-061).
 const choiceAnswers = choiceAnswersFromEnvironment(process.env, {
   catalog,
+  quota: (userId) => aiQuota.take(userId, "choice_answer"),
   profile: {
     listGroundingFacts: (userId) => profileSections.listGroundingFacts(userId),
     getPreferences: async (userId) => {

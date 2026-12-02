@@ -54,3 +54,30 @@ start a second while the first is unfinished.
 - **Model the limit as a capability grant.** Rejected: grants are boolean and identical across plans today.
 - **Store per-account limits.** Deferred until billing needs overrides; the plan table is enough now.
 - **Let Documents read Billing directly.** Rejected: it breaks module data ownership.
+
+## Amendment: a durable daily quota for metered AI features (2026-12-01)
+
+Narrative answers (ADR-057) and choice answers (ADR-061) call a paid model for each use. Their only
+limit was held in one Gateway instance's memory, so it reset on a restart and did not hold across
+instances. ADR-057 recorded a durable, plan-driven quota as a launch prerequisite.
+
+1. **Billing owns the numbers and the count.** `planDailyUsage` maps each plan to the uses a day of
+   each metered feature (`narrative_answer`, `choice_answer`), next to `planLimits`. Both plans keep
+   the limit the features launched with, 60 a day each, until paid plans are decided; changing a
+   value is a one-line change with a test. The thing being limited has no other persistent owner, so
+   Billing, which owns the limit, also keeps the count.
+2. **One row per candidate, feature and UTC day.** `billing.metered_usage` (migration `0003`) holds a
+   count and nothing else: no question, answer, job or application. A candidate's rows before
+   yesterday are removed when they next use a feature, and all of them go with account deletion
+   (`billing.delete_candidate_data`). The count is not part of the data export: it is operational,
+   kept for at most two days, and says nothing the export's other sections do not.
+3. **Atomic.** One statement decides and counts (`INSERT ... ON CONFLICT DO UPDATE ... WHERE used <
+   limit`), so concurrent requests on any number of instances cannot pass the limit together.
+4. **Fail closed.** When the entitlement or the count cannot be read the request is refused as
+   unavailable. It is never allowed by default.
+5. **Where it sits.** The Gateway composes it: the in-memory burst limit (6 a minute) runs first, so
+   a loop is stopped without a database write, then the durable quota. Local runs and tests without
+   Billing keep the in-memory limiter alone.
+
+Not released: migration `0003` has to be applied and the Gateway released together, because the
+Gateway's readiness check requires the Billing schema it was built for.

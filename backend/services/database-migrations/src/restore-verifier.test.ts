@@ -53,6 +53,7 @@ function preReportRetentionManifest(source: RestoreManifestSource) {
               "0013_profile_sections_candidate_rights",
               "0014_retire_profile_facts",
               "0015_profile_personal_pronouns_languages",
+              "0003_metered_usage",
             ].includes(migration.version),
         ),
         relations: contributor.relations.filter(
@@ -70,6 +71,7 @@ function preReportRetentionManifest(source: RestoreManifestSource) {
               "profile.entry_versions",
               "profile.import_drafts",
               "profile.personal_versions",
+              "billing.metered_usage",
             ].includes(relation),
         ),
       })),
@@ -152,13 +154,13 @@ describe("current restore manifest", () => {
     expect([...migrationRunners].map((runner) => runner.owner).sort()).toEqual(
       source.manifest.contributors.map((contributor) => contributor.owner),
     );
-    expect(expectedRelations(source)).toHaveLength(105);
+    expect(expectedRelations(source)).toHaveLength(106);
     expect(
       source.manifest.contributors.reduce(
         (total, contributor) => total + contributor.migrations.length,
         0,
       ),
-    ).toBe(92);
+    ).toBe(93);
     expect(source.sha256).toMatch(/^[a-f0-9]{64}$/);
 
     // The exact seven-owner assertion above bounds I/O concurrency. Each owner still enumerates
@@ -311,8 +313,8 @@ describe("read-only aggregate restore verification", () => {
         "d3-application-lifecycle-profile-jobs-documents-matching-billing-trust-applications-v1",
       manifestSha256: source.sha256,
       ownerCount: 8,
-      relationCount: 105,
-      migrationCount: 92,
+      relationCount: 106,
+      migrationCount: 93,
     });
     expect(result.aggregateDigest).toMatch(/^[a-f0-9]{64}$/);
     expect(Object.keys(result)).toEqual([

@@ -907,7 +907,7 @@
           "type": "integer"
         },
         "relationCount": {
-          "const": 105
+          "const": 106
         }
       },
       "type": "object"

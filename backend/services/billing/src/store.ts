@@ -8,6 +8,7 @@ import {
   maximumEntitlementOutboxAttempts,
   maximumEntitlementVersion,
 } from "./types.js";
+import { type MeteredFeature, type MeteredUsageStore, meteredFeatures } from "./usage.js";
 
 const UUID_PATTERN = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/;
 const IDEMPOTENCY_KEY_PATTERN = /^[A-Za-z0-9._:-]{16,128}$/;
@@ -344,7 +345,7 @@ function commandHash(input: ApplyEntitlementChangeInput): string {
     .digest("hex");
 }
 
-export class PostgresBillingStore implements EntitlementReader {
+export class PostgresBillingStore implements EntitlementReader, MeteredUsageStore {
   constructor(
     private readonly client: postgres.Sql,
     private readonly clock: () => Date = () => new Date(),
@@ -360,6 +361,40 @@ export class PostgresBillingStore implements EntitlementReader {
       WHERE user_id = ${userId}
     `;
     return row ? scheduleFromRow(row) : { userId, version: 0, plan: "free" };
+  }
+
+  /**
+   * Counts one use of a metered feature on a UTC day unless the limit is reached (ADR-032 amendment
+   * 2026-12-01). One statement decides and counts, so concurrent requests cannot pass the limit
+   * together. Days before yesterday are no longer needed and are removed for that candidate.
+   */
+  async takeMeteredUsage(input: {
+    userId: string;
+    feature: MeteredFeature;
+    day: string;
+    limit: number;
+  }): Promise<boolean> {
+    assertUuid(input.userId, "userId");
+    if (
+      !meteredFeatures.includes(input.feature) ||
+      !/^[0-9]{4}-[0-9]{2}-[0-9]{2}$/u.test(input.day) ||
+      !Number.isSafeInteger(input.limit) ||
+      input.limit < 1 ||
+      input.limit > 1_000_000
+    )
+      throw new Error("Metered usage input is invalid");
+    const rows = await this.client<{ used: number }[]>`
+      WITH expired AS (
+        DELETE FROM billing.metered_usage
+        WHERE user_id = ${input.userId} AND usage_day < ${input.day}::date - 1
+      )
+      INSERT INTO billing.metered_usage AS usage (user_id, feature, usage_day, used)
+      VALUES (${input.userId}, ${input.feature}, ${input.day}::date, 1)
+      ON CONFLICT (user_id, feature, usage_day)
+      DO UPDATE SET used = usage.used + 1 WHERE usage.used < ${input.limit}
+      RETURNING used
+    `;
+    return rows.length === 1;
   }
 
   async applyEntitlementChange(
@@ -634,6 +669,7 @@ export class PostgresBillingStore implements EntitlementReader {
         migrationCount: number;
         foundationChecksum: string | null;
         candidateRightsChecksum: string | null;
+        meteredUsageChecksum: string | null;
         relationsReady: boolean;
       }>
     >`
@@ -643,16 +679,21 @@ export class PostgresBillingStore implements EntitlementReader {
           WHERE version = '0001_entitlement_projection') AS "foundationChecksum",
         (SELECT checksum FROM billing.schema_migrations
           WHERE version = '0002_candidate_rights') AS "candidateRightsChecksum",
+        (SELECT checksum FROM billing.schema_migrations
+          WHERE version = '0003_metered_usage') AS "meteredUsageChecksum",
         (
           to_regclass('billing.entitlement_accounts') IS NOT NULL
           AND to_regclass('billing.entitlement_changes') IS NOT NULL
           AND to_regclass('billing.entitlement_command_receipts') IS NOT NULL
           AND to_regclass('billing.entitlement_outbox') IS NOT NULL
+          AND to_regclass('billing.metered_usage') IS NOT NULL
           AND to_regclass('billing.schema_migrations') IS NOT NULL
         ) AS "relationsReady"
     `;
     if (
-      boundary?.migrationCount !== 2 ||
+      boundary?.migrationCount !== 3 ||
+      boundary.meteredUsageChecksum !==
+        "a91e8c26476e600c8f058fdd0916a5e741fd16832a88cd38ac6c35d7df4f5ba2" ||
       boundary.foundationChecksum !==
         "05368bb42a9c6ed3007b61f80a980a921d1f02bbcac633a4ecfd0b4c7dcf0ba0" ||
       boundary.candidateRightsChecksum !==

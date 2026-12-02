@@ -1,11 +1,11 @@
 import { describe, expect, it, vi } from "vitest";
 import {
+  type ApplyEntitlementChangeInput,
   EntitlementIdempotencyConflictError,
   EntitlementVersionConflictError,
-  type ApplyEntitlementChangeInput,
 } from "../store.js";
 import type { EntitlementSchedule } from "../types.js";
-import { StripeApiError, StripeClient, type StripeApi } from "./client.js";
+import { type StripeApi, StripeApiError, StripeClient } from "./client.js";
 import { loadStripeConfig } from "./config.js";
 import { parseStripeSubscription, projectSubscription } from "./projection.js";
 import {

@@ -6,7 +6,11 @@ import postgres from "postgres";
 const databaseUrl = process.env.DATABASE_URL;
 if (!databaseUrl) throw new Error("DATABASE_URL is required");
 
-const migrationVersions = ["0001_entitlement_projection", "0002_candidate_rights"] as const;
+const migrationVersions = [
+  "0001_entitlement_projection",
+  "0002_candidate_rights",
+  "0003_metered_usage",
+] as const;
 const migrations = await Promise.all(
   migrationVersions.map(async (version) => {
     const migrationPath = fileURLToPath(
@@ -50,6 +54,7 @@ try {
         appendOnlyTriggerCount: number;
         supportingIndexCount: number;
         foreignKeyCount: number;
+        meteredUsageDeleteBodyCount: number;
       }[]
     >`
       SELECT
@@ -57,6 +62,7 @@ try {
          (to_regclass('billing.entitlement_changes') IS NOT NULL)::int +
          (to_regclass('billing.entitlement_outbox') IS NOT NULL)::int +
          (to_regclass('billing.entitlement_command_receipts') IS NOT NULL)::int +
+         (to_regclass('billing.metered_usage') IS NOT NULL)::int +
          (to_regclass('billing.schema_migrations') IS NOT NULL)::int)::int AS "relationCount",
         (SELECT count(*)::int FROM pg_trigger
           WHERE tgname IN (
@@ -83,10 +89,15 @@ try {
             'entitlement_command_account_fk',
             'entitlement_command_change_fk',
             'entitlement_command_outbox_fk'
-          ) AND contype = 'f') AS "foreignKeyCount"
+          ) AND contype = 'f') AS "foreignKeyCount",
+        (SELECT count(*)::int FROM pg_proc
+          WHERE oid = to_regprocedure('billing.delete_candidate_data(uuid,uuid)') AND prosecdef
+            AND pg_get_functiondef(oid) LIKE '%DELETE FROM billing.metered_usage%')
+          AS "meteredUsageDeleteBodyCount"
     `;
     if (
-      verification?.relationCount !== 5 ||
+      verification?.relationCount !== 6 ||
+      verification.meteredUsageDeleteBodyCount !== 1 ||
       verification.appendOnlyTriggerCount !== 8 ||
       verification.supportingIndexCount !== 3 ||
       verification.foreignKeyCount !== 6

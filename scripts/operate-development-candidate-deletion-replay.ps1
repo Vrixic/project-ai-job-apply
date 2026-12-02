@@ -178,7 +178,7 @@ function New-ReplayPrimaryContext {
     baseline_mode='primary-recovery'; source_identifier='ai-job-apply-development'; target_identifier='ai-job-apply-development'
     source_dbi_resource_id=$source[0].DbiResourceId; target_dbi_resource_id=$source[0].DbiResourceId
     source_boundary_sha256=$boundary; target_boundary_sha256=$boundary
-    source_manifest_sha256='13e93f7f88f31bf561ee41cd8b91b074f78477535b57616f8563368a87156dc3'
+    source_manifest_sha256='26c81d127dca40588e9328396fe89cbd64147f5a9ef9b7d00d885a3d9928fe71'
     safety_snapshot_identifier=$PrimarySafetySnapshotId
   }
 }
