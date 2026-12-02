@@ -35,12 +35,27 @@ RUN wget -q -O /tmp/libcrypto3.apk https://dl-cdn.alpinelinux.org/alpine/v3.23/m
   && echo "789b9a61675f4c0318818a892b3d5764837d3e9d72683cd86b92d392385c4fa3  /tmp/libssl3.apk" | sha256sum -c - \
   && wget -q -O /tmp/zlib.apk https://dl-cdn.alpinelinux.org/alpine/v3.23/main/x86_64/zlib-1.4-r0.apk \
   && echo "22ff5ae6b704ac1786d6565dcb3f5dde489e44a5038297a565382b76f656ee08  /tmp/zlib.apk" | sha256sum -c - \
-  && apk add --no-network /tmp/libcrypto3.apk /tmp/libssl3.apk /tmp/zlib.apk ca-certificates-bundle \
+  && wget -q -O /tmp/musl.apk https://dl-cdn.alpinelinux.org/alpine/v3.23/main/x86_64/musl-1.2.5-r24.apk \
+  && echo "d49d703392f1a6d2fe822db1b57e61735063077e1ad846d5f40d79fe507ec727  /tmp/musl.apk" | sha256sum -c - \
+  && wget -q -O /tmp/musl-utils.apk https://dl-cdn.alpinelinux.org/alpine/v3.23/main/x86_64/musl-utils-1.2.5-r24.apk \
+  && echo "ee9a8106067ead36b8930f5ccdb3e515574871ac8e07f88cc7bab7049effc945  /tmp/musl-utils.apk" | sha256sum -c - \
+  && wget -q -O /tmp/busybox.apk https://dl-cdn.alpinelinux.org/alpine/v3.23/main/x86_64/busybox-1.37.0-r31.apk \
+  && echo "7e668f45921f4924b1501ecd4a80bdac49e82b091bb88f012c3066dcc9325429  /tmp/busybox.apk" | sha256sum -c - \
+  && wget -q -O /tmp/busybox-binsh.apk https://dl-cdn.alpinelinux.org/alpine/v3.23/main/x86_64/busybox-binsh-1.37.0-r31.apk \
+  && echo "33c47576eb08bf356bf933648585b06adcb03007d276e8b6afdd163fd860d966  /tmp/busybox-binsh.apk" | sha256sum -c - \
+  && wget -q -O /tmp/ssl_client.apk https://dl-cdn.alpinelinux.org/alpine/v3.23/main/x86_64/ssl_client-1.37.0-r31.apk \
+  && echo "513ea9666801e180dbdd0027c35c8815256e15209032088ad0c85643a2ad5f85  /tmp/ssl_client.apk" | sha256sum -c - \
+  && apk add --no-network /tmp/musl.apk /tmp/musl-utils.apk /tmp/busybox.apk /tmp/busybox-binsh.apk /tmp/ssl_client.apk /tmp/libcrypto3.apk /tmp/libssl3.apk /tmp/zlib.apk ca-certificates-bundle \
+  && apk info -e "musl=1.2.5-r24" \
+  && apk info -e "musl-utils=1.2.5-r24" \
+  && apk info -e "busybox=1.37.0-r31" \
+  && apk info -e "busybox-binsh=1.37.0-r31" \
+  && apk info -e "ssl_client=1.37.0-r31" \
   && apk info -e "libcrypto3=3.5.10-r0" \
   && apk info -e "libssl3=3.5.10-r0" \
   && apk info -e "zlib=1.4-r0" \
   && apk del apk-tools \
-  && rm -f /tmp/libcrypto3.apk /tmp/libssl3.apk /tmp/zlib.apk \
+  && rm -f /tmp/musl.apk /tmp/musl-utils.apk /tmp/busybox.apk /tmp/busybox-binsh.apk /tmp/ssl_client.apk /tmp/libcrypto3.apk /tmp/libssl3.apk /tmp/zlib.apk \
   && rm -rf /usr/local/lib/node_modules /opt/yarn-v1.22.22 \
   && rm -f /usr/local/bin/corepack /usr/local/bin/docker-entrypoint.sh /usr/local/bin/nodejs \
     /usr/local/bin/npm /usr/local/bin/npx /usr/local/bin/yarn /usr/local/bin/yarnpkg \
