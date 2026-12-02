@@ -34,20 +34,20 @@ import {
   collectHistoricalCompletionEvidence,
   type HistoricalCompletionEvidenceTarget,
 } from "./candidate-deletion-completion-evidence.js";
+import { verifyReconciledCandidateDeletionCopy } from "./candidate-deletion-reconciled-copy.js";
+import { AwsReadOnlyCandidateRestoreDocuments } from "./candidate-deletion-restore-aws.js";
+import {
+  type CandidateDeletionRestoreReplayResult,
+  restoreInspectionSha256,
+} from "./candidate-deletion-restore-contract.js";
 import {
   ACCEPTED_CANDIDATE_DELETION_POLICIES,
   RESTORED_CANDIDATE_RIGHTS_OWNERS,
 } from "./candidate-deletion-restore-policy.js";
-import { PostgresCandidateDeletionRestoreStore } from "./candidate-deletion-restore-store.js";
-import { verifyDeletionRecoverySchema } from "./candidate-deletion-restore-schema.js";
-import { digestRestoredData } from "./candidate-deletion-restore-preservation.js";
-import { AwsReadOnlyCandidateRestoreDocuments } from "./candidate-deletion-restore-aws.js";
-import { verifyReconciledCandidateDeletionCopy } from "./candidate-deletion-reconciled-copy.js";
-import {
-  restoreInspectionSha256,
-  type CandidateDeletionRestoreReplayResult,
-} from "./candidate-deletion-restore-contract.js";
 import { inspectReconciledCandidateDeletionRows } from "./candidate-deletion-restore-postconditions.js";
+import { digestRestoredData } from "./candidate-deletion-restore-preservation.js";
+import { verifyDeletionRecoverySchema } from "./candidate-deletion-restore-schema.js";
+import { PostgresCandidateDeletionRestoreStore } from "./candidate-deletion-restore-store.js";
 import { PostgresCandidateRightsActivityStore } from "./candidate-rights-activities.js";
 import { AwsCandidateDocumentObjectStore } from "./candidate-rights-aws.js";
 import type { CandidateRightsActivityInputV1 } from "./candidate-rights-durable.js";
@@ -148,6 +148,11 @@ describe.skipIf(!requested)("isolated restored PostgreSQL eight-owner deletion r
     await database.client`
       INSERT INTO billing.entitlement_accounts (id, user_id, version, plan, effective_at, updated_at)
       VALUES (${uuidv7()}, ${userId}, 1, 'free', now(), now())
+    `;
+    // The durable AI quota's per-day count is the candidate's too and must go with the account.
+    await database.client`
+      INSERT INTO billing.metered_usage (user_id, feature, usage_day, used)
+      VALUES (${userId}, 'narrative_answer', current_date, 3)
     `;
     // Applications data written before a candidate-rights policy tracked it must still be purged.
     const applicationId = uuidv7();
@@ -262,7 +267,8 @@ describe.skipIf(!requested)("isolated restored PostgreSQL eight-owner deletion r
         (SELECT count(*)::int FROM documents.resume_documents WHERE user_id = ${userId}) AS documents,
         (SELECT count(*)::int FROM jobs.job_contributions WHERE owner_user_id = ${userId}) AS jobs,
         (SELECT count(*)::int FROM matching.private_saved_page_captures WHERE owner_user_id = ${userId}) AS matching,
-        (SELECT count(*)::int FROM billing.entitlement_accounts WHERE user_id = ${userId}) AS billing,
+        ((SELECT count(*)::int FROM billing.entitlement_accounts WHERE user_id = ${userId}) +
+         (SELECT count(*)::int FROM billing.metered_usage WHERE user_id = ${userId})) AS billing,
         (SELECT count(*)::int FROM trust.contribution_cases WHERE contributor_user_id = ${userId}) AS trust,
         ((SELECT count(*)::int FROM applications.applications WHERE owner_user_id = ${userId}) +
          (SELECT count(*)::int FROM applications.packets WHERE owner_user_id = ${userId}) +
