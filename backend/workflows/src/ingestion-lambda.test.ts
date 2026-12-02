@@ -133,6 +133,44 @@ describe("ingestion Lambda transport", () => {
     );
   });
 
+  it("accepts a Workday source only with its exact host and site, off unless activation is allowed", () => {
+    const workday = {
+      schemaVersion: 1,
+      provider: "workday",
+      sourceId: "workday-approved-careers",
+      enabled: false,
+      host: "approved.wd5.myworkdayjobs.com",
+      site: "Careers",
+      companyName: "Approved Workday Company",
+      verifiedCompanyDomain: "workday.approved.example",
+    };
+    const [parsed] = parseProviderSourceConfigurations(JSON.stringify([workday]), false);
+    expect(parsed?.registration).toMatchObject({
+      sourceId: "workday-approved-careers",
+      provider: "workday",
+      provenance: "permitted_api",
+      enabled: false,
+    });
+    expect(parsed?.registration.adapter.adapterVersion).toBe("workday-candidate-site-v1");
+    expect(preflightProviderSourceConfigurations(JSON.stringify([workday]))[0]?.provider).toBe(
+      "workday",
+    );
+    // The host and the site are part of what the configuration digest binds.
+    const moved = parseProviderSourceConfigurations(
+      JSON.stringify([{ ...workday, site: "Interns" }]),
+      false,
+    )[0];
+    expect(moved?.adapterConfigSha256).not.toBe(parsed?.adapterConfigSha256);
+    for (const bad of [
+      { ...workday, enabled: true },
+      { ...workday, host: "approved.example.com" },
+      { ...workday, site: "Careers/job" },
+      { ...workday, region: "global" },
+      (({ host: _host, ...rest }) => rest)(workday),
+    ])
+      expect(() => parseProviderSourceConfigurations(JSON.stringify([bad]), false)).toThrow();
+  });
+
   it("parses exact provider configurations and refuses activation without authority", () => {
     const configurations = [
       {

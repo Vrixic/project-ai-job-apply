@@ -814,6 +814,56 @@ run "enabled_provider_requires_explicit_authority_and_private_egress" {
   expect_failures = [terraform_data.ingestion_activation_guard]
 }
 
+run "workday_provider_source_names_its_host_and_site_and_stays_disabled" {
+  command = plan
+  variables {
+    deploy_ingestion_runtime = true
+    ingestion_provider_sources = [{
+      provider                = "workday"
+      source_id               = "workday-approved-careers"
+      enabled                 = false
+      tenant                  = "Careers"
+      workday_host            = "approved.wd5.myworkdayjobs.com"
+      company_name            = "Approved Workday Company"
+      verified_company_domain = "workday.approved.example"
+    }]
+  }
+
+  assert {
+    condition = (
+      jsondecode(aws_lambda_function.ingestion_activity[0].environment[0].variables.INGESTION_PROVIDER_SOURCES)[0] == {
+        schemaVersion         = 1
+        provider              = "workday"
+        sourceId              = "workday-approved-careers"
+        enabled               = false
+        companyName           = "Approved Workday Company"
+        verifiedCompanyDomain = "workday.approved.example"
+        host                  = "approved.wd5.myworkdayjobs.com"
+        site                  = "Careers"
+      } &&
+      length(aws_nat_gateway.ingestion_provider) == 0
+    )
+    error_message = "A Workday source must carry its exact host and site and stay disabled without egress until activation is allowed."
+  }
+}
+
+run "workday_provider_source_requires_a_workday_host" {
+  command = plan
+  variables {
+    deploy_ingestion_runtime = true
+    ingestion_provider_sources = [{
+      provider                = "workday"
+      source_id               = "workday-approved-careers"
+      enabled                 = false
+      tenant                  = "Careers"
+      workday_host            = "approved.example.com"
+      company_name            = "Approved Workday Company"
+      verified_company_domain = "workday.approved.example"
+    }]
+  }
+  expect_failures = [var.ingestion_provider_sources]
+}
+
 run "authorized_provider_activation_is_exact_bounded_and_egress_capable" {
   command = plan
   variables {

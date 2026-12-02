@@ -25,6 +25,7 @@ variable "ingestion_provider_sources" {
     enabled                 = bool
     tenant                  = string
     region                  = optional(string, "global")
+    workday_host            = optional(string, "")
     company_name            = string
     verified_company_domain = string
   }))

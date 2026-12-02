@@ -117,7 +117,7 @@ for (const required of [
   "count                   = local.provider_network_deployed ? length(local.azs) : 0",
   "for_each = local.provider_private_egress ? [1] : []",
   "var.ingestion_provider_activation_allowed || alltrue",
-  'contains(["greenhouse", "lever", "ashby"], source.provider)',
+  'contains(["greenhouse", "lever", "ashby", "workday"], source.provider)',
   'function_response_types = ["ReportBatchItemFailures"]',
   "role                           = aws_iam_role.ingestion_runtime[each.key].arn",
   'role                           = aws_iam_role.ingestion_runtime["activity"].arn',

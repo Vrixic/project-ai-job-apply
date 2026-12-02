@@ -103,8 +103,8 @@ relies on, not from an observed page. This is the reason the adapter cannot be e
    providers. Legal and security approval (D4-011, LR-D4-01) is a separate human gate before any
    store release.
 
-9. **No job ingestion.** Nothing here reads Workday job lists. A Workday job reaches the candidate
-   the way any uncatalogued job does today.
+9. **Job ingestion per registered employer, off by default** (replaced 2026-12-01, see the
+   amendment below). The first version of this decision said nothing reads Workday job lists.
 
 ## Consequences
 
@@ -122,3 +122,37 @@ relies on, not from an observed page. This is the reason the adapter cannot be e
   pages, and accepts the sanitized fixtures.
 - D4-011: legal and independent security approval of the local Workday path.
 - A fill on a real Workday application in the owner's installed extension.
+
+## Amendment: a Workday job source, registered per employer and off by default (2026-12-01)
+
+Decision 9 left no way for a Workday job to be in the catalog, so nothing above could be used. The
+owner directed that open blockers be decided by recommendation. Mapping the options showed that a
+job contributed from its page is published only after an independent check by a registered
+`permitted_api` ingestion source for that exact employer, so page contribution cannot work without
+an ingestion source, and an ingestion source alone already puts the employer's jobs in the catalog.
+
+1. **One adapter, `workday-candidate-site-v1`.** A source is one employer's candidate site: its
+   Workday host (`<tenant>.wd<n>.myworkdayjobs.com`) and site name. The adapter reads what the
+   public site itself reads: `POST /wday/cxs/<tenant>/<site>/jobs` in pages of 20 and
+   `GET /wday/cxs/<tenant>/<site>/job/<posting>` for each posting. Shapes were read on one public
+   site on 2026-12-01, without signing in.
+2. **Bounded like the other adapters.** At most 100 postings per source; a larger site is refused
+   before any posting is read. Five-second requests, one-megabyte responses, four postings at a
+   time, no redirects. A throttled or failing provider is retried later by the existing schedule,
+   never worked around.
+3. **Identity.** The catalog tenant is `<tenant>/<site>` and the external id is the posting's own
+   path segment (its title and requisition id), the same identity the extension and the Apply link
+   use. The source URL is the provider's own `externalUrl`, accepted only on the registered host and
+   site and for that posting. The requisition id is kept as the employer requisition id.
+4. **What is read.** Title, locations, description, the two dates and the employer's own labels for
+   work mode and time type, mapped only when they are the plain words (an employer's custom label
+   is left unset). A posting the employer no longer takes applications for is left out. Nothing
+   about candidates exists on these endpoints.
+5. **Off until a person turns it on.** A source exists only as a reviewed Terraform entry
+   (`provider = "workday"`, `workday_host`, `tenant` as the site), is disabled by default, and can be
+   enabled only with the existing provider activation switch. **Whether Workday's public job
+   endpoint is a permitted source is a decision for the owner and counsel, per employer; this
+   adapter does not make it.** No source is registered by this change.
+6. **Not built: contributing or privately saving a Workday job from its page.** Both would still
+   need a registered source for the same employer to be published, so they add nothing until
+   sources exist. The map of what they would touch is in the D4 phase document.

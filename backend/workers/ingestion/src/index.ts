@@ -11,3 +11,4 @@ export * from "./registry.js";
 export * from "./runner.js";
 export * from "./synthetic.js";
 export * from "./synthetic-fault.js";
+export * from "./workday.js";

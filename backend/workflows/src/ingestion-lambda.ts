@@ -21,6 +21,8 @@ import {
   SourceNeutralIngestionRunner,
   type SourceRegistration,
   SourceRegistry,
+  WorkdayCandidateSiteAdapter,
+  workdayCandidateSiteAdapterVersion,
 } from "@ai-job-apply/ingestion-worker";
 import {
   createJobCatalogDatabase,
@@ -121,6 +123,17 @@ export type ProviderSourceConfiguration =
       jobBoardName: string;
       companyName: string;
       verifiedCompanyDomain: string;
+    }
+  | {
+      schemaVersion: 1;
+      provider: "workday";
+      sourceId: string;
+      enabled: boolean;
+      /** The employer's Workday host, for example `acme.wd5.myworkdayjobs.com`. */
+      host: string;
+      site: string;
+      companyName: string;
+      verifiedCompanyDomain: string;
     };
 
 interface ConfiguredIngestionSource {
@@ -141,7 +154,9 @@ function providerConfigurationDigest(configuration: ProviderSourceConfiguration)
       ? [configuration.boardToken]
       : configuration.provider === "lever"
         ? [configuration.site, configuration.region]
-        : [configuration.jobBoardName];
+        : configuration.provider === "workday"
+          ? [configuration.host, configuration.site]
+          : [configuration.jobBoardName];
   return createHash("sha256")
     .update(
       [
@@ -153,7 +168,9 @@ function providerConfigurationDigest(configuration: ProviderSourceConfiguration)
             ? greenhouseJobBoardAdapterVersion
             : configuration.provider === "lever"
               ? leverPostingsAdapterVersion
-              : ashbyJobBoardAdapterVersion
+              : configuration.provider === "workday"
+                ? workdayCandidateSiteAdapterVersion
+                : ashbyJobBoardAdapterVersion
         }`,
         "provenance=permitted_api",
         `companyName=${configuration.companyName.normalize("NFC").trim()}`,
@@ -235,7 +252,18 @@ export function parseProviderSourceConfigurations(
                   "companyName",
                   "verifiedCompanyDomain",
                 ]
-              : [];
+              : provider === "workday"
+                ? [
+                    "schemaVersion",
+                    "provider",
+                    "sourceId",
+                    "enabled",
+                    "host",
+                    "site",
+                    "companyName",
+                    "verifiedCompanyDomain",
+                  ]
+                : [];
       if (
         expectedKeys.length === 0 ||
         !hasExactKeys(candidate, expectedKeys) ||
@@ -293,6 +321,22 @@ export function parseProviderSourceConfigurations(
           verifiedCompanyDomain,
         };
         adapter = new AshbyJobBoardAdapter(configuration);
+      } else if (
+        provider === "workday" &&
+        typeof candidate.host === "string" &&
+        typeof candidate.site === "string"
+      ) {
+        configuration = {
+          schemaVersion: 1,
+          provider,
+          sourceId: candidate.sourceId,
+          enabled: candidate.enabled,
+          host: candidate.host,
+          site: candidate.site,
+          companyName,
+          verifiedCompanyDomain,
+        };
+        adapter = new WorkdayCandidateSiteAdapter(configuration);
       } else {
         throw new Error("IngestionProviderConfigurationRejected");
       }
@@ -316,7 +360,12 @@ export function preflightProviderSourceConfigurations(
   return Object.freeze(
     parseProviderSourceConfigurations(value, false).map((source) => {
       const provider = source.registration.provider;
-      if (provider !== "greenhouse" && provider !== "lever" && provider !== "ashby") {
+      if (
+        provider !== "greenhouse" &&
+        provider !== "lever" &&
+        provider !== "ashby" &&
+        provider !== "workday"
+      ) {
         throw new Error("IngestionProviderConfigurationRejected");
       }
       return Object.freeze({
