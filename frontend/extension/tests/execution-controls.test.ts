@@ -57,6 +57,39 @@ describe("execution controls (ADR-053)", () => {
     expect(status(["ashby"], "lever-application-v1", "lever-standard-v1").mode).toBe("off");
     expect(status(["lever"], "lever-application-v1", "lever-standard-v1").mode).toBe("autofill");
   });
+  it("keeps Workday unable to act until the build carries the owner's record (ADR-063)", () => {
+    const workday = (authorization?: string) =>
+      new AdapterRegistry(
+        ADAPTER_DECLARATIONS,
+        applicationExecutionControls({
+          providers: ["workday"],
+          builtAtMs: now,
+          implementationSha256: sha,
+          ownerAuthorizations: { workday: authorization },
+        }),
+      ).executionStatus(
+        "workday-application-v1",
+        "workday-apply-flow-v1",
+        "1.0.0",
+        sha,
+        new Date(now),
+      );
+    // Not named: off. Named without a record, or with something that is not one: no page action.
+    expect(status(["lever"], "workday-application-v1", "workday-apply-flow-v1").mode).toBe("off");
+    for (const authorization of [undefined, "", "not a record id"]) {
+      expect(workday(authorization).mode).toBe("suggest_only");
+      expect(workday(authorization).reasons).toContain("fixture_evidence_not_provider_derived");
+    }
+    expect(workday("d4-012-owner-authorization-20261201")).toEqual({
+      mode: "autofill",
+      reasons: [],
+    });
+    // The other providers do not depend on it.
+    expect(status(["lever"], "lever-application-v1", "lever-standard-v1").mode).toBe("autofill");
+    expect(buildExecutionControls(sha, ["workday"], now).fixtureEvidence).toMatchObject({
+      "workday-application-v1": { kind: "synthetic", authorizationRecordId: "" },
+    });
+  });
   it("stops acting once the evidence is 90 days old", () => {
     const day = 24 * 60 * 60 * 1000;
     expect(

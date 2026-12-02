@@ -2,6 +2,7 @@ import { ADAPTER_DECLARATIONS, AdapterRegistry } from "@ai-job-apply/ats-sdk/reg
 import { ashbyProvider } from "../ashby/provider";
 import { greenhouseProvider } from "../greenhouse/provider";
 import { leverProvider } from "../lever/provider";
+import { workdayProvider } from "../workday/provider";
 import { buildExecutionControls } from "./controls";
 import { applicationImplementationSha256 } from "./implementation";
 import type { ApplicationProvider } from "./types";
@@ -11,6 +12,7 @@ export const applicationProviders: readonly ApplicationProvider[] = [
   greenhouseProvider,
   ashbyProvider,
   leverProvider,
+  workdayProvider,
 ];
 
 export function providerForUrl(url: string): ApplicationProvider | undefined {

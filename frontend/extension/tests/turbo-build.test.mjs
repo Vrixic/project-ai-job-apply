@@ -22,6 +22,7 @@ const publicBuildSettings = [
   "EXTENSION_DEVELOPMENT_CONTRIBUTION_PROVIDERS_JSON",
   "EXTENSION_PENDING_RETENTION_HOURS",
   "EXTENSION_UGC_CONTRIBUTION_POLICY_VERSION",
+  "EXTENSION_WORKDAY_FIXTURE_AUTHORIZATION_ID",
 ];
 
 describe("workstation-configured extension build isolation", () => {

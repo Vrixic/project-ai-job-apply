@@ -2,7 +2,7 @@ import type { extractGenericForm } from "@ai-job-apply/ats-sdk/extract";
 import type { PacketValue } from "@ai-job-apply/ats-sdk/plan";
 import type { AdapterRegistry } from "@ai-job-apply/ats-sdk/registry";
 
-export type ApplicationProviderId = "greenhouse" | "ashby" | "lever";
+export type ApplicationProviderId = "greenhouse" | "ashby" | "lever" | "workday";
 
 /** Structure-only view of one employer application page. Never holds entered values. */
 export interface ApplicationInspection {
@@ -125,5 +125,25 @@ export interface ApplicationProvider {
    * whether it now shows this file name. The replaced control is not looked up again.
    */
   attachmentAccepted?(root: Element, fileName: string): boolean;
+  /**
+   * An application that is several steps in one document (ADR-063). One run follows the steps: it
+   * fills the step on screen and waits for the candidate to move on. Such a provider always has
+   * `candidateSubmits`, and `inspect` and `root` describe the step on screen.
+   */
+  readonly steps?: {
+    /**
+     * The step on screen: a key that names it within the application, and whether the extension
+     * fills it ("fill"), leaves it to the candidate ("candidate"), or the run is over ("end").
+     * Undefined while the page shows no step the provider knows.
+     */
+    current(document: Document): { key: string; kind: "fill" | "candidate" | "end" } | undefined;
+    /** Whether `currentUrl` is still a page of the application at `employerUrl`. */
+    sameApplication(employerUrl: string, currentUrl: string): boolean;
+    /**
+     * The control the candidate would use for an upload input the page never shows. Its usability
+     * is judged in place of the input's. Absent or undefined: the input itself.
+     */
+    uploadSurface?(control: Element): Element | undefined;
+  };
   profile(variantId: string, adapterVersion: string): Readonly<ExecutionProfile> | undefined;
 }

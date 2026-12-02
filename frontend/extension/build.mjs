@@ -12,6 +12,7 @@ import {
   developmentContributionProvidersForBuild,
   localExtensionEnvironment,
   parseDevelopmentContributions,
+  workdayFixtureAuthorizationForBuild,
 } from "./build-settings.mjs";
 
 const extensionRoot = dirname(fileURLToPath(import.meta.url));
@@ -35,6 +36,11 @@ const applicationExecutionProviders = applicationExecutionProvidersForBuild(
   process.env,
   fileEnvironment,
   applicationExecution,
+);
+const workdayFixtureAuthorization = workdayFixtureAuthorizationForBuild(
+  process.env,
+  fileEnvironment,
+  applicationExecutionProviders,
 );
 const implementationSha256 = await applicationImplementationHash(extensionRoot);
 const developmentContributions = parseDevelopmentContributions(
@@ -173,6 +179,7 @@ const buildOptions = {
     __APPLICATION_EXECUTION_PROVIDERS__: JSON.stringify(applicationExecutionProviders),
     __APPLICATION_EXECUTION_BUILT_AT_MS__: JSON.stringify(Date.now()),
     __APPLICATION_IMPLEMENTATION_SHA256__: JSON.stringify(implementationSha256),
+    __WORKDAY_FIXTURE_AUTHORIZATION_ID__: JSON.stringify(workdayFixtureAuthorization ?? ""),
     __APPLICATION_HANDOFF_WEB_ORIGIN__: JSON.stringify(handoffWebOrigin),
     __AUTH0_AUDIENCE__: JSON.stringify(configured ? audience : ""),
     __AUTH0_CLIENT_ID__: JSON.stringify(configured ? clientId : ""),

@@ -1,0 +1,223 @@
+import { buildFillPlan, type PacketValue } from "@ai-job-apply/ats-sdk/plan";
+import { isActionable, isOverlayChoice } from "../actionable";
+import { RUN_BUDGET_MS } from "../execution-budget";
+import type { ApplicationInspection, FillAuthority } from "../providers/types";
+import { selectWorkdayOption, workdayDropdownEmpty, workdayDropdownShows } from "./dropdown";
+import { workdayDropdownSelector, workdayOptionLabel } from "./inspect";
+
+const unavailable = () => new Error("WorkdayFillUnavailable");
+export const workdayAdapterId = "workday-application-v1";
+
+type View = Window & typeof globalThis;
+
+/** The control must be one the candidate could use; a click target is also hit-tested. */
+function requireActionable(control: Element, view: View, click = false) {
+  if (click && isOverlayChoice(control, view)) {
+    control.scrollIntoView?.({ block: "center", inline: "nearest" });
+  }
+  if (!isActionable(control, view, { hitTest: click })) throw unavailable();
+}
+
+const isDropdown = (control: Element | undefined): control is HTMLButtonElement =>
+  control?.matches(workdayDropdownSelector) === true;
+
+/**
+ * Whether `option` is the one chosen answer: the label a dropdown shows, or the one checked radio
+ * of a group. Answers yes or no only.
+ */
+export function workdaySelectionWritten(controls: readonly Element[], option: string): boolean {
+  const view = controls[0]?.ownerDocument.defaultView;
+  const first = controls[0];
+  if (!view || !first) return false;
+  if (isDropdown(first)) return controls.length === 1 && workdayDropdownShows(first, option);
+  if (controls.length < 2) return false;
+  const labels = controls.map(workdayOptionLabel);
+  if (labels.filter((label) => label === option).length !== 1) return false;
+  const chosen: number[] = [];
+  controls.forEach((control, index) => {
+    if (control instanceof view.HTMLInputElement && control.type === "radio" && control.checked)
+      chosen.push(index);
+  });
+  return chosen.length === 1 && labels[chosen[0] ?? -1] === option;
+}
+
+/** Clicks the one radio whose label is exactly `option`. The caller verifies what was written. */
+function chooseRadio(
+  controls: readonly Element[],
+  options: readonly string[],
+  option: string,
+  view: View,
+) {
+  const index = options.indexOf(option);
+  const control = controls[index];
+  if (
+    index < 0 ||
+    options.filter((candidate) => candidate === option).length !== 1 ||
+    controls.length !== options.length ||
+    !(control instanceof view.HTMLInputElement) ||
+    control.type !== "radio"
+  )
+    throw unavailable();
+  requireActionable(control, view, true);
+  control.click();
+}
+
+/** The words an approved answer is on the page: Yes and No for a boolean, the text otherwise. */
+function wantedText(entry: PacketValue | undefined): string {
+  if (!entry || entry.needsUserAction) return "";
+  if (typeof entry.value === "boolean") return entry.value ? "Yes" : "No";
+  return typeof entry.value === "string" ? entry.value.trim() : "";
+}
+
+/** Internal adapter primitive. Caller must supply fresh owning approval checks, never page data. */
+export async function fillWorkdayFields(
+  inspection: ApplicationInspection,
+  packet: readonly PacketValue[],
+  authority: FillAuthority,
+): Promise<{
+  filled: readonly string[];
+  selected: readonly string[];
+  reviewRequired: boolean;
+}> {
+  const filled: string[] = [];
+  const selected: string[] = [];
+  const deadline = authority.deadline;
+  const current = () =>
+    !authority.signal.aborted &&
+    Number.isFinite(deadline) &&
+    Date.now() < deadline &&
+    deadline <= Date.now() + (authority.maximumMs ?? RUN_BUDGET_MS) &&
+    authority.registry.status(workdayAdapterId, authority.variantId, new Date()).mode ===
+      "autofill";
+  if (!current()) return { filled, selected, reviewRequired: true };
+  const values = new Map(packet.map((entry) => [entry.fieldKey, entry]));
+  const plan = buildFillPlan(inspection.form, structuredClone(packet), {
+    resume: false,
+    coverLetter: false,
+  });
+  let rejectWait: (() => void) | undefined;
+  const stopped = new Promise<never>((_, reject) => {
+    rejectWait = () => reject(unavailable());
+  });
+  // A stopped run that never awaited `stopped` must not leave an unhandled rejection.
+  void stopped.catch(() => undefined);
+  const abort = () => rejectWait?.();
+  const timer = setTimeout(abort, Math.max(0, deadline - Date.now()));
+  authority.signal.addEventListener("abort", abort, { once: true });
+  if (authority.signal.aborted) abort();
+  const hooks = {
+    current,
+    wait: (ms: number) =>
+      Promise.race([new Promise<void>((resolve) => setTimeout(resolve, ms)), stopped]),
+  };
+  /** Proves the approval again and returns the question's live controls, brought into view. */
+  const prepare = async (ref: string, fieldKey: string) => {
+    authority.onField?.(fieldKey);
+    await Promise.race([authority.revalidateApproval(), stopped]);
+    if (!current()) throw unavailable();
+    const controls = inspection.resolve(ref);
+    const field = inspection.form.fields.find((candidate) => candidate.ref === ref);
+    const view = controls[0]?.ownerDocument.defaultView as View | null;
+    if (!field || !view || controls.length === 0) throw unavailable();
+    if (authority.reveal && controls[0]) {
+      await Promise.race([authority.reveal(controls[0]), stopped]);
+      if (!current()) throw unavailable();
+      inspection.resolve(ref);
+    }
+    return { controls, field, view };
+  };
+  try {
+    for (const action of plan.actions) {
+      if (action.kind !== "fill" && action.kind !== "select") continue;
+      const { controls, field, view } = await prepare(action.ref, action.fieldKey);
+      let matchesApproved: () => boolean;
+      let eventTarget: Element | undefined;
+      if (action.kind === "select") {
+        // Only a radio group lists its options in the page; a dropdown is handled below.
+        const option = action.option;
+        chooseRadio(controls, field.options, option, view);
+        matchesApproved = () => workdaySelectionWritten(controls, option);
+      } else {
+        const control = controls[0];
+        if (controls.length !== 1 || !control) throw unavailable();
+        requireActionable(control, view);
+        if (
+          !(control instanceof view.HTMLTextAreaElement || control instanceof view.HTMLInputElement)
+        )
+          throw unavailable();
+        if (control instanceof view.HTMLInputElement && control.type === "checkbox") {
+          const value = action.value;
+          if (typeof value !== "boolean") throw unavailable();
+          if (control.checked !== value) {
+            requireActionable(control, view, true);
+            control.click();
+          }
+          matchesApproved = () => control.checked === value;
+        } else {
+          if (field.type === "file") throw unavailable();
+          // Never over what the candidate, or Workday from their own account, already entered.
+          if (control.value.trim() !== "") continue;
+          const text = String(action.value);
+          const prototype =
+            control instanceof view.HTMLTextAreaElement
+              ? view.HTMLTextAreaElement.prototype
+              : view.HTMLInputElement.prototype;
+          // The native setter, so a framework that tracks the value sees a real change.
+          Object.getOwnPropertyDescriptor(prototype, "value")?.set?.call(control, text);
+          matchesApproved = () => control.value === text;
+          eventTarget = control;
+        }
+      }
+      filled.push(action.ref);
+      if (action.kind === "select") selected.push(action.ref);
+      const requireWritten = () => {
+        if (!matchesApproved()) throw unavailable();
+      };
+      requireWritten();
+      if (eventTarget) {
+        for (const event of ["input", "change"]) {
+          if (!current()) throw unavailable();
+          inspection.resolve(action.ref);
+          requireWritten();
+          eventTarget.dispatchEvent(new view.Event(event, { bubbles: true }));
+        }
+        // The page validates a field when focus leaves it.
+        eventTarget.dispatchEvent(new view.FocusEvent("blur"));
+        eventTarget.dispatchEvent(new view.FocusEvent("focusout", { bubbles: true }));
+      }
+      inspection.resolve(action.ref);
+      if (!current()) throw unavailable();
+      requireWritten();
+    }
+    // Dropdowns: the planner cannot match an option it was not shown, so it hands these back with
+    // the answer's key. Each is opened and set only on one exact option, else left as it was found.
+    for (const action of plan.actions) {
+      if (action.kind !== "require_user" || action.reason !== "option_not_found") continue;
+      if (!action.fieldKey || action.fieldKey.startsWith("job.salary")) continue;
+      const wanted = wantedText(values.get(action.fieldKey));
+      if (!wanted) continue;
+      const { controls, view } = await prepare(action.ref, action.fieldKey);
+      const control = controls[0];
+      if (controls.length !== 1 || !isDropdown(control) || !workdayDropdownEmpty(control)) continue;
+      requireActionable(control, view, true);
+      const chosen = await selectWorkdayOption(control, view, wanted, hooks);
+      if (!current()) throw unavailable();
+      // Choosing may show further questions; then the step is no longer the one that was read.
+      inspection.resolve(action.ref);
+      if (chosen !== undefined) selected.push(action.ref);
+    }
+    return {
+      filled,
+      selected,
+      reviewRequired:
+        plan.requiresTakeover || plan.actions.some((action) => action.kind === "require_user"),
+    };
+  } catch {
+    if (authority.throwOnFailure) throw unavailable();
+    // Partial effects require review. Never replay or restore a previous value automatically.
+    return { filled, selected, reviewRequired: true };
+  } finally {
+    clearTimeout(timer);
+    authority.signal.removeEventListener("abort", abort);
+  }
+}

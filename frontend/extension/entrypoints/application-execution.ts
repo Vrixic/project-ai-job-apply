@@ -9,7 +9,7 @@ import {
 } from "@ai-job-apply/api-contracts/browser-validators";
 import { buildFillPlan } from "@ai-job-apply/ats-sdk/plan";
 import { executeApplication, incompleteCandidateQuestions } from "../lib/application-run";
-import { FILL_ONLY_BUDGET_MS, runBudgetMs } from "../lib/execution-budget";
+import { FILL_ONLY_BUDGET_MS, runBudgetMs, STEPPED_BUDGET_MS } from "../lib/execution-budget";
 import { draftableQuestion, writeValue } from "../lib/narrative-answer-page";
 import {
   NARRATIVE_ANSWER_REQUEST,
@@ -18,6 +18,7 @@ import {
 import type { TransferredNativeFile } from "../lib/native-material-transfer";
 import { applicationExecutionRegistry, providerForUrl } from "../lib/providers";
 import { questionLabels } from "../lib/question-labels";
+import { executeSteppedApplication } from "../lib/stepped-run";
 
 /** Drafting several questions takes a few seconds each; the whole step is bounded. */
 const DRAFT_BUDGET_MS = 120_000;
@@ -69,16 +70,16 @@ if (!Object.hasOwn(globalThis, installed)) {
     }
     if (validateApplicationExecutionInspect(message)) {
       void (async () => {
+        const provider = providerForUrl(message.employerUrl);
         if (
+          !provider ||
           spent ||
           active ||
           message.deadline <= Date.now() ||
           // Inspection only reads the page; the run's own mode is checked when its command arrives.
-          message.deadline > Date.now() + FILL_ONLY_BUDGET_MS
+          message.deadline > Date.now() + (provider.steps ? STEPPED_BUDGET_MS : FILL_ONLY_BUDGET_MS)
         )
           throw Error("ApplicationExecutionUnavailable");
-        const provider = providerForUrl(message.employerUrl);
-        if (!provider) throw Error("ApplicationExecutionUnavailable");
         const inspection = provider.inspect(document, message.employerUrl);
         try {
           const encoded = new TextEncoder().encode(inspection.structure);
@@ -353,7 +354,7 @@ if (!Object.hasOwn(globalThis, installed)) {
           spent ||
           active ||
           message.deadline <= Date.now() ||
-          message.deadline > Date.now() + runBudgetMs(message.fillOnly) ||
+          message.deadline > Date.now() + runBudgetMs(message.fillOnly, !!provider.steps) ||
           location.href !== message.employerUrl
         )
           throw Error("ApplicationExecutionUnavailable");
@@ -381,7 +382,8 @@ if (!Object.hasOwn(globalThis, installed)) {
             controller.signal.aborted ||
             Date.now() >= message.deadline ||
             (location.href !== message.employerUrl &&
-              provider.isConfirmationUrl?.(message.employerUrl, location.href) !== true)
+              provider.isConfirmationUrl?.(message.employerUrl, location.href) !== true &&
+              provider.steps?.sameApplication(message.employerUrl, location.href) !== true)
           )
             throw Error("ApplicationExecutionUnavailable");
         };
@@ -431,22 +433,18 @@ if (!Object.hasOwn(globalThis, installed)) {
           current();
           if (hash !== file.sha256) throw Error("ApplicationExecutionUnavailable");
         }
-        const result = await executeApplication({
+        const shared = {
           provider,
           document,
           employerUrl: message.employerUrl,
-          documentId: message.documentId,
           formHash: message.formHash,
-          packetHash: message.packetHash,
-          attemptId: message.attemptId,
           packet: message.fields,
           files: state.files,
-          ...(message.fillOnly ? { fillOnly: true } : {}),
           paceMs: 450,
-          onNotes: (list) => {
+          onNotes: (list: readonly string[]) => {
             notes = list;
           },
-          onStage: (stage) => {
+          onStage: (stage: string) => {
             ran = stage;
           },
           profile,
@@ -474,7 +472,17 @@ if (!Object.hasOwn(globalThis, installed)) {
             )
               throw Error("ApplicationExecutionUnavailable");
           },
-        });
+        };
+        // An application of several steps is followed by one run that never submits (ADR-063).
+        const result = provider.steps
+          ? await executeSteppedApplication(shared)
+          : await executeApplication({
+              ...shared,
+              documentId: message.documentId,
+              packetHash: message.packetHash,
+              attemptId: message.attemptId,
+              ...(message.fillOnly ? { fillOnly: true } : {}),
+            });
         return {
           schema: "application-execution-result.v1",
           nonce: message.nonce,

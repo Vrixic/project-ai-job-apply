@@ -10,6 +10,7 @@ import {
   capabilityPolicyPublicKeysForBuild,
   developmentContributionProvidersForBuild,
   parseDevelopmentContributions,
+  workdayFixtureAuthorizationForBuild,
 } from "../build-settings.mjs";
 
 describe("separate application execution build boundary", () => {
@@ -269,7 +270,16 @@ describe("execution host permissions (ADR-045 amendment 2026-11-06)", () => {
       expect(pattern).not.toContain("*.");
     }
     expect(applicationExecutionHostPermissions(["lever"])).toEqual(["https://jobs.lever.co/*"]);
-    expect(applicationExecutionHostPermissions(["workday"])).toEqual([]);
+    expect(applicationExecutionHostPermissions(["icims"])).toEqual([]);
+  });
+  it("names Workday's one candidate-site domain, the only pattern with a subdomain wildcard (ADR-063)", () => {
+    expect(applicationExecutionHostPermissions(["workday"])).toEqual([
+      "https://*.myworkdayjobs.com/*",
+    ]);
+    const all = applicationExecutionHostPermissions(["greenhouse", "ashby", "lever", "workday"]);
+    expect(all.filter((pattern) => pattern.includes("*."))).toEqual([
+      "https://*.myworkdayjobs.com/*",
+    ]);
   });
 });
 
@@ -299,7 +309,36 @@ describe("execution provider selection (ADR-053)", () => {
       ),
     ).toEqual(["ashby"]);
   });
-  it.each(['["workday"]', '["ashby","ashby"]', '"ashby"', "ashby", "[1]", "{}", ""])(
+  it("accepts workday by name, and its authorization record only with it (ADR-063)", () => {
+    const providers = applicationExecutionProvidersForBuild(
+      { EXTENSION_APPLICATION_EXECUTION_PROVIDERS_JSON: '["workday"]' },
+      {},
+      true,
+    );
+    expect(providers).toEqual(["workday"]);
+    expect(workdayFixtureAuthorizationForBuild({}, {}, providers)).toBeUndefined();
+    const id = "d4-012-owner-authorization-20261201";
+    for (const [environment, file] of [
+      [{ EXTENSION_WORKDAY_FIXTURE_AUTHORIZATION_ID: id }, {}],
+      [{}, { EXTENSION_WORKDAY_FIXTURE_AUTHORIZATION_ID: id }],
+    ])
+      expect(workdayFixtureAuthorizationForBuild(environment, file, providers)).toBe(id);
+    // Not without workday named, and never a value that is not a plain record id.
+    expect(() =>
+      workdayFixtureAuthorizationForBuild({ EXTENSION_WORKDAY_FIXTURE_AUTHORIZATION_ID: id }, {}, [
+        "lever",
+      ]),
+    ).toThrow();
+    for (const value of ["", "short", "Has Spaces And Capitals", "x".repeat(101)])
+      expect(() =>
+        workdayFixtureAuthorizationForBuild(
+          { EXTENSION_WORKDAY_FIXTURE_AUTHORIZATION_ID: value },
+          {},
+          providers,
+        ),
+      ).toThrow();
+  });
+  it.each(['["icims"]', '["ashby","ashby"]', '"ashby"', "ashby", "[1]", "{}", ""])(
     "rejects the selection %j",
     (value) => {
       expect(() =>

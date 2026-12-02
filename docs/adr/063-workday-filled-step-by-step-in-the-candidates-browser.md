@@ -70,15 +70,18 @@ relies on, not from an observed page. This is the reason the adapter cannot be e
    structure cannot be read is left alone.
 
 5. **A longer budget for a stepped run.** A fill-only run has five minutes. A stepped run has
-   twenty, because the candidate reads and answers between steps. It stays inside the approval
-   lease and the thirty-minute expiry of generated copies (ADR-038), and it holds no value after
-   it ends.
+   ten, because the candidate reads and answers between steps. Ten is the lease of the candidate's
+   own uploaded resume, the shortest lease a run depends on; the run also stays inside the approval
+   lease and the thirty-minute expiry of generated copies (ADR-038), and it holds no value after it
+   ends. It reports twenty seconds before its lease ends so the result is recorded.
 
 6. **Which steps and fields.** My Information, My Experience and Application Questions are filled
    from the approved packet, by the page's own labels, like every other provider. Voluntary
    Disclosures and Self Identify are never filled: they ask sensitive questions that only the
    candidate answers. Review is never touched. Within a step:
-   - text boxes, text areas, single checkboxes and radio groups are filled;
+   - empty text boxes and text areas, single checkboxes and radio groups are filled; a box that
+     already holds text (typed by the candidate, or filled by Workday from their account) is left
+     as it is;
    - a dropdown (a button that opens a list) is set only when the list holds exactly one option
      equal to the approved answer, and the choice is read back from the page;
    - date parts, search-and-pick widgets, checkbox groups and anything not recognized stay with the
