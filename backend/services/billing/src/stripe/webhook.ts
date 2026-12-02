@@ -1,14 +1,14 @@
 import { v7 as uuidv7 } from "uuid";
 import {
-  EntitlementIdempotencyConflictError,
-  EntitlementVersionConflictError,
   type ApplyEntitlementChangeInput,
   type ApplyEntitlementChangeResult,
   type EntitlementGrant,
+  EntitlementIdempotencyConflictError,
+  EntitlementVersionConflictError,
 } from "../store.js";
 import type { EntitlementReader, EntitlementSchedule } from "../types.js";
 import type { StripeApi } from "./client.js";
-import { type StripeSubscription, projectSubscription } from "./projection.js";
+import { projectSubscription, type StripeSubscription } from "./projection.js";
 import { verifyStripeSignature } from "./signature.js";
 
 /**

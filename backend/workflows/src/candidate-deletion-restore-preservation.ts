@@ -35,6 +35,7 @@ direct(
     "billing.entitlement_changes",
     "billing.entitlement_command_receipts",
     "billing.entitlement_outbox",
+    "billing.metered_usage",
   ],
   "user_id",
 );
@@ -169,6 +170,7 @@ export const PRESERVATION_RELATIONS: readonly string[] = Object.freeze([
   "billing.entitlement_changes",
   "billing.entitlement_command_receipts",
   "billing.entitlement_outbox",
+  "billing.metered_usage",
   "billing.schema_migrations",
   "documents.audit_events",
   "documents.cover_letter_provider_responses",
@@ -258,7 +260,7 @@ export const PRESERVATION_RELATIONS: readonly string[] = Object.freeze([
 
 export interface RestoreDataDigest {
   sha256: string;
-  relationCount: 105;
+  relationCount: 106;
   rowCount: number;
   byteCount: number;
 }
@@ -436,6 +438,6 @@ export async function digestRestoredData(
     if (budget.rowCount > MAX_ROWS || budget.byteCount > MAX_BYTES) refuse();
     hash.update(JSON.stringify([relation, row.schema, count, bytes, row.sha])).update("\0");
   }
-  if (PRESERVATION_RELATIONS.length !== 105 || signal?.aborted || Date.now() >= deadline) refuse();
-  return { sha256: hash.digest("hex"), relationCount: 105, rowCount, byteCount };
+  if (PRESERVATION_RELATIONS.length !== 106 || signal?.aborted || Date.now() >= deadline) refuse();
+  return { sha256: hash.digest("hex"), relationCount: 106, rowCount, byteCount };
 }

@@ -41,15 +41,37 @@ export function classifyNarrativeQuestion(question: string): "ok" | Declined {
 }
 
 export interface NarrativeAnswerLimiter {
-  /** Zero when the request may go ahead; otherwise the seconds to wait. */
-  take(ownerUserId: string): number;
+  /**
+   * Zero when the request may go ahead; otherwise the seconds to wait. A limiter that cannot answer
+   * throws, and the request is then refused as unavailable: it is never allowed by default.
+   */
+  take(ownerUserId: string): number | Promise<number>;
+}
+
+/** Counts one use against a candidate's durable daily quota; zero, or the seconds until it resets. */
+export type DailyQuota = (ownerUserId: string) => Promise<number>;
+
+/**
+ * The limit a deployed Gateway uses (ADR-032 amendment 2026-12-01): the in-memory burst limit
+ * first, so a loop is stopped without a database write, then the durable daily quota of the
+ * candidate's plan, which holds across instances and restarts.
+ */
+export function quotaLimiter(
+  burst: NarrativeAnswerLimiter,
+  quota: DailyQuota,
+): NarrativeAnswerLimiter {
+  return {
+    async take(ownerUserId) {
+      const wait = await burst.take(ownerUserId);
+      return wait > 0 ? wait : quota(ownerUserId);
+    },
+  };
 }
 
 /**
  * Best-effort burst and daily limits per candidate, held in this instance's memory. It protects the
- * provider bill against a loop or a runaway client; the Lambda's reserved concurrency and the
- * provider project's own spending cap are the hard ceilings. A durable, plan-driven quota (ADR-032)
- * is a launch prerequisite, not part of this limiter.
+ * provider bill against a loop or a runaway client. On its own it is for local runs and tests; a
+ * deployed Gateway wraps it in `quotaLimiter` with the durable, plan-driven quota (ADR-032).
  */
 export function memoryNarrativeLimiter(options: {
   perMinute: number;
@@ -194,7 +216,13 @@ export function createNarrativeAnswers(
       if (!options.enabled()) throw new NarrativeAnswersUnavailableError();
       const kind = classifyNarrativeQuestion(request.question);
       if (kind !== "ok") return { status: "declined", reason: kind };
-      const wait = options.limiter.take(ownerUserId);
+      let wait: number;
+      try {
+        wait = await options.limiter.take(ownerUserId);
+      } catch {
+        // The quota could not be read: refuse rather than draft without a limit.
+        throw new NarrativeAnswersUnavailableError();
+      }
       if (wait > 0) throw new NarrativeAnswerLimitError(wait);
 
       const at = new Date(clock().getTime());
@@ -278,7 +306,10 @@ const LIMITS = { perMinute: 6, perDay: 60 } as const;
  */
 export function narrativeAnswersFromEnvironment(
   env: Readonly<Record<string, string | undefined>>,
-  dependencies: Pick<NarrativeAnswerOptions, "catalog" | "profile" | "clock">,
+  dependencies: Pick<NarrativeAnswerOptions, "catalog" | "profile" | "clock"> & {
+    /** The durable daily quota. Absent only in local runs and tests. */
+    quota?: DailyQuota;
+  },
 ): ApplicationNarrativeAnswers | undefined {
   if (env.NARRATIVE_ANSWERS_ENABLED !== "true") return undefined;
   const keys = createProviderKeySource({
@@ -289,8 +320,10 @@ export function narrativeAnswersFromEnvironment(
   if (!keys.configured) return undefined;
   const enabled = () => env.NARRATIVE_ANSWERS_ENABLED === "true";
   const provider = new OpenAiLunaProvider({ enabled, apiKey: () => keys.current() });
+  const { quota, ...rest } = dependencies;
+  const burst = memoryNarrativeLimiter(LIMITS);
   return createNarrativeAnswers({
-    ...dependencies,
+    ...rest,
     gateway: new ModelGateway(provider, {
       enabled,
       // The Gateway's own request budget is 15 seconds; a short answer needs a few.
@@ -300,6 +333,6 @@ export function narrativeAnswersFromEnvironment(
     }),
     enabled,
     prepare: () => keys.ensure(),
-    limiter: memoryNarrativeLimiter(LIMITS),
+    limiter: quota ? quotaLimiter(burst, quota) : burst,
   });
 }

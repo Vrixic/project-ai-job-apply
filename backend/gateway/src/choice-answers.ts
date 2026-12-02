@@ -26,8 +26,10 @@ import type { JobCatalogReader } from "@ai-job-apply/jobs-service";
 import {
   classifyNarrativeQuestion,
   createProviderKeySource,
+  type DailyQuota,
   memoryNarrativeLimiter,
   type NarrativeAnswerLimiter,
+  quotaLimiter,
 } from "./narrative-answers.js";
 
 /**
@@ -130,7 +132,13 @@ export function createChoiceAnswers(options: ChoiceAnswerOptions): ApplicationCh
   return {
     async decide({ ownerUserId, canonicalJobId, request }) {
       if (!options.enabled()) throw new ChoiceAnswersUnavailableError();
-      const wait = options.limiter.take(ownerUserId);
+      let wait: number;
+      try {
+        wait = await options.limiter.take(ownerUserId);
+      } catch {
+        // The quota could not be read: refuse rather than decide without a limit.
+        throw new ChoiceAnswersUnavailableError();
+      }
       if (wait > 0) throw new ChoiceAnswerLimitError(wait);
 
       const at = new Date(clock().getTime());
@@ -302,7 +310,10 @@ function thresholdsFromEnvironment(raw: string | undefined) {
  */
 export function choiceAnswersFromEnvironment(
   env: Readonly<Record<string, string | undefined>>,
-  dependencies: ChoiceAnswerDependencies,
+  dependencies: ChoiceAnswerDependencies & {
+    /** The durable daily quota. Absent only in local runs and tests. */
+    quota?: DailyQuota;
+  },
 ): ApplicationChoiceAnswers | undefined {
   if (env.CHOICE_ANSWERS_ENABLED !== "true") return undefined;
   const keys = createProviderKeySource({
@@ -312,12 +323,14 @@ export function choiceAnswersFromEnvironment(
   });
   if (!keys.configured) return undefined;
   const enabled = () => env.CHOICE_ANSWERS_ENABLED === "true";
+  const { quota, ...rest } = dependencies;
+  const burst = memoryNarrativeLimiter(LIMITS);
   return createChoiceAnswers({
-    ...dependencies,
+    ...rest,
     decider: new JevChoiceDecider({ enabled, apiKey: () => keys.current(), timeoutMs: 8_000 }),
     enabled,
     prepare: () => keys.ensure(),
-    limiter: memoryNarrativeLimiter(LIMITS),
+    limiter: quota ? quotaLimiter(burst, quota) : burst,
     thresholds: thresholdsFromEnvironment(env.CHOICE_ANSWER_THRESHOLDS),
   });
 }
