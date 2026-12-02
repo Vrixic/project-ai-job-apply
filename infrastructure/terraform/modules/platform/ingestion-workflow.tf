@@ -41,13 +41,14 @@ variable "ingestion_provider_private_egress" {
 }
 
 variable "ingestion_provider_sources" {
-  description = "Reviewed public ATS company/tenant configurations. Every entry remains independently default-off."
+  description = "Reviewed public ATS company/tenant configurations. Every entry remains independently default-off. A Workday source names the employer's Workday host in workday_host and its candidate site in tenant."
   type = list(object({
     provider                = string
     source_id               = string
     enabled                 = bool
     tenant                  = string
     region                  = optional(string, "global")
+    workday_host            = optional(string, "")
     company_name            = string
     verified_company_domain = string
   }))
@@ -58,14 +59,15 @@ variable "ingestion_provider_sources" {
       for source in var.ingestion_provider_sources : source.source_id
       ])) == length(var.ingestion_provider_sources) && alltrue([
       for source in var.ingestion_provider_sources :
-      contains(["greenhouse", "lever", "ashby"], source.provider) &&
+      contains(["greenhouse", "lever", "ashby", "workday"], source.provider) &&
+      (source.provider == "workday" ? can(regex("^[a-z0-9][a-z0-9-]{0,62}(?:\\.wd[0-9]{1,3})?\\.myworkdayjobs\\.com$", source.workday_host)) : source.workday_host == "") &&
       can(regex("^${source.provider}-[a-z0-9][a-z0-9-]{2,57}$", source.source_id)) &&
       can(regex("^[A-Za-z0-9][A-Za-z0-9_-]{1,62}$", source.tenant)) &&
       can(regex("^[^[:cntrl:]]{1,500}$", source.company_name)) &&
       can(regex("^(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\\.)+[a-z]{2,63}$", lower(source.verified_company_domain))) &&
       (source.provider == "lever" ? contains(["global", "eu"], source.region) : source.region == "global")
     ])
-    error_message = "Provider sources must be unique, bounded, exact Greenhouse/Lever/Ashby company configurations."
+    error_message = "Provider sources must be unique, bounded, exact Greenhouse/Lever/Ashby/Workday company configurations."
   }
 }
 
@@ -151,6 +153,9 @@ locals {
       } : source.provider == "lever" ? {
       site   = source.tenant
       region = source.region
+      } : source.provider == "workday" ? {
+      host = source.workday_host
+      site = source.tenant
       } : {
       jobBoardName = source.tenant
     })

@@ -17,6 +17,7 @@ import type {
 } from "./contract.js";
 import { assertSourcePollAttempt } from "./contract.js";
 import type { SourceRegistry } from "./registry.js";
+import { workdayAtsTenant, workdayPostingAddress } from "./workday.js";
 
 export const maximumSourceBatchSize = 100;
 
@@ -219,6 +220,31 @@ function enforceAshbySourceBoundary(
   }
 }
 
+function enforceWorkdaySourceBoundary(source: SourceJobObservation): void {
+  const address =
+    typeof source.sourceUrl === "string" ? workdayPostingAddress(source.sourceUrl) : undefined;
+  let tenant: string | undefined;
+  try {
+    tenant = address ? workdayAtsTenant(address.host, address.site) : undefined;
+  } catch {
+    tenant = undefined;
+  }
+  if (
+    !address ||
+    !tenant ||
+    source.atsTenant !== tenant ||
+    source.externalJobId !== address.posting ||
+    typeof source.verifiedCompanyDomain !== "string" ||
+    !/^(?=.{1,253}$)(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z]{2,63}$/i.test(
+      source.verifiedCompanyDomain,
+    )
+  ) {
+    throw new SourceBatchContractError(
+      "The Workday source URL does not match its site and posting identity",
+    );
+  }
+}
+
 export function canonicalizeRegisteredSourceWithdrawal(
   source: SourceJobWithdrawal,
   registration: ReturnType<SourceRegistry["requireEnabled"]>,
@@ -274,6 +300,10 @@ function enforceSourceBoundary(
   }
   if (registration.provider === "ashby" && registration.provenance === "permitted_api") {
     enforceAshbySourceBoundary(source);
+    return;
+  }
+  if (registration.provider === "workday" && registration.provenance === "permitted_api") {
+    enforceWorkdaySourceBoundary(source);
     return;
   }
   throw new SourceBatchContractError("The source observation boundary is not implemented");

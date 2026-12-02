@@ -99,6 +99,8 @@ export type PublicJsonFetchResult =
 export async function fetchPublicJson(options: {
   fetch: Fetch;
   url: string;
+  /** A provider whose public list is read with a JSON request body. Absent: a plain GET. */
+  body?: Readonly<Record<string, unknown>>;
   signal: AbortSignal;
   requestTimeoutMs: number;
   maximumResponseBytes: number;
@@ -109,10 +111,13 @@ export async function fetchPublicJson(options: {
   let response: Response;
   try {
     response = await options.fetch(options.url, {
-      method: "GET",
+      method: options.body ? "POST" : "GET",
       redirect: "error",
       signal: combined,
-      headers: { accept: "application/json" },
+      headers: options.body
+        ? { accept: "application/json", "content-type": "application/json" }
+        : { accept: "application/json" },
+      ...(options.body ? { body: JSON.stringify(options.body) } : {}),
     });
   } catch {
     return {

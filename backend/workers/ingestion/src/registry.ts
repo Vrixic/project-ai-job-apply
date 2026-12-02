@@ -21,7 +21,10 @@ function permittedAtsRegistration(
 ): boolean {
   const provider = registration.provider;
   return (
-    (provider === "greenhouse" || provider === "lever" || provider === "ashby") &&
+    (provider === "greenhouse" ||
+      provider === "lever" ||
+      provider === "ashby" ||
+      provider === "workday") &&
     registration.sourceId.startsWith(`${provider}-`) &&
     registration.provenance === "permitted_api" &&
     (registration.enabled !== true || providerActivationAllowed)
