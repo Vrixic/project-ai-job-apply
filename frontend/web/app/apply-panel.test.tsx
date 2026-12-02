@@ -140,6 +140,21 @@ describe("safeApplyUrl", () => {
       safeApplyUrl("https://jobs.example.invalid/acme/00000000-0000-4000-8000-000000000001"),
     ).toBe("https://jobs.example.invalid/acme/00000000-0000-4000-8000-000000000001");
   });
+  it("opens a Workday posting on its apply-manually page (ADR-063)", () => {
+    const posting = "https://acme.wd5.myworkdayjobs.com/en-US/Careers/job/Remote/Engineer_JR-1";
+    expect(safeApplyUrl(posting)).toBe(`${posting}/apply/applyManually`);
+    expect(safeApplyUrl(`${posting}/`)).toBe(`${posting}/apply/applyManually`);
+    expect(safeApplyUrl(`${posting}/apply/autofillWithResume`)).toBe(
+      `${posting}/apply/autofillWithResume`,
+    );
+    // The site's job list, and another host with the same path, are left alone.
+    expect(safeApplyUrl("https://acme.wd5.myworkdayjobs.com/en-US/Careers")).toBe(
+      "https://acme.wd5.myworkdayjobs.com/en-US/Careers",
+    );
+    expect(
+      safeApplyUrl("https://jobs.example.invalid/en-US/Careers/job/Remote/Engineer_JR-1"),
+    ).toBe("https://jobs.example.invalid/en-US/Careers/job/Remote/Engineer_JR-1");
+  });
   it("opens a hosted Lever posting on its application page", () => {
     const posting = "https://jobs.lever.co/acme/00000000-0000-4000-8000-000000000001";
     expect(safeApplyUrl(posting)).toBe(`${posting}/apply`);

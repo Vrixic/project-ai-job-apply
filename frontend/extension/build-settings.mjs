@@ -140,7 +140,15 @@ export async function applicationImplementationHash(extensionRoot) {
   const sdk = dirname(
     createRequire(join(extensionRoot, "package.json")).resolve("@ai-job-apply/ats-sdk/registry"),
   );
-  for (const name of ["extract", "form-model", "mapping", "observed-form", "plan", "registry"])
+  for (const name of [
+    "extract",
+    "form-model",
+    "mapping",
+    "observed-form",
+    "plan",
+    "registry",
+    "workday-url",
+  ])
     entries.push([`ats-sdk/${name}.js`, join(sdk, `${name}.js`)]);
   const hash = createHash("sha256");
   for (const [label, path] of entries) {

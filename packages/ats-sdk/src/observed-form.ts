@@ -1,4 +1,5 @@
 import type { ApplicationFormModel, FormField } from "./form-model.js";
+import { workdayPosting } from "./workday-url.js";
 
 /** Candidate-controlled structure handoff, never a provider authorization or an answer payload. */
 export interface ObservedApplicationForm {
@@ -52,6 +53,18 @@ export function employerPageForSource(sourceUrl: string, pageUrl: string): strin
   for (const url of [source, page])
     if (url.protocol !== "https:" || url.username || url.password || url.hash) return undefined;
   if (page.href === source.href) return source.href;
+  // Workday serves one posting with and without its language and location segments, and its
+  // application is at `/apply/<mode>` under it (ADR-063). The same site and posting is the same job.
+  const workdaySource = workdayPosting(sourceUrl);
+  if (workdaySource && !workdaySource.mode) {
+    const workdayPage = workdayPosting(pageUrl);
+    return workdayPage &&
+      workdayPage.origin === workdaySource.origin &&
+      workdayPage.site === workdaySource.site &&
+      workdayPage.posting === workdaySource.posting
+      ? `${page.origin}${page.pathname}`
+      : undefined;
+  }
   // Browsers and job-search extensions append tracking parameters (jr_id, utm_*, gh_src). The same
   // posting with a query is still that posting; the query is dropped so none is recorded.
   if (!source.search && page.origin === source.origin) {

@@ -1,4 +1,5 @@
 import { formStructureDigestInput } from "@ai-job-apply/ats-sdk/observed-form";
+import { sameWorkdayPosting, workdayPosting } from "@ai-job-apply/ats-sdk/workday-url";
 import type { ApplicationInspection } from "../providers/types";
 
 /**
@@ -20,11 +21,6 @@ export const workdayUploadSelector =
   'input[type="file"][data-automation-id="file-upload-input-ref"]';
 export const workdayDropdownSelector = 'button[aria-haspopup="listbox"]';
 
-const HOST = /^[a-z0-9][a-z0-9-]{0,62}(?:\.wd\d{1,3})?\.myworkdayjobs\.com$/u;
-const LOCALE = /^[a-z]{2}(?:-[A-Za-z]{2,4})?$/u;
-const SITE = /^[A-Za-z0-9_.-]{1,100}$/u;
-const SEGMENT = /^[A-Za-z0-9_.~%-]{1,300}$/u;
-const MODES = ["applyManually", "autofillWithResume", "useMyLastApplication"];
 const MAX_ENTRIES = 150;
 const MAX_OPTIONS = 50;
 const MAX_TEXT = 300;
@@ -71,60 +67,6 @@ export interface WorkdayEntry {
   controls: readonly Element[];
 }
 
-export interface WorkdayPosting {
-  origin: string;
-  tenant: string;
-  site: string;
-  /** The posting's own last path segment: its title and requisition id. */
-  posting: string;
-  /** Present on an application page. */
-  mode?: string;
-}
-
-/**
- * The posting a Workday URL names. The language and the location segments are not part of the
- * posting's identity: the same posting is served with and without them.
- */
-export function workdayPosting(value: string): WorkdayPosting | undefined {
-  try {
-    const url = new URL(value);
-    if (
-      value.length > 2048 ||
-      url.protocol !== "https:" ||
-      !HOST.test(url.hostname) ||
-      url.port ||
-      url.username ||
-      url.password ||
-      url.hash
-    )
-      return undefined;
-    const segments = url.pathname.split("/").filter(Boolean);
-    if (segments[0] && LOCALE.test(segments[0]) && segments[1] !== "job") segments.shift();
-    const site = segments.shift();
-    if (!site || !SITE.test(site) || segments.shift() !== "job") return undefined;
-    let mode: string | undefined;
-    const apply = segments.indexOf("apply");
-    if (apply >= 0) {
-      mode = segments[apply + 1];
-      if (segments.length !== apply + 2 || !mode || !MODES.includes(mode)) return undefined;
-      segments.length = apply;
-    }
-    // At most two location segments come before the posting's own segment.
-    const posting = segments.pop();
-    if (!posting || segments.length > 2 || ![posting, ...segments].every((s) => SEGMENT.test(s)))
-      return undefined;
-    return {
-      origin: url.origin,
-      tenant: url.hostname.split(".")[0] ?? "",
-      site,
-      posting,
-      ...(mode ? { mode } : {}),
-    };
-  } catch {
-    return undefined;
-  }
-}
-
 /** An application page of a posting only. The posting page itself is not the form. */
 export function workdayApplicationIdentity(
   value: string,
@@ -135,14 +77,10 @@ export function workdayApplicationIdentity(
 
 /** Whether `currentUrl` is still an application page of the posting `employerUrl` names. */
 export function workdaySameApplication(employerUrl: string, currentUrl: string): boolean {
-  const expected = workdayPosting(employerUrl);
-  const current = workdayPosting(currentUrl);
   return (
-    expected?.mode !== undefined &&
-    current?.mode !== undefined &&
-    expected.origin === current.origin &&
-    expected.site === current.site &&
-    expected.posting === current.posting
+    workdayPosting(employerUrl)?.mode !== undefined &&
+    workdayPosting(currentUrl)?.mode !== undefined &&
+    sameWorkdayPosting(employerUrl, currentUrl)
   );
 }
 
