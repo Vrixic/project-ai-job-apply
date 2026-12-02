@@ -137,6 +137,42 @@ describe("challenge pages", () => {
   });
 });
 
+describe("employerPageForSource for Workday (ADR-063)", () => {
+  const host = "https://acme.wd5.myworkdayjobs.com";
+  const source = `${host}/en-US/Careers/job/Remote/Platform-Engineer_JR-1`;
+  it("binds the posting's application pages, with or without language and location", () => {
+    for (const page of [
+      `${source}/apply/applyManually`,
+      `${source}/apply/autofillWithResume?source=x`,
+      `${host}/Careers/job/Platform-Engineer_JR-1/apply/useMyLastApplication`,
+      `${host}/en-US/Careers/job/Platform-Engineer_JR-1`,
+    ])
+      expect(employerPageForSource(source, page)).toBe(page.split("?")[0]);
+    // The page's own canonical link has no location: it binds the located page too.
+    expect(
+      employerPageForSource(
+        `${host}/en-US/Careers/job/Platform-Engineer_JR-1`,
+        `${source}/apply/applyManually`,
+      ),
+    ).toBe(`${source}/apply/applyManually`);
+  });
+  it("refuses another posting, site, tenant or page of the site", () => {
+    for (const page of [
+      `${host}/en-US/Careers/job/Remote/Platform-Engineer_JR-2/apply/applyManually`,
+      `${host}/en-US/Interns/job/Remote/Platform-Engineer_JR-1/apply/applyManually`,
+      "https://other.wd5.myworkdayjobs.com/en-US/Careers/job/Remote/Platform-Engineer_JR-1/apply/applyManually",
+      `${source}/apply`,
+      `${source}/apply/somethingElse`,
+      `${host}/en-US/Careers`,
+    ])
+      expect(employerPageForSource(source, page)).toBeUndefined();
+    // An application page is never itself a job source.
+    expect(
+      employerPageForSource(`${source}/apply/applyManually`, `${source}/apply/autofillWithResume`),
+    ).toBeUndefined();
+  });
+});
+
 describe("employerPageForSource", () => {
   const ashby = "https://jobs.ashbyhq.com/Mintlify/ec55d98f-6e94-4ffb-9a55-4adad39297c3";
   it("binds the exact source page unchanged", () => {

@@ -35,6 +35,10 @@
     "./salary": {
       "types": "./dist/salary.d.ts",
       "default": "./dist/salary.js"
+    },
+    "./workday-url": {
+      "types": "./dist/workday-url.d.ts",
+      "default": "./dist/workday-url.js"
     }
   },
   "scripts": {

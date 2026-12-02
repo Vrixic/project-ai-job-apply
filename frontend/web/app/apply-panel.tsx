@@ -1,6 +1,7 @@
 "use client";
 
 import type { Application } from "@ai-job-apply/api-contracts";
+import { workdayPosting } from "@ai-job-apply/ats-sdk/workday-url";
 import { type KeyboardEvent, useEffect, useId, useRef, useState } from "react";
 import { materialsExpired } from "../lib/application-material-lifetime";
 import { packetResumeSource } from "../lib/apply-flow";
@@ -14,6 +15,8 @@ const LEVER_POSTING = ASHBY_POSTING;
 /**
  * Only a plain https link with no credentials is ever offered as the place to apply. A hosted Ashby
  * or Lever posting opens on its application page, where the form the extension fills actually is.
+ * A Workday posting opens on its "apply manually" page: the candidate signs in there, and the
+ * extension fills each step after that (ADR-063).
  */
 export function safeApplyUrl(value: string | undefined): string | undefined {
   if (!value) return undefined;
@@ -24,6 +27,9 @@ export function safeApplyUrl(value: string | undefined): string | undefined {
       url.pathname = `${url.pathname.replace(/\/$/u, "")}/application`;
     if (url.hostname === "jobs.lever.co" && LEVER_POSTING.test(url.pathname))
       url.pathname = `${url.pathname.replace(/\/$/u, "")}/apply`;
+    const workday = workdayPosting(url.href);
+    if (workday && !workday.mode)
+      url.pathname = `${url.pathname.replace(/\/$/u, "")}/apply/applyManually`;
     return url.href;
   } catch {
     return undefined;
@@ -171,6 +177,13 @@ export function ApplyPanel({
         </p>
       ) : !starting ? null : handoff.phase === "unavailable" ? (
         <p role="status">The extension did not answer. Finish on the employer's page by hand.</p>
+      ) : handoff.phase !== "none" && href && workdayPosting(href) ? (
+        <p role="status">
+          Sign in on the employer's page yourself, then open the ApplyDash extension and press the
+          fill button. It fills each step with your approved answers and attaches your {resumeName}.
+          You read each step, press Next, and submit at the end. If it cannot fill a step, finish
+          that step by hand.
+        </p>
       ) : handoff.phase !== "none" ? (
         <p role="status">
           Answer any sensitive questions yourself on the employer's page, then open the ApplyDash
