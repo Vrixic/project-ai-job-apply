@@ -671,6 +671,7 @@ describe("adapter registry gate", () => {
       ["greenhouse", ["greenhouse-standard-v1"]],
       ["lever", ["lever-standard-v1"]],
       ["ashby", ["ashby-standard-v1"]],
+      ["workday", ["workday-apply-flow-v1"]],
     ] as const) {
       const declaration = ADAPTER_DECLARATIONS.find((entry) => entry.provider === provider);
       expect(declaration?.variants).toEqual(variants);
