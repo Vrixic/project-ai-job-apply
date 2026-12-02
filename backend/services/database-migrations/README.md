@@ -43,7 +43,16 @@ overall, and a 60-second refusal deadline checked between queries (each statemen
 to 15 seconds). The materialized query retains only sizes and fixed-length hashes. Oversized rows
 are still serialized transiently to measure their size; this is not a database memory quota.
 
-The CLI defaults to the packaged manifest. An older snapshot requires both
+The CLI defaults to the packaged manifest. An older snapshot names its manifest by
+`RESTORE_DATA_MANIFEST_SHA256` alone: `restore-manifests/` holds every manifest version that was ever
+current, each file named by the SHA-256 of its exact bytes, and the CLI reads the one with that hash
+and checks the bytes against it. When `restore-manifest.v1.json` changes, copy the new file into
+`restore-manifests/<its sha256>.json` in the same change (a test refuses a current manifest that is
+not there); never edit or remove a file in that directory, and it is excluded from formatting so its
+bytes stay exact. This replaced carrying the whole manifest in the task override on 2026-12-01: a
+manifest no longer fits the 8,192-character override, and its migration checksums do not compress.
+
+A manifest the package does not carry can still be given with both
 `RESTORE_DATA_MANIFEST_GZIP_BASE64` and `RESTORE_DATA_MANIFEST_SHA256`: canonical base64 of gzip
 containing exact reviewed UTF-8 structural bytes, at most 7,700 encoded characters/64 KiB expanded,
 with the uncompressed SHA-256. Malformed, oversized or mismatched inputs fail. Compression keeps
@@ -78,8 +87,8 @@ bounded read-only active/unquarantined check; this proves snapshot state and gra
 No SQL transaction spans KMS. Receipt bindings and complete inventories are rechecked after all
 crypto settles. Output contains aggregates only; failures are fixed and captured buffers cleared.
 
-Explicit admission requires `RESTORE_APPLICATIONS_RECONCILIATION_ENABLED=true`, the older compressed
-manifest and SHA, `RESTORE_ORIGINAL_HOST`, `RESTORE_HOST`, `RESTORE_LEGACY_RECEIPT_KEY_ARN`, and
+Explicit admission requires `RESTORE_APPLICATIONS_RECONCILIATION_ENABLED=true`, the older manifest's
+SHA (with its compressed bytes only when the package does not carry that version), `RESTORE_ORIGINAL_HOST`, `RESTORE_HOST`, `RESTORE_LEGACY_RECEIPT_KEY_ARN`, and
 `RESTORE_TRANSITION_STARTED_AT`/`RESTORE_TRANSITION_ENDED_AT`. The interval must be canonical UTC,
 positive and at most thirty minutes. The complete comparison refuses new work after 120 seconds;
 the receipt phase also has a 60-second limit. Each admitted SQL/KMS operation is awaited before

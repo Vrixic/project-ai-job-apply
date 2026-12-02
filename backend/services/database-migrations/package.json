@@ -5,7 +5,8 @@
   "type": "module",
   "files": [
     "dist",
-    "restore-manifest.v1.json"
+    "restore-manifest.v1.json",
+    "restore-manifests"
   ],
   "exports": {
     "./restore-manifest.json": "./restore-manifest.v1.json",
