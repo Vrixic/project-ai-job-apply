@@ -101,7 +101,8 @@ for rationale and acceptance; retain automated underlying security/reliability t
   content scripts. The default-dark and store builds have no provider host grants. The unpacked
   application-execution build holds only the exact HTTPS sites of the providers it switches on
   (Greenhouse: `boards.greenhouse.io`, `job-boards.greenhouse.io`; Ashby: `jobs.ashbyhq.com`; Lever:
-  `jobs.lever.co`) as host
+  `jobs.lever.co`; Workday: `*.myworkdayjobs.com`, the one pattern with a subdomain wildcard, because
+  every employer has its own subdomain there) as host
   permissions, so the employer page the candidate is sent to can be read and filled without an icon
   click (ADR-045, amendment 2026-11-06). The release archive still refuses any host permission.
 - Answer icon on free-text questions (ADR-057, execution build only). When the candidate's page is
@@ -378,3 +379,24 @@ There is no file storage, discovery, upload or submission in this batch. Withdra
 navigation, restart and original expiry discard the memory inventory; unknown acknowledgements
 never authorize a provider retry. Production registry controls remain dark pending accepted provider
 fixtures and accountable live-effect approval. See [ADR-049](../../docs/adr/049-greenhouse-approved-application-execution.md).
+
+## Workday (ADR-063)
+
+`lib/workday/` fills Workday-hosted applications (`<tenant>.wd<n>.myworkdayjobs.com`,
+`<posting>/apply/applyManually` and the two other apply modes) step by step. The candidate signs in
+and presses Next and Submit; the extension never presses a Workday button that moves between steps.
+One run (`lib/stepped-run.ts`, up to ten minutes) fills the step on screen, waits for the next one,
+proves the approval again and fills that. Voluntary Disclosures, Self Identify and Review are never
+filled. A dropdown is set only when exactly one of its options is the approved answer; search
+widgets, date parts and repeating sections stay with the candidate.
+
+Workday is off unless the build both names it and carries the owner's authorization record:
+
+- `EXTENSION_APPLICATION_EXECUTION_PROVIDERS_JSON` includes `"workday"`, and
+- `EXTENSION_WORKDAY_FIXTURE_AUTHORIZATION_ID` is the id of the owner's record for a captured,
+  sanitized Workday application (D4-012).
+
+Without the second setting the build's Workday evidence is marked synthetic and the registry refuses
+every page action. The step pages after sign-in were not observed when this was written: the names
+come from Workday's public page script, and `tests/workday-application.test.ts` uses synthetic pages.
+A fill on a real Workday application has not been done.

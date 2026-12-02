@@ -46,19 +46,21 @@ export function applicationExecutionForBuild(environment, fileEnvironment, hando
   return true;
 }
 
-const executionProviderNames = ["greenhouse", "ashby", "lever"];
+const executionProviderNames = ["greenhouse", "ashby", "lever", "workday"];
 
 /**
  * The exact sites each switched-on provider fills (ADR-045, amendment 2026-11-06). Only an
  * unpacked execution build holds them as host permissions, so the extension can see and fill the
  * employer page the candidate was just sent to without an icon click. No wildcard, no other site;
  * the default-dark and store builds never get them (the release archive refuses any host
- * permission).
+ * permission). Workday is the one exception to "no wildcard": every employer has its own
+ * subdomain of Workday's candidate-site domain, so the pattern names that one domain (ADR-063).
  */
 const executionProviderHosts = Object.freeze({
   greenhouse: Object.freeze(["boards.greenhouse.io", "job-boards.greenhouse.io"]),
   ashby: Object.freeze(["jobs.ashbyhq.com"]),
   lever: Object.freeze(["jobs.lever.co"]),
+  workday: Object.freeze(["*.myworkdayjobs.com"]),
 });
 
 export function applicationExecutionHostPermissions(providers) {
@@ -93,9 +95,29 @@ export function applicationExecutionProvidersForBuild(environment, fileEnvironme
     parsed.some((provider) => !executionProviderNames.includes(provider))
   )
     throw new Error(
-      "EXTENSION_APPLICATION_EXECUTION_PROVIDERS_JSON must be a JSON array of unique names from greenhouse, ashby and lever",
+      "EXTENSION_APPLICATION_EXECUTION_PROVIDERS_JSON must be a JSON array of unique names from greenhouse, ashby, lever and workday",
     );
   return Object.freeze([...parsed]);
+}
+
+/**
+ * The id of the owner's authorization record for a captured, sanitized Workday application
+ * (ADR-063, D4-012). Absent: a build that names workday still cannot act on it, because its
+ * evidence is then marked synthetic. Present: it must be a plain record id, and the build must
+ * name workday.
+ */
+export function workdayFixtureAuthorizationForBuild(environment, fileEnvironment, providers) {
+  const value =
+    environment.EXTENSION_WORKDAY_FIXTURE_AUTHORIZATION_ID ??
+    fileEnvironment.EXTENSION_WORKDAY_FIXTURE_AUTHORIZATION_ID;
+  if (value === undefined) return undefined;
+  if (!providers.includes("workday"))
+    throw new Error("EXTENSION_WORKDAY_FIXTURE_AUTHORIZATION_ID requires workday to be named");
+  if (typeof value !== "string" || !/^[a-z0-9][a-z0-9._-]{7,99}$/u.test(value))
+    throw new Error(
+      "EXTENSION_WORKDAY_FIXTURE_AUTHORIZATION_ID must be a record id of lowercase letters, digits, dots, dashes and underscores",
+    );
+  return value;
 }
 
 /**
@@ -107,8 +129,9 @@ export async function applicationImplementationHash(extensionRoot) {
   const entries = [
     ["lib/application-run.ts", join(extensionRoot, "lib", "application-run.ts")],
     ["lib/command-fields.ts", join(extensionRoot, "lib", "command-fields.ts")],
+    ["lib/stepped-run.ts", join(extensionRoot, "lib", "stepped-run.ts")],
   ];
-  for (const directory of ["providers", "greenhouse", "ashby", "lever"]) {
+  for (const directory of ["providers", "greenhouse", "ashby", "lever", "workday"]) {
     const path = join(extensionRoot, "lib", directory);
     for (const name of (await readdir(path)).sort()) {
       if (name.endsWith(".ts")) entries.push([`lib/${directory}/${name}`, join(path, name)]);

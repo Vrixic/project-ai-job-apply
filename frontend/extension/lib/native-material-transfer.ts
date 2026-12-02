@@ -500,10 +500,14 @@ export function createNativeMaterialTransfer(options: {
         url !== undefined &&
         state.phase === "consumed" &&
         state.selection.tabId === tabId &&
-        providerForUrl(state.selection.employerUrl)?.isConfirmationUrl?.(
+        (providerForUrl(state.selection.employerUrl)?.isConfirmationUrl?.(
           state.selection.employerUrl,
           url,
-        ) === true
+        ) === true ||
+          providerForUrl(state.selection.employerUrl)?.steps?.sameApplication(
+            state.selection.employerUrl,
+            url,
+          ) === true)
       )
         return;
       clear();

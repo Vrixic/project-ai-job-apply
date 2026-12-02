@@ -6,9 +6,18 @@ import {
 
 declare const __APPLICATION_EXECUTION_PROVIDERS__: unknown;
 declare const __APPLICATION_EXECUTION_BUILT_AT_MS__: unknown;
+declare const __WORKDAY_FIXTURE_AUTHORIZATION_ID__: unknown;
 
 /** Providers whose execution may be switched on. The generic adapter never is. */
-export const executionProviders = ["greenhouse", "ashby", "lever"] as const;
+export const executionProviders = ["greenhouse", "ashby", "lever", "workday"] as const;
+/**
+ * Providers whose application pages are not public, so their structure cannot be read without a
+ * candidate account. Their evidence is the owner's own authorization record for a captured,
+ * sanitized application (ADR-063, D4-012); without it a build's evidence is synthetic and the
+ * registry refuses every page action.
+ */
+const ownerEvidenceProviders: readonly string[] = ["workday"];
+const AUTHORIZATION_ID = /^[a-z0-9][a-z0-9._-]{7,99}$/u;
 const EVIDENCE_LIFETIME_MS = 90 * 24 * 60 * 60 * 1000;
 
 /**
@@ -21,6 +30,8 @@ export function applicationExecutionControls(options: {
   providers: readonly string[];
   builtAtMs: number;
   implementationSha256: string;
+  /** The owner's authorization record id per provider that needs one. */
+  ownerAuthorizations?: Readonly<Record<string, string | undefined>>;
 }): AdapterControls {
   const enabled: Record<string, boolean> = {};
   const fixtureEvidence: Record<string, FixtureEvidence> = {};
@@ -33,12 +44,20 @@ export function applicationExecutionControls(options: {
     )
       continue;
     enabled[declaration.id] = true;
+    const needsOwner = ownerEvidenceProviders.includes(declaration.provider);
+    const authorization = options.ownerAuthorizations?.[declaration.provider];
+    const authorized = authorization !== undefined && AUTHORIZATION_ID.test(authorization);
     fixtureEvidence[declaration.id] = {
-      kind: "provider_derived",
+      kind: !needsOwner || authorized ? "provider_derived" : "synthetic",
       // Structure read from public pages on 2026-10-22 under the owner's direction (ADR-053). No
-      // provider content is stored, so there is nothing to scan beyond that statement.
-      authorizationRecordId: "adr-053-owner-direction-2026-10-22",
-      sanitizationScanPassedAt: "2026-10-22T00:00:00.000Z",
+      // provider content is stored, so there is nothing to scan beyond that statement. A provider
+      // that needs the owner's own record carries that record's id instead.
+      authorizationRecordId: needsOwner
+        ? authorized
+          ? authorization
+          : ""
+        : "adr-053-owner-direction-2026-10-22",
+      sanitizationScanPassedAt: needsOwner && !authorized ? "" : "2026-10-22T00:00:00.000Z",
       expiresAt: new Date(options.builtAtMs + EVIDENCE_LIFETIME_MS).toISOString(),
       variantIds: declaration.variants,
       adapterVersion: declaration.version,
@@ -60,6 +79,9 @@ export function buildExecutionControls(
   builtAtMs: unknown = typeof __APPLICATION_EXECUTION_BUILT_AT_MS__ === "undefined"
     ? undefined
     : __APPLICATION_EXECUTION_BUILT_AT_MS__,
+  workdayAuthorization: unknown = typeof __WORKDAY_FIXTURE_AUTHORIZATION_ID__ === "undefined"
+    ? undefined
+    : __WORKDAY_FIXTURE_AUTHORIZATION_ID__,
 ): AdapterControls {
   return applicationExecutionControls({
     providers:
@@ -68,5 +90,8 @@ export function buildExecutionControls(
         : [],
     builtAtMs: typeof builtAtMs === "number" ? builtAtMs : Number.NaN,
     implementationSha256,
+    ownerAuthorizations: {
+      workday: typeof workdayAuthorization === "string" ? workdayAuthorization : undefined,
+    },
   });
 }

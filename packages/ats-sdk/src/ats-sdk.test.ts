@@ -666,6 +666,27 @@ describe("adapter registry gate", () => {
     ).toBe("off");
   });
 
+  it("does not take a phone's device type, country code or extension for the number", () => {
+    const field = (ref: string, label: string, type: "text" | "select" = "text") => ({
+      ref,
+      label,
+      name: ref,
+      type,
+      required: false,
+      options: [],
+    });
+    const mapped = mapFormFields({
+      challengePresent: false,
+      fields: [
+        field("f0", "Phone Device Type", "select"),
+        field("f1", "Country Phone Code", "select"),
+        field("f2", "Phone Number"),
+        field("f3", "Phone Extension"),
+      ],
+    });
+    expect(mapped.map((entry) => entry.fieldKey)).toEqual([null, null, "contact.phone", null]);
+  });
+
   it("declares the provider adapters; only reviewed variants are listed (ADR-053)", () => {
     for (const [provider, variants] of [
       ["greenhouse", ["greenhouse-standard-v1"]],

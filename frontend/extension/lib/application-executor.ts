@@ -54,8 +54,9 @@ export async function executeApprovedApplication(options: {
   if (!provider || !profile) throw unavailable();
   const controller = new AbortController();
   const abort = () => controller.abort();
+  const stepped = provider.steps !== undefined;
   let deadline = Math.min(
-    Date.now() + runBudgetMs(options.fillOnly),
+    Date.now() + runBudgetMs(options.fillOnly, stepped),
     options.owned.deadline,
     selection.approvalExpiresAtMs,
     ...selection.materials.map((material) => material.expiresAtMs),
@@ -107,11 +108,13 @@ export async function executeApprovedApplication(options: {
     return session;
   };
   // After the one click a provider may confirm by moving the same document to its confirmation URL.
+  // A stepped application may show its next step at another address of the same application.
   const urlAllowed = (url: string | undefined) =>
     url === selection.employerUrl ||
     (commandSent &&
       url !== undefined &&
-      provider.isConfirmationUrl?.(selection.employerUrl, url) === true);
+      (provider.isConfirmationUrl?.(selection.employerUrl, url) === true ||
+        provider.steps?.sameApplication(selection.employerUrl, url) === true));
   const documentProof = async () => {
     current();
     const tabs = await bounded(chrome.tabs.query({ active: true, currentWindow: true }));
@@ -481,7 +484,7 @@ export async function executeApprovedApplication(options: {
       accessToken: session.accessToken,
       applicationId: selection.applicationId,
       deadline,
-      maximumMs: runBudgetMs(options.fillOnly),
+      maximumMs: runBudgetMs(options.fillOnly, stepped),
       signal: controller.signal,
     });
     const startedAt = Date.now();
