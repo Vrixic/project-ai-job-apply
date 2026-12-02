@@ -76,7 +76,8 @@ describe("explicit restore data snapshot contract", () => {
       readFileSync(new URL("../package.json", import.meta.url), "utf8"),
     ) as { files: string[] };
     expect(packageJson.files).toContain("restore-manifests");
-  });
+    // Every archived version is read and parsed; the release gate runs four suites at once.
+  }, 60_000);
   it("refuses a hash the package does not carry, or one that is not a hash", () => {
     for (const value of ["a".repeat(64), "../restore-manifest.v1", source.sha256.toUpperCase(), ""])
       expect(() => resolveRestoreDataManifest({ RESTORE_DATA_MANIFEST_SHA256: value })).toThrow(
