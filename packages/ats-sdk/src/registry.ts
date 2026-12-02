@@ -10,7 +10,7 @@
  * Without 2 and 3 an adapter can at most suggest values (no page action).
  */
 
-export type Provider = "greenhouse" | "lever" | "ashby" | "generic";
+export type Provider = "greenhouse" | "lever" | "ashby" | "workday" | "generic";
 
 export interface AdapterCapabilities {
   autofill: boolean;
@@ -84,6 +84,15 @@ export const ADAPTER_DECLARATIONS: readonly AdapterDeclaration[] = [
     provider: "ashby",
     version: "1.0.0",
     variants: ["ashby-standard-v1"],
+    capabilities: { autofill: true, fileAttach: true, confirmationDetection: true },
+  },
+  {
+    // ADR-063. Declared so its state is visible; no build can act on it until the owner's
+    // authorization record for a captured Workday application exists (D4-012).
+    id: "workday-application-v1",
+    provider: "workday",
+    version: "1.0.0",
+    variants: ["workday-apply-flow-v1"],
     capabilities: { autofill: true, fileAttach: true, confirmationDetection: true },
   },
   {

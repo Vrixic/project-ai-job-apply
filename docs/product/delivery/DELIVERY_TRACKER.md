@@ -265,7 +265,7 @@ D3.1-003 is complete: the Profile section, answer and import-draft contracts are
 
 ## D4 — Workday and remote preparation
 
-[Phase 4 tasks](phase-4-workday-and-remote.md).
+2026-12-01 owner direction: build Workday until only human reviews are left (ADR-063: fill only, step by step, off until the owner's captured fixtures and approvals exist). [Phase 4 tasks](phase-4-workday-and-remote.md).
 
 ## D5 — Personalized outreach and application notifications
 
