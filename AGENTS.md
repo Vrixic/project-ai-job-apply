@@ -81,6 +81,11 @@ test runtimes using the applicable deployment/lifecycle runbooks. This is a mand
 gate, including after failed or interrupted tests; do not leave services running for convenience
 or a possible future session.
 
+Shutoff after a test is guaranteed (owner rule, 2026-12-01). When the owner says a test is done, or
+accepts its result, start the full shutdown in that same turn without asking whether to. An earlier
+decision to leave services up covers that one session only and never carries over to the next test.
+When restoring for a test, say up front that the environment will be shut down when the test ends.
+
 Disable scheduled triggers and background work, stop or scale runtime capacity to zero, and
 remove disposable billable infrastructure through the documented lifecycle where stopping does
 not eliminate its ongoing charges. Account for automatic restarts; a temporary stop that later
