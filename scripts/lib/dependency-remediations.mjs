@@ -56,15 +56,16 @@ export const ADDITIONAL_REMEDIATIONS = Object.freeze([
 ]);
 // Exact upstream releases that fix an advisory, installed as published with no local patch.
 // node-forge 1.4.3 (2026-11-04) re-encodes and compares the RSASSA-PKCS1-v1_5 DigestInfo, which
-// is the fix the earlier local 1.4.0 patch backported (CVE-2026-85393), and it is outside every
-// affected range in the registry audit. The mobile build tooling is the only importer that reaches
+// is the fix the earlier local 1.4.0 patch backported (CVE-2026-85393). 1.4.4 (2026-11-23) keeps
+// that fix and is the first release outside GHSA-w73w-hhm4-q25p, so it is outside every affected
+// range in the registry audit. The mobile build tooling is the only importer that reaches
 // it; the installed tree is pinned by digest, and any registry advisory for it fails the audit.
 export const UPSTREAM_PINS = Object.freeze([
   Object.freeze({
     package: "node-forge",
-    version: "1.4.3",
+    version: "1.4.4",
     main: "lib/index.js",
-    treeSha256: "9b6be415be2445073b7c08e1ebcfdbcee25de2a48d89ff3b98f92a33867ad96f",
+    treeSha256: "8f31edea285752d3bbba8f6d2286361d04b216eed3d361b67c8f32de4789c767",
     parents: Object.freeze(["@expo/cli", "@expo/code-signing-certificates"]),
     firstHops: Object.freeze(["expo", "react-native-auth0"]),
   }),

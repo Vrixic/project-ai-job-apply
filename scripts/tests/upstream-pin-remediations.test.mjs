@@ -108,7 +108,7 @@ for (const [label, mutate] of [
     "a reintroduced local patch",
     (input) => {
       const metadata = JSON.parse(readFileSync(packagePath(input), "utf8"));
-      metadata.pnpm.patchedDependencies["node-forge@1.4.3"] = "patches/node-forge@1.4.3.patch";
+      metadata.pnpm.patchedDependencies["node-forge@1.4.4"] = "patches/node-forge@1.4.4.patch";
       writeFileSync(packagePath(input), JSON.stringify(metadata));
     },
   ],
@@ -116,7 +116,7 @@ for (const [label, mutate] of [
     "a missing override",
     (input) => {
       const metadata = JSON.parse(readFileSync(packagePath(input), "utf8"));
-      delete metadata.pnpm.overrides["node-forge@<1.4.3"];
+      delete metadata.pnpm.overrides["node-forge@<1.4.4"];
       writeFileSync(packagePath(input), JSON.stringify(metadata));
     },
   ],
@@ -134,7 +134,7 @@ for (const [label, mutate] of [
       writeFileSync(
         lockPath(input),
         readFileSync(lockPath(input), "utf8").replace(
-          "      node-forge: 1.4.3\n",
+          "      node-forge: 1.4.4\n",
           "      node-forge: 1.4.0\n",
         ),
       ),
