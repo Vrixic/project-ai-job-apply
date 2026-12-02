@@ -14,7 +14,8 @@
       "!**/coverage",
       "!**/playwright-report",
       "!**/test-results",
-      "!docs/security/policies/candidate-rights.d1-development-synthetic-v1.json"
+      "!docs/security/policies/candidate-rights.d1-development-synthetic-v1.json",
+      "!backend/services/database-migrations/restore-manifests"
     ]
   },
   "formatter": {

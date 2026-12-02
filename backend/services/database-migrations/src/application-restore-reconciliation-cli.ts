@@ -17,10 +17,12 @@ type Factory = (options: {
 };
 async function main() {
   const enabled = () => process.env.RESTORE_APPLICATIONS_RECONCILIATION_ENABLED === "true";
+  // The older manifest is always named explicitly by its hash. Its bytes come with it, or from the
+  // versions this package carries under that hash; an empty value is never a valid carrier.
   if (
     !enabled() ||
-    !process.env.RESTORE_DATA_MANIFEST_GZIP_BASE64 ||
-    !process.env.RESTORE_DATA_MANIFEST_SHA256
+    !process.env.RESTORE_DATA_MANIFEST_SHA256 ||
+    process.env.RESTORE_DATA_MANIFEST_GZIP_BASE64 === ""
   )
     throw Error("DiagnosticAdmissionRequired");
   const compressedManifest = process.env.RESTORE_DATA_MANIFEST_GZIP_BASE64;

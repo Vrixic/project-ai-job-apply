@@ -261,6 +261,27 @@ function manifestCandidates(): readonly URL[] {
   ];
 }
 
+/**
+ * A manifest version this package carries, by the SHA-256 of its exact bytes. Every version that was
+ * ever current is kept in `restore-manifests/`, so an older snapshot is named by a 64-character hash
+ * instead of being carried whole. Undefined when the package holds no such version.
+ */
+export function loadPackagedRestoreManifest(sha256: string): RestoreManifestSource | undefined {
+  if (!/^[a-f0-9]{64}$/.test(sha256)) return undefined;
+  const candidate = [
+    new URL(`../restore-manifests/${sha256}.json`, import.meta.url),
+    new URL(`../../restore-manifests/${sha256}.json`, import.meta.url),
+  ].find((url) => existsSync(url));
+  if (!candidate) return undefined;
+  const bytes = readFileSync(candidate);
+  // The name is only a lookup key: the bytes must hash to it.
+  if (createHash("sha256").update(bytes).digest("hex") !== sha256) {
+    throw new Error("The packaged restore manifest does not match its name");
+  }
+  const manifest = parseRestoreManifest(JSON.parse(bytes.toString("utf8")) as unknown);
+  return deepFreeze({ manifest, sha256 });
+}
+
 export function loadCurrentRestoreManifest(): RestoreManifestSource {
   const candidate = manifestCandidates().find((url) => existsSync(url));
   if (!candidate) {
