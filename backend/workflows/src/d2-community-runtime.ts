@@ -13,6 +13,8 @@ import {
   IdentifierOnlyContributionProcessingEventPublisher,
   PostgresContributionProcessingQueueStore,
   PostgresContributionProcessingStore,
+  RoutedContributionVerifier,
+  ContributedPageVerifier,
   PostgresContributionRecoveryStore,
   PostgresJobCatalog,
   ProfileCurrentContributionConsentAdapter,
@@ -408,10 +410,12 @@ export async function createConfiguredD2CommunityLambdaConfiguration(
   const processingStore = new PostgresContributionProcessingStore(client);
   const queueStore = new PostgresContributionProcessingQueueStore(client);
   const catalog = new PostgresJobCatalog(client, {
-    acceptedProvenance: new Set(["permitted_api"]),
+    // `explicit_ugc` is a contributed page a person has checked (ADR-064). The publication
+    // reconciler accepts it only for a verification recorded as `contributed_page`.
+    acceptedProvenance: new Set(["permitted_api", "explicit_ugc"]),
     searchCursorKeys: { active: { id: "d2-community-unused", key: randomBytes(32) } },
   });
-  const independentVerifier = new RegisteredIndependentProviderVerifier(
+  const providerFetchVerifier = new RegisteredIndependentProviderVerifier(
     registry,
     {
       async findExact(input) {
@@ -432,6 +436,28 @@ export async function createConfiguredD2CommunityLambdaConfiguration(
       onContentMismatch: (metrics) =>
         logger.info(d2CommunityEmf(metrics, now()), "d2_provider_verification_mismatch"),
     },
+  );
+  // A provider the server cannot read is never called: its contribution is recorded from the
+  // contributed page and waits for a person's check.
+  const independentVerifier = new RoutedContributionVerifier(
+    providerFetchVerifier,
+    new ContributedPageVerifier(
+      {
+        async findExact(input) {
+          return client<{ jobId: string; sourceId: string }[]>`
+            SELECT job_id AS "jobId", id AS "sourceId"
+            FROM jobs.job_sources
+            WHERE provider = ${input.provider}
+              AND provenance = 'explicit_ugc'
+              AND ats_tenant = ${input.atsTenant}
+              AND external_job_id = ${input.externalJobId}
+              AND canonical_url = ${input.canonicalSourceUrl}
+            ORDER BY id LIMIT 2
+          `;
+        },
+      },
+      { clock: now },
+    ),
   );
   const queueUrl = exactQueueUrl(
     environment.D2_TRUST_SIGNAL_QUEUE_URL as string,

@@ -81,6 +81,43 @@ ALTER TABLE jobs.job_contribution_independent_verifications
 ALTER TABLE jobs.job_contribution_independent_verifications
   ALTER COLUMN origin DROP DEFAULT;
 
+-- The kind of check a verification was can never change afterwards.
+CREATE OR REPLACE FUNCTION jobs.guard_job_contribution_verification_linkage()
+RETURNS trigger
+LANGUAGE plpgsql
+AS $$
+DECLARE
+  candidate_user_id uuid;
+BEGIN
+  IF TG_OP = 'DELETE' THEN
+    SELECT owner_user_id INTO candidate_user_id
+    FROM jobs.job_contributions WHERE id = OLD.contribution_id;
+    IF candidate_user_id IS NULL
+      OR NOT privacy.current_candidate_deletion_authorized(candidate_user_id) THEN
+      RAISE EXCEPTION 'job contribution processing evidence is append-only' USING ERRCODE = '55000';
+    END IF;
+    RETURN OLD;
+  END IF;
+  IF OLD.job_id IS NOT NULL OR OLD.source_id IS NOT NULL
+    OR NEW.job_id IS NULL OR NEW.source_id IS NULL
+    OR NEW.id <> OLD.id OR NEW.contribution_id <> OLD.contribution_id
+    OR NEW.normalization_id <> OLD.normalization_id OR NEW.provider <> OLD.provider
+    OR NEW.page_variant <> OLD.page_variant
+    OR NEW.canonical_source_url_sha256 <> OLD.canonical_source_url_sha256
+    OR NEW.evidence_digest_sha256 <> OLD.evidence_digest_sha256
+    OR NEW.verified_content_sha256 <> OLD.verified_content_sha256
+    OR NEW.source_policy_version <> OLD.source_policy_version
+    OR NEW.verified_at <> OLD.verified_at
+    OR NEW.provider_observation <> OLD.provider_observation
+    OR NEW.origin <> OLD.origin
+    OR NEW.processing_policy_version <> OLD.processing_policy_version
+    OR NEW.created_at <> OLD.created_at THEN
+    RAISE EXCEPTION 'job contribution verification linkage is immutable' USING ERRCODE = '55000';
+  END IF;
+  RETURN NEW;
+END;
+$$;
+
 -- A person's check of a contributed page is its own kind of evidence. It is not a provider
 -- verification, so nothing that reads provider verifications treats the source as re-verified.
 ALTER TABLE jobs.source_verification_evidence
