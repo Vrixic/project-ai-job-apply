@@ -144,6 +144,19 @@ export function captureCurrentPublicJobPage(): RawPageSnapshot {
         .filter((part): part is string => typeof part === "string" && part.length > 0)
         .join(", ")
     : undefined;
+  // The already-authorized active tab is the source identity. Page-owned canonical links are
+  // untrusted input and can incorrectly downgrade HTTPS or point at another origin.
+  let activeHostname: string | undefined;
+  try {
+    activeHostname = new URL(location.href).hostname.toLowerCase();
+  } catch {
+    // The detector will reject malformed active-tab URLs.
+  }
+  // Every Workday employer has its own host. A Workday page's first heading is the careers site
+  // name, so its own fields are read only from Workday's job posting elements.
+  const workdayPage =
+    activeHostname !== undefined &&
+    /^[a-z0-9][a-z0-9-]{0,62}(?:\.wd[0-9]{1,3})?\.myworkdayjobs\.com$/u.test(activeHostname);
   const structuredDescription = structured?.description;
   const description =
     typeof structuredDescription === "string"
@@ -157,12 +170,9 @@ export function captureCurrentPublicJobPage(): RawPageSnapshot {
           );
         })()
       : (() => {
-          for (const selector of [
-            "[data-job-description]",
-            ".job__description",
-            ".content",
-            "main article",
-          ]) {
+          for (const selector of workdayPage
+            ? ['[data-automation-id="jobPostingDescription"]']
+            : ["[data-job-description]", ".job__description", ".content", "main article"]) {
             const node = document.querySelector(selector);
             if (node) return descriptionText(node);
           }
@@ -171,15 +181,7 @@ export function captureCurrentPublicJobPage(): RawPageSnapshot {
   if (!description && !descriptionUnavailableReason && !structured && oversizedStructuredSource) {
     descriptionUnavailableReason = "source_too_large";
   }
-  // The already-authorized active tab is the source identity. Page-owned canonical links are
-  // untrusted input and can incorrectly downgrade HTTPS or point at another origin.
   const result: RawPageSnapshot = { canonicalUrl: location.href };
-  let activeHostname: string | undefined;
-  try {
-    activeHostname = new URL(location.href).hostname.toLowerCase();
-  } catch {
-    // The detector will reject malformed active-tab URLs.
-  }
   const visibleCompany =
     activeHostname === "boards.greenhouse.io" || activeHostname === "job-boards.greenhouse.io"
       ? text("[data-company-name]", ".company-name") ||
@@ -203,20 +205,41 @@ export function captureCurrentPublicJobPage(): RawPageSnapshot {
         : text("[data-job-id]", "[data-requisition-id]");
   const publicLocation =
     structuredLocation ||
-    text("[data-job-location]", ".job__location", ".location", ".posting-categories .location");
-  const explicitWorkMode =
-    normalizedWorkMode(structured?.jobLocationType) ??
-    normalizedWorkMode(text("[data-job-work-mode]", "[data-workplace-type]", ".workplace-type")) ??
-    normalizedWorkMode(
-      activeHostname === "jobs.lever.co" || activeHostname === "jobs.eu.lever.co"
-        ? text(".posting-categories .workplaceTypes")
-        : undefined,
-    );
+    (workdayPage
+      ? text('[data-automation-id="locations"] dd')
+      : text(
+          "[data-job-location]",
+          ".job__location",
+          ".location",
+          ".posting-categories .location",
+        ));
+  // Workday's structured data says "telecommute" for roles the page itself labels otherwise, so
+  // when the page shows its own remote type only that label counts.
+  const workdayRemoteType = workdayPage
+    ? document.querySelector('[data-automation-id="remoteType"]')
+    : null;
+  const explicitWorkMode = workdayRemoteType
+    ? normalizedWorkMode(
+        normalize(
+          (workdayRemoteType.querySelector("dd") ?? workdayRemoteType).textContent,
+        )?.replace(/^remote type\s*/iu, ""),
+      )
+    : (normalizedWorkMode(structured?.jobLocationType) ??
+      normalizedWorkMode(
+        text("[data-job-work-mode]", "[data-workplace-type]", ".workplace-type"),
+      ) ??
+      normalizedWorkMode(
+        activeHostname === "jobs.lever.co" || activeHostname === "jobs.eu.lever.co"
+          ? text(".posting-categories .workplaceTypes")
+          : undefined,
+      ));
   const separatedLocation = splitLocation(publicLocation, explicitWorkMode);
   const title =
     typeof structured?.title === "string"
       ? structured.title
-      : text("h1", "[data-job-title]", ".posting-headline h2");
+      : workdayPage
+        ? text('[data-automation-id="jobPostingHeader"]')
+        : text("h1", "[data-job-title]", ".posting-headline h2");
   if (company) result.company = company;
   if (description) result.description = description;
   if (descriptionUnavailableReason)

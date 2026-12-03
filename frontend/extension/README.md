@@ -135,8 +135,9 @@ for rationale and acceptance; retain automated underlying security/reliability t
   a renewal/expiry clock. It accepts only extension `0.2.0` and defaults to Greenhouse
   `greenhouse-board-v1` on `boards.greenhouse.io` / `job-boards.greenhouse.io`. The optional
   `EXTENSION_DEVELOPMENT_CONTRIBUTION_PROVIDERS_JSON` selects among fixed descriptors: Lever
-  `lever-posting-v1` on `jobs.lever.co` / `jobs.eu.lever.co`, and Ashby `ashby-job-board-v1` on
-  `jobs.ashbyhq.com`. Exact HTTPS domains and independent detector activation remain mandatory;
+  `lever-posting-v1` on `jobs.lever.co` / `jobs.eu.lever.co`, Ashby `ashby-job-board-v1` on
+  `jobs.ashbyhq.com`, and Workday `workday-job-posting-v1` on any `myworkdayjobs.com` employer
+  host (one rule, `*.myworkdayjobs.com`). Exact HTTPS domains and independent detector activation remain mandatory;
   listing a provider does not activate its detector or server registration. Authentication, API, retention, selected-field preview,
   command authorization, account fencing, retry limits and server authorization remain required.
   This client setting cannot enable a development-disabled server or authorize publication.
@@ -235,7 +236,7 @@ with `false`; store packaging requires both the process and local-file setting t
 `false` and will not silently convert an active development configuration into a store archive.
 
 Only in explicit development mode, `EXTENSION_DEVELOPMENT_CONTRIBUTION_PROVIDERS_JSON` may be an
-exact JSON array of up to three unique names from `greenhouse`, `lever`, and `ashby`. Absence
+exact JSON array of up to four unique names from `greenhouse`, `lever`, `ashby`, and `workday`. Absence
 preserves `["greenhouse"]`; `[]` explicitly denies every provider. Unknown names, duplicates,
 non-string entries, malformed JSON, and configuration outside development mode fail the build.
 The selected array is copied and frozen at runtime. Both the process and `.env.local` provider
@@ -251,6 +252,18 @@ and complete boolean `enabledProviders`, `enabledVariants`, and `enabledDomains`
 the three source adapters and five domains documented above. This setting contains no executable
 adapter or remote URL and does not authorize public contribution. An absent detector policy keeps
 current-page inspection dark because there is no accepted page to add.
+
+Workday is the one optional entry in those maps (ADR-064): `workday` in `enabledProviders`,
+`workday-job-posting-v1` in `enabledVariants`, and the single key `*.myworkdayjobs.com` in
+`enabledDomains`. A policy that does not name them stays valid and leaves Workday off; a signed
+capability policy follows the same rule. Every Workday employer has its own host, so the host is
+matched by rule, and the address that is shared is always `https://<host>/<site>/job/<posting>`:
+the language, location and query a browser shows are dropped. The server cannot read Workday's
+public job data, so a shared Workday job is recorded as what the page showed and is published only
+after a reviewer checks it against the live page. The popup says so, and a Workday page cannot be
+saved privately. The page reader was written against the structure of one public Workday job page
+read on 2026-12-03; its tests use made-up content, and an accepted Workday job page fixture is
+still required before Workday is switched on.
 
 Current-page inspection is a local-only explicit action and does not require sign-in or an API
 origin. Adding the sanitized preview remains fail-closed unless the required identity, API,

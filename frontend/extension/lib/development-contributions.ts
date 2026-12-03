@@ -5,6 +5,7 @@ import {
 } from "./development-contribution-providers";
 import type { AtsProvider, SanitizedJobCapture } from "./job-capture";
 import type { ExtensionContributionCapabilityDecision } from "./signed-capability-policy";
+import { policyDomainForHost } from "./workday-job-page";
 
 /** An unpacked-only client boundary, not a server authorization or publication decision. */
 export class DevelopmentContributionRuntime {
@@ -49,7 +50,7 @@ export class DevelopmentContributionRuntime {
       url.username ||
       url.password ||
       url.port ||
-      !descriptor.domains.includes(url.hostname)
+      !descriptor.domains.includes(policyDomainForHost(capture.provider, url.hostname))
     ) {
       return { allowed: false, reason: "domain_disabled" };
     }

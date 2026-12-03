@@ -25,13 +25,19 @@ export const DEVELOPMENT_CONTRIBUTION_PROVIDERS: Readonly<
     domains: Object.freeze(["jobs.ashbyhq.com"]),
     revision: "d2-development-ashby-persistent-v1",
   }),
+  // One rule for every Workday host (ADR-064).
+  workday: Object.freeze({
+    variant: "workday-job-posting-v1",
+    domains: Object.freeze(["*.myworkdayjobs.com"]),
+    revision: "d2-development-workday-persistent-v1",
+  }),
 });
 
 /** Invalid injected configuration denies every provider; it never falls back to Greenhouse. */
 export function parseDevelopmentContributionProviders(value: unknown): readonly AtsProvider[] {
   if (
     !Array.isArray(value) ||
-    value.length > 3 ||
+    value.length > 4 ||
     new Set(value).size !== value.length ||
     [...value].some(
       (provider) =>

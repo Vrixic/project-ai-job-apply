@@ -145,12 +145,18 @@ export function preparePrivateSavedPageCapture(
   intent: PendingJobIntent,
 ): CreatePrivateSavedPageCaptureRequest {
   const capture = selectContributionFields(intent.capture, intent.approvedFields);
+  const { provider, pageVariant } = capture;
+  // A private save keeps a provider-read page. A Workday page can only be shared for review
+  // (ADR-064), so it never becomes a private save.
+  if (provider === "workday" || pageVariant === "workday-job-posting-v1") {
+    throw new TypeError("private_save_unsupported");
+  }
   return {
     schemaVersion: 1,
     captureId: intent.id,
     source: {
-      provider: capture.provider,
-      pageVariant: capture.pageVariant,
+      provider,
+      pageVariant,
       sourceUrl: capture.sourceUrl,
       adapterVersion: capture.adapterVersion,
     },
