@@ -104,6 +104,124 @@ describe("configured D2 Trust runtime", () => {
       review.mockRestore();
     }
   });
+  it("treats a reviewer whose sign-in belongs to the contributor's account as the contributor (ADR-064)", async () => {
+    const contributionId = "019d04cf-1f80-7000-8000-000000000010";
+    const contributorUserId = "019d04cf-1f80-7000-8000-000000000011";
+    const caseId = "019d04cf-1f80-8000-8000-000000000012";
+    const current: TrustCase = {
+      id: caseId,
+      contributionId,
+      contributorUserId,
+      state: "needs_review",
+      policyVersion: configuration.policyVersion,
+      appealWindowMilliseconds: 1_000,
+      version: 1,
+      appealCount: 0,
+      adverseDecision: null,
+      pendingAppealEvidenceDigestSha256: null,
+      independentEvidenceDigestSha256: null,
+      createdAt: new Date("2026-09-01T12:00:00.000Z"),
+      updatedAt: new Date("2026-09-01T12:00:00.000Z"),
+    };
+    const proof = {
+      contributionId,
+      evidenceDigestSha256: "a".repeat(64),
+      verifiedAt: new Date().toISOString(),
+      origin: "contributed_page" as const,
+      provider: "workday" as const,
+      sourceUrl: "https://synthetic.wd5.myworkdayjobs.com/Careers/job/Synthetic-engineer_R-1",
+      title: "Synthetic engineer",
+      companyName: "Synthetic",
+      description: "Synthetic contributed page",
+      locations: ["Remote"],
+    };
+    const assignment = configuration.reviewerAssignments[0];
+    if (!assignment) throw new Error("Synthetic reviewer missing");
+    const reviewerId = trustReviewerId(assignment.issuer, assignment.subject);
+    // The reviewer id is derived from the sign-in and is never the account id.
+    expect(reviewerId).not.toBe(contributorUserId);
+    let accountOfReviewer: string | null = contributorUserId;
+    const identityLookups: unknown[][] = [];
+    const query = vi.fn(async (strings: TemplateStringsArray, ...values: unknown[]) => {
+      const text = strings.join("");
+      if (text.includes("identity.external_identities")) {
+        identityLookups.push(values);
+        return accountOfReviewer ? [{ userId: accountOfReviewer }] : [];
+      }
+      return text.includes('AS "independentlyVerified"')
+        ? [{ contributionId, contributorUserId, independentlyVerified: true }]
+        : [{ verified: true }];
+    });
+    const read = vi
+      .spyOn(PostgresTrustStore.prototype, "readReviewerCase")
+      .mockResolvedValue(current);
+    const evidence = vi
+      .spyOn(PostgresContributionReviewEvidenceReader.prototype, "read")
+      .mockResolvedValue(proof);
+    const review = vi
+      .spyOn(PostgresTrustStore.prototype, "review")
+      .mockResolvedValue({ ...current, state: "accepted", version: 2 });
+    const decide = (
+      selfCheckEnabled: boolean,
+      reasonCode: "reviewer_checked_public_page" | "reviewer_self_checked_public_page",
+    ) =>
+      createConfiguredD2TrustRuntime(query as unknown as postgres.Sql, {
+        ...configuration,
+        reviewerAssignments: [{ ...assignment, roles: ["initial_reviewer", "case_reader"] }],
+        contributorSelfCheckEnabled: selfCheckEnabled,
+      }).service.decideInitialReview({
+        reviewerId,
+        caseId,
+        expectedVersion: 1,
+        outcome: "accepted",
+        reasonCode,
+        evidenceDigestSha256: proof.evidenceDigestSha256,
+      });
+    try {
+      // Same account, switch off: refused under either reason.
+      for (const reason of [
+        "reviewer_checked_public_page",
+        "reviewer_self_checked_public_page",
+      ] as const) {
+        await expect(decide(false, reason)).rejects.toMatchObject({ code: "access_denied" });
+      }
+      // Same account, development switch on: never as someone else's check, only as a self-check
+      // recorded as the contributor's own act.
+      await expect(decide(true, "reviewer_checked_public_page")).rejects.toMatchObject({
+        code: "evidence_not_verified",
+      });
+      expect(review).not.toHaveBeenCalled();
+      await decide(true, "reviewer_self_checked_public_page");
+      expect(review).toHaveBeenLastCalledWith(
+        caseId,
+        1,
+        expect.objectContaining({
+          reviewerId: contributorUserId,
+          reasonCode: "reviewer_self_checked_public_page",
+        }),
+      );
+      expect(identityLookups.at(-1)).toEqual([assignment.issuer, assignment.subject]);
+
+      // A reviewer with another account, or none, is someone else and keeps their own id.
+      for (const other of ["019d04cf-1f80-7000-8000-000000000077", null]) {
+        accountOfReviewer = other;
+        await expect(decide(true, "reviewer_self_checked_public_page")).rejects.toMatchObject({
+          code: "evidence_not_verified",
+        });
+        await decide(false, "reviewer_checked_public_page");
+        expect(review).toHaveBeenLastCalledWith(
+          caseId,
+          1,
+          expect.objectContaining({ reviewerId, reasonCode: "reviewer_checked_public_page" }),
+        );
+      }
+    } finally {
+      read.mockRestore();
+      evidence.mockRestore();
+      review.mockRestore();
+    }
+  });
+
   it("derives reviewer authority only from the exact configured issuer and subject", async () => {
     const client = vi.fn() as unknown as postgres.Sql;
     const runtime = createConfiguredD2TrustRuntime(client, configuration);

@@ -135,6 +135,8 @@ describeWithDatabase("composed PostgreSQL D2 Trust-to-Jobs lifecycle", () => {
           contributorUserId === otherOwner ||
           [...fixtures.values()].some((item) => item.command.ownerUserId === contributorUserId),
       },
+      // No reviewer here signs in to a contributor's account.
+      reviewerAccount: { userId: async () => null },
       reviewerAuthority: {
         authorize: async ({ reviewerId, role }) => {
           const roles: Record<string, readonly TrustReviewerRole[]> = {
