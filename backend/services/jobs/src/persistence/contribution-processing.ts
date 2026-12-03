@@ -1,4 +1,5 @@
 import { createHash } from "node:crypto";
+import { contributionPolicyDomain } from "../workday-posting.js";
 import type postgres from "postgres";
 import { v7 as uuidv7 } from "uuid";
 import {
@@ -721,7 +722,9 @@ export class PostgresContributionProcessingStore implements ContributionProcessi
           source.username ||
           source.password ||
           source.port ||
-          !developmentDescriptor.domains.includes(source.hostname)
+          !developmentDescriptor.domains.includes(
+            contributionPolicyDomain(gates.provider, source.hostname),
+          )
         ) {
           throw new Error("Development publication descriptor does not match the contribution");
         }
@@ -939,7 +942,9 @@ export class PostgresContributionProcessingStore implements ContributionProcessi
           source.username ||
           source.password ||
           source.port ||
-          !developmentDescriptor.domains.includes(source.hostname)
+          !developmentDescriptor.domains.includes(
+            contributionPolicyDomain(gates.provider, source.hostname),
+          )
         ) {
           throw new Error("Development restoration descriptor does not match the contribution");
         }

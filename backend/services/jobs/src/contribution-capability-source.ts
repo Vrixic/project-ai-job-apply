@@ -12,6 +12,7 @@ import {
   ContributionCapabilityPolicySourceUnavailableError,
   contributionCapabilityPolicySourceFromEnvironment,
 } from "./contribution-capability-policy-source.js";
+import { WORKDAY_POLICY_DOMAIN } from "./workday-posting.js";
 
 /** Existing signed-policy callers retain their original port and verification requirements. */
 export interface SignedContributionCapabilitySource {
@@ -54,6 +55,7 @@ export const DEVELOPMENT_CONTRIBUTION_CAPABILITIES = Object.freeze({
   ]),
   lever: developmentDescriptor("lever", "lever-posting-v1", ["jobs.lever.co", "jobs.eu.lever.co"]),
   ashby: developmentDescriptor("ashby", "ashby-job-board-v1", ["jobs.ashbyhq.com"]),
+  workday: developmentDescriptor("workday", "workday-job-posting-v1", [WORKDAY_POLICY_DOMAIN]),
 });
 export const DEVELOPMENT_CONTRIBUTION_CAPABILITY_VERSION =
   DEVELOPMENT_CONTRIBUTION_CAPABILITIES.greenhouse.version;

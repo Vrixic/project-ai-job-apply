@@ -16,6 +16,7 @@ import {
   type NormalizedContributionProposal,
   normalizeContributionForProcessing,
 } from "./contribution-processing-policy.js";
+import { contributionPolicyDomain } from "./workday-posting.js";
 import { canonicalizeObservation } from "./domain/canonical-job.js";
 import type { CatalogObservation } from "./persistence/catalog.js";
 
@@ -798,7 +799,10 @@ export class ContributionProcessingService {
   ): Promise<AuthorizedContributionCapability | "disabled" | "unavailable"> {
     let domain: string;
     try {
-      domain = new URL(contribution.input.source.sourceUrl).hostname;
+      domain = contributionPolicyDomain(
+        contribution.input.source.provider,
+        new URL(contribution.input.source.sourceUrl).hostname,
+      );
     } catch {
       throw new ContributionProcessingDependencyUnavailableError();
     }

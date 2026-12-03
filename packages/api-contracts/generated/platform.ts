@@ -2316,15 +2316,15 @@ export interface components {
             };
             source: {
                 /** @enum {string} */
-                provider: "greenhouse" | "lever" | "ashby";
+                provider: "greenhouse" | "lever" | "ashby" | "workday";
                 /** @enum {string} */
-                pageVariant: "greenhouse-board-v1" | "lever-posting-v1" | "ashby-job-board-v1";
+                pageVariant: "greenhouse-board-v1" | "lever-posting-v1" | "ashby-job-board-v1" | "workday-job-posting-v1";
                 /** Format: uri */
                 sourceUrl: string;
                 externalJobId?: string;
                 /** @constant */
                 adapterVersion: "d2-job-page-v1";
-            } & (unknown & unknown & unknown);
+            } & (unknown & unknown & unknown & unknown);
             posting: {
                 companyName?: string;
                 title: string;
@@ -2411,11 +2411,13 @@ export interface components {
                 ashby: boolean;
                 greenhouse: boolean;
                 lever: boolean;
+                workday?: boolean;
             };
             variants: {
                 "ashby-job-board-v1": boolean;
                 "greenhouse-board-v1": boolean;
                 "lever-posting-v1": boolean;
+                "workday-job-posting-v1"?: boolean;
             };
             domains: {
                 "boards.greenhouse.io"?: boolean;
@@ -2423,6 +2425,7 @@ export interface components {
                 "jobs.lever.co"?: boolean;
                 "jobs.eu.lever.co"?: boolean;
                 "jobs.ashbyhq.com"?: boolean;
+                "*.myworkdayjobs.com"?: boolean;
             };
         };
         SignedContributionCapabilityPolicy: {

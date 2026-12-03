@@ -111,7 +111,7 @@ const trustEvidencePurposes = [
 const lowercaseUuid = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/;
 const lowercaseUuidV7 = /^[0-9a-f]{8}-[0-9a-f]{4}-7[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/;
 const policyVersion = /^[a-z0-9][a-z0-9._-]{2,99}$/;
-const d2DevelopmentContributionProviders = ["greenhouse", "lever", "ashby"] as const;
+const d2DevelopmentContributionProviders = ["greenhouse", "lever", "ashby", "workday"] as const;
 export type D2DevelopmentContributionProvider = (typeof d2DevelopmentContributionProviders)[number];
 const d2DevelopmentContributionDomains = [
   "boards.greenhouse.io",
@@ -119,6 +119,8 @@ const d2DevelopmentContributionDomains = [
   "jobs.lever.co",
   "jobs.eu.lever.co",
   "jobs.ashbyhq.com",
+  // One switch for every Workday host, matched by rule (ADR-064).
+  "*.myworkdayjobs.com",
 ] as const;
 export type D2DevelopmentContributionDomain = (typeof d2DevelopmentContributionDomains)[number];
 const d2DevelopmentContributionDomainSchema = z
