@@ -8,8 +8,12 @@ export const CAPTURE_FIELDS = [
 ] as const;
 
 export type CaptureField = (typeof CAPTURE_FIELDS)[number];
-export type AtsProvider = "ashby" | "greenhouse" | "lever";
-export type JobPageVariant = "ashby-job-board-v1" | "greenhouse-board-v1" | "lever-posting-v1";
+export type AtsProvider = "ashby" | "greenhouse" | "lever" | "workday";
+export type JobPageVariant =
+  | "ashby-job-board-v1"
+  | "greenhouse-board-v1"
+  | "lever-posting-v1"
+  | "workday-job-posting-v1";
 export type WorkMode = "hybrid" | "on_site" | "remote" | "unknown";
 export type DescriptionUnavailableReason = "too_long" | "source_too_large";
 

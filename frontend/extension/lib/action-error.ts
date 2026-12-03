@@ -23,6 +23,9 @@ export function safeActionErrorMessage(error: unknown, action: string): string {
   if (message === "capture_required") {
     return "Inspect the current page again before continuing.";
   }
+  if (message === "private_save_unsupported") {
+    return "A Workday job can be added to shared jobs for review, but not saved privately.";
+  }
   if (message === "retention_policy_required") {
     return "Pending-item retention must be configured before adding a job.";
   }

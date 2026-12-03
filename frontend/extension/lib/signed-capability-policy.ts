@@ -1,11 +1,21 @@
 import { EXTENSION_CLIENT_VERSION_PATTERN } from "./client-version";
 import type { AtsProvider, JobPageVariant, SanitizedJobCapture } from "./job-capture";
+import { policyDomainForHost, WORKDAY_POLICY_DOMAIN } from "./workday-job-page";
 
 export const CONTRIBUTION_CAPABILITY_POLICY_CACHE_KEY = "d2SignedContributionCapabilityPolicyV1";
 export const CONTRIBUTION_CAPABILITY_POLICY_PATH = "/v1/extension/contribution-capability-policy";
 
 const TOKEN_PATTERN = /^[a-z0-9][a-z0-9._-]{2,99}$/u;
-const DOMAIN_PATTERN = /^(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z]{2,63}$/u;
+const DOMAIN_PATTERN =
+  /^(?:(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z]{2,63}|\*\.myworkdayjobs\.com)$/u;
+// A policy issued before Workday existed names three providers and variants. It stays valid and
+// leaves Workday off (ADR-064); the signed bytes are the same ones Jobs checks.
+const REQUIRED_PROVIDERS = ["ashby", "greenhouse", "lever"] as const;
+const REQUIRED_VARIANTS = [
+  "ashby-job-board-v1",
+  "greenhouse-board-v1",
+  "lever-posting-v1",
+] as const;
 const BASE64URL_SIGNATURE_PATTERN = /^[A-Za-z0-9_-]{86}$/u;
 const BASE64URL_SPKI_PATTERN = /^[A-Za-z0-9_-]{40,256}$/u;
 const MAXIMUM_POLICY_LIFETIME_MILLISECONDS = 24 * 60 * 60 * 1_000;
@@ -17,12 +27,15 @@ const EXACT_VARIANT = {
   ashby: "ashby-job-board-v1",
   greenhouse: "greenhouse-board-v1",
   lever: "lever-posting-v1",
+  workday: "workday-job-posting-v1",
 } as const satisfies Record<AtsProvider, JobPageVariant>;
 
 const EXACT_DOMAINS: Readonly<Record<AtsProvider, readonly string[]>> = {
   ashby: ["jobs.ashbyhq.com"],
   greenhouse: ["boards.greenhouse.io", "job-boards.greenhouse.io"],
   lever: ["jobs.eu.lever.co", "jobs.lever.co"],
+  // One switch for the Workday host rule.
+  workday: [WORKDAY_POLICY_DOMAIN],
 };
 
 export interface ExtensionContributionCapabilityPolicy {
@@ -33,8 +46,8 @@ export interface ExtensionContributionCapabilityPolicy {
   intakeEnabled: boolean;
   processingEnabled: boolean;
   clients: Readonly<Record<string, boolean>>;
-  providers: Readonly<Record<AtsProvider, boolean>>;
-  variants: Readonly<Record<JobPageVariant, boolean>>;
+  providers: Readonly<Partial<Record<AtsProvider, boolean>>>;
+  variants: Readonly<Partial<Record<JobPageVariant, boolean>>>;
   domains: Readonly<Record<string, boolean>>;
 }
 
@@ -145,16 +158,20 @@ function normalizePolicy(value: unknown): ExtensionContributionCapabilityPolicy 
     throw new Error("The contribution capability policy lifetime is invalid");
   }
   const clients = sortedBooleanRecord(value.clients, EXTENSION_CLIENT_VERSION_PATTERN, 100);
-  const providers = sortedBooleanRecord(value.providers, /^(?:ashby|greenhouse|lever)$/u, 3);
+  const providers = sortedBooleanRecord(
+    value.providers,
+    /^(?:ashby|greenhouse|lever|workday)$/u,
+    4,
+  );
   const variants = sortedBooleanRecord(
     value.variants,
-    /^(?:ashby-job-board-v1|greenhouse-board-v1|lever-posting-v1)$/u,
-    3,
+    /^(?:ashby-job-board-v1|greenhouse-board-v1|lever-posting-v1|workday-job-posting-v1)$/u,
+    4,
   );
   const domains = sortedBooleanRecord(value.domains, DOMAIN_PATTERN, 20);
   if (
-    Object.keys(providers).length !== 3 ||
-    Object.keys(variants).length !== 3 ||
+    REQUIRED_PROVIDERS.some((provider) => !Object.hasOwn(providers, provider)) ||
+    REQUIRED_VARIANTS.some((variant) => !Object.hasOwn(variants, variant)) ||
     Object.keys(domains).some(
       (domain) => !Object.values(EXACT_DOMAINS).some((allowed) => allowed.includes(domain)),
     )
@@ -169,8 +186,8 @@ function normalizePolicy(value: unknown): ExtensionContributionCapabilityPolicy 
     intakeEnabled: value.intakeEnabled,
     processingEnabled: value.processingEnabled,
     clients,
-    providers: providers as Record<AtsProvider, boolean>,
-    variants: variants as Record<JobPageVariant, boolean>,
+    providers,
+    variants,
     domains,
   };
 }
@@ -291,7 +308,10 @@ export function evaluateExtensionContributionCapability(
   }
   let domain: string;
   try {
-    domain = new URL(input.capture.sourceUrl).hostname.toLowerCase();
+    domain = policyDomainForHost(
+      input.capture.provider,
+      new URL(input.capture.sourceUrl).hostname.toLowerCase(),
+    );
   } catch {
     return { allowed: false, reason: "domain_disabled" };
   }

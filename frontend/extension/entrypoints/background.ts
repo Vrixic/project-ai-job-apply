@@ -943,6 +943,9 @@ async function enqueue(
   if (!last || !tab?.id || last.tabId !== tab.id || last.tabUrl !== tab.url) {
     throw new Error("capture_required");
   }
+  if (intent === "private_save" && last.capture.provider === "workday") {
+    throw new Error("private_save_unsupported");
+  }
   if (intent === "contribute") {
     await contributionPolicyStartup;
     await contributionPolicy.refresh();

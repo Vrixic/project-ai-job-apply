@@ -1,0 +1,386 @@
+// @vitest-environment jsdom
+import { generateKeyPairSync, sign } from "node:crypto";
+import { afterEach, describe, expect, it, vi } from "vitest";
+import { safeActionErrorMessage } from "../lib/action-error";
+import { capabilityForPage, parseDetectorActivationPolicy } from "../lib/capability-policy";
+import { detectPublicJob } from "../lib/detectors";
+import { parseDevelopmentContributionProviders } from "../lib/development-contribution-providers";
+import { DevelopmentContributionRuntime } from "../lib/development-contributions";
+import type { SanitizedJobCapture } from "../lib/job-capture";
+import { prepareContribution, preparePrivateSavedPageCapture } from "../lib/job-intent-api";
+import { captureCurrentPublicJobPage } from "../lib/page-inspection";
+import { createPendingIntent } from "../lib/pending-queue";
+import { contributionStateText, reviewStepText } from "../lib/review-wording";
+import {
+  contributionCapabilityPolicyDigestInput,
+  type ExtensionContributionCapabilityPolicy,
+  evaluateExtensionContributionCapability,
+  verifySignedContributionCapabilityPolicy,
+} from "../lib/signed-capability-policy";
+import { policyDomainForHost, workdayJobPage } from "../lib/workday-job-page";
+
+// Shaped on the structure of a public Workday job page read on 2026-12-03. Every value is made up.
+const browserUrl =
+  "https://synthetic.wd5.myworkdayjobs.com/en-US/Careers/job/USA-IL-Example-City/Platform-Engineer_JR-0101?source=synthetic";
+const sourceUrl = "https://synthetic.wd5.myworkdayjobs.com/Careers/job/Platform-Engineer_JR-0101";
+
+const detectorPolicy = {
+  schemaVersion: 1,
+  revision: "synthetic-detectors-v1",
+  extensionVersion: "0.2.0",
+  enabledProviders: { ashby: false, greenhouse: false, lever: true },
+  enabledVariants: {
+    "ashby-job-board-v1": false,
+    "greenhouse-board-v1": false,
+    "lever-posting-v1": true,
+  },
+  enabledDomains: {
+    "boards.greenhouse.io": false,
+    "job-boards.greenhouse.io": false,
+    "jobs.ashbyhq.com": false,
+    "jobs.eu.lever.co": false,
+    "jobs.lever.co": true,
+  },
+};
+const detectorPolicyWithWorkday = {
+  ...detectorPolicy,
+  enabledProviders: { ...detectorPolicy.enabledProviders, workday: true },
+  enabledVariants: { ...detectorPolicy.enabledVariants, "workday-job-posting-v1": true },
+  enabledDomains: { ...detectorPolicy.enabledDomains, "*.myworkdayjobs.com": true },
+};
+
+const capture: SanitizedJobCapture = {
+  adapterVersion: "d2-job-page-v1",
+  capturedAt: "2026-12-03T12:00:00.000Z",
+  company: "Synthetic Employer",
+  description: "Synthetic public job description.",
+  externalJobId: "Platform-Engineer_JR-0101",
+  location: "Example City",
+  pageVariant: "workday-job-posting-v1",
+  provider: "workday",
+  sourceUrl,
+  title: "Platform Engineer",
+};
+
+function loadPage(body: string, structured?: unknown): void {
+  document.head.replaceChildren();
+  document.body.innerHTML = body;
+  if (structured) {
+    const script = document.createElement("script");
+    script.type = "application/ld+json";
+    script.textContent = JSON.stringify(structured);
+    document.head.append(script);
+  }
+  vi.stubGlobal("location", { href: browserUrl });
+}
+
+const visiblePage = `
+  <h1>Careers at Synthetic Employer</h1>
+  <div data-automation-id="jobPostingPage">
+    <h2 data-automation-id="jobPostingHeader">Platform Engineer</h2>
+    <div data-automation-id="remoteType"><dl><dt>remote type</dt><dd>Hybrid</dd></dl></div>
+    <div data-automation-id="locations"><dl><dt>locations</dt><dd>Example City</dd><dd>Other City</dd></dl></div>
+    <div data-automation-id="jobPostingDescription"><p>Synthetic public job description.</p></div>
+  </div>`;
+
+afterEach(() => {
+  document.head.replaceChildren();
+  document.body.replaceChildren();
+  vi.unstubAllGlobals();
+});
+
+describe("Workday job page address (ADR-064)", () => {
+  it("shares the posting's canonical address, without language, location or query", () => {
+    expect(workdayJobPage(browserUrl)).toEqual({
+      posting: "Platform-Engineer_JR-0101",
+      sourceUrl,
+    });
+    for (const same of [
+      sourceUrl,
+      `${sourceUrl}/`,
+      `${sourceUrl}#top`,
+      "https://synthetic.wd5.myworkdayjobs.com/en-US/Careers/job/Platform-Engineer_JR-0101",
+      "https://synthetic.wd5.myworkdayjobs.com/Careers/job/USA-IL-Example-City/Platform-Engineer_JR-0101",
+    ])
+      expect(workdayJobPage(same)?.sourceUrl, same).toBe(sourceUrl);
+  });
+
+  it.each([
+    "http://synthetic.wd5.myworkdayjobs.com/Careers/job/Platform-Engineer_JR-0101",
+    "https://synthetic.wd5.myworkdayjobs.com/Careers",
+    "https://synthetic.wd5.myworkdayjobs.com/Careers/job/Platform-Engineer_JR-0101/apply/applyManually",
+    "https://synthetic.wd5.myworkdayjobs.com/Careers/details/Platform-Engineer_JR-0101",
+    "https://synthetic.wd5.myworkdayjobs.com:8443/Careers/job/Platform-Engineer_JR-0101",
+    "https://user@synthetic.wd5.myworkdayjobs.com/Careers/job/Platform-Engineer_JR-0101",
+    "https://myworkdayjobs.com/Careers/job/Platform-Engineer_JR-0101",
+    "https://synthetic.wd5.myworkdayjobs.com.attacker.example/Careers/job/Platform-Engineer_JR-0101",
+    "https://attacker.example/synthetic.wd5.myworkdayjobs.com/Careers/job/Platform-Engineer_JR-0101",
+    "https://synthetic.wd5.myworkdayjobs.com/Careers/job/Platform%20Engineer_JR-0101",
+  ])("refuses %s", (url) => {
+    expect(workdayJobPage(url)).toBeUndefined();
+    expect(detectPublicJob({ canonicalUrl: url, title: "Do not capture" })).toBeUndefined();
+  });
+
+  it("detects the posting by its address and ignores the page's own identifier", () => {
+    expect(
+      detectPublicJob(
+        { canonicalUrl: browserUrl, externalJobId: "JR-0101", title: "Platform Engineer" },
+        "2026-12-03T12:00:00.000Z",
+      ),
+    ).toEqual({
+      adapterVersion: "d2-job-page-v1",
+      capturedAt: "2026-12-03T12:00:00.000Z",
+      externalJobId: "Platform-Engineer_JR-0101",
+      pageVariant: "workday-job-posting-v1",
+      provider: "workday",
+      sourceUrl,
+      title: "Platform Engineer",
+    });
+  });
+});
+
+describe("Workday page reader", () => {
+  it("reads the structured job data and takes the work mode only from the page's own label", () => {
+    loadPage(visiblePage, {
+      "@type": "JobPosting",
+      title: "Platform Engineer",
+      description: "<p>Synthetic structured description.</p>",
+      hiringOrganization: { "@type": "Organization", name: "Synthetic Employer" },
+      identifier: { "@type": "PropertyValue", value: "JR-0101" },
+      jobLocation: {
+        "@type": "Place",
+        address: { addressLocality: "Example City", addressCountry: "Example Country" },
+      },
+      // The page labels this role Hybrid; the structured value must not make it remote.
+      jobLocationType: "TELECOMMUTE",
+    });
+    expect(captureCurrentPublicJobPage()).toEqual({
+      canonicalUrl: browserUrl,
+      company: "Synthetic Employer",
+      description: "Synthetic structured description.",
+      externalJobId: "JR-0101",
+      location: "Example City, Example Country",
+      title: "Platform Engineer",
+      workMode: "hybrid",
+    });
+  });
+
+  it("leaves the work mode out when the page's label is not one it knows", () => {
+    loadPage(visiblePage.replace("<dd>Hybrid</dd>", "<dd>Flex</dd>"), {
+      "@type": "JobPosting",
+      title: "Platform Engineer",
+      jobLocationType: "TELECOMMUTE",
+    });
+    expect(captureCurrentPublicJobPage()).not.toHaveProperty("workMode");
+  });
+
+  it("without structured data reads Workday's job elements, never the careers site heading", () => {
+    loadPage(visiblePage);
+    expect(captureCurrentPublicJobPage()).toEqual({
+      canonicalUrl: browserUrl,
+      description: "Synthetic public job description.",
+      location: "Example City",
+      title: "Platform Engineer",
+      workMode: "hybrid",
+    });
+    loadPage("<h1>Careers at Synthetic Employer</h1><main><article>Other text</article></main>");
+    expect(captureCurrentPublicJobPage()).toEqual({ canonicalUrl: browserUrl });
+  });
+});
+
+describe("Workday switches", () => {
+  it("keeps a detector policy written before Workday valid, with Workday off", () => {
+    const before = parseDetectorActivationPolicy(detectorPolicy);
+    expect(before).toEqual(detectorPolicy);
+    expect(capabilityForPage(browserUrl, "0.2.0", before)).toEqual({
+      allowed: false,
+      reason: "provider_disabled",
+    });
+    expect(capabilityForPage("https://jobs.lever.co/example/job", "0.2.0", before)).toMatchObject({
+      allowed: true,
+    });
+  });
+
+  it("allows any Workday host through one rule, and each switch turns it off on its own", () => {
+    const on = parseDetectorActivationPolicy(detectorPolicyWithWorkday);
+    expect(capabilityForPage(browserUrl, "0.2.0", on)).toEqual({
+      allowed: true,
+      provider: "workday",
+      variant: "workday-job-posting-v1",
+    });
+    expect(
+      capabilityForPage("https://other.myworkdayjobs.com/Jobs/job/A_1", "0.2.0", on),
+    ).toMatchObject({ allowed: true });
+    expect(
+      capabilityForPage("https://myworkdayjobs.com.attacker.example/Jobs/job/A_1", "0.2.0", on),
+    ).toEqual({ allowed: false, reason: "unsupported_page" });
+    const off = (change: object) =>
+      capabilityForPage(
+        browserUrl,
+        "0.2.0",
+        parseDetectorActivationPolicy({ ...detectorPolicyWithWorkday, ...change }),
+      );
+    expect(
+      off({
+        enabledVariants: { ...detectorPolicy.enabledVariants, "workday-job-posting-v1": false },
+      }),
+    ).toEqual({ allowed: false, reason: "variant_disabled" });
+    expect(
+      off({ enabledDomains: { ...detectorPolicy.enabledDomains, "*.myworkdayjobs.com": false } }),
+    ).toEqual({ allowed: false, reason: "domain_disabled" });
+    expect(off({ enabledDomains: detectorPolicy.enabledDomains })).toEqual({
+      allowed: false,
+      reason: "domain_disabled",
+    });
+    expect(
+      parseDetectorActivationPolicy({
+        ...detectorPolicyWithWorkday,
+        enabledDomains: { ...detectorPolicy.enabledDomains, "*.attacker.example": true },
+      }),
+    ).toBeUndefined();
+  });
+
+  it("verifies a signed policy with and without Workday and asks it about the one Workday rule", async () => {
+    const keyPair = generateKeyPairSync("ed25519");
+    const publicKeys = {
+      "synthetic-key-v1": keyPair.publicKey
+        .export({ format: "der", type: "spki" })
+        .toString("base64url"),
+    };
+    const before: ExtensionContributionCapabilityPolicy = {
+      schemaVersion: 1,
+      revision: "d2-synthetic-capability-v1",
+      issuedAt: "2026-12-03T12:00:00.000Z",
+      expiresAt: "2026-12-04T12:00:00.000Z",
+      intakeEnabled: true,
+      processingEnabled: true,
+      clients: { "0.2.0": true },
+      providers: { ashby: false, greenhouse: false, lever: true },
+      variants: {
+        "ashby-job-board-v1": false,
+        "greenhouse-board-v1": false,
+        "lever-posting-v1": true,
+      },
+      domains: { "jobs.lever.co": true },
+    };
+    const withWorkday: ExtensionContributionCapabilityPolicy = {
+      ...before,
+      providers: { ...before.providers, workday: true },
+      variants: { ...before.variants, "workday-job-posting-v1": true },
+      domains: { ...before.domains, "*.myworkdayjobs.com": true },
+    };
+    const verified = async (payload: ExtensionContributionCapabilityPolicy) =>
+      (
+        await verifySignedContributionCapabilityPolicy(
+          {
+            keyId: "synthetic-key-v1",
+            payload,
+            signature: sign(
+              null,
+              Buffer.from(contributionCapabilityPolicyDigestInput(payload)),
+              keyPair.privateKey,
+            ).toString("base64url"),
+          },
+          publicKeys,
+        )
+      ).policy;
+    const decide = (policy: ExtensionContributionCapabilityPolicy) =>
+      evaluateExtensionContributionCapability(policy, {
+        capture,
+        clientVersion: "0.2.0",
+        now: new Date("2026-12-03T13:00:00.000Z"),
+      });
+    expect(decide(await verified(before))).toEqual({ allowed: false, reason: "provider_disabled" });
+    expect(decide(await verified(withWorkday))).toEqual({
+      allowed: true,
+      policyRevision: "d2-synthetic-capability-v1",
+    });
+    expect(
+      decide({ ...withWorkday, domains: { ...before.domains, "*.myworkdayjobs.com": false } }),
+    ).toEqual({ allowed: false, reason: "domain_disabled" });
+    expect(() =>
+      contributionCapabilityPolicyDigestInput({
+        ...withWorkday,
+        domains: { "*.attacker.example": true },
+      }),
+    ).toThrow();
+    expect(policyDomainForHost("lever", "synthetic.wd5.myworkdayjobs.com")).toBe(
+      "synthetic.wd5.myworkdayjobs.com",
+    );
+  });
+
+  it("is accepted by a development build only when that build names Workday", () => {
+    const on = parseDetectorActivationPolicy(detectorPolicyWithWorkday);
+    expect(parseDevelopmentContributionProviders(["workday", "lever"])).toEqual([
+      "lever",
+      "workday",
+    ]);
+    expect(new DevelopmentContributionRuntime(on, ["workday"]).decision(capture, "0.2.0")).toEqual({
+      allowed: true,
+      policyRevision: "d2-development-workday-persistent-v1",
+    });
+    expect(new DevelopmentContributionRuntime(on, ["lever"]).decision(capture, "0.2.0")).toEqual({
+      allowed: false,
+      reason: "provider_disabled",
+    });
+    expect(
+      new DevelopmentContributionRuntime(on, ["workday"]).decision(
+        { ...capture, sourceUrl: "https://attacker.example/Careers/job/A_1" },
+        "0.2.0",
+      ),
+    ).toEqual({ allowed: false, reason: "domain_disabled" });
+  });
+});
+
+describe("Workday delivery", () => {
+  const pending = (intent: "contribute" | "private_save") =>
+    createPendingIntent({
+      approvedFields: ["company", "description", "externalJobId", "location"],
+      capture,
+      identityFence: "account-a",
+      intent,
+      randomId: () => "018f0000-0000-7000-8000-000000000004",
+      retentionMilliseconds: 24 * 60 * 60 * 1_000,
+    });
+
+  it("sends the canonical address and the fields Jobs needs to record the page", async () => {
+    const prepared = await prepareContribution(
+      pending("contribute"),
+      "d2-synthetic-policy.v1",
+      "0.2.0",
+    );
+    expect(prepared.body).toMatchObject({
+      source: {
+        provider: "workday",
+        pageVariant: "workday-job-posting-v1",
+        sourceUrl,
+        externalJobId: "Platform-Engineer_JR-0101",
+        adapterVersion: "d2-job-page-v1",
+      },
+      posting: {
+        companyName: "Synthetic Employer",
+        title: "Platform Engineer",
+        locations: ["Example City"],
+        description: "Synthetic public job description.",
+      },
+    });
+  });
+
+  it("is never a private save", () => {
+    expect(() => preparePrivateSavedPageCapture(pending("private_save"))).toThrow(
+      "private_save_unsupported",
+    );
+    expect(safeActionErrorMessage(new Error("private_save_unsupported"), "enqueue")).toContain(
+      "not saved privately",
+    );
+  });
+
+  it("says a reviewer checks a Workday job, and never calls a recorded page verified", () => {
+    expect(reviewStepText("workday")).toBe(
+      "A reviewer checks it against the live Workday page before publication.",
+    );
+    expect(reviewStepText("lever")).toBe("Provider verification happens before publication.");
+    expect(contributionStateText("independently_verified")).toBe("recorded, waiting for review");
+    expect(contributionStateText("awaiting_trust")).toBe("awaiting trust");
+  });
+});

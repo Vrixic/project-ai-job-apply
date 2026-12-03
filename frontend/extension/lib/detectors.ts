@@ -5,11 +5,17 @@ import {
   type SanitizedJobCapture,
   sanitizeSnapshot,
 } from "./job-capture";
+import { isWorkdayHost, WORKDAY_POLICY_DOMAIN, workdayJobPage } from "./workday-job-page";
 
 export interface ProviderDetector {
+  /** The keys a policy uses for this provider's hosts. */
   domains: readonly string[];
   provider: AtsProvider;
   variant: JobPageVariant;
+  /** Whether a page on this host belongs to the provider. */
+  matchesHost(hostname: string): boolean;
+  /** The policy key for a host that matched. */
+  policyDomain(hostname: string): string;
   detect(snapshot: RawPageSnapshot, capturedAt?: string): SanitizedJobCapture | undefined;
 }
 
@@ -46,6 +52,8 @@ function detector(
     domains,
     provider,
     variant,
+    matchesHost: (hostname) => domains.includes(hostname),
+    policyDomain: (hostname) => hostname,
     detect(snapshot, capturedAt) {
       if (!exactProviderPage(snapshot.canonicalUrl, provider, domains)) {
         return undefined;
@@ -68,6 +76,30 @@ function detector(
   };
 }
 
+/**
+ * Workday (ADR-064). The host is matched by rule, and the address that is shared is the posting's
+ * canonical one: the language and location segments a browser shows are dropped.
+ */
+const workdayDetector: ProviderDetector = {
+  domains: [WORKDAY_POLICY_DOMAIN],
+  provider: "workday",
+  variant: "workday-job-posting-v1",
+  matchesHost: isWorkdayHost,
+  policyDomain: () => WORKDAY_POLICY_DOMAIN,
+  detect(snapshot, capturedAt) {
+    const page = workdayJobPage(snapshot.canonicalUrl);
+    if (!page) return undefined;
+    // The page's own identifier is the employer's requisition number; the posting segment of the
+    // address is the identity Jobs checks.
+    return sanitizeSnapshot(
+      { ...snapshot, canonicalUrl: page.sourceUrl, externalJobId: page.posting },
+      "workday",
+      "workday-job-posting-v1",
+      capturedAt,
+    );
+  },
+};
+
 export const PROVIDER_DETECTORS: readonly ProviderDetector[] = [
   detector("greenhouse", "greenhouse-board-v1", [
     "boards.greenhouse.io",
@@ -75,6 +107,7 @@ export const PROVIDER_DETECTORS: readonly ProviderDetector[] = [
   ]),
   detector("lever", "lever-posting-v1", ["jobs.lever.co", "jobs.eu.lever.co"]),
   detector("ashby", "ashby-job-board-v1", ["jobs.ashbyhq.com"]),
+  workdayDetector,
 ];
 
 export function detectPublicJob(

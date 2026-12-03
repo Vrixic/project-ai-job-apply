@@ -1,6 +1,7 @@
 import { EXTENSION_CLIENT_VERSION_PATTERN } from "./client-version";
 import { PROVIDER_DETECTORS } from "./detectors";
 import type { AtsProvider, JobPageVariant } from "./job-capture";
+import { WORKDAY_POLICY_DOMAIN } from "./workday-job-page";
 
 declare const __DETECTOR_ACTIVATION_POLICY__: unknown;
 
@@ -12,6 +13,13 @@ const KNOWN_DOMAINS = [
   "jobs.eu.lever.co",
   "jobs.lever.co",
 ] as const;
+// A policy written before Workday existed does not name it. It stays valid and leaves Workday off.
+const REQUIRED_PROVIDERS = ["ashby", "greenhouse", "lever"] as const;
+const REQUIRED_VARIANTS = [
+  "ashby-job-board-v1",
+  "greenhouse-board-v1",
+  "lever-posting-v1",
+] as const;
 
 export const DEFAULT_DARK_DETECTOR_POLICY_REVISION = "d2-synthetic-default-dark-v1";
 
@@ -19,9 +27,9 @@ export interface ExtensionDetectorActivationPolicy {
   schemaVersion: 1;
   revision: string;
   extensionVersion: string;
-  enabledProviders: Readonly<Record<AtsProvider, boolean>>;
-  enabledVariants: Readonly<Record<JobPageVariant, boolean>>;
-  enabledDomains: Readonly<Record<(typeof KNOWN_DOMAINS)[number], boolean>>;
+  enabledProviders: Readonly<Partial<Record<AtsProvider, boolean>>>;
+  enabledVariants: Readonly<Partial<Record<JobPageVariant, boolean>>>;
+  enabledDomains: Readonly<Record<string, boolean>>;
 }
 
 function isRecord(value: unknown): value is Record<string, unknown> {
@@ -34,11 +42,15 @@ function exactKeys(value: object, expected: readonly string[]): boolean {
 
 function exactBooleanMap(
   value: unknown,
-  keys: readonly string[],
+  required: readonly string[],
+  optional: string,
 ): Readonly<Record<string, boolean>> | undefined {
   if (
     !isRecord(value) ||
-    !exactKeys(value, keys) ||
+    !exactKeys(
+      Object.fromEntries(Object.entries(value).filter(([key]) => key !== optional)),
+      required,
+    ) ||
     Object.values(value).some((enabled) => typeof enabled !== "boolean")
   ) {
     return undefined;
@@ -67,25 +79,25 @@ export function parseDetectorActivationPolicy(
   ) {
     return undefined;
   }
-  const enabledProviders = exactBooleanMap(value.enabledProviders, [
-    "ashby",
-    "greenhouse",
-    "lever",
-  ]);
-  const enabledVariants = exactBooleanMap(value.enabledVariants, [
-    "ashby-job-board-v1",
-    "greenhouse-board-v1",
-    "lever-posting-v1",
-  ]);
-  const enabledDomains = exactBooleanMap(value.enabledDomains, KNOWN_DOMAINS);
+  const enabledProviders = exactBooleanMap(value.enabledProviders, REQUIRED_PROVIDERS, "workday");
+  const enabledVariants = exactBooleanMap(
+    value.enabledVariants,
+    REQUIRED_VARIANTS,
+    "workday-job-posting-v1",
+  );
+  const enabledDomains = exactBooleanMap(
+    value.enabledDomains,
+    KNOWN_DOMAINS,
+    WORKDAY_POLICY_DOMAIN,
+  );
   if (!enabledProviders || !enabledVariants || !enabledDomains) return undefined;
   return Object.freeze({
     schemaVersion: 1,
     revision: value.revision,
     extensionVersion: value.extensionVersion,
-    enabledProviders: enabledProviders as Readonly<Record<AtsProvider, boolean>>,
-    enabledVariants: enabledVariants as Readonly<Record<JobPageVariant, boolean>>,
-    enabledDomains: enabledDomains as Readonly<Record<(typeof KNOWN_DOMAINS)[number], boolean>>,
+    enabledProviders,
+    enabledVariants,
+    enabledDomains,
   });
 }
 
@@ -125,7 +137,7 @@ export function capabilityForPage(
   } catch {
     return { allowed: false, reason: "unsupported_page" };
   }
-  const adapter = PROVIDER_DETECTORS.find((candidate) => candidate.domains.includes(hostname));
+  const adapter = PROVIDER_DETECTORS.find((candidate) => candidate.matchesHost(hostname));
   if (!adapter) return { allowed: false, reason: "unsupported_page" };
   if (policy.enabledProviders[adapter.provider] !== true) {
     return { allowed: false, reason: "provider_disabled" };
@@ -133,7 +145,7 @@ export function capabilityForPage(
   if (policy.enabledVariants[adapter.variant] !== true) {
     return { allowed: false, reason: "variant_disabled" };
   }
-  if (policy.enabledDomains[hostname as keyof typeof policy.enabledDomains] !== true) {
+  if (policy.enabledDomains[adapter.policyDomain(hostname)] !== true) {
     return { allowed: false, reason: "domain_disabled" };
   }
   return { allowed: true, provider: adapter.provider, variant: adapter.variant };

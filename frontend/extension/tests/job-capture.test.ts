@@ -137,7 +137,7 @@ describe("strict public job capture", () => {
   );
 
   it("uses exact supported hosts and refuses lookalikes", () => {
-    expect(PROVIDER_DETECTORS).toHaveLength(3);
+    expect(PROVIDER_DETECTORS).toHaveLength(4);
     expect(
       detectPublicJob({
         canonicalUrl: "https://jobs.lever.co.attacker.example/job",
