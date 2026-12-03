@@ -41,6 +41,13 @@ not implemented or authorized by this slice.
   digest without manual identifier copying. Missing or version-mismatched readable evidence keeps
   initial decisions disabled; stale responses cannot replace a newer selection. Takedown and appeal
   actions still require separately approved evidence and their exact reviewer authority.
+- Evidence whose `origin` is `contributed_page` (a Workday job page, ADR-064) is shown as
+  contributed and not verified by the server: the fields are what a contributor's browser showed.
+  Accepting it requires the reviewer to tick that they opened the live posting and every field
+  matches, and sends the reason `reviewer_checked_public_page`. A second tick, for a reviewer who
+  shared the page themselves, sends `reviewer_self_checked_public_page`; the server refuses it
+  unless the environment allows a development self-check. The server, not this page, decides
+  which reason fits the evidence and the reviewer.
 - The `standard` profile requests review/open/decide/takedown/appeal scopes but never the separately
   privileged verified-requester takedown scope. The `appeals` profile hides D1 moderation, case
   opening, initial decisions, and takedown controls; it uses only the `appeal_pending` queue and

@@ -41,6 +41,13 @@ export function TrustConsole({ appealOnly = false }: { appealOnly?: boolean }) {
   const [busy, setBusy] = useState(false);
   const [confirmTakedown, setConfirmTakedown] = useState(false);
   const [manualEvidenceDigest, setManualEvidenceDigest] = useState("");
+  // A reviewer's statement about one exact piece of evidence. It never carries over to another
+  // case, version or digest, because it is only read when its digest is the one on screen.
+  const [pageCheck, setPageCheck] = useState<{
+    digest: string;
+    compared: boolean;
+    ownPage: boolean;
+  }>();
   const statusRef = useRef<HTMLOutputElement>(null);
   const requestSequence = useRef(0);
   const activeRequest = useRef<"read" | "write" | undefined>(undefined);
@@ -54,6 +61,14 @@ export function TrustConsole({ appealOnly = false }: { appealOnly?: boolean }) {
     },
     [],
   );
+
+  // The server could not read this provider, so the fields are what a contributor's browser showed
+  // and only a person's check of the live page can accept them (ADR-064).
+  const contributedPage = reviewEvidence?.evidence.origin === "contributed_page";
+  const currentPageCheck =
+    pageCheck && pageCheck.digest === reviewEvidence?.evidence.evidenceDigestSha256
+      ? pageCheck
+      : undefined;
 
   function clearReview() {
     selectedCase.current = undefined;
@@ -344,11 +359,23 @@ export function TrustConsole({ appealOnly = false }: { appealOnly?: boolean }) {
 
       {reviewEvidence ? (
         <section className="review-evidence" aria-labelledby="trust-evidence-heading">
-          <h3 id="trust-evidence-heading">Independently verified job evidence</h3>
-          <p>
-            This is provider-fetched public content, not an unverified submitted page. No content is
-            rendered as HTML.
-          </p>
+          <h3 id="trust-evidence-heading">
+            {contributedPage
+              ? "Contributed job page, not verified by the server"
+              : "Independently verified job evidence"}
+          </h3>
+          {contributedPage ? (
+            <p>
+              The server could not read this provider. These fields are what the contributor's
+              browser showed and nothing has confirmed them. Open the live posting below and compare
+              every field before accepting. No content is rendered as HTML.
+            </p>
+          ) : (
+            <p>
+              This is provider-fetched public content, not an unverified submitted page. No content
+              is rendered as HTML.
+            </p>
+          )}
           <h4>{reviewEvidence.evidence.title}</h4>
           <dl>
             <div>
@@ -374,7 +401,7 @@ export function TrustConsole({ appealOnly = false }: { appealOnly?: boolean }) {
               <dd>{reviewEvidence.evidence.provider}</dd>
             </div>
             <div>
-              <dt>Verified at</dt>
+              <dt>{contributedPage ? "Recorded at" : "Verified at"}</dt>
               <dd>
                 <time dateTime={reviewEvidence.evidence.verifiedAt}>
                   {reviewEvidence.evidence.verifiedAt}
@@ -389,10 +416,12 @@ export function TrustConsole({ appealOnly = false }: { appealOnly?: boolean }) {
               rel="noopener noreferrer"
               referrerPolicy="no-referrer"
             >
-              Open public provider posting in a new tab
+              {contributedPage
+                ? "Open the live posting in a new tab to compare"
+                : "Open public provider posting in a new tab"}
             </a>
           </p>
-          <h4>Full verified description</h4>
+          <h4>{contributedPage ? "Full contributed description" : "Full verified description"}</h4>
           <pre>{reviewEvidence.evidence.description}</pre>
           <details>
             <summary>Integrity reference</summary>
@@ -449,6 +478,10 @@ export function TrustConsole({ appealOnly = false }: { appealOnly?: boolean }) {
             focusControl(event.currentTarget, "caseId");
             return;
           }
+          if (requestedAction === "accept" && contributedPage && !currentPageCheck?.compared) {
+            setMessage("Open the live posting, compare every field, then confirm the comparison.");
+            return;
+          }
           if (!evidenceDigestSha256) {
             setMessage("Enter the approved 64-character evidence digest.");
             focusControl(event.currentTarget, "evidenceDigestSha256");
@@ -467,7 +500,13 @@ export function TrustConsole({ appealOnly = false }: { appealOnly?: boolean }) {
             body = {
               expectedVersion,
               outcome: "accepted",
-              reasonCode: "independently_verified",
+              // The server refuses a reason that does not match the evidence's origin, and refuses
+              // a self-check unless the environment allows it.
+              reasonCode: contributedPage
+                ? currentPageCheck?.ownPage
+                  ? "reviewer_self_checked_public_page"
+                  : "reviewer_checked_public_page"
+                : "independently_verified",
               evidenceDigestSha256,
             };
           } else if (requestedAction === "reject") {
@@ -568,7 +607,11 @@ export function TrustConsole({ appealOnly = false }: { appealOnly?: boolean }) {
         >
           {!appealOnly ? (
             <>
-              <option value="accept">Accept independently verified</option>
+              <option value="accept">
+                {contributedPage
+                  ? "Accept: I compared it with the live posting"
+                  : "Accept independently verified"}
+              </option>
               <option value="reject">Reject: insufficient evidence</option>
               <option value="takedown">Take down: rights or policy violation</option>
             </>
@@ -576,6 +619,48 @@ export function TrustConsole({ appealOnly = false }: { appealOnly?: boolean }) {
           <option value="uphold">Uphold appeal</option>
           <option value="reverse">Reverse appeal</option>
         </select>
+        {!appealOnly && contributedPage && reviewEvidence ? (
+          <>
+            <label>
+              <input
+                type="checkbox"
+                name="comparedWithLivePage"
+                checked={currentPageCheck?.compared ?? false}
+                disabled={busy || !trustCase}
+                onChange={(event) => {
+                  if (activeRequest.current || !trustCase || selectedCase.current !== trustCase)
+                    return;
+                  setPageCheck({
+                    digest: reviewEvidence.evidence.evidenceDigestSha256,
+                    compared: event.target.checked,
+                    ownPage: currentPageCheck?.ownPage ?? false,
+                  });
+                }}
+              />
+              I opened the live posting and every field shown above matches it (required to accept a
+              contributed page)
+            </label>
+            <label>
+              <input
+                type="checkbox"
+                name="ownSharedPage"
+                checked={currentPageCheck?.ownPage ?? false}
+                disabled={busy || !trustCase}
+                onChange={(event) => {
+                  if (activeRequest.current || !trustCase || selectedCase.current !== trustCase)
+                    return;
+                  setPageCheck({
+                    digest: reviewEvidence.evidence.evidenceDigestSha256,
+                    compared: currentPageCheck?.compared ?? false,
+                    ownPage: event.target.checked,
+                  });
+                }}
+              />
+              I shared this page myself (development self-check; refused unless this environment
+              allows it)
+            </label>
+          </>
+        ) : null}
         {!appealOnly ? (
           <label>
             <input
