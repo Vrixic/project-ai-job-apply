@@ -1,5 +1,6 @@
 import { createPublicKey, verify } from "node:crypto";
 import type { D2PageVariant, D2Provider } from "./freshness-policy.js";
+import { WORKDAY_POLICY_DOMAIN } from "./workday-posting.js";
 
 export interface D2ContributionCapabilityPolicy {
   schemaVersion: 1;
@@ -9,8 +10,13 @@ export interface D2ContributionCapabilityPolicy {
   intakeEnabled: boolean;
   processingEnabled: boolean;
   clients: Readonly<Record<string, boolean>>;
-  providers: Readonly<Record<D2Provider, boolean>>;
-  variants: Readonly<Record<D2PageVariant, boolean>>;
+  /** Workday is optional: a policy issued before ADR-064 does not name it and leaves it off. */
+  providers: Readonly<Record<Exclude<D2Provider, "workday">, boolean> & { workday?: boolean }>;
+  variants: Readonly<
+    Record<Exclude<D2PageVariant, "workday-job-posting-v1">, boolean> & {
+      "workday-job-posting-v1"?: boolean;
+    }
+  >;
   domains: Readonly<Record<string, boolean>>;
 }
 
@@ -46,7 +52,6 @@ export type ContributionCapabilityDecision =
 const VERSION_PATTERN =
   /^(?:0|[1-9][0-9]{0,5})\.(?:0|[1-9][0-9]{0,5})\.(?:0|[1-9][0-9]{0,5})(?:-[0-9A-Za-z][0-9A-Za-z.-]{0,15})?$/u;
 const TOKEN_PATTERN = /^[a-z0-9][a-z0-9._-]{2,99}$/u;
-const DOMAIN_PATTERN = /^(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z]{2,63}$/u;
 const BASE64URL_SIGNATURE_PATTERN = /^[A-Za-z0-9_-]{86}$/u;
 const MAXIMUM_POLICY_LIFETIME_MILLISECONDS = 24 * 60 * 60 * 1_000;
 
@@ -54,13 +59,23 @@ const exactVariant = {
   greenhouse: "greenhouse-board-v1",
   lever: "lever-posting-v1",
   ashby: "ashby-job-board-v1",
+  workday: "workday-job-posting-v1",
 } as const satisfies Record<D2Provider, D2PageVariant>;
 
 const exactDomains: Readonly<Record<D2Provider, readonly string[]>> = {
   greenhouse: ["boards.greenhouse.io", "job-boards.greenhouse.io"],
   lever: ["jobs.lever.co", "jobs.eu.lever.co"],
   ashby: ["jobs.ashbyhq.com"],
+  // One switch for the Workday host rule; a caller asks about it for any Workday host (ADR-064).
+  workday: [WORKDAY_POLICY_DOMAIN],
 };
+
+// A policy issued before Workday existed names three providers and variants; it stays valid and
+// leaves Workday off.
+const REQUIRED_PROVIDERS = ["ashby", "greenhouse", "lever"] as const;
+const REQUIRED_VARIANTS = ["ashby-job-board-v1", "greenhouse-board-v1", "lever-posting-v1"] as const;
+const POLICY_DOMAIN_PATTERN =
+  /^(?:(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z]{2,63}|\*\.myworkdayjobs\.com)$/u;
 
 function exactIsoTimestamp(value: string): number {
   const parsed = Date.parse(value);
@@ -125,16 +140,20 @@ export function contributionCapabilityPolicyDigestInput(
     throw new Error("The contribution capability policy lifetime is invalid");
   }
   const clients = sortedBooleanRecord(payload.clients, VERSION_PATTERN, 100);
-  const providers = sortedBooleanRecord(payload.providers, /^(?:ashby|greenhouse|lever)$/u, 3);
+  const providers = sortedBooleanRecord(
+    payload.providers,
+    /^(?:ashby|greenhouse|lever|workday)$/u,
+    4,
+  );
   const variants = sortedBooleanRecord(
     payload.variants,
-    /^(?:ashby-job-board-v1|greenhouse-board-v1|lever-posting-v1)$/u,
-    3,
+    /^(?:ashby-job-board-v1|greenhouse-board-v1|lever-posting-v1|workday-job-posting-v1)$/u,
+    4,
   );
-  const domains = sortedBooleanRecord(payload.domains, DOMAIN_PATTERN, 20);
+  const domains = sortedBooleanRecord(payload.domains, POLICY_DOMAIN_PATTERN, 20);
   if (
-    Object.keys(providers).length !== 3 ||
-    Object.keys(variants).length !== 3 ||
+    REQUIRED_PROVIDERS.some((provider) => !(provider in providers)) ||
+    REQUIRED_VARIANTS.some((variant) => !(variant in variants)) ||
     Object.keys(domains).some(
       (domain) => !Object.values(exactDomains).some((allowed) => allowed.includes(domain)),
     )

@@ -3,6 +3,8 @@ import {
   type IndependentJobReviewEvidence,
 } from "@ai-job-apply/api-contracts";
 import type postgres from "postgres";
+import { isContributedPageProvider } from "../contributed-page-verification.js";
+import { workdayContributionPosting } from "../workday-posting.js";
 
 const validate = compileComponentValidator("IndependentJobReviewEvidence");
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/u;
@@ -12,10 +14,18 @@ const domains: Record<string, readonly string[]> = {
   ashby: ["jobs.ashbyhq.com"],
 };
 
+function allowedSource(provider: string, source: URL): boolean {
+  // Workday hosts are matched by rule and only in the canonical posting form (ADR-064).
+  if (provider === "workday") return workdayContributionPosting(source.href) !== undefined;
+  return domains[provider]?.includes(source.hostname) === true;
+}
+
 export function projectIndependentJobReviewEvidence(input: {
   contributionId: string;
   evidenceDigestSha256: string;
   verifiedAt: Date | string;
+  /** Which check recorded the observation; it must agree with what the provider allows. */
+  origin: unknown;
   observation: unknown;
 }): IndependentJobReviewEvidence {
   if (
@@ -33,13 +43,17 @@ export function projectIndependentJobReviewEvidence(input: {
     source.port ||
     source.search ||
     source.hash ||
-    !domains[String(value.provider)]?.includes(source.hostname)
+    !allowedSource(String(value.provider), source) ||
+    (input.origin !== "independent_provider_fetch" && input.origin !== "contributed_page") ||
+    // A reviewer is never shown contributed fields as if the server had read them, or the reverse.
+    (input.origin === "contributed_page") !== isContributedPageProvider(String(value.provider))
   )
     throw new Error("Review evidence unavailable");
   const projection = {
     contributionId: input.contributionId,
     evidenceDigestSha256: input.evidenceDigestSha256,
     verifiedAt: new Date(input.verifiedAt).toISOString(),
+    origin: input.origin,
     provider: value.provider,
     sourceUrl: source.href,
     title: value.title,
@@ -88,12 +102,14 @@ export class PostgresContributionReviewEvidenceReader {
         contributionId: string;
         evidenceDigestSha256: string;
         verifiedAt: Date | string;
+        origin: string;
         observation: unknown;
       }[]
     >`
       SELECT verification.contribution_id AS "contributionId",
         verification.evidence_digest_sha256 AS "evidenceDigestSha256",
-        verification.verified_at AS "verifiedAt", verification.provider_observation AS observation
+        verification.verified_at AS "verifiedAt", verification.origin,
+        verification.provider_observation AS observation
       FROM jobs.job_contribution_independent_verifications AS verification
       INNER JOIN jobs.job_contributions AS contribution ON contribution.id = verification.contribution_id
       WHERE contribution.id = ${input.contributionId}::uuid

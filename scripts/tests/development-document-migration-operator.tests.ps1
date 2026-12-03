@@ -55,11 +55,11 @@ if ($source -notmatch '\[string\]\$ReviewedBaselineToCurrentDeltaSha256 = ""' -o
 
 $currentSuccessMarkers = @(
   "Database migrations through 0015_profile_personal_pronouns_languages applied and verified.",
-  "Jobs migrations through 0027_candidate_report_export_status applied and verified.",
+  "Jobs migrations through 0028_workday_job_contributions applied and verified.",
   "Documents migrations through 0021_resume_purge_settles_absent_native_task applied and verified.",
   "Matching migrations through 0003_private_saved_page_captures applied and verified.",
-  "Billing migrations through 0002_candidate_rights applied and verified.",
-  "Trust migrations through 0005_development_test_removal applied and verified.",
+  "Billing migrations through 0003_metered_usage applied and verified.",
+  "Trust migrations through 0006_reviewer_checked_public_page applied and verified.",
   "Applications migrations through 0016_cover_letter_bedrock_notice applied and verified.",
   "Notifications migrations through 0003_delivery applied and verified.",
   "All service-owned database migrations applied and verified."
@@ -107,7 +107,7 @@ $historicalSuccessMarkers = @(
   "Jobs migrations through 0013_public_job_sitemap applied and verified.",
   "Documents migrations through 0005_resume_purge applied and verified.",
   "Matching migrations through 0002_candidate_rights applied and verified.",
-  "Billing migrations through 0002_candidate_rights applied and verified.",
+  "Billing migrations through 0003_metered_usage applied and verified.",
   "All service-owned database migrations applied and verified."
 )
 $script:logFixtureFiles = $logSourceFiles

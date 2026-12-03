@@ -85,11 +85,18 @@ function resultBase(contributionId: string, proposal: NormalizedContributionProp
   } as const;
 }
 
+function isFetchedProvider(provider: string): provider is keyof typeof providerUrlBoundaries {
+  return Object.hasOwn(providerUrlBoundaries, provider);
+}
+
 /** Fetch identity is derived from the required URL, not an omitted optional preview field. */
 function exactUrlIdentity(proposal: NormalizedContributionProposal) {
   const provenance = proposal.provenance;
-  if (!Object.hasOwn(providerUrlBoundaries, provenance.provider)) return undefined;
-  const boundary = providerUrlBoundaries[provenance.provider];
+  // Only providers the server can read are fetched. Workday is recorded from the contributed page
+  // by its own verifier and never reaches a provider request (ADR-064).
+  const provider = provenance.provider;
+  if (!isFetchedProvider(provider)) return undefined;
+  const boundary = providerUrlBoundaries[provider];
   let url: URL;
   try {
     url = new URL(provenance.canonicalSourceUrl);
@@ -106,7 +113,7 @@ function exactUrlIdentity(proposal: NormalizedContributionProposal) {
     url.hash ||
     url.toString() !== provenance.canonicalSourceUrl ||
     !boundary.domains.includes(url.hostname) ||
-    pageVariantByProvider[provenance.provider] !== provenance.pageVariant ||
+    pageVariantByProvider[provider] !== provenance.pageVariant ||
     !parts?.[1] ||
     !parts[2] ||
     normalizeText(parts[1]) !== provenance.atsTenant ||

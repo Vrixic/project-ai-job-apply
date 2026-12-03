@@ -687,7 +687,76 @@ run "d2_development_provider_selection_rejects_unknown" {
     environment = "development"
     d2_community_runtime = merge(var.d2_active_runtime_fixture, {
       development_contributions_enabled  = true
-      development_contribution_providers = ["workday"]
+      development_contribution_providers = ["icims"]
+    })
+  }
+
+  expect_failures = [var.d2_community_runtime]
+}
+
+run "d2_development_workday_selection_and_self_check_reach_only_their_runtimes" {
+  command = plan
+
+  variables {
+    environment = "development"
+    d2_community_runtime = merge(var.d2_active_runtime_fixture, {
+      development_contributions_enabled          = true
+      development_contribution_providers         = ["greenhouse", "lever", "ashby", "workday"]
+      development_contribution_domains           = ["jobs.lever.co", "*.myworkdayjobs.com"]
+      development_contributor_self_check_enabled = true
+      policy_endpoint_enabled                    = false
+    })
+  }
+
+  assert {
+    condition = (
+      aws_lambda_function.gateway[0].environment[0].variables.D2_DEVELOPMENT_CONTRIBUTION_PROVIDERS_JSON == jsonencode(["greenhouse", "lever", "ashby", "workday"]) &&
+      aws_lambda_function.d2_community_scheduled[0].environment[0].variables.D2_DEVELOPMENT_CONTRIBUTION_DOMAINS_JSON == jsonencode(["jobs.lever.co", "*.myworkdayjobs.com"]) &&
+      aws_lambda_function.gateway[0].environment[0].variables.D2_TRUST_CONTRIBUTOR_SELF_CHECK_ENABLED == "true" &&
+      !contains(keys(aws_lambda_function.d2_community_scheduled[0].environment[0].variables), "D2_TRUST_CONTRIBUTOR_SELF_CHECK_ENABLED") &&
+      !contains(keys(aws_lambda_function.d2_trust_signal[0].environment[0].variables), "D2_TRUST_CONTRIBUTOR_SELF_CHECK_ENABLED")
+    )
+    error_message = "Workday selection and the development self-check must reach only the Gateway and scheduled processor that use them."
+  }
+}
+
+run "d2_contributor_self_check_is_off_by_default" {
+  command = plan
+
+  variables {
+    environment = "development"
+    d2_community_runtime = merge(var.d2_active_runtime_fixture, {
+      development_contributions_enabled = true
+      policy_endpoint_enabled           = false
+    })
+  }
+
+  assert {
+    condition     = !contains(keys(aws_lambda_function.gateway[0].environment[0].variables), "D2_TRUST_CONTRIBUTOR_SELF_CHECK_ENABLED")
+    error_message = "The contributor self-check must stay off unless explicitly enabled."
+  }
+}
+
+run "d2_contributor_self_check_requires_development_contribution_mode" {
+  command = plan
+
+  variables {
+    environment = "development"
+    d2_community_runtime = merge(var.d2_active_runtime_fixture, {
+      development_contributor_self_check_enabled = true
+    })
+  }
+
+  expect_failures = [var.d2_community_runtime]
+}
+
+run "d2_contributor_self_check_is_rejected_in_staging" {
+  command = plan
+
+  variables {
+    environment = "staging"
+    d2_community_runtime = merge(var.d2_active_runtime_fixture, {
+      development_contributor_self_check_enabled = true
     })
   }
 

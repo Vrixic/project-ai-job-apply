@@ -40,6 +40,7 @@ function setup(
     decide?: () => Promise<unknown>;
     auditFails?: "assessed" | "outcome";
     already?: boolean;
+    origin?: "independent_provider_fetch" | "contributed_page";
   } = {},
 ) {
   const records: VettingAuditRecord[] = [];
@@ -52,6 +53,7 @@ function setup(
         contributionId: CONTRIBUTION,
         evidenceDigestSha256: DIGEST,
         verifiedAt: "2026-10-22T00:00:00.000Z",
+        origin: options.origin ?? ("independent_provider_fetch" as const),
         provider: "greenhouse" as const,
         sourceUrl: "https://job-boards.greenhouse.io/acme/jobs/1",
         title: "Backend Engineer",
@@ -150,6 +152,14 @@ describe("AutomatedSourceVetting (ADR-054)", () => {
       outcome: "not_pending",
     });
     expect(assessor.assess).not.toHaveBeenCalled();
+  });
+
+  it("leaves a contributed page for a person and never sends it to the model (ADR-064)", async () => {
+    const { service, application, assessor, records } = setup({ origin: "contributed_page" });
+    await expect(service.vet(CASE_ID)).resolves.toEqual({ caseId: CASE_ID, outcome: "deferred" });
+    expect(assessor.assess).not.toHaveBeenCalled();
+    expect(application.decideInitialReview).not.toHaveBeenCalled();
+    expect(records).toEqual([]);
   });
 
   it("does not send the same evidence to the model twice when the sink remembers it", async () => {

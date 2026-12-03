@@ -323,7 +323,7 @@ describe("Phase 2 Lambda gateway configuration", () => {
     "greenhouse,lever",
     '["Greenhouse"]',
     '["lever "]',
-    '["workday"]',
+    '["icims"]',
     "[1]",
     "[null]",
     '["greenhouse","greenhouse"]',
@@ -510,6 +510,37 @@ describe("Phase 2 Lambda gateway configuration", () => {
         UGC_CONTRIBUTION_POLICY_VERSION: "synthetic-ugc-v1",
       }).trust?.developmentTestTakedownEnabled,
     ).toBe(true);
+  });
+
+  it("allows a contributor self-check only in explicit development (ADR-064)", () => {
+    const selfCheck = {
+      ...trustEnvironment,
+      D2_TRUST_CONTRIBUTOR_SELF_CHECK_ENABLED: "true",
+    };
+    for (const environment of [undefined, "production", "staging", "development"]) {
+      expect(() =>
+        loadD2LambdaGatewayConfig({
+          ...selfCheck,
+          ...(environment ? { D2_DEPLOYMENT_ENVIRONMENT: environment } : {}),
+        }),
+      ).toThrow("A contributor self-check requires explicit development contributions");
+    }
+    const development = {
+      D2_DEPLOYMENT_ENVIRONMENT: "development",
+      D2_DEVELOPMENT_CONTRIBUTIONS_ENABLED: "true",
+      UGC_CONTRIBUTION_POLICY_VERSION: "synthetic-ugc-v1",
+    };
+    expect(
+      loadD2LambdaGatewayConfig({ ...selfCheck, ...development }).trust
+        ?.contributorSelfCheckEnabled,
+    ).toBe(true);
+    expect(
+      loadD2LambdaGatewayConfig({
+        ...selfCheck,
+        ...development,
+        D2_TRUST_CONTRIBUTOR_SELF_CHECK_ENABLED: "false",
+      }).trust?.contributorSelfCheckEnabled,
+    ).toBeUndefined();
   });
 
   it("requires a complete bounded Trust authority and policy for candidate or reviewer routes", () => {

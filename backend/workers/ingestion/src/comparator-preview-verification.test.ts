@@ -37,11 +37,13 @@ function setup(
     greenhouse: "job-boards.greenhouse.io",
   }[provider];
   const sourceUrl = `https://${host}/${tenant}/${provider === "greenhouse" ? "jobs/" : ""}${externalJobId}`;
-  const pageVariant = {
-    ashby: "ashby-job-board-v1",
-    lever: "lever-posting-v1",
-    greenhouse: "greenhouse-board-v1",
-  }[provider] as NormalizedContributionProposal["provenance"]["pageVariant"];
+  const pageVariant = (
+    {
+      ashby: "ashby-job-board-v1",
+      lever: "lever-posting-v1",
+      greenhouse: "greenhouse-board-v1",
+    } as const
+  )[provider];
   const plain = paragraphs.join("\n");
   const html = paragraphs.map((text) => `<p>${encoded(text)}</p>`).join("");
   const auxiliaryHtml =

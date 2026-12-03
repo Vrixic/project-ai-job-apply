@@ -2171,6 +2171,9 @@ resource "aws_lambda_function" "gateway" {
         D2_TRUST_POLICY_VERSION             = var.d2_community_runtime.trust_policy_version
         D2_TRUST_APPEAL_WINDOW_MILLISECONDS = tostring(var.d2_community_runtime.trust_appeal_window_milliseconds)
         D2_TRUST_SYSTEM_ACTOR_ID            = var.d2_community_runtime.trust_system_actor_id
+      } : {},
+      local.d2_community_enabled && local.d2_development_contributions_enabled && var.d2_community_runtime.development_contributor_self_check_enabled ? {
+        D2_TRUST_CONTRIBUTOR_SELF_CHECK_ENABLED = "true"
       } : {}
     )
   }

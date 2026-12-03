@@ -3375,6 +3375,7 @@ describe("Phase 2 Trust routes", () => {
             contributionId,
             evidenceDigestSha256: "a".repeat(64),
             verifiedAt: "2026-09-05T12:00:00.000Z",
+            origin: "independent_provider_fetch",
             provider: "greenhouse",
             sourceUrl: "https://job-boards.greenhouse.io/synthetic/jobs/123",
             title: "Synthetic role",

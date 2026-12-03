@@ -57,6 +57,8 @@ export function createConfiguredD2TrustRuntime(
 
   const service = new TrustApplicationService({
     store: new PostgresTrustStore(client),
+    // Configuration refuses this switch outside explicit development (ADR-064).
+    allowContributorSelfCheck: () => configuration.contributorSelfCheckEnabled === true,
     contributorAccountAuthority: {
       async authorize({ contributorUserId }) {
         const [row] = await client<{ active: boolean }[]>`

@@ -407,6 +407,55 @@ describe("JobContributionService", () => {
     ).resolves.toMatchObject({ state: "queued" });
   });
 
+  it("accepts a Workday posting only in its canonical form and only when a policy names Workday (ADR-064)", async () => {
+    const workday = (sourceUrl: string) => {
+      const input = command();
+      input.input.source = {
+        provider: "workday",
+        pageVariant: "workday-job-posting-v1",
+        sourceUrl,
+        externalJobId: "Software-Engineer_JR-0101",
+        adapterVersion: "d2-job-page-v1",
+      };
+      return seal(input);
+    };
+    const canonical =
+      "https://synthetic.wd5.myworkdayjobs.com/Careers/job/Software-Engineer_JR-0101";
+    const contribute = (
+      input: CreateJobContributionCommand,
+      policy: D2ContributionCapabilityPolicy,
+    ) =>
+      new JobContributionService(
+        new MemoryStore(),
+        allowConsent,
+        capabilityLoader(policy),
+        intakeNow,
+      ).contribute(input);
+    const workdayPolicy: D2ContributionCapabilityPolicy = {
+      ...capabilityPolicy,
+      providers: { ...capabilityPolicy.providers, workday: true },
+      variants: { ...capabilityPolicy.variants, "workday-job-posting-v1": true },
+      domains: { ...capabilityPolicy.domains, "*.myworkdayjobs.com": true },
+    };
+    await expect(contribute(workday(canonical), workdayPolicy)).resolves.toMatchObject({
+      state: "queued",
+    });
+    // A policy issued before Workday existed, or one that names it off, leaves it off.
+    for (const policy of [
+      capabilityPolicy,
+      { ...workdayPolicy, providers: { ...workdayPolicy.providers, workday: false } },
+      { ...workdayPolicy, domains: { ...workdayPolicy.domains, "*.myworkdayjobs.com": false } },
+    ])
+      await expect(contribute(workday(canonical), policy)).rejects.toBeInstanceOf(Error);
+    for (const sourceUrl of [
+      "https://synthetic.wd5.myworkdayjobs.com/en-US/Careers/job/Software-Engineer_JR-0101",
+      "https://synthetic.wd5.myworkdayjobs.com/Careers/job/Remote/Software-Engineer_JR-0101",
+      "https://synthetic.wd5.myworkdayjobs.com.attacker.example/Careers/job/Software-Engineer_JR-0101",
+      "https://jobs.lever.co/Careers/job/Software-Engineer_JR-0101",
+    ])
+      await expect(contribute(workday(sourceUrl), workdayPolicy)).rejects.toBeInstanceOf(Error);
+  });
+
   it("rejects approval that omits a contributed field", async () => {
     const store = new MemoryStore();
     const service = new JobContributionService(store, allowConsent, allowCapability, intakeNow);

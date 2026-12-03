@@ -44,6 +44,13 @@ empty local appeal-queue read pass. Hosted reviewer and actual decision journeys
 - A pure contribution-trust state machine starts every case in `needs_review`.
 - Initial acceptance requires the fixed `independently_verified` reason. Rejection, withdrawal,
   takedown, appeal filing, and appeal resolution use closed reason-code sets.
+- Forward migration `0006_reviewer_checked_public_page` adds two acceptance reasons for a
+  contributed page (ADR-064). `reviewer_checked_public_page`: a reviewer other than the contributor
+  opened the shared address and compared it with the contributed fields. `reviewer_self_checked_public_page`:
+  the contributor did so themselves, which only development may allow through
+  `D2_TRUST_CONTRIBUTOR_SELF_CHECK_ENABLED`. The case guard enforces which reason matches who
+  reviewed. `independently_verified` is accepted only for evidence the server read from the
+  provider, so the automated reviewer (ADR-054) can never accept a contributed page.
 - Forward migration `0004_accepted_independent_evidence` records the independent provider basis
   separately from reviewer/appeal evidence on cases and immutable events. New initial acceptance
   and appeal reversal require an exact, nonfuture provider proof no more than 24 hours old;

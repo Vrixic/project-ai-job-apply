@@ -18,6 +18,7 @@ const evidence = {
   contributionId: id,
   evidenceDigestSha256: "a".repeat(64),
   verifiedAt: current.createdAt.toISOString(),
+  origin: "independent_provider_fetch" as const,
   provider: "greenhouse" as const,
   sourceUrl: "https://job-boards.greenhouse.io/synthetic/jobs/123",
   title: "Synthetic role",

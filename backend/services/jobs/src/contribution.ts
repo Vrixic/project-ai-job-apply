@@ -16,13 +16,15 @@ import {
   isDevelopmentContributionCapabilitySource,
 } from "./contribution-capability-source.js";
 import { isSafeContributionDescription } from "./contribution-description.js";
+import { contributionPolicyDomain, workdayContributionPosting } from "./workday-posting.js";
 
-export const contributionProviders = ["greenhouse", "lever", "ashby"] as const;
+export const contributionProviders = ["greenhouse", "lever", "ashby", "workday"] as const;
 export type ContributionProvider = (typeof contributionProviders)[number];
 export const contributionPageVariants = [
   "greenhouse-board-v1",
   "lever-posting-v1",
   "ashby-job-board-v1",
+  "workday-job-posting-v1",
 ] as const;
 export type ContributionPageVariant = (typeof contributionPageVariants)[number];
 
@@ -290,12 +292,25 @@ const PROVIDER_BOUNDARIES: Readonly<
     adapterVersion: "d2-job-page-v1",
     hosts: ["jobs.ashbyhq.com"],
   },
+  // Every Workday employer has its own host, so the host is matched by rule (ADR-064).
+  workday: {
+    pageVariant: "workday-job-posting-v1",
+    adapterVersion: "d2-job-page-v1",
+    hosts: [],
+  },
 };
 
 function exactProviderUrl(input: JobContributionInput["source"]): boolean {
   try {
     const url = new URL(input.sourceUrl);
     const boundary = PROVIDER_BOUNDARIES[input.provider];
+    if (input.provider === "workday") {
+      return (
+        workdayContributionPosting(input.sourceUrl) !== undefined &&
+        input.pageVariant === boundary.pageVariant &&
+        input.adapterVersion === boundary.adapterVersion
+      );
+    }
     const pathMatches =
       input.provider === "greenhouse"
         ? /^\/[A-Za-z0-9._~-]+\/jobs\/[A-Za-z0-9._~-]+\/?$/.test(url.pathname)
@@ -506,7 +521,10 @@ export class JobContributionService implements JobContributions {
           clientVersion: input.client.version,
           provider: input.source.provider,
           pageVariant: input.source.pageVariant,
-          domain: new URL(input.source.sourceUrl).hostname,
+          domain: contributionPolicyDomain(
+            input.source.provider,
+            new URL(input.source.sourceUrl).hostname,
+          ),
           now: this.now(),
         });
         allowed = decision.allowed;
@@ -528,7 +546,10 @@ export class JobContributionService implements JobContributions {
     let now: Date;
     try {
       policy = verifySignedContributionCapabilityPolicy(loaded.envelope, loaded.publicKeys);
-      domain = new URL(input.source.sourceUrl).hostname;
+      domain = contributionPolicyDomain(
+        input.source.provider,
+        new URL(input.source.sourceUrl).hostname,
+      );
       now = this.now();
       if (!Number.isFinite(now.getTime())) throw new Error("invalid clock");
     } catch (error) {

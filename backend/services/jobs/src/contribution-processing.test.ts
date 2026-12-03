@@ -386,6 +386,17 @@ describe("immutable stale review refresh", () => {
     };
   }
 
+  it("holds a stale contributed page instead of restarting its clock without a new check (ADR-064)", async () => {
+    const f = staged();
+    // Only the origin matters here: a contributed page is never re-recorded on a timer.
+    Object.assign(f.old, { origin: "contributed_page" });
+    await expect(f.run()).resolves.toBe("awaiting_independent_verification");
+    expect(f.readForRefresh).not.toHaveBeenCalled();
+    expect(f.beginVerificationRefresh).not.toHaveBeenCalled();
+    expect(f.verify).not.toHaveBeenCalled();
+    expect(f.store.value.independentVerification?.verificationId).toBe(f.old.verificationId);
+  });
+
   it("appends a new actual proof while preserving original payload, normalization and historical object", async () => {
     const f = staged();
     const input = structuredClone(f.store.value.input);
@@ -397,6 +408,7 @@ describe("immutable stale review refresh", () => {
       contributionId: ids.contribution,
       normalizationId: ids.normalization,
       proposal: normalization?.proposal,
+      contribution: f.store.value.input,
     });
     expect(f.store.value.independentVerification?.verificationId).toBe(ids.verification);
     expect(f.old.verifiedAt).toBe("2026-08-29T12:55:00.000Z");

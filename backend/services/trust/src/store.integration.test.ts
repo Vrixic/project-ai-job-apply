@@ -44,7 +44,7 @@ describeWithDatabase("PostgreSQL UGC trust foundation", () => {
       env: { ...process.env, DATABASE_URL: databaseUrl },
     });
     expect(first.stdout.trim()).toBe(
-      "Trust migrations through 0005_development_test_removal applied and verified.",
+      "Trust migrations through 0006_reviewer_checked_public_page applied and verified.",
     );
     expect(replay.stdout.trim()).toBe(first.stdout.trim());
     await store.ping();
@@ -255,6 +255,65 @@ describeWithDatabase("PostgreSQL UGC trust foundation", () => {
     });
     expect(await store.readOwnerCase(owner, caseId)).not.toHaveProperty(
       "independentEvidenceDigestSha256",
+    );
+  });
+
+  it("lets the database refuse a reviewer-check reason that misstates who reviewed (ADR-064)", async () => {
+    const open = async () => {
+      const caseId = uuidv7();
+      await store.open({
+        caseId,
+        contributionId: uuidv7(),
+        contributorUserId: owner,
+        systemActorId: systemActor,
+        policy: { version: "synthetic-page-check-v1", appealWindowMilliseconds: 86_400_000 },
+        occurredAt: new Date(Date.now() - 20_000),
+      });
+      return caseId;
+    };
+    const accept = (caseId: string, reviewer: string, reason: string) =>
+      client`UPDATE trust.contribution_cases SET state='accepted',version=2,
+        last_action='review_accepted',last_actor_kind='reviewer',last_actor_id=${reviewer},
+        last_reason_code=${reason},last_evidence_digest_sha256=${"a".repeat(64)},
+        independent_evidence_digest_sha256=${"a".repeat(64)},updated_at=${new Date()}
+        WHERE id=${caseId}`;
+    const refused = await open();
+    await expect(accept(refused, owner, "reviewer_checked_public_page")).rejects.toThrow(
+      "trust acceptance attribution is invalid",
+    );
+    await expect(
+      accept(refused, firstReviewer, "reviewer_self_checked_public_page"),
+    ).rejects.toThrow("trust acceptance attribution is invalid");
+    await expect(accept(refused, firstReviewer, "content_mismatch")).rejects.toThrow(
+      "trust acceptance attribution is invalid",
+    );
+
+    const checked = await open();
+    await store.review(checked, 1, {
+      reviewerId: firstReviewer,
+      outcome: "accepted",
+      reasonCode: "reviewer_checked_public_page",
+      evidenceDigestSha256: "a".repeat(64),
+      independentEvidenceDigestSha256: "a".repeat(64),
+      occurredAt: new Date(),
+    });
+    const selfChecked = await open();
+    await store.review(selfChecked, 1, {
+      reviewerId: owner,
+      outcome: "accepted",
+      reasonCode: "reviewer_self_checked_public_page",
+      evidenceDigestSha256: "a".repeat(64),
+      independentEvidenceDigestSha256: "a".repeat(64),
+      occurredAt: new Date(),
+    });
+    const events = await client<{ caseId: string; reasonCode: string }[]>`
+      SELECT case_id AS "caseId", reason_code AS "reasonCode" FROM trust.case_events
+      WHERE case_id IN (${checked}, ${selfChecked}) AND action = 'review_accepted'`;
+    expect(new Map(events.map((event) => [event.caseId, event.reasonCode]))).toEqual(
+      new Map([
+        [checked, "reviewer_checked_public_page"],
+        [selfChecked, "reviewer_self_checked_public_page"],
+      ]),
     );
   });
 

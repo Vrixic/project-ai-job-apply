@@ -1,4 +1,5 @@
 import { createHash } from "node:crypto";
+import { isContributedPageProvider } from "./contributed-page-verification.js";
 import type { JobContributionInput, JobContributionState } from "./contribution.js";
 import {
   contributionCapabilityPolicyDigestInput,
@@ -18,6 +19,7 @@ import {
 } from "./contribution-processing-policy.js";
 import { canonicalizeObservation } from "./domain/canonical-job.js";
 import type { CatalogObservation } from "./persistence/catalog.js";
+import { contributionPolicyDomain } from "./workday-posting.js";
 
 const UUID_V7_PATTERN = /^[0-9a-f]{8}-[0-9a-f]{4}-7[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/u;
 const SHA256_PATTERN = /^[a-f0-9]{64}$/u;
@@ -85,9 +87,20 @@ export interface CurrentContributionConsentPort {
   ): Promise<{ status: "current" | "invalid" | "unavailable" }>;
 }
 
+export const contributionVerificationOrigins = [
+  "independent_provider_fetch",
+  "contributed_page",
+] as const;
+export type ContributionVerificationOrigin = (typeof contributionVerificationOrigins)[number];
+
 export interface IndependentVerificationEvidence {
   status: "verified";
-  origin: "independent_provider_fetch";
+  /**
+   * `independent_provider_fetch`: the server read the provider itself. `contributed_page`: the
+   * contributor's page, for a provider the server cannot read; it is published only on a human
+   * reviewer's own check (ADR-064).
+   */
+  origin: ContributionVerificationOrigin;
   contributionId: string;
   verificationId: string;
   jobId?: string;
@@ -117,6 +130,8 @@ export interface IndependentProviderVerificationPort {
     contributionId: string;
     normalizationId: string;
     proposal: NormalizedContributionProposal;
+    /** The stored contribution, for a check that records the contributed page itself. */
+    contribution?: JobContributionInput;
   }): Promise<IndependentProviderVerificationResult>;
 }
 
@@ -406,7 +421,12 @@ function assertVerification(
   }
   if (result.status === "verified") {
     if (
-      result.origin !== "independent_provider_fetch" ||
+      !contributionVerificationOrigins.includes(result.origin) ||
+      // Only a provider the server cannot read may be recorded from the contributed page, and
+      // that record is never provider evidence.
+      (result.origin === "contributed_page") !==
+        (result.providerObservation?.provenance === "explicit_ugc") ||
+      (result.origin === "contributed_page" && !isContributedPageProvider(result.provider)) ||
       !UUID_V7_PATTERN.test(result.verificationId) ||
       Boolean(result.jobId) !== Boolean(result.sourceId) ||
       (result.jobId !== undefined && !UUID_V7_PATTERN.test(result.jobId)) ||
@@ -565,6 +585,11 @@ export class ContributionProcessingService {
       // A terminal decision is never silently rebound to a new proof. An accepted proof that
       // expires before publication stays held and requires a separate explicit decision design.
       if (contribution.trustDecision) return "awaiting_independent_verification";
+      // A contributed page is only what the contributor's browser showed (ADR-064). Recording it
+      // again would restart its clock with no new check, so a stale one stays held until the
+      // contributor shares the page again.
+      if (contribution.independentVerification.origin !== "independent_provider_fetch")
+        return "awaiting_independent_verification";
       if (Date.parse(contribution.independentVerification.verifiedAt) > this.occurredAt().getTime())
         return "awaiting_independent_verification";
       const read = this.trust.readForRefresh?.bind(this.trust);
@@ -599,11 +624,13 @@ export class ContributionProcessingService {
       refresh = { previousVerificationId, ...reservation };
     }
     if (!contribution.independentVerification || refresh) {
+      const contributed = contribution.input;
       const result = await dependency(() =>
         this.independentVerifier.verify({
           contributionId,
           normalizationId: normalization.id,
           proposal: normalization.proposal,
+          contribution: contributed,
         }),
       );
       assertVerification(result, contribution);
@@ -798,7 +825,10 @@ export class ContributionProcessingService {
   ): Promise<AuthorizedContributionCapability | "disabled" | "unavailable"> {
     let domain: string;
     try {
-      domain = new URL(contribution.input.source.sourceUrl).hostname;
+      domain = contributionPolicyDomain(
+        contribution.input.source.provider,
+        new URL(contribution.input.source.sourceUrl).hostname,
+      );
     } catch {
       throw new ContributionProcessingDependencyUnavailableError();
     }

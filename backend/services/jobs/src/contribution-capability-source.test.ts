@@ -225,7 +225,7 @@ describe("explicit development contribution capability", () => {
   it("denies every descriptor domain for an explicit empty selection at both stages", async () => {
     const source = new DevelopmentContributionCapabilitySource({
       ...environment(),
-      D2_DEVELOPMENT_CONTRIBUTION_PROVIDERS_JSON: '["greenhouse","lever","ashby"]',
+      D2_DEVELOPMENT_CONTRIBUTION_PROVIDERS_JSON: '["greenhouse","lever","ashby","workday"]',
       D2_DEVELOPMENT_CONTRIBUTION_DOMAINS_JSON: "[]",
     });
     for (const descriptor of Object.values(DEVELOPMENT_CONTRIBUTION_CAPABILITIES)) {
