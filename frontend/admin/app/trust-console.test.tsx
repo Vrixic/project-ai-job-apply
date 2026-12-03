@@ -21,6 +21,7 @@ const evidence = {
     contributionId: trustCase.contributionId,
     evidenceDigestSha256: "a".repeat(64),
     verifiedAt: trustCase.createdAt,
+    origin: "independent_provider_fetch",
     provider: "greenhouse",
     sourceUrl: "https://job-boards.greenhouse.io/synthetic/jobs/123",
     title: "Synthetic role",
@@ -152,6 +153,74 @@ describe("interactive Trust reviewer console", () => {
     });
     expect(fetcher.mock.calls.filter(([url]) => url.endsWith("/decision"))).toHaveLength(1);
     expect(container.textContent).not.toContain("contributorUserId");
+  });
+
+  it("accepts a contributed page only on the reviewer's stated comparison, never as verified (ADR-064)", async () => {
+    const contributed = {
+      ...evidence,
+      evidence: {
+        ...evidence.evidence,
+        origin: "contributed_page",
+        provider: "workday",
+        sourceUrl: "https://synthetic.wd5.myworkdayjobs.com/Careers/job/Synthetic-Role_JR-1",
+      },
+    };
+    const decisions: unknown[] = [];
+    const fetcher = vi.fn(async (url: string, init?: RequestInit) => {
+      if (url.includes("?")) return Response.json({ items: [trustCase] });
+      if (url.endsWith("/evidence")) return Response.json(contributed);
+      if (url.endsWith("/decision")) decisions.push(JSON.parse(String(init?.body)));
+      return Response.json(trustCase);
+    });
+    vi.stubGlobal("fetch", fetcher);
+    await act(async () => button("Load review queue").click());
+    await act(async () => button("Review case and evidence").click());
+    expect(container.textContent).toContain("Contributed job page, not verified by the server");
+    expect(container.textContent).not.toContain("Independently verified job evidence");
+    expect(container.textContent).not.toContain("Full verified description");
+    expect(container.querySelector("a[target=_blank]")?.getAttribute("href")).toBe(
+      contributed.evidence.sourceUrl,
+    );
+
+    await act(async () => submit("Record version-fenced decision"));
+    expect(decisions).toHaveLength(0);
+    expect(container.querySelector("output")?.textContent).toContain("compare every field");
+
+    await act(async () => control<HTMLInputElement>("input[name=comparedWithLivePage]").click());
+    await act(async () => submit("Record version-fenced decision"));
+    expect(decisions).toEqual([
+      {
+        expectedVersion: 1,
+        outcome: "accepted",
+        reasonCode: "reviewer_checked_public_page",
+        evidenceDigestSha256: contributed.evidence.evidenceDigestSha256,
+      },
+    ]);
+  });
+
+  it("records a contributor's own check under its own reason", async () => {
+    const contributed = {
+      ...evidence,
+      evidence: { ...evidence.evidence, origin: "contributed_page", provider: "workday" },
+    };
+    const decisions: { reasonCode?: string }[] = [];
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async (url: string, init?: RequestInit) => {
+        if (url.includes("?")) return Response.json({ items: [trustCase] });
+        if (url.endsWith("/evidence")) return Response.json(contributed);
+        if (url.endsWith("/decision")) decisions.push(JSON.parse(String(init?.body)));
+        return Response.json(trustCase);
+      }),
+    );
+    await act(async () => button("Load review queue").click());
+    await act(async () => button("Review case and evidence").click());
+    await act(async () => control<HTMLInputElement>("input[name=comparedWithLivePage]").click());
+    await act(async () => control<HTMLInputElement>("input[name=ownSharedPage]").click());
+    await act(async () => submit("Record version-fenced decision"));
+    expect(decisions.map((decision) => decision.reasonCode)).toEqual([
+      "reviewer_self_checked_public_page",
+    ]);
   });
 
   it("keeps decisions disabled when readable evidence is absent or version mismatched", async () => {
