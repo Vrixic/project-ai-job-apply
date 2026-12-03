@@ -10797,6 +10797,7 @@
           "contributionId",
           "evidenceDigestSha256",
           "verifiedAt",
+          "origin",
           "provider",
           "sourceUrl",
           "title",
@@ -10817,9 +10818,14 @@
             "type": "string",
             "format": "date-time"
           },
+          "origin": {
+            "type": "string",
+            "description": "What backs these fields. independent_provider_fetch: the server read them from the provider. contributed_page: they are what the contributor's browser showed and nothing has confirmed them; a reviewer must open sourceUrl and compare before accepting.",
+            "enum": ["independent_provider_fetch", "contributed_page"]
+          },
           "provider": {
             "type": "string",
-            "enum": ["greenhouse", "lever", "ashby"]
+            "enum": ["greenhouse", "lever", "ashby", "workday"]
           },
           "sourceUrl": {
             "type": "string",
@@ -10995,6 +11001,8 @@
             "type": "string",
             "enum": [
               "independently_verified",
+              "reviewer_checked_public_page",
+              "reviewer_self_checked_public_page",
               "insufficient_evidence",
               "content_mismatch",
               "malicious_or_deceptive",

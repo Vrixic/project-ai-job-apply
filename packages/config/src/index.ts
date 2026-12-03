@@ -148,6 +148,7 @@ const d2DevelopmentContributionProviderSchema = z
 
 const d2LambdaGatewayEnvironmentSchema = z.object({
   D2_DEVELOPMENT_CONTRIBUTIONS_ENABLED: exactDisabledBoolean,
+  D2_TRUST_CONTRIBUTOR_SELF_CHECK_ENABLED: exactDisabledBoolean,
   D2_DEPLOYMENT_ENVIRONMENT: z.enum(["development", "staging", "production"]).optional(),
   D2_PRIVATE_CAPTURE_ROUTES_ENABLED: exactDisabledBoolean,
   D2_CONTRIBUTION_POLICY_ROUTE_ENABLED: exactDisabledBoolean,
@@ -192,6 +193,8 @@ const d2TrustEvidenceSchema = z
 
 export interface D2LambdaGatewayTrustConfiguration {
   developmentTestTakedownEnabled?: boolean;
+  /** Development only (ADR-064): a contributor may accept their own contributed page. */
+  contributorSelfCheckEnabled?: boolean;
   reviewerAssignments: readonly z.infer<typeof d2TrustReviewerAssignmentSchema>[];
   evidenceAllowlist: readonly z.infer<typeof d2TrustEvidenceSchema>[];
   policyVersion: string;
@@ -366,6 +369,9 @@ export function loadD2LambdaGatewayConfig(
     if (developmentTestTakedownEnabled && !explicitDevelopment) {
       throw new Error("Test takedown evidence requires explicit development contributions");
     }
+    if (value.D2_TRUST_CONTRIBUTOR_SELF_CHECK_ENABLED && !explicitDevelopment) {
+      throw new Error("A contributor self-check requires explicit development contributions");
+    }
     const appealWindowMilliseconds = Number(value.D2_TRUST_APPEAL_WINDOW_MILLISECONDS);
     if (
       !Number.isSafeInteger(appealWindowMilliseconds) ||
@@ -376,12 +382,19 @@ export function loadD2LambdaGatewayConfig(
     }
     trust = Object.freeze({
       ...(developmentTestTakedownEnabled ? { developmentTestTakedownEnabled: true } : {}),
+      ...(value.D2_TRUST_CONTRIBUTOR_SELF_CHECK_ENABLED
+        ? { contributorSelfCheckEnabled: true }
+        : {}),
       reviewerAssignments: Object.freeze(reviewerAssignments),
       evidenceAllowlist: Object.freeze(evidenceAllowlist),
       policyVersion: value.D2_TRUST_POLICY_VERSION as string,
       appealWindowMilliseconds,
       systemActorId: value.D2_TRUST_SYSTEM_ACTOR_ID as string,
     });
+  }
+
+  if (value.D2_TRUST_CONTRIBUTOR_SELF_CHECK_ENABLED && !trust) {
+    throw new Error("A contributor self-check requires the complete Trust Gateway boundary");
   }
 
   if (

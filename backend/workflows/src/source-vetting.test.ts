@@ -34,6 +34,7 @@ function setup(environment: Record<string, string | undefined>, text: string) {
           contributionId: "c",
           evidenceDigestSha256: DIGEST,
           verifiedAt: "2026-10-22T00:00:00.000Z",
+          origin: "independent_provider_fetch",
           provider: "lever",
           sourceUrl: "https://jobs.lever.co/acme/1",
           title: "Engineer",

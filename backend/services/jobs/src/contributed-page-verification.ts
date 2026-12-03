@@ -145,6 +145,16 @@ export class ContributedPageVerifier implements IndependentProviderVerificationP
           canonicalSourceUrlSha256: proposal.provenance.canonicalSourceUrlSha256,
           contributedContentSha256: proposal.provenance.contributedContentSha256,
           verifiedContentSha256,
+          // The content hash covers the description alone. A reviewer accepts everything shown,
+          // so the digest their decision is bound to covers every contributed field.
+          contributedFields: {
+            companyName,
+            title,
+            locations: [...locations],
+            department: contribution.posting.department ?? null,
+            workMode: contribution.posting.workMode ?? null,
+            employmentType: contribution.posting.employmentType ?? null,
+          },
           sourcePolicyVersion: CONTRIBUTED_PAGE_SOURCE_POLICY_VERSION,
           verifiedAt,
         }),

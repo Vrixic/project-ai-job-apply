@@ -173,12 +173,14 @@ function contributionEvidence(input: {
   contributionId: string;
   contributorUserId: string;
   verify?: boolean;
+  origin?: "independent_provider_fetch" | "contributed_page";
 }): ContributionEligibilityEvidencePort {
   return {
     readReviewEvidence: async () => ({
       contributionId: input.contributionId,
       evidenceDigestSha256,
       verifiedAt: now.toISOString(),
+      origin: input.origin ?? "independent_provider_fetch",
       provider: "greenhouse",
       sourceUrl: "https://job-boards.greenhouse.io/synthetic/jobs/123",
       title: "Synthetic engineer",
@@ -690,6 +692,102 @@ describe("TrustApplicationService", () => {
         evidenceDigestSha256,
       }),
     ).rejects.toSatisfy((error: unknown) => expectCode(error, "invalid_request"));
+  });
+
+  it("accepts a contributed page only on a person's check by someone other than the contributor (ADR-064)", async () => {
+    const accept = (
+      service: TrustApplicationService,
+      fixture: ReturnType<typeof openFixture>,
+      reviewerId: string,
+      reasonCode:
+        | "independently_verified"
+        | "reviewer_checked_public_page"
+        | "reviewer_self_checked_public_page",
+    ) =>
+      service.decideInitialReview({
+        reviewerId,
+        caseId: fixture.caseId,
+        expectedVersion: 1,
+        outcome: "accepted",
+        reasonCode,
+        evidenceDigestSha256,
+      });
+    const build = (origin: "independent_provider_fetch" | "contributed_page", self = false) => {
+      const store = new MemoryTrustStore();
+      const fixture = openFixture(store);
+      const service = new TrustApplicationService({
+        store,
+        reviewerAuthority: allowReviewers(),
+        contributionEvidence: contributionEvidence({ ...fixture, origin }),
+        allowContributorSelfCheck: () => self,
+        now: () => later,
+      });
+      return { store, fixture, service };
+    };
+
+    // The automated reviewer's only reason never accepts a contributed page.
+    const page = build("contributed_page");
+    await expect(
+      accept(page.service, page.fixture, page.fixture.reviewerId, "independently_verified"),
+    ).rejects.toSatisfy((error: unknown) => expectCode(error, "evidence_not_verified"));
+    // The contributor cannot accept their own page, under either reason.
+    for (const reason of [
+      "reviewer_checked_public_page",
+      "reviewer_self_checked_public_page",
+    ] as const) {
+      await expect(
+        accept(page.service, page.fixture, page.fixture.contributorUserId, reason),
+      ).rejects.toSatisfy((error: unknown) => expectCode(error, "access_denied"));
+    }
+    // Another person cannot record their check as a self-check.
+    await expect(
+      accept(
+        page.service,
+        page.fixture,
+        page.fixture.reviewerId,
+        "reviewer_self_checked_public_page",
+      ),
+    ).rejects.toSatisfy((error: unknown) => expectCode(error, "evidence_not_verified"));
+    expect(page.store.mutationCount).toBe(0);
+    const accepted = await accept(
+      page.service,
+      page.fixture,
+      page.fixture.reviewerId,
+      "reviewer_checked_public_page",
+    );
+    expect(accepted.state).toBe("accepted");
+    expect(accepted.independentEvidenceDigestSha256).toBe(evidenceDigestSha256);
+
+    // The development switch allows the contributor, and only as a recorded self-check.
+    const self = build("contributed_page", true);
+    await expect(
+      accept(
+        self.service,
+        self.fixture,
+        self.fixture.contributorUserId,
+        "reviewer_checked_public_page",
+      ),
+    ).rejects.toSatisfy((error: unknown) => expectCode(error, "evidence_not_verified"));
+    await expect(
+      accept(
+        self.service,
+        self.fixture,
+        self.fixture.contributorUserId,
+        "reviewer_self_checked_public_page",
+      ),
+    ).resolves.toMatchObject({ state: "accepted" });
+
+    // A server fetch is never accepted under a reviewer-check reason.
+    const fetched = build("independent_provider_fetch", true);
+    await expect(
+      accept(
+        fetched.service,
+        fetched.fixture,
+        fetched.fixture.reviewerId,
+        "reviewer_checked_public_page",
+      ),
+    ).rejects.toSatisfy((error: unknown) => expectCode(error, "evidence_not_verified"));
+    expect(fetched.store.mutationCount).toBe(0);
   });
 
   it("enforces optimistic versions before owner and reviewer mutations", async () => {

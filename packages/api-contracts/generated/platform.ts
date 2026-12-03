@@ -2464,8 +2464,13 @@ export interface components {
             evidenceDigestSha256: string;
             /** Format: date-time */
             verifiedAt: string;
+            /**
+             * @description What backs these fields. independent_provider_fetch: the server read them from the provider. contributed_page: they are what the contributor's browser showed and nothing has confirmed them; a reviewer must open sourceUrl and compare before accepting.
+             * @enum {string}
+             */
+            origin: "independent_provider_fetch" | "contributed_page";
             /** @enum {string} */
-            provider: "greenhouse" | "lever" | "ashby";
+            provider: "greenhouse" | "lever" | "ashby" | "workday";
             /** Format: uri */
             sourceUrl: string;
             title: string;
@@ -2512,7 +2517,7 @@ export interface components {
             /** @enum {string} */
             outcome: "accepted" | "rejected";
             /** @enum {string} */
-            reasonCode: "independently_verified" | "insufficient_evidence" | "content_mismatch" | "malicious_or_deceptive" | "license_or_policy_block";
+            reasonCode: "independently_verified" | "reviewer_checked_public_page" | "reviewer_self_checked_public_page" | "insufficient_evidence" | "content_mismatch" | "malicious_or_deceptive" | "license_or_policy_block";
             evidenceDigestSha256: string;
         } & (unknown & unknown);
         TakeDownTrustCaseRequest: {

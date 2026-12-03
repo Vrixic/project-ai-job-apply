@@ -98,3 +98,9 @@ other service may modify these tables.
   case is received; open is under_review; closed is resolved, without accuracy or decision claims.
   Excludes operator/case identity and all report hashes. Deploy the optional-field schema-aware
   export consumer before this migration; older strict validators refuse the additive field.
+- `0028_workday_job_contributions.sql` - Lets a contribution name Workday (ADR-064): provider
+  `workday`, variant `workday-job-posting-v1`, any `myworkdayjobs.com` host in the canonical
+  `/<site>/job/<posting>` form. Every verification row now records its `origin`
+  (`independent_provider_fetch` for existing rows, `contributed_page` for Workday) and the origin
+  cannot change. Published evidence for a contributed page is the new kind
+  `reviewer_checked_contributed_page`. Adds the Workday development lease pin. No table is added.

@@ -36,8 +36,11 @@ export function createAutomatedSourceVetting(options: {
   const gateway = new SourceVettingGateway(provider, { enabled });
   const assessor: VettingAssessorPort = {
     async assess(posting) {
+      // A contributed page never reaches the model: it waits for a person (ADR-064).
+      if (posting.provider === "workday") throw new Error("Source vetting unavailable");
       const assessment = await gateway.assess({
         ...posting,
+        provider: posting.provider,
         locations: [...posting.locations],
       });
       return {

@@ -13,6 +13,8 @@ export const trustCaseStates = Object.freeze([
 export const trustReasonCodes = Object.freeze([
   "queued_for_review",
   "independently_verified",
+  "reviewer_checked_public_page",
+  "reviewer_self_checked_public_page",
   "insufficient_evidence",
   "content_mismatch",
   "malicious_or_deceptive",
@@ -190,6 +192,8 @@ export function decideContributionReview(
     outcome: "accepted" | "rejected";
     reasonCode:
       | "independently_verified"
+      | "reviewer_checked_public_page"
+      | "reviewer_self_checked_public_page"
       | "insufficient_evidence"
       | "content_mismatch"
       | "malicious_or_deceptive"
@@ -203,10 +207,24 @@ export function decideContributionReview(
     throw new TrustPolicyError("Only a case needing review can receive an initial decision");
   }
   const accepted = input.outcome === "accepted";
-  if (accepted !== (input.reasonCode === "independently_verified")) {
+  const acceptanceReason =
+    input.reasonCode === "independently_verified" ||
+    input.reasonCode === "reviewer_checked_public_page" ||
+    input.reasonCode === "reviewer_self_checked_public_page";
+  if (accepted !== acceptanceReason) {
     throw new TrustPolicyError("Review outcome and fixed reason code do not match");
   }
   const reviewerId = uuid(input.reviewerId, "reviewerId");
+  // A person's check of a contributed page (ADR-064) names honestly whether the reviewer is the
+  // contributor: the ordinary reason never covers a self-check, and the self-check reason never
+  // covers anyone else.
+  const selfReview = reviewerId === current.contributorUserId;
+  if (
+    (input.reasonCode === "reviewer_checked_public_page" && selfReview) ||
+    (input.reasonCode === "reviewer_self_checked_public_page" && !selfReview)
+  ) {
+    throw new TrustPolicyError("The reviewer check reason does not match who reviewed");
+  }
   const independentEvidenceDigestSha256 = accepted
     ? digest(input.independentEvidenceDigestSha256 ?? "", "independentEvidenceDigestSha256")
     : null;

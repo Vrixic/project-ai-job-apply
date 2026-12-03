@@ -5,6 +5,7 @@ const input = {
   contributionId: "019d04cf-1f80-7000-8000-000000000010",
   evidenceDigestSha256: "a".repeat(64),
   verifiedAt: "2026-09-05T12:00:00.000Z",
+  origin: "independent_provider_fetch",
   observation: {
     provider: "greenhouse",
     sourceUrl: "https://job-boards.greenhouse.io/synthetic/jobs/123",
@@ -39,5 +40,44 @@ describe("Jobs-owned readable review evidence", () => {
       { ...input.observation, description: "x".repeat(100_001) },
     ])
       expect(() => projectIndependentJobReviewEvidence({ ...input, observation })).toThrow();
+  });
+  it("shows a Workday page only as contributed fields, and no other provider that way (ADR-064)", () => {
+    const workday = {
+      ...input.observation,
+      provider: "workday",
+      sourceUrl: "https://synthetic.wd5.myworkdayjobs.com/Careers/job/Synthetic-role_JR-1",
+    };
+    expect(
+      projectIndependentJobReviewEvidence({
+        ...input,
+        origin: "contributed_page",
+        observation: workday,
+      }),
+    ).toMatchObject({ origin: "contributed_page", provider: "workday" });
+    expect(projectIndependentJobReviewEvidence(input).origin).toBe("independent_provider_fetch");
+    for (const refused of [
+      { ...input, observation: workday },
+      { ...input, origin: "contributed_page" },
+      { ...input, origin: undefined },
+      { ...input, origin: "reviewer" },
+      {
+        ...input,
+        origin: "contributed_page",
+        observation: {
+          ...workday,
+          sourceUrl:
+            "https://synthetic.wd5.myworkdayjobs.com/en-US/Careers/job/Remote/Synthetic_JR-1",
+        },
+      },
+      {
+        ...input,
+        origin: "contributed_page",
+        observation: {
+          ...workday,
+          sourceUrl: "https://myworkdayjobs.com.attacker.example/a/job/b",
+        },
+      },
+    ])
+      expect(() => projectIndependentJobReviewEvidence(refused)).toThrow();
   });
 });

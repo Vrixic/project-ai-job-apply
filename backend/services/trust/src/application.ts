@@ -36,6 +36,8 @@ export type TrustEvidencePurpose = (typeof trustEvidencePurposes)[number];
 export type InitialReviewReasonCode = Extract<
   TrustReasonCode,
   | "independently_verified"
+  | "reviewer_checked_public_page"
+  | "reviewer_self_checked_public_page"
   | "insufficient_evidence"
   | "content_mismatch"
   | "malicious_or_deceptive"
@@ -118,7 +120,12 @@ export interface ReviewerContributionEvidence {
   contributionId: string;
   evidenceDigestSha256: string;
   verifiedAt: string;
-  provider: "greenhouse" | "lever" | "ashby";
+  /**
+   * What backs the evidence (ADR-064): the server's own read of the provider, or the page the
+   * contributor's browser showed, which only a person's check of the live address can accept.
+   */
+  origin: "independent_provider_fetch" | "contributed_page";
+  provider: "greenhouse" | "lever" | "ashby" | "workday";
   sourceUrl: string;
   title: string;
   companyName: string;
@@ -178,6 +185,11 @@ export interface TrustApplicationDependencies {
   developmentTestTakedownAuthority?: VerifiedRequesterTakedownAuthorityPort;
   contributionEvidence?: ContributionEligibilityEvidencePort;
   approvedPolicy?: ApprovedTrustPolicyPort;
+  /**
+   * Deny by default. Development alone may let a contributor accept their own contributed page,
+   * so the owner can test without a second person; the decision records it as a self-check.
+   */
+  allowContributorSelfCheck?: () => boolean;
   systemActorId?: string;
   now?: () => Date;
 }
@@ -291,6 +303,7 @@ export class TrustApplicationService {
   private readonly developmentTestTakedownAuthority: VerifiedRequesterTakedownAuthorityPort;
   private readonly contributionEvidence: ContributionEligibilityEvidencePort;
   private readonly approvedPolicy: ApprovedTrustPolicyPort;
+  private readonly allowContributorSelfCheck: () => boolean;
   private readonly systemActorId: string | null;
   private readonly now: () => Date;
 
@@ -306,6 +319,7 @@ export class TrustApplicationService {
     this.contributionEvidence =
       dependencies.contributionEvidence ?? unavailableContributionEvidence;
     this.approvedPolicy = dependencies.approvedPolicy ?? unavailableApprovedPolicy;
+    this.allowContributorSelfCheck = dependencies.allowContributorSelfCheck ?? (() => false);
     this.systemActorId = dependencies.systemActorId ?? null;
     this.now = dependencies.now ?? (() => new Date());
   }
@@ -500,7 +514,11 @@ export class TrustApplicationService {
     const decisionAt = this.occurredAt();
     const independentEvidenceDigestSha256 =
       input.outcome === "accepted"
-        ? await this.acceptedProviderBasis(current, decisionAt, evidenceDigestSha256)
+        ? await this.acceptedProviderBasis(current, decisionAt, {
+            reviewerId,
+            expectedDigest: evidenceDigestSha256,
+            reasonCode: input.reasonCode,
+          })
         : undefined;
     if (input.outcome === "rejected") {
       await this.verifyEvidence(current.contributionId, evidenceDigestSha256, "initial_review");
@@ -582,7 +600,7 @@ export class TrustApplicationService {
     const decisionAt = this.occurredAt();
     const independentEvidenceDigestSha256 =
       input.outcome === "reversed"
-        ? await this.acceptedProviderBasis(current, decisionAt)
+        ? await this.acceptedProviderBasis(current, decisionAt, { reviewerId })
         : undefined;
     return storeOperation(() =>
       this.store.resolveAppeal(caseId, expectedVersion, {
@@ -598,8 +616,9 @@ export class TrustApplicationService {
   private async acceptedProviderBasis(
     current: TrustCase,
     decisionAt: Date,
-    expectedDigest?: string,
+    decision: { reviewerId: string; expectedDigest?: string; reasonCode?: InitialReviewReasonCode },
   ): Promise<string> {
+    const { expectedDigest } = decision;
     const read = this.contributionEvidence.readReviewEvidence?.bind(this.contributionEvidence);
     if (!read) throw new TrustApplicationError("dependency_unavailable");
     const proof = await dependency(() =>
@@ -624,6 +643,7 @@ export class TrustApplicationService {
     ) {
       throw new TrustApplicationError("evidence_not_verified");
     }
+    this.requireAcceptanceMatchesOrigin(current, proof.origin, decision);
     const independentEvidenceDigestSha256 = proof.evidenceDigestSha256;
     await this.verifyEvidence(
       current.contributionId,
@@ -632,6 +652,44 @@ export class TrustApplicationService {
       decisionAt.toISOString(),
     );
     return independentEvidenceDigestSha256;
+  }
+
+  /**
+   * The acceptance reason must say what kind of check backs the evidence (ADR-064). A server fetch
+   * is `independently_verified`. A contributed page is accepted only on a person's own check, by
+   * someone other than the contributor unless development explicitly allows a recorded self-check.
+   * The automated reviewer only ever claims `independently_verified`, so it can never accept a
+   * contributed page.
+   */
+  private requireAcceptanceMatchesOrigin(
+    current: TrustCase,
+    origin: unknown,
+    decision: { reviewerId: string; reasonCode?: InitialReviewReasonCode },
+  ): void {
+    if (origin === "independent_provider_fetch") {
+      if (decision.reasonCode !== undefined && decision.reasonCode !== "independently_verified") {
+        throw new TrustApplicationError("evidence_not_verified");
+      }
+      return;
+    }
+    if (origin !== "contributed_page") throw new TrustApplicationError("evidence_not_verified");
+    const selfCheck = decision.reviewerId === current.contributorUserId;
+    if (selfCheck) {
+      let allowed = false;
+      try {
+        allowed = this.allowContributorSelfCheck() === true;
+      } catch {
+        allowed = false;
+      }
+      if (!allowed) throw new TrustApplicationError("access_denied");
+    }
+    if (
+      decision.reasonCode !== undefined &&
+      decision.reasonCode !==
+        (selfCheck ? "reviewer_self_checked_public_page" : "reviewer_checked_public_page")
+    ) {
+      throw new TrustApplicationError("evidence_not_verified");
+    }
   }
 
   private occurredAt(): Date {
@@ -721,7 +779,10 @@ export class TrustApplicationService {
       "license_or_policy_block",
     ];
     if (
-      (outcome === "accepted" && reasonCode !== "independently_verified") ||
+      (outcome === "accepted" &&
+        reasonCode !== "independently_verified" &&
+        reasonCode !== "reviewer_checked_public_page" &&
+        reasonCode !== "reviewer_self_checked_public_page") ||
       (outcome === "rejected" && !validRejectedReasons.includes(reasonCode))
     ) {
       invalidRequest();

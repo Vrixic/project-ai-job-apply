@@ -134,6 +134,9 @@ export class AutomatedSourceVetting {
     } catch {
       return { caseId, outcome: "unavailable" };
     }
+    // Automated authority is tied to the server's own read of the provider (ADR-054, ADR-064). A
+    // contributed page waits for a person and is never sent to the model.
+    if (evidence.origin !== "independent_provider_fetch") return { caseId, outcome: "deferred" };
     let assessment: VettingAssessment;
     try {
       if (

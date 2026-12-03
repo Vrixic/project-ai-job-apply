@@ -78,7 +78,7 @@ configured only on the Gateway. Staging, production, and default development
 behavior retain signed-policy verification.
 
 `development_contribution_providers` is an optional list of unique exact `greenhouse`, `lever`,
-and `ashby` names, defaulting to `["greenhouse"]` for backward compatibility. An explicit `[]`
+`ashby` and `workday` names, defaulting to `["greenhouse"]` for backward compatibility. An explicit `[]`
 denies all development providers. Every non-default selection requires the development
 environment and the explicit development-contribution flag; it does not enable the deployment,
 runtime, provider fetches, or registrations by itself. Only an already enabled development
@@ -90,8 +90,13 @@ registrations; contribution selection alone does not establish provider or publi
 
 `development_contribution_domains` is an optional additional host restriction. Omission or `null`
 preserves the existing environment shape and applies no extra restriction; `[]` denies every host.
-A non-null list must contain at most five unique exact supported provider hosts and requires
-explicit development contribution mode. Only Gateway and the scheduled processor receive
+A non-null list must contain only unique exact supported provider hosts, or the one Workday host
+rule `*.myworkdayjobs.com` (ADR-064), and requires explicit development contribution mode.
+
+`development_contributor_self_check_enabled` (default `false`) lets a contributor accept their own
+contributed Workday page, recorded as a self-check, so the owner can test without a second person
+(ADR-064). It requires the development environment and explicit development contribution mode, and
+only the Gateway receives `D2_TRUST_CONTRIBUTOR_SELF_CHECK_ENABLED`. Only Gateway and the scheduled processor receive
 `D2_DEVELOPMENT_CONTRIBUTION_DOMAINS_JSON`; the Trust-signal runtime is unchanged. The restriction
 is intersected with the selected provider and its immutable descriptor, not a replacement for
 either. In particular, global Lever can be selected while `jobs.eu.lever.co` remains denied.

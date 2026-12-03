@@ -12,6 +12,7 @@ const migrationVersions = [
   "0003_decision_signals",
   "0004_accepted_independent_evidence",
   "0005_development_test_removal",
+  "0006_reviewer_checked_public_page",
 ] as const;
 const migrations = await Promise.all(
   migrationVersions.map(async (version) => {

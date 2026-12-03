@@ -271,6 +271,15 @@ schema makes this field optional so historical artifacts remain valid, while new
 always include it. Deploy schema-aware export consumers before applying the migration: older
 strict validators refuse the new field. Keep those consumers on rollback after migration.
 
+Migration `0028_workday_job_contributions` adds Workday to the contribution route (ADR-064). The
+server cannot read Workday's public job data, so a Workday contribution's verification row records
+what the contributor's browser showed, with `origin = contributed_page` and provenance
+`explicit_ugc`; the provider is never called for it. Such a record is never refreshed on a timer,
+is published only after Trust records a person's check of the live address, and is published as an
+`explicit_ugc` source that cannot overwrite a provider-read source. The Jobs state name
+`independently_verified` is still recorded for it; clients must read the origin, not the state
+name, to say what was checked. Workday stays off unless a capability policy names it.
+
 Migration `0009_provider_ingestion_sources` aligns Jobs-owned durable checkpoint persistence with
 the existing bounded source-neutral identifier contract. It permits Greenhouse, Lever, and Ashby
 source IDs without weakening adapter-version, transition, dispatch, aggregate-only, or pause

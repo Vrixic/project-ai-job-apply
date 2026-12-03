@@ -1,4 +1,5 @@
 import { createHash } from "node:crypto";
+import { isContributedPageProvider } from "./contributed-page-verification.js";
 import type { JobContributionInput, JobContributionState } from "./contribution.js";
 import {
   contributionCapabilityPolicyDigestInput,
@@ -16,10 +17,9 @@ import {
   type NormalizedContributionProposal,
   normalizeContributionForProcessing,
 } from "./contribution-processing-policy.js";
-import { contributionPolicyDomain } from "./workday-posting.js";
-import { isContributedPageProvider } from "./contributed-page-verification.js";
 import { canonicalizeObservation } from "./domain/canonical-job.js";
 import type { CatalogObservation } from "./persistence/catalog.js";
+import { contributionPolicyDomain } from "./workday-posting.js";
 
 const UUID_V7_PATTERN = /^[0-9a-f]{8}-[0-9a-f]{4}-7[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/u;
 const SHA256_PATTERN = /^[a-f0-9]{64}$/u;
@@ -585,6 +585,11 @@ export class ContributionProcessingService {
       // A terminal decision is never silently rebound to a new proof. An accepted proof that
       // expires before publication stays held and requires a separate explicit decision design.
       if (contribution.trustDecision) return "awaiting_independent_verification";
+      // A contributed page is only what the contributor's browser showed (ADR-064). Recording it
+      // again would restart its clock with no new check, so a stale one stays held until the
+      // contributor shares the page again.
+      if (contribution.independentVerification.origin !== "independent_provider_fetch")
+        return "awaiting_independent_verification";
       if (Date.parse(contribution.independentVerification.verifiedAt) > this.occurredAt().getTime())
         return "awaiting_independent_verification";
       const read = this.trust.readForRefresh?.bind(this.trust);

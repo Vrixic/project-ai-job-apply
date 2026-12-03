@@ -39,7 +39,7 @@ ALTER TABLE jobs.job_contributions
       AND page_variant = 'workday-job-posting-v1'
       AND adapter_version = 'd2-job-page-v1'
       AND char_length(source_url) <= 2048
-      AND source_url ~ '^https://[a-z0-9][a-z0-9-]{0,62}(\.wd[0-9]{1,3})?\.myworkdayjobs\.com/[A-Za-z0-9][A-Za-z0-9_.-]{0,99}/job/[A-Za-z0-9][A-Za-z0-9_.~-]{0,299}$'
+      AND source_url ~ '^https://[a-z0-9][a-z0-9-]{0,62}(\.wd[0-9]{1,3})?\.myworkdayjobs\.com/[A-Za-z0-9][A-Za-z0-9_.-]{0,99}/job/[A-Za-z0-9][A-Za-z0-9_.~-]{0,255}[A-Za-z0-9_.~-]{0,44}$'
     )
   );
 
