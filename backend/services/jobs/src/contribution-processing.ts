@@ -619,12 +619,13 @@ export class ContributionProcessingService {
       refresh = { previousVerificationId, ...reservation };
     }
     if (!contribution.independentVerification || refresh) {
+      const contributed = contribution.input;
       const result = await dependency(() =>
         this.independentVerifier.verify({
           contributionId,
           normalizationId: normalization.id,
           proposal: normalization.proposal,
-          contribution: contribution.input,
+          contribution: contributed,
         }),
       );
       assertVerification(result, contribution);
