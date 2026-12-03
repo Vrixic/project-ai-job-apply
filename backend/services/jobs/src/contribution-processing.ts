@@ -17,6 +17,7 @@ import {
   normalizeContributionForProcessing,
 } from "./contribution-processing-policy.js";
 import { contributionPolicyDomain } from "./workday-posting.js";
+import { isContributedPageProvider } from "./contributed-page-verification.js";
 import { canonicalizeObservation } from "./domain/canonical-job.js";
 import type { CatalogObservation } from "./persistence/catalog.js";
 
@@ -86,9 +87,20 @@ export interface CurrentContributionConsentPort {
   ): Promise<{ status: "current" | "invalid" | "unavailable" }>;
 }
 
+export const contributionVerificationOrigins = [
+  "independent_provider_fetch",
+  "contributed_page",
+] as const;
+export type ContributionVerificationOrigin = (typeof contributionVerificationOrigins)[number];
+
 export interface IndependentVerificationEvidence {
   status: "verified";
-  origin: "independent_provider_fetch";
+  /**
+   * `independent_provider_fetch`: the server read the provider itself. `contributed_page`: the
+   * contributor's page, for a provider the server cannot read; it is published only on a human
+   * reviewer's own check (ADR-064).
+   */
+  origin: ContributionVerificationOrigin;
   contributionId: string;
   verificationId: string;
   jobId?: string;
@@ -118,6 +130,8 @@ export interface IndependentProviderVerificationPort {
     contributionId: string;
     normalizationId: string;
     proposal: NormalizedContributionProposal;
+    /** The stored contribution, for a check that records the contributed page itself. */
+    contribution?: JobContributionInput;
   }): Promise<IndependentProviderVerificationResult>;
 }
 
@@ -407,7 +421,12 @@ function assertVerification(
   }
   if (result.status === "verified") {
     if (
-      result.origin !== "independent_provider_fetch" ||
+      !contributionVerificationOrigins.includes(result.origin) ||
+      // Only a provider the server cannot read may be recorded from the contributed page, and
+      // that record is never provider evidence.
+      (result.origin === "contributed_page") !==
+        (result.providerObservation?.provenance === "explicit_ugc") ||
+      (result.origin === "contributed_page" && !isContributedPageProvider(result.provider)) ||
       !UUID_V7_PATTERN.test(result.verificationId) ||
       Boolean(result.jobId) !== Boolean(result.sourceId) ||
       (result.jobId !== undefined && !UUID_V7_PATTERN.test(result.jobId)) ||
@@ -605,6 +624,7 @@ export class ContributionProcessingService {
           contributionId,
           normalizationId: normalization.id,
           proposal: normalization.proposal,
+          contribution: contribution.input,
         }),
       );
       assertVerification(result, contribution);

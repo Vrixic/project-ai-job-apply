@@ -1,5 +1,10 @@
 import { createHash } from "node:crypto";
 import { contributionPolicyDomain } from "../workday-posting.js";
+import { isContributedPageProvider } from "../contributed-page-verification.js";
+import {
+  type ContributionVerificationOrigin,
+  contributionVerificationOrigins,
+} from "../contribution-processing.js";
 import type postgres from "postgres";
 import { v7 as uuidv7 } from "uuid";
 import {
@@ -69,6 +74,7 @@ interface LoadedRow {
   verificationId: string | null;
   verificationJobId: string | null;
   verificationSourceId: string | null;
+  verificationOrigin: string | null;
   providerObservation: unknown;
   evidenceDigestSha256: string | null;
   verifiedContentSha256: string | null;
@@ -175,13 +181,14 @@ function loaded(row: LoadedRow): LoadedContributionProcessing {
       !row.evidenceDigestSha256 ||
       !row.verifiedContentSha256 ||
       !row.sourcePolicyVersion ||
-      !row.verifiedAt
+      !row.verifiedAt ||
+      !contributionVerificationOrigins.includes(row.verificationOrigin as never)
     ) {
       throw new Error("Malformed persisted independent verification");
     }
     independentVerification = Object.freeze({
       status: "verified",
-      origin: "independent_provider_fetch",
+      origin: row.verificationOrigin as ContributionVerificationOrigin,
       contributionId: row.contributionId,
       verificationId: row.verificationId,
       ...(row.verificationJobId ? { jobId: row.verificationJobId } : {}),
@@ -269,6 +276,7 @@ async function loadWith(
       normalization.observed_at AS "observedAt",
       verification.id AS "verificationId", verification.job_id AS "verificationJobId",
       verification.source_id AS "verificationSourceId",
+      verification.origin AS "verificationOrigin",
       verification.provider_observation AS "providerObservation",
       verification.evidence_digest_sha256 AS "evidenceDigestSha256",
       verification.verified_content_sha256 AS "verifiedContentSha256",
@@ -553,7 +561,7 @@ export class PostgresContributionProcessingStore implements ContributionProcessi
         INSERT INTO jobs.job_contribution_independent_verifications (
           id, contribution_id, normalization_id, job_id, source_id, provider, page_variant,
           canonical_source_url_sha256, evidence_digest_sha256, verified_content_sha256,
-          source_policy_version, verified_at, provider_observation,
+          source_policy_version, verified_at, provider_observation, origin,
           processing_policy_version, created_at
         ) VALUES (
           ${evidence.verificationId}, ${input.contributionId}, ${normalization.normalization.id},
@@ -563,6 +571,7 @@ export class PostgresContributionProcessingStore implements ContributionProcessi
           ${evidence.verifiedContentSha256}, ${evidence.sourcePolicyVersion},
           ${evidence.verifiedAt},
           ${transaction.json(evidence.providerObservation as unknown as postgres.JSONValue)},
+          ${evidence.origin},
           ${input.processingPolicyVersion}, ${input.occurredAt}
         )
       `;
@@ -1147,9 +1156,10 @@ export class PostgresContributionPublicationReconciler
             sourcePolicyVersion: string;
             verifiedAt: Date | string;
             providerObservation: unknown;
+            origin: string;
           }[]
         >`
-          SELECT reconciliation.state, reconciliation.job_id AS "jobId",
+          SELECT reconciliation.state, reconciliation.job_id AS "jobId", verification.origin,
             reconciliation.source_id AS "sourceId",
             verification.id AS "verificationId", verification.provider,
             verification.page_variant AS "pageVariant",
@@ -1203,6 +1213,15 @@ export class PostgresContributionPublicationReconciler
         if (!isContributionEvidenceFresh(timestamp(row.verifiedAt), this.now()))
           throw new Error("Accepted contribution evidence expired before publication");
         const observation = providerObservation(row.providerObservation);
+        // A contributed page is never provider evidence, and provider evidence is never recorded
+        // as a contributed page (ADR-064).
+        const contributedPage = row.origin === "contributed_page";
+        if (
+          (!contributedPage && row.origin !== "independent_provider_fetch") ||
+          contributedPage !== (observation.provenance === "explicit_ugc") ||
+          (contributedPage && !isContributedPageProvider(row.provider))
+        )
+          throw new Error("Contribution publication reconciliation is not authorized");
         const recorded = await this.catalog.recordObservationInTransaction(
           transaction,
           observation,
@@ -1231,7 +1250,8 @@ export class PostgresContributionPublicationReconciler
             evidence_digest_sha256, policy_version, verified_at, recorded_at
           ) VALUES (
             ${row.verificationId}, ${recorded.job.id}, ${sourceId}, ${row.provider},
-            ${row.pageVariant}, 'independent_positive_verification',
+            ${row.pageVariant},
+            ${contributedPage ? "reviewer_checked_contributed_page" : "independent_positive_verification"},
             ${row.evidenceDigestSha256}, ${row.sourcePolicyVersion}, ${row.verifiedAt}, ${now}
           ) ON CONFLICT (id) DO NOTHING
         `;
