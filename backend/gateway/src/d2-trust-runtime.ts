@@ -41,10 +41,12 @@ export function createConfiguredD2TrustRuntime(
     ),
   );
   const reviewerRoles = new Map<string, ReadonlySet<TrustReviewerRole>>();
+  const reviewerIdentities = new Map<string, { issuer: string; subject: string }>();
   const verifiedRequesterReviewers = new Set<string>();
   for (const assignment of configuration.reviewerAssignments) {
     const reviewerId = trustReviewerId(assignment.issuer, assignment.subject);
     reviewerRoles.set(reviewerId, new Set(assignment.roles));
+    reviewerIdentities.set(reviewerId, { issuer: assignment.issuer, subject: assignment.subject });
     if (assignment.verifiedRequesterTakedown) verifiedRequesterReviewers.add(reviewerId);
   }
   const evidence = new Set(
@@ -73,6 +75,20 @@ export function createConfiguredD2TrustRuntime(
     reviewerAuthority: {
       async authorize({ reviewerId, role }) {
         return reviewerRoles.get(reviewerId)?.has(role) === true;
+      },
+    },
+    // A reviewer id is derived from the reviewer's sign-in and is never an account id. Whether a
+    // reviewer is the contributor (ADR-064) is read from the account that same sign-in belongs to.
+    reviewerAccount: {
+      async userId({ reviewerId }) {
+        const identity = reviewerIdentities.get(reviewerId);
+        // Only an assigned reviewer can decide, so an unknown id is a broken composition.
+        if (!identity) throw new Error("Unknown Trust reviewer identity");
+        const [row] = await client<{ userId: string }[]>`
+          SELECT user_id AS "userId" FROM identity.external_identities
+          WHERE issuer = ${identity.issuer} AND subject = ${identity.subject}
+        `;
+        return row?.userId ?? null;
       },
     },
     verifiedRequesterTakedownAuthority: {

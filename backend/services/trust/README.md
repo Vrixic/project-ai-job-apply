@@ -49,7 +49,10 @@ empty local appeal-queue read pass. Hosted reviewer and actual decision journeys
   opened the shared address and compared it with the contributed fields. `reviewer_self_checked_public_page`:
   the contributor did so themselves, which only development may allow through
   `D2_TRUST_CONTRIBUTOR_SELF_CHECK_ENABLED`. The case guard enforces which reason matches who
-  reviewed. `independently_verified` is accepted only for evidence the server read from the
+  reviewed. A reviewer id is derived from the reviewer's sign-in and is never an account id, so
+  the service asks its `reviewerAccount` port which candidate account that sign-in belongs to: a
+  reviewer on the contributor's account is the contributor, and a self-check is recorded as the
+  contributor's own act. Without that port no contributed page is accepted. `independently_verified` is accepted only for evidence the server read from the
   provider, so the automated reviewer (ADR-054) can never accept a contributed page.
 - Forward migration `0004_accepted_independent_evidence` records the independent provider basis
   separately from reviewer/appeal evidence on cases and immutable events. New initial acceptance

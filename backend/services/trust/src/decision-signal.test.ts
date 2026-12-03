@@ -1,7 +1,7 @@
 import { describe, expect, it, vi } from "vitest";
 import {
-  IdentifierOnlyTrustDecisionEventPublisher,
   type ClaimedTrustContributionDecisionEvent,
+  IdentifierOnlyTrustDecisionEventPublisher,
   TrustDecisionDeliveryRunner,
   type TrustDecisionDeliveryStore,
 } from "./decision-signal.js";

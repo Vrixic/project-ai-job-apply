@@ -1,5 +1,5 @@
 import { v7 as uuidv7 } from "uuid";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import {
   type ApprovedTrustPolicyPort,
   type ContributionEligibilityEvidencePort,
@@ -712,12 +712,25 @@ describe("TrustApplicationService", () => {
         reasonCode,
         evidenceDigestSha256,
       });
-    const build = (origin: "independent_provider_fetch" | "contributed_page", self = false) => {
+    // `account` is the candidate account the reviewer's own sign-in belongs to: "contributor" for
+    // the contributor's, null for none, "missing" for a composition that cannot say.
+    const build = (
+      origin: "independent_provider_fetch" | "contributed_page",
+      self = false,
+      account: "contributor" | "missing" | null = null,
+    ) => {
       const store = new MemoryTrustStore();
       const fixture = openFixture(store);
       const service = new TrustApplicationService({
         store,
         reviewerAuthority: allowReviewers(),
+        ...(account === "missing"
+          ? {}
+          : {
+              reviewerAccount: {
+                userId: async () => (account === "contributor" ? fixture.contributorUserId : null),
+              },
+            }),
         contributionEvidence: contributionEvidence({ ...fixture, origin }),
         allowContributorSelfCheck: () => self,
         now: () => later,
@@ -776,6 +789,58 @@ describe("TrustApplicationService", () => {
         "reviewer_self_checked_public_page",
       ),
     ).resolves.toMatchObject({ state: "accepted" });
+
+    // A reviewer id is never an account id. The reviewer is the contributor when the reviewer's
+    // own sign-in belongs to the contributor's account, and is refused like the contributor.
+    const sameAccount = build("contributed_page", false, "contributor");
+    for (const reason of [
+      "reviewer_checked_public_page",
+      "reviewer_self_checked_public_page",
+    ] as const) {
+      await expect(
+        accept(sameAccount.service, sameAccount.fixture, sameAccount.fixture.reviewerId, reason),
+      ).rejects.toSatisfy((error: unknown) => expectCode(error, "access_denied"));
+    }
+    expect(sameAccount.store.mutationCount).toBe(0);
+    // With the development switch that reviewer may accept, only as a self-check, and the
+    // decision is recorded as the contributor's own act.
+    const sameAccountAllowed = build("contributed_page", true, "contributor");
+    await expect(
+      accept(
+        sameAccountAllowed.service,
+        sameAccountAllowed.fixture,
+        sameAccountAllowed.fixture.reviewerId,
+        "reviewer_checked_public_page",
+      ),
+    ).rejects.toSatisfy((error: unknown) => expectCode(error, "evidence_not_verified"));
+    const recorded = vi.spyOn(sameAccountAllowed.store, "review");
+    await expect(
+      accept(
+        sameAccountAllowed.service,
+        sameAccountAllowed.fixture,
+        sameAccountAllowed.fixture.reviewerId,
+        "reviewer_self_checked_public_page",
+      ),
+    ).resolves.toMatchObject({ state: "accepted" });
+    expect(recorded).toHaveBeenCalledWith(
+      sameAccountAllowed.fixture.caseId,
+      1,
+      expect.objectContaining({
+        reviewerId: sameAccountAllowed.fixture.contributorUserId,
+        reasonCode: "reviewer_self_checked_public_page",
+      }),
+    );
+    // Without a way to tell whose account the reviewer signs in to, nobody accepts a page.
+    const unknown = build("contributed_page", true, "missing");
+    await expect(
+      accept(
+        unknown.service,
+        unknown.fixture,
+        unknown.fixture.reviewerId,
+        "reviewer_checked_public_page",
+      ),
+    ).rejects.toSatisfy((error: unknown) => expectCode(error, "dependency_unavailable"));
+    expect(unknown.store.mutationCount).toBe(0);
 
     // A server fetch is never accepted under a reviewer-check reason.
     const fetched = build("independent_provider_fetch", true);

@@ -87,6 +87,15 @@ export interface ReviewerAuthorityPort {
   authorize(input: { reviewerId: string; role: TrustReviewerRole }): Promise<boolean>;
 }
 
+/**
+ * A reviewer id and a contributor's account id are different kinds of id and are never equal, so
+ * "is this reviewer the contributor" is answered by the owner of managed identities: the account
+ * the reviewer's own sign-in belongs to, or null when that identity has no candidate account.
+ */
+export interface ReviewerAccountPort {
+  userId(input: { reviewerId: string }): Promise<string | null>;
+}
+
 export interface VerifiedRequesterTakedownAuthorityPort {
   authorize(input: {
     reviewerId: string;
@@ -180,6 +189,11 @@ export interface TrustApplicationDependencies {
   store?: TrustApplicationStore;
   contributorAccountAuthority?: ContributorAccountAuthorityPort;
   reviewerAuthority?: ReviewerAuthorityPort;
+  /**
+   * Unavailable by default, which refuses every acceptance of a contributed page: without it
+   * nothing can show that the reviewer is not the contributor (ADR-064).
+   */
+  reviewerAccount?: ReviewerAccountPort;
   verifiedRequesterTakedownAuthority?: VerifiedRequesterTakedownAuthorityPort;
   /** Deny by default; runtime must bind development, exact contribution and test evidence. */
   developmentTestTakedownAuthority?: VerifiedRequesterTakedownAuthorityPort;
@@ -206,6 +220,11 @@ const unavailableContributionEvidence: ContributionEligibilityEvidencePort = {
     throw new Error("unavailable");
   },
   verifyEvidence: async () => {
+    throw new Error("unavailable");
+  },
+};
+const unavailableReviewerAccount: ReviewerAccountPort = {
+  userId: async () => {
     throw new Error("unavailable");
   },
 };
@@ -299,6 +318,7 @@ export class TrustApplicationService {
   private readonly store: TrustApplicationStore;
   private readonly contributorAccountAuthority: ContributorAccountAuthorityPort;
   private readonly reviewerAuthority: ReviewerAuthorityPort;
+  private readonly reviewerAccount: ReviewerAccountPort;
   private readonly verifiedRequesterTakedownAuthority: VerifiedRequesterTakedownAuthorityPort;
   private readonly developmentTestTakedownAuthority: VerifiedRequesterTakedownAuthorityPort;
   private readonly contributionEvidence: ContributionEligibilityEvidencePort;
@@ -312,6 +332,7 @@ export class TrustApplicationService {
     this.contributorAccountAuthority =
       dependencies.contributorAccountAuthority ?? denyContributorAuthority;
     this.reviewerAuthority = dependencies.reviewerAuthority ?? denyReviewerAuthority;
+    this.reviewerAccount = dependencies.reviewerAccount ?? unavailableReviewerAccount;
     this.verifiedRequesterTakedownAuthority =
       dependencies.verifiedRequesterTakedownAuthority ?? denyVerifiedRequesterAuthority;
     this.developmentTestTakedownAuthority =
@@ -512,7 +533,7 @@ export class TrustApplicationService {
     const current = await this.requireReviewerCase(caseId, expectedVersion);
     await this.requireEligibleContribution(current);
     const decisionAt = this.occurredAt();
-    const independentEvidenceDigestSha256 =
+    const basis =
       input.outcome === "accepted"
         ? await this.acceptedProviderBasis(current, decisionAt, {
             reviewerId,
@@ -520,12 +541,16 @@ export class TrustApplicationService {
             reasonCode: input.reasonCode,
           })
         : undefined;
+    const independentEvidenceDigestSha256 = basis?.evidenceDigestSha256;
     if (input.outcome === "rejected") {
       await this.verifyEvidence(current.contributionId, evidenceDigestSha256, "initial_review");
     }
     return storeOperation(() =>
       this.store.review(caseId, expectedVersion, {
-        reviewerId,
+        // A self-check is the contributor's own act and is recorded as theirs, which is what the
+        // case policy and the database guard both require of the self-check reason. Authority for
+        // the decision was already established on the reviewer's own identity above.
+        reviewerId: basis?.selfCheck ? current.contributorUserId : reviewerId,
         outcome: input.outcome,
         reasonCode: input.reasonCode,
         evidenceDigestSha256,
@@ -600,7 +625,8 @@ export class TrustApplicationService {
     const decisionAt = this.occurredAt();
     const independentEvidenceDigestSha256 =
       input.outcome === "reversed"
-        ? await this.acceptedProviderBasis(current, decisionAt, { reviewerId })
+        ? (await this.acceptedProviderBasis(current, decisionAt, { reviewerId }))
+            .evidenceDigestSha256
         : undefined;
     return storeOperation(() =>
       this.store.resolveAppeal(caseId, expectedVersion, {
@@ -617,7 +643,7 @@ export class TrustApplicationService {
     current: TrustCase,
     decisionAt: Date,
     decision: { reviewerId: string; expectedDigest?: string; reasonCode?: InitialReviewReasonCode },
-  ): Promise<string> {
+  ): Promise<{ evidenceDigestSha256: string; selfCheck: boolean }> {
     const { expectedDigest } = decision;
     const read = this.contributionEvidence.readReviewEvidence?.bind(this.contributionEvidence);
     if (!read) throw new TrustApplicationError("dependency_unavailable");
@@ -643,7 +669,7 @@ export class TrustApplicationService {
     ) {
       throw new TrustApplicationError("evidence_not_verified");
     }
-    this.requireAcceptanceMatchesOrigin(current, proof.origin, decision);
+    const selfCheck = await this.requireAcceptanceMatchesOrigin(current, proof.origin, decision);
     const independentEvidenceDigestSha256 = proof.evidenceDigestSha256;
     await this.verifyEvidence(
       current.contributionId,
@@ -651,7 +677,7 @@ export class TrustApplicationService {
       "independent_verification",
       decisionAt.toISOString(),
     );
-    return independentEvidenceDigestSha256;
+    return { evidenceDigestSha256: independentEvidenceDigestSha256, selfCheck };
   }
 
   /**
@@ -660,20 +686,39 @@ export class TrustApplicationService {
    * someone other than the contributor unless development explicitly allows a recorded self-check.
    * The automated reviewer only ever claims `independently_verified`, so it can never accept a
    * contributed page.
+   *
+   * Returns whether the decision is the contributor's own check. The reviewer is the contributor
+   * when the reviewer's own sign-in belongs to the contributor's account; a reviewer id is never
+   * itself an account id, so comparing the two directly would call every reviewer someone else.
    */
-  private requireAcceptanceMatchesOrigin(
+  private async requireAcceptanceMatchesOrigin(
     current: TrustCase,
     origin: unknown,
     decision: { reviewerId: string; reasonCode?: InitialReviewReasonCode },
-  ): void {
+  ): Promise<boolean> {
     if (origin === "independent_provider_fetch") {
       if (decision.reasonCode !== undefined && decision.reasonCode !== "independently_verified") {
         throw new TrustApplicationError("evidence_not_verified");
       }
-      return;
+      return false;
     }
     if (origin !== "contributed_page") throw new TrustApplicationError("evidence_not_verified");
-    const selfCheck = decision.reviewerId === current.contributorUserId;
+    if (
+      decision.reasonCode !== undefined &&
+      decision.reasonCode !== "reviewer_checked_public_page" &&
+      decision.reasonCode !== "reviewer_self_checked_public_page"
+    ) {
+      throw new TrustApplicationError("evidence_not_verified");
+    }
+    const reviewerUserId = await dependency(() =>
+      this.reviewerAccount.userId({ reviewerId: decision.reviewerId }),
+    );
+    if (reviewerUserId !== null && !UUID_PATTERN.test(reviewerUserId)) {
+      throw new TrustApplicationError("dependency_unavailable");
+    }
+    const selfCheck =
+      decision.reviewerId === current.contributorUserId ||
+      reviewerUserId === current.contributorUserId;
     if (selfCheck) {
       let allowed = false;
       try {
@@ -690,6 +735,7 @@ export class TrustApplicationService {
     ) {
       throw new TrustApplicationError("evidence_not_verified");
     }
+    return selfCheck;
   }
 
   private occurredAt(): Date {
