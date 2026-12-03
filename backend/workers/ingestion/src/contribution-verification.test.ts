@@ -651,6 +651,32 @@ describe("RegisteredIndependentProviderVerifier", () => {
     expect(poll).not.toHaveBeenCalled();
   });
 
+  it("never asks a provider about a Workday contribution, which is a contributed page (ADR-064)", async () => {
+    const workdayUrl = "https://acme.wd5.myworkdayjobs.com/Careers/job/Engineer_JR-1";
+    const { verifier, poll, findExact } = harness({ kind: "success", observations: [observation] });
+    const base = proposal();
+    await expect(
+      verifier.verify({
+        contributionId,
+        normalizationId,
+        proposal: {
+          ...base,
+          provenance: {
+            ...base.provenance,
+            provider: "workday",
+            pageVariant: "workday-job-posting-v1",
+            canonicalSourceUrl: workdayUrl,
+            canonicalSourceUrlSha256: digest(workdayUrl),
+            atsTenant: "acme/careers",
+            externalJobId: "engineer_jr-1",
+          },
+        },
+      }),
+    ).resolves.toMatchObject({ status: "unavailable" });
+    expect(poll).not.toHaveBeenCalled();
+    expect(findExact).not.toHaveBeenCalled();
+  });
+
   it("verifies exact independently fetched identity/content with a bounded provider projection", async () => {
     const { verifier, poll, findExact } = harness({ kind: "success", observations: [observation] });
     const result = await verifier.verify({ contributionId, normalizationId, proposal: proposal() });
