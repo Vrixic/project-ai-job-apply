@@ -893,7 +893,14 @@ async function captureCurrentPage(
   generation: number,
 ): Promise<{ capture: SanitizedJobCapture; ok: true } | { error: string; ok: false }> {
   const tab = await activeBrowserTab();
-  if (!tab?.id || !tab.url) return { error: "No inspectable active page.", ok: false };
+  if (!tab?.id || !tab.url) {
+    // The browser shares a tab with the extension only when its toolbar icon is clicked there.
+    return {
+      error:
+        "ApplyDash cannot see this tab yet. Click the ApplyDash icon in the browser toolbar while this tab is open, then inspect again.",
+      ok: false,
+    };
+  }
   const decision = capabilityForPage(
     tab.url,
     chrome.runtime.getManifest().version,
@@ -922,7 +929,11 @@ async function captureCurrentPage(
     capture.provider !== decision.provider ||
     capture.pageVariant !== decision.variant
   ) {
-    return { error: "No supported public job was detected.", ok: false };
+    return {
+      error:
+        "No job was found on this page. Open one job posting (not a list of jobs or an application form) and inspect again.",
+      ok: false,
+    };
   }
   await withLocalMutation(generation, async () => {
     await chrome.storage.session.set({

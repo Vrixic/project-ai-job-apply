@@ -101,6 +101,9 @@ describe("Workday job page address (ADR-064)", () => {
       `${sourceUrl}#top`,
       "https://synthetic.wd5.myworkdayjobs.com/en-US/Careers/job/Platform-Engineer_JR-0101",
       "https://synthetic.wd5.myworkdayjobs.com/Careers/job/USA-IL-Example-City/Platform-Engineer_JR-0101",
+      // The job search's split view shows the same posting beside the list.
+      "https://synthetic.wd5.myworkdayjobs.com/Careers/details/Platform-Engineer_JR-0101",
+      "https://synthetic.wd5.myworkdayjobs.com/en-US/Careers/details/Platform-Engineer_JR-0101?source=synthetic",
     ])
       expect(workdayJobPage(same)?.sourceUrl, same).toBe(sourceUrl);
   });
@@ -109,7 +112,9 @@ describe("Workday job page address (ADR-064)", () => {
     "http://synthetic.wd5.myworkdayjobs.com/Careers/job/Platform-Engineer_JR-0101",
     "https://synthetic.wd5.myworkdayjobs.com/Careers",
     "https://synthetic.wd5.myworkdayjobs.com/Careers/job/Platform-Engineer_JR-0101/apply/applyManually",
-    "https://synthetic.wd5.myworkdayjobs.com/Careers/details/Platform-Engineer_JR-0101",
+    "https://synthetic.wd5.myworkdayjobs.com/Careers/details/USA-IL-Example-City/Platform-Engineer_JR-0101",
+    "https://synthetic.wd5.myworkdayjobs.com/Careers/details/Platform-Engineer_JR-0101/apply/applyManually",
+    "https://synthetic.wd5.myworkdayjobs.com/Careers/details",
     "https://synthetic.wd5.myworkdayjobs.com:8443/Careers/job/Platform-Engineer_JR-0101",
     "https://user@synthetic.wd5.myworkdayjobs.com/Careers/job/Platform-Engineer_JR-0101",
     "https://myworkdayjobs.com/Careers/job/Platform-Engineer_JR-0101",
@@ -172,6 +177,37 @@ describe("Workday page reader", () => {
       jobLocationType: "TELECOMMUTE",
     });
     expect(captureCurrentPublicJobPage()).not.toHaveProperty("workMode");
+  });
+
+  it("in the split view ignores structured data left from another posting, except the company", () => {
+    // The page was loaded on one posting; the candidate then chose another from the list.
+    const stale = {
+      "@type": "JobPosting",
+      title: "Earlier Posting",
+      description: "<p>Earlier description.</p>",
+      hiringOrganization: { "@type": "Organization", name: "Synthetic Employer" },
+      identifier: { "@type": "PropertyValue", value: "JR-0999" },
+      jobLocation: { "@type": "Place", address: { addressLocality: "Earlier City" } },
+    };
+    const splitView =
+      "https://synthetic.wd5.myworkdayjobs.com/en-US/Careers/details/Platform-Engineer_JR-0101";
+    loadPage(visiblePage, stale);
+    vi.stubGlobal("location", { href: splitView });
+    expect(captureCurrentPublicJobPage()).toEqual({
+      canonicalUrl: splitView,
+      company: "Synthetic Employer",
+      description: "Synthetic public job description.",
+      location: "Example City",
+      title: "Platform Engineer",
+      workMode: "hybrid",
+    });
+    // Structured data that names the posting in the address is the posting's own.
+    loadPage(visiblePage, { ...stale, identifier: { "@type": "PropertyValue", value: "JR-0101" } });
+    vi.stubGlobal("location", { href: splitView });
+    expect(captureCurrentPublicJobPage()).toMatchObject({
+      description: "Earlier description.",
+      title: "Earlier Posting",
+    });
   });
 
   it("without structured data reads Workday's job elements, never the careers site heading", () => {
