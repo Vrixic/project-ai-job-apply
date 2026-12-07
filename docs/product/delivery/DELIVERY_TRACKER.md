@@ -267,7 +267,7 @@ D3.1-003 is complete: the Profile section, answer and import-draft contracts are
 
 2026-12-01 owner direction: build Workday until only human reviews are left (ADR-063: fill only, step by step, off until the owner's captured fixtures and approvals exist). [Phase 4 tasks](phase-4-workday-and-remote.md).
 
-2026-12-07: the Workday share route (D4-013) works in development: the settings file (ADR-065) removed the 4 KB limit, and the owner shared a real Workday job from the extension and accepted it as reviewer. Left for D4-013: an accepted Workday job page fixture and D4-011.
+2026-12-07: the Workday share route (D4-013) works in development: the settings file (ADR-065) removed the 4 KB limit, and the owner shared a real Workday job from the extension and accepted it as reviewer. Its Workday job page fixture was accepted the same day, and D4-011 moved to D6.
 
 ## D5 — Personalized outreach and application notifications
 
