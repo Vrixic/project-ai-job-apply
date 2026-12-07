@@ -167,6 +167,12 @@ variable "gateway_lambda_artifact_base64sha256" {
   }
 }
 
+variable "lambda_settings_file_enabled" {
+  description = "Deliver the structured Gateway and scheduled D2 settings in a pinned settings-file layer instead of the function environment (ADR-065). Switch on only after the functions run a build that reads the file."
+  type        = bool
+  default     = false
+}
+
 variable "gateway_lambda_extension_layer_arn" {
   description = "Reviewed us-east-2 AWS Parameters and Secrets Lambda Extension layer ARN."
   type        = string

@@ -267,6 +267,8 @@ D3.1-003 is complete: the Profile section, answer and import-draft contracts are
 
 2026-12-01 owner direction: build Workday until only human reviews are left (ADR-063: fill only, step by step, off until the owner's captured fixtures and approvals exist). [Phase 4 tasks](phase-4-workday-and-remote.md).
 
+2026-12-07: the Workday share route (D4-013) is blocked in deployment by Lambda's 4 KB environment limit; fix built, not released (ADR-065, settings file).
+
 ## D5 — Personalized outreach and application notifications
 
 [Phase 5 tasks](phase-5-outreach-and-notifications.md).

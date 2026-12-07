@@ -31,6 +31,7 @@ import {
   loadD2LambdaGatewayConfigSafely,
   loadLambdaGatewayConfig,
 } from "@ai-job-apply/config";
+import { applyLambdaSettingsFile } from "@ai-job-apply/config/lambda-settings-file";
 import {
   PostgresDocumentStore,
   S3ResumeUploadSigner,
@@ -1480,6 +1481,9 @@ export const handler: Handler<AuthorizedHttpApiEvent, APIGatewayProxyStructuredR
   event,
 ) => {
   if (!configuredHandler) {
+    // Structured settings arrive in the pinned settings file (ADR-065); read it before anything
+    // reads the environment.
+    applyLambdaSettingsFile();
     const config = loadLambdaGatewayConfig();
     const d2 = loadD2LambdaComposition(config);
     const principalBridge = createInvocationPrincipalBridge();

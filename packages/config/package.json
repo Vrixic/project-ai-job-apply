@@ -15,6 +15,10 @@
     "./public-job-edge": {
       "types": "./dist/public-job-edge.d.ts",
       "default": "./dist/public-job-edge.js"
+    },
+    "./lambda-settings-file": {
+      "types": "./dist/lambda-settings-file.d.ts",
+      "default": "./dist/lambda-settings-file.js"
     }
   },
   "scripts": {

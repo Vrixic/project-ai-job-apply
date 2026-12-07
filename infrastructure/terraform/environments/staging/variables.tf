@@ -95,6 +95,11 @@ variable "gateway_lambda_artifact_base64sha256" {
   default = ""
 }
 
+variable "lambda_settings_file_enabled" {
+  type    = bool
+  default = false
+}
+
 variable "gateway_lambda_extension_layer_arn" {
   type    = string
   default = ""

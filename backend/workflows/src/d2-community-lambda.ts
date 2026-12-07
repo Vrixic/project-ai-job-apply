@@ -1,4 +1,5 @@
 import { createHash } from "node:crypto";
+import { applyLambdaSettingsFile } from "@ai-job-apply/config/lambda-settings-file";
 import {
   eventTypes,
   type OutboxNudgeV1,
@@ -408,9 +409,11 @@ export function createLazyD2CommunityLambdaHandlers(
 
 // Importing the artifact performs no database, queue, secret, or provider work. The initializer
 // returns the inert configuration unless D2_COMMUNITY_RUNTIME_ENABLED is exactly true.
-const runtimeHandlers = createLazyD2CommunityLambdaHandlers(() =>
-  createConfiguredD2CommunityLambdaConfiguration(),
-);
+// Structured settings arrive in the pinned settings file (ADR-065), read before the environment.
+const runtimeHandlers = createLazyD2CommunityLambdaHandlers(async () => {
+  applyLambdaSettingsFile();
+  return createConfiguredD2CommunityLambdaConfiguration();
+});
 export const scheduled = runtimeHandlers.scheduled;
 
 export function createLazyD2TrustSignalLambdaHandler(
@@ -432,6 +435,7 @@ export function createLazyD2TrustSignalLambdaHandler(
   };
 }
 
-export const trustSignal = createLazyD2TrustSignalLambdaHandler(() =>
-  createConfiguredD2TrustSignalLambdaConfiguration(),
-);
+export const trustSignal = createLazyD2TrustSignalLambdaHandler(async () => {
+  applyLambdaSettingsFile();
+  return createConfiguredD2TrustSignalLambdaConfiguration();
+});

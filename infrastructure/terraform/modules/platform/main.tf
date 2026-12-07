@@ -2076,6 +2076,91 @@ resource "aws_vpc_endpoint" "secretsmanager" {
   depends_on = [aws_iam_role.document_processor]
 }
 
+locals {
+  # Every Gateway setting. Terraform delivers each one either inline or in the settings file
+  # (lambda-settings-file.tf).
+  gateway_environment_complete = merge(
+    {
+      NODE_ENV           = "production"
+      RELEASE_SHA        = var.gateway_lambda_artifact_sha256
+      LOG_LEVEL          = "info"
+      DATABASE_SECRET_ID = aws_secretsmanager_secret.database_url.arn
+      OIDC_ISSUER        = var.oidc_issuer
+      OIDC_AUDIENCE      = var.oidc_audience
+    },
+    local.gateway_native_material_environment,
+    local.legacy_receipt_gateway_environment,
+    var.privileged_moderation_audit_enabled ? {
+      PRIVILEGED_MODERATION_AUDIT_ENABLED = "true"
+    } : {},
+    var.deploy_serverless_outbox ? {
+      OUTBOX_DISPATCH_TARGET = "lambda_durable"
+      OUTBOX_QUEUE_URL       = aws_sqs_queue.events.url
+    } : {},
+    var.deploy_document_intake ? {
+      DOCUMENT_UPLOAD_BUCKET      = aws_s3_bucket.candidate_documents[0].id
+      DOCUMENT_UPLOAD_KMS_KEY_ARN = aws_kms_key.platform.arn
+    } : {},
+    var.candidate_rights_enabled ? {
+      CANDIDATE_DATA_EXPORT_BUCKET                 = aws_s3_bucket.candidate_data_exports[0].id
+      CANDIDATE_DATA_EXPORT_KMS_KEY_ARN            = aws_kms_key.platform.arn
+      CANDIDATE_DELETION_RECOVERY_BUCKET           = aws_s3_bucket.candidate_deletion_recovery[0].id
+      OIDC_ID_TOKEN_AUDIENCE                       = var.candidate_rights_id_token_audience
+      CANDIDATE_RIGHTS_POLICY_VERSION              = var.candidate_rights_policy_version
+      CANDIDATE_RIGHTS_POLICY_SHA256               = var.candidate_rights_policy_sha256
+      CANDIDATE_RIGHTS_EXPORT_LIFETIME_SECONDS     = tostring(var.candidate_rights_export_lifetime_seconds)
+      CANDIDATE_RIGHTS_DOWNLOAD_GRANT_SECONDS      = tostring(var.candidate_rights_download_grant_seconds)
+      CANDIDATE_RIGHTS_BACKUP_RETENTION_DAYS       = tostring(var.candidate_rights_backup_retention_days)
+      CANDIDATE_RIGHTS_RECENT_AUTH_MAX_AGE_SECONDS = tostring(var.candidate_rights_recent_auth_max_age_seconds)
+      CANDIDATE_RIGHTS_OWNER_INVENTORY             = var.candidate_rights_owner_inventory
+      CANDIDATE_RIGHTS_SUBPROCESSOR_INVENTORY      = var.candidate_rights_subprocessor_inventory
+    } : {},
+    var.notifications_enabled ? { NOTIFICATIONS_ENABLED = "true" } : {},
+    var.narrative_answers_enabled ? {
+      NARRATIVE_ANSWERS_ENABLED = "true"
+      OPENAI_API_KEY_SECRET_ID  = aws_secretsmanager_secret.openai_api_key[0].arn
+    } : {},
+    var.choice_answers_enabled ? {
+      CHOICE_ANSWERS_ENABLED     = "true"
+      TYPESAFE_API_KEY_SECRET_ID = aws_secretsmanager_secret.typesafe_api_key[0].arn
+    } : {},
+    local.d2_policy_endpoint_enabled ? {
+      D2_CONTRIBUTION_POLICY_ROUTE_ENABLED = "true"
+    } : {},
+    local.d2_policy_endpoint_enabled && !local.d2_development_contributions_enabled ? {
+      JOB_CONTRIBUTION_CAPABILITY_POLICY_JSON      = var.d2_community_runtime.signed_policy_json
+      JOB_CONTRIBUTION_CAPABILITY_PUBLIC_KEYS_JSON = var.d2_community_runtime.signed_public_keys_json
+    } : {},
+    local.d2_development_contribution_environment,
+    local.document_tailoring_invoke_enabled ? {
+      DOCUMENT_TAILORING_FUNCTION_ARN = local.document_processor_alias_arn
+    } : {},
+    local.document_tailoring_invoke_enabled && var.uploaded_resume_attachment_enabled ? {
+      UPLOADED_RESUME_ATTACHMENT_ENABLED = "true"
+    } : {},
+    var.restricted_answer_vault_enabled ? {
+      RESTRICTED_ANSWER_VAULT_KMS_KEY_ARN = aws_kms_key.restricted_answer_vault[0].arn
+    } : {},
+    var.restricted_answer_reuse_enabled ? {
+      RESTRICTED_ANSWER_REUSE_ENABLED = "true"
+    } : {},
+    local.d2_community_enabled ? {
+      D2_PRIVATE_CAPTURE_ROUTES_ENABLED   = "true"
+      D2_CONTRIBUTION_ROUTES_ENABLED      = tostring(local.d2_community_operational)
+      D2_TRUST_REVIEWER_ROUTES_ENABLED    = tostring(local.d2_community_operational)
+      UGC_CONTRIBUTION_POLICY_VERSION     = var.d2_community_runtime.ugc_contribution_policy_version
+      D2_TRUST_REVIEWER_ASSIGNMENTS_JSON  = var.d2_community_runtime.trust_reviewer_assignments_json
+      D2_TRUST_EVIDENCE_ALLOWLIST_JSON    = var.d2_community_runtime.trust_evidence_allowlist_json
+      D2_TRUST_POLICY_VERSION             = var.d2_community_runtime.trust_policy_version
+      D2_TRUST_APPEAL_WINDOW_MILLISECONDS = tostring(var.d2_community_runtime.trust_appeal_window_milliseconds)
+      D2_TRUST_SYSTEM_ACTOR_ID            = var.d2_community_runtime.trust_system_actor_id
+    } : {},
+    local.d2_community_enabled && local.d2_development_contributions_enabled && var.d2_community_runtime.development_contributor_self_check_enabled ? {
+      D2_TRUST_CONTRIBUTOR_SELF_CHECK_ENABLED = "true"
+    } : {}
+  )
+}
+
 resource "aws_lambda_function" "gateway" {
   count                          = var.deploy_gateway_lambda ? 1 : 0
   function_name                  = "${var.name}-${var.environment}-gateway"
@@ -2092,90 +2177,11 @@ resource "aws_lambda_function" "gateway" {
   s3_key                         = var.gateway_lambda_artifact_s3_key
   s3_object_version              = var.gateway_lambda_artifact_s3_object_version
   source_code_hash               = var.gateway_lambda_artifact_base64sha256
-  layers                         = [var.gateway_lambda_extension_layer_arn]
+  layers                         = concat([var.gateway_lambda_extension_layer_arn], aws_lambda_layer_version.gateway_settings[*].arn)
   kms_key_arn                    = aws_kms_key.platform.arn
 
   environment {
-    variables = merge(
-      {
-        NODE_ENV           = "production"
-        RELEASE_SHA        = var.gateway_lambda_artifact_sha256
-        LOG_LEVEL          = "info"
-        DATABASE_SECRET_ID = aws_secretsmanager_secret.database_url.arn
-        OIDC_ISSUER        = var.oidc_issuer
-        OIDC_AUDIENCE      = var.oidc_audience
-      },
-      local.gateway_native_material_environment,
-      local.legacy_receipt_gateway_environment,
-      var.privileged_moderation_audit_enabled ? {
-        PRIVILEGED_MODERATION_AUDIT_ENABLED = "true"
-      } : {},
-      var.deploy_serverless_outbox ? {
-        OUTBOX_DISPATCH_TARGET = "lambda_durable"
-        OUTBOX_QUEUE_URL       = aws_sqs_queue.events.url
-      } : {},
-      var.deploy_document_intake ? {
-        DOCUMENT_UPLOAD_BUCKET      = aws_s3_bucket.candidate_documents[0].id
-        DOCUMENT_UPLOAD_KMS_KEY_ARN = aws_kms_key.platform.arn
-      } : {},
-      var.candidate_rights_enabled ? {
-        CANDIDATE_DATA_EXPORT_BUCKET                 = aws_s3_bucket.candidate_data_exports[0].id
-        CANDIDATE_DATA_EXPORT_KMS_KEY_ARN            = aws_kms_key.platform.arn
-        CANDIDATE_DELETION_RECOVERY_BUCKET           = aws_s3_bucket.candidate_deletion_recovery[0].id
-        OIDC_ID_TOKEN_AUDIENCE                       = var.candidate_rights_id_token_audience
-        CANDIDATE_RIGHTS_POLICY_VERSION              = var.candidate_rights_policy_version
-        CANDIDATE_RIGHTS_POLICY_SHA256               = var.candidate_rights_policy_sha256
-        CANDIDATE_RIGHTS_EXPORT_LIFETIME_SECONDS     = tostring(var.candidate_rights_export_lifetime_seconds)
-        CANDIDATE_RIGHTS_DOWNLOAD_GRANT_SECONDS      = tostring(var.candidate_rights_download_grant_seconds)
-        CANDIDATE_RIGHTS_BACKUP_RETENTION_DAYS       = tostring(var.candidate_rights_backup_retention_days)
-        CANDIDATE_RIGHTS_RECENT_AUTH_MAX_AGE_SECONDS = tostring(var.candidate_rights_recent_auth_max_age_seconds)
-        CANDIDATE_RIGHTS_OWNER_INVENTORY             = var.candidate_rights_owner_inventory
-        CANDIDATE_RIGHTS_SUBPROCESSOR_INVENTORY      = var.candidate_rights_subprocessor_inventory
-      } : {},
-      var.notifications_enabled ? { NOTIFICATIONS_ENABLED = "true" } : {},
-      var.narrative_answers_enabled ? {
-        NARRATIVE_ANSWERS_ENABLED = "true"
-        OPENAI_API_KEY_SECRET_ID  = aws_secretsmanager_secret.openai_api_key[0].arn
-      } : {},
-      var.choice_answers_enabled ? {
-        CHOICE_ANSWERS_ENABLED     = "true"
-        TYPESAFE_API_KEY_SECRET_ID = aws_secretsmanager_secret.typesafe_api_key[0].arn
-      } : {},
-      local.d2_policy_endpoint_enabled ? {
-        D2_CONTRIBUTION_POLICY_ROUTE_ENABLED = "true"
-      } : {},
-      local.d2_policy_endpoint_enabled && !local.d2_development_contributions_enabled ? {
-        JOB_CONTRIBUTION_CAPABILITY_POLICY_JSON      = var.d2_community_runtime.signed_policy_json
-        JOB_CONTRIBUTION_CAPABILITY_PUBLIC_KEYS_JSON = var.d2_community_runtime.signed_public_keys_json
-      } : {},
-      local.d2_development_contribution_environment,
-      local.document_tailoring_invoke_enabled ? {
-        DOCUMENT_TAILORING_FUNCTION_ARN = local.document_processor_alias_arn
-      } : {},
-      local.document_tailoring_invoke_enabled && var.uploaded_resume_attachment_enabled ? {
-        UPLOADED_RESUME_ATTACHMENT_ENABLED = "true"
-      } : {},
-      var.restricted_answer_vault_enabled ? {
-        RESTRICTED_ANSWER_VAULT_KMS_KEY_ARN = aws_kms_key.restricted_answer_vault[0].arn
-      } : {},
-      var.restricted_answer_reuse_enabled ? {
-        RESTRICTED_ANSWER_REUSE_ENABLED = "true"
-      } : {},
-      local.d2_community_enabled ? {
-        D2_PRIVATE_CAPTURE_ROUTES_ENABLED   = "true"
-        D2_CONTRIBUTION_ROUTES_ENABLED      = tostring(local.d2_community_operational)
-        D2_TRUST_REVIEWER_ROUTES_ENABLED    = tostring(local.d2_community_operational)
-        UGC_CONTRIBUTION_POLICY_VERSION     = var.d2_community_runtime.ugc_contribution_policy_version
-        D2_TRUST_REVIEWER_ASSIGNMENTS_JSON  = var.d2_community_runtime.trust_reviewer_assignments_json
-        D2_TRUST_EVIDENCE_ALLOWLIST_JSON    = var.d2_community_runtime.trust_evidence_allowlist_json
-        D2_TRUST_POLICY_VERSION             = var.d2_community_runtime.trust_policy_version
-        D2_TRUST_APPEAL_WINDOW_MILLISECONDS = tostring(var.d2_community_runtime.trust_appeal_window_milliseconds)
-        D2_TRUST_SYSTEM_ACTOR_ID            = var.d2_community_runtime.trust_system_actor_id
-      } : {},
-      local.d2_community_enabled && local.d2_development_contributions_enabled && var.d2_community_runtime.development_contributor_self_check_enabled ? {
-        D2_TRUST_CONTRIBUTOR_SELF_CHECK_ENABLED = "true"
-      } : {}
-    )
+    variables = local.gateway_environment
   }
 
   vpc_config {
@@ -2196,6 +2202,10 @@ resource "aws_lambda_function" "gateway" {
 
   lifecycle {
     create_before_destroy = true
+    precondition {
+      condition     = local.gateway_environment_bytes <= 4096
+      error_message = "The Gateway Lambda environment must not exceed 4096 UTF-8 bytes including serialized JSON syntax and escaping. Set lambda_settings_file_enabled, or add the largest structured setting to lambda_settings_file_keys."
+    }
   }
 
   depends_on = [

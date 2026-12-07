@@ -116,7 +116,7 @@ locals {
   ) : {}
   # Include JSON syntax and escaped nested JSON: key/value byte sums undercount
   # AWS's measured environment size. Base64 arithmetic preserves UTF-8 bytes.
-  d2_community_scheduled_environment_encoded = base64encode(jsonencode(local.d2_community_scheduled_environment))
+  d2_community_scheduled_environment_encoded = base64encode(jsonencode(local.d2_community_scheduled_inline_environment))
   d2_community_scheduled_environment_bytes   = length(local.d2_community_scheduled_environment_encoded) / 4 * 3 - length(regexall("=", local.d2_community_scheduled_environment_encoded))
 }
 
@@ -309,11 +309,11 @@ resource "aws_lambda_function" "d2_community_scheduled" {
   s3_key                         = var.d2_community_runtime.artifact_s3_key
   s3_object_version              = var.d2_community_runtime.artifact_s3_object_version
   source_code_hash               = var.d2_community_runtime.artifact_base64sha256
-  layers                         = [var.d2_community_runtime.lambda_extension_layer_arn]
+  layers                         = concat([var.d2_community_runtime.lambda_extension_layer_arn], aws_lambda_layer_version.d2_community_scheduled_settings[*].arn)
   kms_key_arn                    = aws_kms_key.platform.arn
 
   environment {
-    variables = local.d2_community_scheduled_environment
+    variables = local.d2_community_scheduled_inline_environment
   }
 
   vpc_config {

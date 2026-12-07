@@ -1967,3 +1967,68 @@ run "d2_scheduled_rejects_4097_total_environment_bytes" {
     error_message = "The rejection fixture must exceed the serialized UTF-8 environment limit by exactly one byte."
   }
 }
+
+run "settings_file_is_off_by_default_and_changes_nothing" {
+  command = plan
+
+  variables {
+    environment          = "development"
+    d2_community_runtime = var.d2_active_runtime_fixture
+  }
+
+  assert {
+    condition = (
+      length(aws_lambda_layer_version.gateway_settings) == 0 &&
+      length(aws_lambda_layer_version.d2_community_scheduled_settings) == 0 &&
+      length(data.archive_file.gateway_settings) == 0 &&
+      length(local.gateway_settings_file) == 0 &&
+      length(local.d2_community_scheduled_settings_file) == 0 &&
+      sort(keys(aws_lambda_function.gateway[0].environment[0].variables)) == sort(keys(local.gateway_environment_complete)) &&
+      sort(keys(aws_lambda_function.d2_community_scheduled[0].environment[0].variables)) == sort(keys(local.d2_community_scheduled_environment)) &&
+      contains(keys(aws_lambda_function.gateway[0].environment[0].variables), "D2_TRUST_REVIEWER_ASSIGNMENTS_JSON") &&
+      !contains(keys(aws_lambda_function.gateway[0].environment[0].variables), "SETTINGS_FILE_SHA256") &&
+      !contains(keys(aws_lambda_function.d2_community_scheduled[0].environment[0].variables), "SETTINGS_FILE_SHA256")
+    )
+    error_message = "Without the switch every setting must stay inline and no settings layer may exist."
+  }
+}
+
+run "settings_file_moves_only_the_structured_settings_and_pins_the_file" {
+  command = plan
+
+  variables {
+    environment                  = "development"
+    lambda_settings_file_enabled = true
+    d2_community_runtime         = var.d2_active_runtime_fixture
+  }
+
+  assert {
+    condition = (
+      length(aws_lambda_layer_version.gateway_settings) == 1 &&
+      !contains(keys(aws_lambda_function.gateway[0].environment[0].variables), "D2_TRUST_REVIEWER_ASSIGNMENTS_JSON") &&
+      !contains(keys(aws_lambda_function.gateway[0].environment[0].variables), "D2_TRUST_EVIDENCE_ALLOWLIST_JSON") &&
+      contains(keys(aws_lambda_function.gateway[0].environment[0].variables), "D2_TRUST_REVIEWER_ROUTES_ENABLED") &&
+      aws_lambda_function.gateway[0].environment[0].variables.SETTINGS_FILE_SHA256 == sha256(local.gateway_settings_file_json) &&
+      jsondecode(local.gateway_settings_file_json).D2_TRUST_REVIEWER_ASSIGNMENTS_JSON == var.d2_active_runtime_fixture.trust_reviewer_assignments_json &&
+      alltrue([for key in keys(local.gateway_settings_file) : contains(local.lambda_settings_file_keys, key)]) &&
+      sort(concat(keys(local.gateway_settings_file), [for key in keys(aws_lambda_function.gateway[0].environment[0].variables) : key if key != "SETTINGS_FILE_SHA256"])) == sort(keys(local.gateway_environment_complete))
+    )
+    error_message = "The Gateway must receive every setting exactly once: structured ones in the pinned file, the rest inline."
+  }
+
+  assert {
+    condition = (
+      length(aws_lambda_layer_version.d2_community_scheduled_settings) == 1 &&
+      !contains(keys(aws_lambda_function.d2_community_scheduled[0].environment[0].variables), "D2_TRUST_REVIEWER_ASSIGNMENTS_JSON") &&
+      contains(keys(aws_lambda_function.d2_community_scheduled[0].environment[0].variables), "D2_COMMUNITY_PROVIDER_SOURCES_JSON") &&
+      aws_lambda_function.d2_community_scheduled[0].environment[0].variables.SETTINGS_FILE_SHA256 == sha256(local.d2_community_scheduled_settings_file_json) &&
+      sort(concat(keys(local.d2_community_scheduled_settings_file), [for key in keys(aws_lambda_function.d2_community_scheduled[0].environment[0].variables) : key if key != "SETTINGS_FILE_SHA256"])) == sort(keys(local.d2_community_scheduled_environment))
+    )
+    error_message = "The scheduled D2 function must receive every setting exactly once."
+  }
+
+  assert {
+    condition     = !contains(keys(aws_lambda_function.d2_trust_signal[0].environment[0].variables), "SETTINGS_FILE_SHA256")
+    error_message = "Functions without structured settings must not receive a settings file."
+  }
+}
