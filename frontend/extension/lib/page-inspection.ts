@@ -114,11 +114,52 @@ export function captureCurrentPublicJobPage(): RawPageSnapshot {
       // Malformed page-owned structured data is ignored, never reported.
     }
   }
+  // The already-authorized active tab is the source identity. Page-owned canonical links are
+  // untrusted input and can incorrectly downgrade HTTPS or point at another origin.
+  let activeHostname: string | undefined;
+  try {
+    activeHostname = new URL(location.href).hostname.toLowerCase();
+  } catch {
+    // The detector will reject malformed active-tab URLs.
+  }
+  // Every Workday employer has its own host. A Workday page's first heading is the careers site
+  // name, so its own fields are read only from Workday's job posting elements.
+  const workdayPage =
+    activeHostname !== undefined &&
+    /^[a-z0-9][a-z0-9-]{0,62}(?:\.wd[0-9]{1,3})?\.myworkdayjobs\.com$/u.test(activeHostname);
   const organization = structured?.hiringOrganization;
   const organizationName =
     organization && typeof organization === "object" && !Array.isArray(organization)
       ? (organization as { name?: unknown }).name
       : undefined;
+  // Workday's job search swaps the posting it shows without loading a page, so the structured data
+  // can still describe the posting the page was first loaded with. The company is the same for the
+  // whole site. Everything else is taken from the structured data only when it names the posting
+  // in the address or the one on screen, and otherwise from the visible posting.
+  if (workdayPage && structured) {
+    const identifier = structured.identifier;
+    const requisition =
+      identifier && typeof identifier === "object" && !Array.isArray(identifier)
+        ? (identifier as { value?: unknown }).value
+        : identifier;
+    let path = "";
+    try {
+      path = decodeURIComponent(new URL(location.href).pathname);
+    } catch {
+      // The detector will reject malformed active-tab URLs.
+    }
+    const shown = normalize(
+      document.querySelector('[data-automation-id="jobPostingHeader"]')?.textContent,
+    );
+    const namedInAddress =
+      typeof requisition === "string" && requisition.length >= 3 && path.includes(requisition);
+    const namedOnScreen =
+      shown !== undefined &&
+      typeof structured.title === "string" &&
+      shown === normalize(structured.title);
+    if (!namedInAddress && !namedOnScreen && (shown !== undefined || /\/details\//u.test(path)))
+      structured = undefined;
+  }
   const identifier = structured?.identifier;
   const identifierValue = Array.isArray(identifier)
     ? identifier.find(
@@ -144,19 +185,6 @@ export function captureCurrentPublicJobPage(): RawPageSnapshot {
         .filter((part): part is string => typeof part === "string" && part.length > 0)
         .join(", ")
     : undefined;
-  // The already-authorized active tab is the source identity. Page-owned canonical links are
-  // untrusted input and can incorrectly downgrade HTTPS or point at another origin.
-  let activeHostname: string | undefined;
-  try {
-    activeHostname = new URL(location.href).hostname.toLowerCase();
-  } catch {
-    // The detector will reject malformed active-tab URLs.
-  }
-  // Every Workday employer has its own host. A Workday page's first heading is the careers site
-  // name, so its own fields are read only from Workday's job posting elements.
-  const workdayPage =
-    activeHostname !== undefined &&
-    /^[a-z0-9][a-z0-9-]{0,62}(?:\.wd[0-9]{1,3})?\.myworkdayjobs\.com$/u.test(activeHostname);
   const structuredDescription = structured?.description;
   const description =
     typeof structuredDescription === "string"

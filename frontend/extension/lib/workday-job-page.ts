@@ -6,11 +6,14 @@ import { workdayPosting } from "@ai-job-apply/ats-sdk/workday-url";
  *
  * A browser shows `https://<host>/[<language>/]<site>/job/[<location>/]<posting>`. The language and
  * the location are not part of a posting's identity, so the address that is shared is always
- * `https://<host>/<site>/job/<posting>`, the only form Jobs accepts.
+ * `https://<host>/<site>/job/<posting>`, the only form Jobs accepts. The job search's split view
+ * shows the same posting at `.../<site>/details/<posting>`.
  */
 const HOST = /^[a-z0-9][a-z0-9-]{0,62}(?:\.wd[0-9]{1,3})?\.myworkdayjobs\.com$/u;
 const SITE = /^[A-Za-z0-9][A-Za-z0-9_.-]{0,99}$/u;
 const POSTING = /^[A-Za-z0-9][A-Za-z0-9_.~-]{0,299}$/u;
+
+const SPLIT_VIEW = /^((?:\/[a-z]{2}(?:-[A-Za-z]{2,4})?)?\/[^/]+)\/details\/([^/]+)$/u;
 
 /** The key a policy uses for every Workday host. */
 export const WORKDAY_POLICY_DOMAIN = "*.myworkdayjobs.com";
@@ -38,6 +41,9 @@ export function workdayJobPage(
   url.search = "";
   url.hash = "";
   url.pathname = url.pathname.replace(/\/$/u, "");
+  // Workday's job search shows a posting beside the list at `<site>/details/<posting>`. It is the
+  // same posting as `<site>/job/<posting>`, and that is the address that is shared.
+  url.pathname = url.pathname.replace(SPLIT_VIEW, "$1/job/$2");
   const named = workdayPosting(url.href);
   // An application page of the same posting is not a job page.
   if (!named || named.mode || !isWorkdayHost(url.hostname)) return undefined;
