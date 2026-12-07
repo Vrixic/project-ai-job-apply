@@ -632,6 +632,20 @@ async function activeTabKey(): Promise<string> {
   }
 }
 
+/**
+ * The browser shares a tab with the extension only when its toolbar icon is clicked there, and an
+ * open panel keeps no access to the next tab. Say so before the candidate tries to inspect.
+ */
+const inspectHint = document.querySelector<HTMLElement>("#inspect-hint");
+const INSPECT_HINT = inspectHint?.textContent ?? "";
+function renderTabAccess(key: string): void {
+  if (!inspectHint) return;
+  inspectHint.textContent =
+    key !== "" && key.endsWith("|")
+      ? "ApplyDash cannot see this tab yet. Click the ApplyDash icon in the browser toolbar to share this tab, then inspect it."
+      : INSPECT_HINT;
+}
+
 async function invoke(message: Record<string, unknown>): Promise<ExtensionResponse> {
   const action = String(message.action ?? "status");
   const busyAction = action === "enqueue" ? String(message.intent ?? action) : action;
@@ -786,9 +800,11 @@ void invoke({ action: "status" });
 // them: a preview belongs to the page it was made from, and readiness is read again on a new page.
 void activeTabKey().then((key) => {
   currentTabKey = key;
+  renderTabAccess(key);
 });
 followActiveTab(async () => {
   const key = await activeTabKey();
+  renderTabAccess(key);
   if (key === currentTabKey) return;
   currentTabKey = key;
   if (currentCapture && key !== previewTabKey) {
