@@ -17,6 +17,10 @@ terraform {
       source  = "hashicorp/time"
       version = "~> 0.14"
     }
+    archive = {
+      source  = "hashicorp/archive"
+      version = "~> 2.7"
+    }
   }
 }
 
@@ -167,6 +171,7 @@ module "platform" {
   gateway_lambda_artifact_sha256       = var.gateway_lambda_artifact_sha256
   gateway_lambda_artifact_base64sha256 = var.gateway_lambda_artifact_base64sha256
   gateway_lambda_extension_layer_arn   = var.gateway_lambda_extension_layer_arn
+  lambda_settings_file_enabled         = var.lambda_settings_file_enabled
   gateway_lambda_reserved_concurrency  = var.gateway_lambda_reserved_concurrency
   deploy_public_job_reader             = var.deploy_public_job_reader
   public_job_database_boundary_version = var.public_job_database_boundary_version

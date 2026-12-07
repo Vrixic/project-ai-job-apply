@@ -13,5 +13,9 @@ terraform {
       source  = "hashicorp/time"
       version = "~> 0.14"
     }
+    archive = {
+      source  = "hashicorp/archive"
+      version = "~> 2.7"
+    }
   }
 }
