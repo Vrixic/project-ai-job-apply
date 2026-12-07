@@ -613,6 +613,7 @@ if ($developmentWrapper.Contains('exit $LASTEXITCODE') -or
   if ($declaredVariables -cnotcontains $restoreFlag) { throw "The current source is missing the exact new restore flag." }
   $booleanVariableNames = @(Get-DevelopmentDocumentBooleanVariableNames) + @(
     $restoreFlag,
+    "lambda_settings_file_enabled",
     "outbox_starts_paused",
     "restricted_answer_vault_enabled",
     "restricted_answer_export_enabled",

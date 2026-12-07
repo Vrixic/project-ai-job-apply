@@ -587,6 +587,7 @@ function Assert-GatewayCapturedSeedInputs {
   $booleanVariableNames = @(Get-DevelopmentDocumentBooleanVariableNames) +
     @(
       "candidate_deletion_restore_role_enabled",
+      "lambda_settings_file_enabled",
       "outbox_starts_paused",
       "restricted_answer_vault_enabled",
       "restricted_answer_export_enabled",
