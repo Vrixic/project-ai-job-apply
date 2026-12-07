@@ -20,7 +20,7 @@ These payload bytes are unchanged from the scanned, user-reviewed copies.
 
 Raw responses existed only in bounded, unauthenticated inspection-process memory; no raw file was
 created or retained. The manifest's raw-capture disposition records the end of those processes,
-not deletion of a disk capture. Source authorization is due for revalidation on 2026-12-10,
+not deletion of a disk capture. The owner reconfirmed the source authorization on 2026-12-07; it is next due for revalidation on 2027-03-07,
 or earlier upon revocation or source/policy change.
 
 This acceptance does not cover custom domains, application forms, publication, provider activation,
