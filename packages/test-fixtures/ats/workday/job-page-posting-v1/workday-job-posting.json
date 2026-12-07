@@ -1,0 +1,31 @@
+{
+  "jobLocation": {
+    "@type": "Place",
+    "address": {
+      "@type": "PostalAddress",
+      "addressCountry": "Example Country",
+      "addressLocality": "Example City"
+    }
+  },
+  "applicantLocationRequirements": {
+    "@type": "Country",
+    "name": "Example Country"
+  },
+  "jobLocationType": "TELECOMMUTE",
+  "hiringOrganization": {
+    "name": "Example Employer, Inc.",
+    "@type": "Organization",
+    "sameAs": ""
+  },
+  "identifier": {
+    "name": "Example Platform Engineer",
+    "@type": "PropertyValue",
+    "value": "JR-0000001"
+  },
+  "datePosted": "2026-12-03",
+  "employmentType": "OTHER",
+  "title": "Example Platform Engineer",
+  "description": "Example content. Example content. Example content. Example content. Example content. Example content. Example content. Example content.",
+  "@context": "http://schema.org",
+  "@type": "JobPosting"
+}

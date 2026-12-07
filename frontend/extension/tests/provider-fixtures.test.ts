@@ -43,6 +43,26 @@ const fixtures = [
       workMode: "remote",
     },
   },
+  {
+    provider: "workday",
+    variant: "workday-job-posting-v1",
+    directory: "workday/job-page-posting-v1",
+    html: "workday-job-posting-v1.html",
+    htmlSha256: "46c2f08e2f4451f98cf92949a18125aca85d00d1a5c516d9af9ff137f170751f",
+    structured: "workday-job-posting.json",
+    structuredSha256: "e45dc865c6c93714f94f44e635159a6c0eb00823f82cb74f9e2f1e1746f1e3b4",
+    sourceUrl:
+      "https://example.wd5.myworkdayjobs.com/Careers/job/Example-Platform-Engineer_JR-0000001",
+    postingId: "Example-Platform-Engineer_JR-0000001",
+    // The page labels the role Flex, which is not a work mode the reader knows, so none is taken
+    // even though the structured data says TELECOMMUTE.
+    fields: {
+      company: "Example Employer, Inc.",
+      externalJobId: "JR-0000001",
+      location: "Example City, Example Country",
+      title: "Example Platform Engineer",
+    },
+  },
 ] as const;
 
 const forbiddenContent = "script,iframe,object,embed,form,input,link,style,base";
@@ -253,6 +273,31 @@ describe("accepted provider-derived job fixtures", () => {
       title: "Example Platform Engineer",
       workMode: "remote",
     });
+  });
+
+  it("reads Workday's rendered job elements when the structured data is absent", () => {
+    const fixture = fixtures[2];
+    loadFixture(fixture);
+    expect(document.querySelector('script[type="application/ld+json"]')).toBeNull();
+    const snapshot = captureCurrentPublicJobPage();
+    expect(snapshot).toEqual({
+      canonicalUrl: fixture.sourceUrl,
+      description: normalizedText(
+        document.querySelector('[data-automation-id="jobPostingDescription"]')?.textContent ?? null,
+      ),
+      location: "Example City",
+      title: "Example Platform Engineer",
+    });
+    expect(detectPublicJob(snapshot)?.externalJobId).toBe(fixture.postingId);
+  });
+
+  it("shares the same Workday posting from the job search's split view", () => {
+    const fixture = fixtures[2];
+    loadFixture(fixture);
+    vi.stubGlobal("location", {
+      href: fixture.sourceUrl.replace("/Careers/job/", "/en-US/Careers/details/"),
+    });
+    expect(detectPublicJob(captureCurrentPublicJobPage())?.sourceUrl).toBe(fixture.sourceUrl);
   });
 
   it("does not invent job fields from the observed Ashby loading shell", () => {

@@ -48,6 +48,7 @@ test("accepts the repository fixtures with their exact evidence classes", () => 
     "greenhouse-job-page-board-v1",
     "lever-job-page-posting-v1",
     "synthetic-foundation-v1",
+    "workday-job-page-posting-v1",
   ]);
 });
 
