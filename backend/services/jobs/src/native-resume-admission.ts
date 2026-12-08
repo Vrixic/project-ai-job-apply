@@ -12,7 +12,13 @@ export interface NativeResumeJobScope {
 }
 const uuid = /^[a-f0-9]{8}-[a-f0-9]{4}-7[a-f0-9]{3}-[89ab][a-f0-9]{3}-[a-f0-9]{12}$/u;
 const hash = /^[a-f0-9]{64}$/u;
-const unavailable = () => Error("NativeResumeJobAdmissionUnavailable");
+/** `reason` is a fixed stage name only: never values, identifiers or content. */
+const unavailable = (reason?: string) =>
+  Object.assign(Error("NativeResumeJobAdmissionUnavailable"), reason ? { reason } : {});
+const reasonOf = (error: unknown) => {
+  const reason = (error as { reason?: unknown } | null)?.reason;
+  return typeof reason === "string" && /^[a-z_]{1,40}$/u.test(reason) ? reason : "other";
+};
 const digest = (value: unknown) => createHash("sha256").update(JSON.stringify(value)).digest("hex");
 
 /** Existing Gateway job-revision.v1 canonical ordering and Documents' exact resume context.
@@ -75,7 +81,8 @@ export async function readNativeResumeJobSource(
     const [state] = await query<Array<{ revision: string }>>`
       SELECT revision::text AS revision FROM jobs.catalog_search_state
       WHERE singleton=true FOR SHARE`;
-    if (!enabled() || !state || !/^[1-9][0-9]*$/u.test(state.revision)) throw unavailable();
+    if (!enabled() || !state || !/^[1-9][0-9]*$/u.test(state.revision))
+      throw unavailable("job_catalog_revision");
     const sources = await query<Array<{ withdrawn: boolean }>>`
       WITH RECURSIVE members(id) AS (
         SELECT ${fixed.canonicalJobId}::uuid
@@ -86,7 +93,8 @@ export async function readNativeResumeJobSource(
       )
       SELECT s.withdrawn_at IS NOT NULL AS withdrawn FROM jobs.job_sources s
       WHERE s.job_id IN (SELECT id FROM members) ORDER BY s.id FOR SHARE OF s`;
-    if (!enabled() || !sources.some((source) => source.withdrawn === false)) throw unavailable();
+    if (!enabled() || !sources.some((source) => source.withdrawn === false))
+      throw unavailable("job_sources");
     const [job] = await query<
       Array<{
         id: string;
@@ -106,7 +114,7 @@ export async function readNativeResumeJobSource(
         AND NOT EXISTS (SELECT 1 FROM jobs.duplicate_candidates d
           WHERE d.resolution='exact' AND d.canonical_job_id<>j.id
             AND (d.job_id=j.id OR d.candidate_job_id=j.id))`;
-    if (!enabled() || !job) throw unavailable();
+    if (!enabled() || !job) throw unavailable("job_inactive");
     const current = nativeResumeJobBindings({
       id: job.id,
       title: job.title,
@@ -115,15 +123,12 @@ export async function readNativeResumeJobSource(
       company: { id: job.companyId, name: job.companyName },
       ...(job.department ? { department: job.department } : {}),
     });
-    if (
-      current.jobRevision !== fixed.jobRevision ||
-      current.jobContextSha256 !== fixed.jobContextSha256 ||
-      !enabled()
-    )
-      throw unavailable();
+    if (current.jobRevision !== fixed.jobRevision) throw unavailable("job_revision");
+    if (current.jobContextSha256 !== fixed.jobContextSha256 || !enabled())
+      throw unavailable("job_context");
     return Object.freeze({ title: job.title, description: job.description });
-  } catch {
-    throw unavailable();
+  } catch (error) {
+    throw unavailable(reasonOf(error));
   }
 }
 
