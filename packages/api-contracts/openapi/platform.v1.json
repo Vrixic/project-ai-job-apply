@@ -13165,8 +13165,13 @@
           },
           "errorCode": {
             "type": "string",
-            "enum": ["no_resume", "generation_failed", "generation_timed_out"],
-            "description": "Present only when state is failed. no_resume: the candidate has no uploaded resume to tailor."
+            "enum": [
+              "no_resume",
+              "cover_letter_active",
+              "generation_failed",
+              "generation_timed_out"
+            ],
+            "description": "Present only when state is failed. no_resume: the candidate has no uploaded resume to tailor. cover_letter_active: this application's cover letter is still open, and a resume can be generated only once it has expired or been removed."
           },
           "requestedAt": {
             "type": "string",
@@ -14006,7 +14011,10 @@
             "properties": {
               "status": { "const": "ready" },
               "text": { "type": "string", "minLength": 1, "maxLength": 4000 },
-              "promptVersion": { "type": "string", "pattern": "^[0-9]{1,3}\\.[0-9]{1,3}\\.[0-9]{1,3}$" }
+              "promptVersion": {
+                "type": "string",
+                "pattern": "^[0-9]{1,3}\\.[0-9]{1,3}\\.[0-9]{1,3}$"
+              }
             },
             "additionalProperties": false
           },
@@ -14017,7 +14025,12 @@
               "status": { "const": "declined" },
               "reason": {
                 "type": "string",
-                "enum": ["no_profile_evidence", "sensitive_question", "answered_from_profile", "not_grounded"]
+                "enum": [
+                  "no_profile_evidence",
+                  "sensitive_question",
+                  "answered_from_profile",
+                  "not_grounded"
+                ]
               }
             },
             "additionalProperties": false
@@ -14096,7 +14109,10 @@
             "properties": {
               "ref": { "type": "string", "pattern": "^[A-Za-z0-9_-]{1,40}$" },
               "status": { "const": "left_to_candidate" },
-              "reason": { "type": "string", "enum": ["no_evidence", "no_option_fits", "low_confidence"] }
+              "reason": {
+                "type": "string",
+                "enum": ["no_evidence", "no_option_fits", "low_confidence"]
+              }
             },
             "additionalProperties": false
           }

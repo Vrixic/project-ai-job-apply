@@ -14,7 +14,10 @@ export type GenerationView =
   | { kind: "idle" }
   | { kind: "preparing"; requestedAtMs?: number }
   | { kind: "ready"; material?: ApplicationTemporaryMaterial }
-  | { kind: "failed"; code: "no_resume" | "generation_failed" | "generation_timed_out" }
+  | {
+      kind: "failed";
+      code: "no_resume" | "cover_letter_active" | "generation_failed" | "generation_timed_out";
+    }
   | { kind: "expired" };
 
 /** Which resume a packet is bound to. The packet, never the screen, is the authority. */
@@ -119,10 +122,12 @@ export function formatElapsed(seconds: number): string {
 
 /** Fixed copy for a failed generation. Never shows upstream text. */
 export function generationFailureCopy(
-  code: "no_resume" | "generation_failed" | "generation_timed_out",
+  code: "no_resume" | "cover_letter_active" | "generation_failed" | "generation_timed_out",
 ) {
   if (code === "no_resume")
     return "We could not find an uploaded resume to tailor. Add a resume to your profile, then try again.";
+  if (code === "cover_letter_active")
+    return "This application's cover letter is still open, so a resume cannot be generated yet. Try again after the cover letter expires, or generate the resume before the cover letter next time.";
   if (code === "generation_timed_out")
     return "Generating your resume took longer than expected, so we stopped waiting. Nothing was lost; try again.";
   return "We could not generate your resume this time. Nothing was changed; try again.";

@@ -66,7 +66,8 @@ export function createNativeResumeExecutionInspection(options: {
           (row.dispatchResult === "started"
             ? !row.executionArn ||
               !matchesPreparationExecutionArn(row.executionArn, workflowArn, name)
-            : ![null, "no_resume"].includes(row.dispatchResult) || row.executionArn !== null)
+            : ![null, "no_resume", "cover_letter_active"].includes(row.dispatchResult) ||
+              row.executionArn !== null)
         )
           throw unavailable();
         previous = row.eventId;
@@ -77,6 +78,7 @@ export function createNativeResumeExecutionInspection(options: {
         status:
           | "unknown"
           | "no_resume"
+          | "cover_letter_active"
           | "RUNNING"
           | "SUCCEEDED"
           | "FAILED"
@@ -86,7 +88,9 @@ export function createNativeResumeExecutionInspection(options: {
       for (const row of rows) {
         check();
         let status: (typeof results)[number]["status"] =
-          row.dispatchResult === "no_resume" ? "no_resume" : "unknown";
+          row.dispatchResult === "no_resume" || row.dispatchResult === "cover_letter_active"
+            ? row.dispatchResult
+            : "unknown";
         if (row.executionArn) {
           try {
             const value = await options.client.send(

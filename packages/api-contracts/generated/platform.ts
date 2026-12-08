@@ -3119,10 +3119,10 @@ export interface components {
              */
             state: "not_requested" | "preparing" | "ready" | "failed" | "expired";
             /**
-             * @description Present only when state is failed. no_resume: the candidate has no uploaded resume to tailor.
+             * @description Present only when state is failed. no_resume: the candidate has no uploaded resume to tailor. cover_letter_active: this application's cover letter is still open, and a resume can be generated only once it has expired or been removed.
              * @enum {string}
              */
-            errorCode?: "no_resume" | "generation_failed" | "generation_timed_out";
+            errorCode?: "no_resume" | "cover_letter_active" | "generation_failed" | "generation_timed_out";
             /**
              * Format: date-time
              * @description When generation was requested for the current packet lineage. Absent when state is not_requested.

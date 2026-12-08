@@ -24,6 +24,7 @@ const migrationVersions = [
   "0014_native_material_cleanup_queue",
   "0015_legacy_receipt_archive",
   "0016_cover_letter_bedrock_notice",
+  "0017_resume_refused_while_cover_letter_active",
 ] as const;
 const migrations = await Promise.all(
   migrationVersions.map(async (version) => {

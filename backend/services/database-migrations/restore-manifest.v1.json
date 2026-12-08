@@ -70,6 +70,10 @@
         {
           "version": "0016_cover_letter_bedrock_notice",
           "checksum": "1decd24c837b8c6a03a2b628cf5d4d11e6f81d8eaeac4bf6616fd088fe677ea1"
+        },
+        {
+          "version": "0017_resume_refused_while_cover_letter_active",
+          "checksum": "68b99376bf014e91b9b334f9147b1c5c7e8e547aff5914f130adad07f721db4c"
         }
       ],
       "relations": [

@@ -1086,6 +1086,7 @@ describe.runIf(requested)("native resume generation ledger with real PostgreSQL"
           examined: 1,
           started: held ? 0 : 1,
           noResume: held ? 1 : 0,
+          coverLetterActive: 0,
           pending: 0,
           deliveryFailed: 0,
         });
@@ -1095,6 +1096,7 @@ describe.runIf(requested)("native resume generation ledger with real PostgreSQL"
           examined: 0,
           started: 0,
           noResume: 0,
+          coverLetterActive: 0,
           pending: 0,
           deliveryFailed: 0,
         });
@@ -2722,6 +2724,58 @@ describe.runIf(requested)("native resume generation ledger with real PostgreSQL"
       ).toHaveLength(0);
     },
   );
+  it("admits a resume request after the application's cover letter task positively retired", async () => {
+    const registry = new PostgresNativeMaterialRegistry(sql, () => true, admitAnyApplication);
+    const cover = await registry.admit({
+      ownerUserId: input.identity.ownerUserId,
+      applicationId: input.identity.applicationId,
+      original: await coverGrant(),
+      previousEpochId: null,
+      deployment: input.deployment,
+    });
+    const launch = {
+      allocationId: cover.allocationId,
+      ownerUserId: cover.ownerUserId,
+      applicationId: cover.applicationId,
+      generationId: cover.generationId,
+      epochId: cover.epochId,
+    };
+    await registry.claimLaunch(launch, "e".repeat(64));
+    await registry.bindTask({
+      allocationId: cover.allocationId,
+      ownerUserId: cover.ownerUserId,
+      applicationId: cover.applicationId,
+      generationId: cover.generationId,
+      clusterArn: input.deployment.clusterArn,
+      taskArn: task,
+      taskDefinitionArn: input.deployment.taskDefinitionArn,
+      containerName: input.deployment.containerName,
+    });
+    const request = await queuedReplacement();
+    await expect(store().reserveRequest(request)).rejects.toThrow(
+      "NativeResumeGenerationUnavailable",
+    );
+    expect(await store().coverLetterActive(cover.ownerUserId, cover.applicationId)).toBe(true);
+    const at = Date.now();
+    await registry.recordRetirement({
+      schemaVersion: 1,
+      kind: "native_task_stopped",
+      allocationId: cover.allocationId,
+      ownerUserId: cover.ownerUserId,
+      applicationId: cover.applicationId,
+      generationId: cover.generationId,
+      clusterArn: input.deployment.clusterArn,
+      taskArn: task,
+      taskDefinitionArn: input.deployment.taskDefinitionArn,
+      stoppedAtEpochMs: at,
+      observedAtEpochMs: at,
+    });
+    const fresh = await store().reserveRequest(request);
+    expect(fresh?.epochId).not.toBe(cover.epochId);
+    expect(fresh?.reservation.previousEpochId).toBe(cover.epochId);
+    expect(await store().reserveRequest(request)).toEqual(fresh);
+    expect(await store().coverLetterActive(cover.ownerUserId, cover.applicationId)).toBe(false);
+  });
   it("admits one of competing fresh replacements after positive retirement", async () => {
     const { s, r } = await bound();
     await retireOriginal(s, r);

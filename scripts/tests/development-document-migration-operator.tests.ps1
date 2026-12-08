@@ -60,7 +60,7 @@ $currentSuccessMarkers = @(
   "Matching migrations through 0003_private_saved_page_captures applied and verified.",
   "Billing migrations through 0003_metered_usage applied and verified.",
   "Trust migrations through 0006_reviewer_checked_public_page applied and verified.",
-  "Applications migrations through 0016_cover_letter_bedrock_notice applied and verified.",
+  "Applications migrations through 0017_resume_refused_while_cover_letter_active applied and verified.",
   "Notifications migrations through 0003_delivery applied and verified.",
   "All service-owned database migrations applied and verified."
 )
