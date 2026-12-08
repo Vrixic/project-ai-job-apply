@@ -1,5 +1,4 @@
 import { isDeepStrictEqual } from "node:util";
-import { InvokeCommand } from "@aws-sdk/client-lambda";
 import {
   nativeResumeExecutionName,
   type PostgresNativeResumeRequestStore,
@@ -9,6 +8,7 @@ import type {
   PostgresNativeResumeGenerationStore,
 } from "@ai-job-apply/documents-service/native-resume-generation-store";
 import { validateNativeResumePreparationControlInput } from "@ai-job-apply/documents-service/native-resume-preparation-control-contract";
+import { InvokeCommand } from "@aws-sdk/client-lambda";
 import type { PreparationLambdaInvoker } from "./application-preparation-dispatch-aws.js";
 
 /** Queue delivery uses an original named durable execution. SQL capture commits before AWS.
@@ -119,11 +119,15 @@ export function createNativeResumeRequestDispatcher(options: {
         error instanceof Error && /^[A-Za-z]{1,64}$/u.test(error.message)
           ? error.message
           : undefined;
+      const raw = error instanceof Error ? (error as { reason?: unknown }).reason : undefined;
+      const reason =
+        typeof raw === "string" && /^[A-Za-z0-9_:]{1,160}$/u.test(raw) ? raw : undefined;
       console.error({
         event: "native_resume_dispatch_failed",
         step: at.step,
         error: name,
         ...(message ? { code: message } : {}),
+        ...(reason ? { reason } : {}),
       });
       throw error;
     }

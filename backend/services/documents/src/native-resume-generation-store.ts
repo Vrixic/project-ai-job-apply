@@ -111,7 +111,26 @@ type Row = Record<string, unknown> & {
 };
 const uuid = /^[a-f0-9]{8}-[a-f0-9]{4}-7[a-f0-9]{3}-[89ab][a-f0-9]{3}-[a-f0-9]{12}$/u;
 const hash = /^[a-f0-9]{64}$/u;
-const unavailable = () => Error("NativeResumeGenerationUnavailable");
+type Refusal = Error & { reason?: string };
+const reasonPattern = /^[A-Za-z0-9_:]{1,160}$/u;
+/** The thrown message stays the one fixed name. `reason` names only a fixed stage, an error name
+ * of our own, a SQLSTATE or one of this service's trigger messages: never values or content. */
+const unavailable = (reason?: string) => {
+  const error: Refusal = Error("NativeResumeGenerationUnavailable");
+  if (reason && reasonPattern.test(reason)) error.reason = reason;
+  return error;
+};
+export function nativeResumeRefusalReason(error: unknown): string {
+  if (!(error instanceof Error)) return "unknown";
+  const own = (error as Refusal).reason;
+  if (typeof own === "string" && reasonPattern.test(own)) return own;
+  const trigger = /^native resume ([a-z ]{1,60})$/u.exec(error.message);
+  if (trigger?.[1]) return `trigger_${trigger[1].replaceAll(" ", "_")}`;
+  const code = (error as { code?: unknown }).code;
+  if (typeof code === "string" && /^[0-9A-Z]{5}$/u.test(code)) return `sql_${code}`;
+  if (/^[A-Za-z]{1,64}$/u.test(error.message)) return error.message;
+  return "unknown";
+}
 function closed<T extends object>(value: T, keys: readonly string[]): T {
   if (
     !value ||
@@ -327,8 +346,16 @@ export class PostgresNativeResumeGenerationStore {
     try {
       this.check();
       return await run();
-    } catch {
-      throw unavailable();
+    } catch (error) {
+      throw unavailable(nativeResumeRefusalReason(error));
+    }
+  }
+  /** guarded, and the refusal names the last stage reached before it. */
+  private async staged<T>(stage: () => string, run: () => Promise<T>): Promise<T> {
+    try {
+      return await this.guarded(run);
+    } catch (error) {
+      throw unavailable(`${stage()}:${nativeResumeRefusalReason(error)}`);
     }
   }
   private query(tx: postgres.TransactionSql): NativeResumeOwnerQuery {
@@ -408,42 +435,51 @@ export class PostgresNativeResumeGenerationStore {
     jobContextSha256: string;
     deployment: NativeResumeReservation["deployment"];
   }): Promise<NativeResumeGenerationRecord | null> {
-    return this.guarded(async () => {
-      const fixed = structuredClone(input);
-      if (!uuid.test(fixed.generationId) || !hash.test(fixed.jobContextSha256)) throw unavailable();
-      const captured = await this.sql.begin(async (tx) => {
-        await tx`SELECT identity.require_active_candidate(${fixed.application.ownerUserId}::uuid)`;
-        await this.ports.application(fixed.application, this.query(tx));
-        await this.ports.job(fixed.application, fixed.jobContextSha256, this.query(tx));
-        await this.lock(tx, fixed.application.ownerUserId, fixed.application.applicationId);
-        const [original] = await tx<
-          Row[]
-        >`SELECT * FROM documents.native_resume_generations WHERE id=${fixed.generationId}`;
-        if (original) {
-          const saved = record(original).reservation;
-          if (
-            !isDeepStrictEqual(saved.application, fixed.application) ||
-            !isDeepStrictEqual(saved.deployment, fixed.deployment) ||
-            saved.identity.jobContextSha256 !== fixed.jobContextSha256
-          )
-            throw unavailable();
-          return saved;
-        }
-        const [base] = await tx<
-          Array<{ id: string; version: number; sha256: string; normalized_sha256: string }>
-        >`
+    let stage = "input";
+    return this.staged(
+      () => stage,
+      async () => {
+        const fixed = structuredClone(input);
+        if (!uuid.test(fixed.generationId) || !hash.test(fixed.jobContextSha256))
+          throw unavailable();
+        const captured = await this.sql.begin(async (tx) => {
+          stage = "candidate";
+          await tx`SELECT identity.require_active_candidate(${fixed.application.ownerUserId}::uuid)`;
+          stage = "application";
+          await this.ports.application(fixed.application, this.query(tx));
+          stage = "job";
+          await this.ports.job(fixed.application, fixed.jobContextSha256, this.query(tx));
+          stage = "replay";
+          await this.lock(tx, fixed.application.ownerUserId, fixed.application.applicationId);
+          const [original] = await tx<
+            Row[]
+          >`SELECT * FROM documents.native_resume_generations WHERE id=${fixed.generationId}`;
+          if (original) {
+            const saved = record(original).reservation;
+            if (
+              !isDeepStrictEqual(saved.application, fixed.application) ||
+              !isDeepStrictEqual(saved.deployment, fixed.deployment) ||
+              saved.identity.jobContextSha256 !== fixed.jobContextSha256
+            )
+              throw unavailable();
+            return saved;
+          }
+          const [base] = await tx<
+            Array<{ id: string; version: number; sha256: string; normalized_sha256: string }>
+          >`
           SELECT id,version,sha256,normalized_sha256 FROM documents.resume_documents
           WHERE user_id=${fixed.application.ownerUserId} AND status='parsed' AND deleted_at IS NULL
             AND security_hold=false AND normalized_object_key IS NOT NULL AND normalized_object_version IS NOT NULL
             AND normalized_sha256 IS NOT NULL AND parser_version IS NOT NULL
           ORDER BY updated_at DESC,id DESC LIMIT 1 FOR SHARE`;
-        if (!base) return null;
-        const [previous] = await tx<Array<{ epoch_id: string; sealed_at: Date | null }>>`
+          if (!base) return null;
+          stage = "epoch";
+          const [previous] = await tx<Array<{ epoch_id: string; sealed_at: Date | null }>>`
           SELECT epoch_id,sealed_at FROM documents.native_material_admission
           WHERE user_id=${fixed.application.ownerUserId} AND application_id=${fixed.application.applicationId} FOR UPDATE`;
-        let previousEpochId = previous?.sealed_at ? previous.epoch_id : null;
-        if (previous && !previous.sealed_at) {
-          const [settled] = await tx<Array<{ settled: boolean }>>`
+          let previousEpochId = previous?.sealed_at ? previous.epoch_id : null;
+          if (previous && !previous.sealed_at) {
+            const [settled] = await tx<Array<{ settled: boolean }>>`
             SELECT (EXISTS (
               SELECT 1 FROM documents.native_resume_generations
               WHERE user_id=${fixed.application.ownerUserId} AND application_id=${fixed.application.applicationId}
@@ -463,87 +499,100 @@ export class PostgresNativeResumeGenerationStore {
               WHERE user_id=${fixed.application.ownerUserId} AND application_id=${fixed.application.applicationId}
                 AND state NOT IN ('retired','abandoned')
             ) AS settled`;
-          if (!settled?.settled) throw unavailable();
-          // A new admitted request may close a positively settled epoch. Expiry alone is
-          // never retirement, and existing-generation replay above cannot rotate its epoch.
-          await tx`UPDATE documents.native_material_admission SET sealed_at=t.at,minimum_work_issued_at=t.at
+            if (!settled?.settled) throw unavailable();
+            // A new admitted request may close a positively settled epoch. Expiry alone is
+            // never retirement, and existing-generation replay above cannot rotate its epoch.
+            await tx`UPDATE documents.native_material_admission SET sealed_at=t.at,minimum_work_issued_at=t.at
             FROM (SELECT clock_timestamp() AS at) t
             WHERE user_id=${fixed.application.ownerUserId} AND application_id=${fixed.application.applicationId}
               AND epoch_id=${previous.epoch_id} AND sealed_at IS NULL`;
-          previousEpochId = previous.epoch_id;
-        }
-        const [version] = await tx<
-          Array<{ next: number }>
-        >`SELECT (coalesce(max(version),0)+1)::int AS next
+            previousEpochId = previous.epoch_id;
+          }
+          stage = "version";
+          const [version] = await tx<
+            Array<{ next: number }>
+          >`SELECT (coalesce(max(version),0)+1)::int AS next
           FROM documents.native_resume_generations WHERE user_id=${fixed.application.ownerUserId} AND application_id=${fixed.application.applicationId}`;
-        return nativeResumeReservation({
-          identity: {
-            ownerUserId: fixed.application.ownerUserId,
-            applicationId: fixed.application.applicationId,
-            generationId: fixed.generationId,
-            version: version?.next ?? 1,
-            baseDocumentId: base.id,
-            baseVersion: base.version,
-            baseSha256: base.sha256,
-            jobContextSha256: fixed.jobContextSha256,
-          },
-          application: fixed.application,
-          normalizedSha256: base.normalized_sha256,
-          previousEpochId,
-          deployment: fixed.deployment,
+          return nativeResumeReservation({
+            identity: {
+              ownerUserId: fixed.application.ownerUserId,
+              applicationId: fixed.application.applicationId,
+              generationId: fixed.generationId,
+              version: version?.next ?? 1,
+              baseDocumentId: base.id,
+              baseVersion: base.version,
+              baseSha256: base.sha256,
+              jobContextSha256: fixed.jobContextSha256,
+            },
+            application: fixed.application,
+            normalizedSha256: base.normalized_sha256,
+            previousEpochId,
+            deployment: fixed.deployment,
+          });
         });
-      });
-      this.check();
-      if (!captured) return null;
-      // reserve repeats owner admission under its commit locks. Any race fails closed.
-      return this.reserve(captured);
-    });
+        this.check();
+        if (!captured) return null;
+        stage = "reserve";
+        // reserve repeats owner admission under its commit locks. Any race fails closed.
+        return this.reserve(captured);
+      },
+    );
   }
   async reserve(input: NativeResumeReservation): Promise<NativeResumeGenerationRecord> {
-    return this.guarded(async () => {
-      const fixed = nativeResumeReservation(input),
-        id = fixed.identity,
-        app = fixed.application,
-        deployment = fixed.deployment;
-      return this.sql.begin(async (tx) => {
-        await tx`SELECT identity.require_active_candidate(${id.ownerUserId}::uuid)`;
-        await this.ports.application(app, this.query(tx));
-        await this.ports.job(app, id.jobContextSha256, this.query(tx));
-        await this.lock(tx, id.ownerUserId, id.applicationId);
-        const [existing] = await tx<
-          Row[]
-        >`SELECT * FROM documents.native_resume_generations WHERE id=${id.generationId} FOR UPDATE`;
-        if (existing) {
-          const saved = record(existing).reservation;
-          if (!isDeepStrictEqual(saved, fixed)) throw unavailable();
-          await this.active(tx, existing, false);
-          return record(existing);
-        }
-        const [head] = await tx<
-          Array<{ epoch_id: string; sealed_at: Date | null }>
-        >`SELECT epoch_id,sealed_at FROM documents.native_material_admission
+    let stage = "input";
+    return this.staged(
+      () => stage,
+      async () => {
+        const fixed = nativeResumeReservation(input),
+          id = fixed.identity,
+          app = fixed.application,
+          deployment = fixed.deployment;
+        return this.sql.begin(async (tx) => {
+          stage = "candidate";
+          await tx`SELECT identity.require_active_candidate(${id.ownerUserId}::uuid)`;
+          stage = "application";
+          await this.ports.application(app, this.query(tx));
+          stage = "job";
+          await this.ports.job(app, id.jobContextSha256, this.query(tx));
+          stage = "replay";
+          await this.lock(tx, id.ownerUserId, id.applicationId);
+          const [existing] = await tx<
+            Row[]
+          >`SELECT * FROM documents.native_resume_generations WHERE id=${id.generationId} FOR UPDATE`;
+          if (existing) {
+            const saved = record(existing).reservation;
+            if (!isDeepStrictEqual(saved, fixed)) throw unavailable();
+            await this.active(tx, existing, false);
+            return record(existing);
+          }
+          const [head] = await tx<
+            Array<{ epoch_id: string; sealed_at: Date | null }>
+          >`SELECT epoch_id,sealed_at FROM documents.native_material_admission
           WHERE user_id=${id.ownerUserId} AND application_id=${id.applicationId} FOR UPDATE`;
-        let epoch = head?.epoch_id ?? uuidv7();
-        if (!head) {
-          if (fixed.previousEpochId !== null) throw unavailable();
-          epoch = uuidv7();
-          await tx`INSERT INTO documents.native_material_admission(user_id,application_id,epoch_id) VALUES (${id.ownerUserId},${id.applicationId},${epoch})`;
-        } else if (head.sealed_at) {
-          if (head.epoch_id !== fixed.previousEpochId) throw unavailable();
-          epoch = uuidv7();
-          await tx`UPDATE documents.native_material_admission SET epoch_id=${epoch},sealed_at=NULL WHERE user_id=${id.ownerUserId} AND application_id=${id.applicationId}`;
-        } else if (fixed.previousEpochId !== null) throw unavailable();
-        const [row] = await tx<
-          Row[]
-        >`INSERT INTO documents.native_resume_generations(id,user_id,application_id,version,base_document_id,base_version,base_sha256,
+          stage = "epoch";
+          let epoch = head?.epoch_id ?? uuidv7();
+          if (!head) {
+            if (fixed.previousEpochId !== null) throw unavailable();
+            epoch = uuidv7();
+            await tx`INSERT INTO documents.native_material_admission(user_id,application_id,epoch_id) VALUES (${id.ownerUserId},${id.applicationId},${epoch})`;
+          } else if (head.sealed_at) {
+            if (head.epoch_id !== fixed.previousEpochId) throw unavailable();
+            epoch = uuidv7();
+            await tx`UPDATE documents.native_material_admission SET epoch_id=${epoch},sealed_at=NULL WHERE user_id=${id.ownerUserId} AND application_id=${id.applicationId}`;
+          } else if (fixed.previousEpochId !== null) throw unavailable();
+          stage = "insert";
+          const [row] = await tx<
+            Row[]
+          >`INSERT INTO documents.native_resume_generations(id,user_id,application_id,version,base_document_id,base_version,base_sha256,
           normalized_sha256,job_context_sha256,canonical_job_id,job_revision,application_revision,packet_id,packet_hash,allocation_id,epoch_id,previous_epoch_id,cluster_arn,task_definition_arn,container_name)
           VALUES (${id.generationId},${id.ownerUserId},${id.applicationId},${id.version},${id.baseDocumentId},${id.baseVersion},${id.baseSha256},${fixed.normalizedSha256},
             ${id.jobContextSha256},${app.canonicalJobId},${app.jobRevision},${app.expectedRevision},${app.packetId},${app.packetHash},${uuidv7()},${epoch},${fixed.previousEpochId},${deployment.clusterArn},${deployment.taskDefinitionArn},${deployment.containerName}) RETURNING *`;
-        this.check();
-        if (!row) throw unavailable();
-        return record(row);
-      });
-    });
+          this.check();
+          if (!row) throw unavailable();
+          return record(row);
+        });
+      },
+    );
   }
   async claimLaunch(
     input: NativeResumeGenerationScope,
