@@ -1643,7 +1643,7 @@ if ($Action -ceq "Publish") {
   $value = [ordered]@{ schemaVersion = 1; kind = "development-gateway-lambda-publication"; environment = "development"; region = $Region; sourceSha = $SourceSha; boundarySha256 = $boundary.BoundarySha256; phase = "publishing"; createdAt = (Get-Date).ToUniversalTime().ToString("o"); artifacts = @($entries | ForEach-Object { $copy = [ordered]@{}; foreach ($keyName in @("artifactName","artifactSha256","suffix","key","versionId","objectSha256","objectBase64Sha256","contentLength")) { $copy[$keyName] = $_[$keyName] }; $copy }) }
   Write-ExclusiveJson $receipt $value
   foreach ($entry in $entries) {
-    $put = Invoke-AwsJson @("s3api", "put-object", "--bucket", $boundary.Bucket, "--key", $entry.key, "--body", $entry.localPath, "--checksum-algorithm", "SHA256", "--checksum-sha256", $entry.objectBase64Sha256, "--metadata", "source-sha=$SourceSha,artifact-sha256=$($entry.artifactSha256)", "--if-none-match", "*", "--output", "json") "Immutable gateway publication"
+    $put = Invoke-AwsJson @("s3api", "put-object", "--bucket", $boundary.Bucket, "--key", $entry.key, "--body", $entry.localPath, "--checksum-algorithm", "SHA256", "--checksum-sha256", $entry.objectBase64Sha256, "--metadata", "source-sha=$SourceSha,artifact-sha256=$($entry.artifactSha256)", "--if-none-match=*", "--output", "json") "Immutable gateway publication"
     if ([string]::IsNullOrWhiteSpace([string]$put.VersionId)) { throw "S3 did not return an immutable object version." }
     (@($value.artifacts | Where-Object key -CEQ $entry.key))[0].versionId = [string]$put.VersionId
     Write-ExclusiveJson $receipt $value -Replace

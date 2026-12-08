@@ -132,7 +132,7 @@ foreach ($required in @(
     'pnpm audit:dependencies',
     'First $artifactLabel Lambda build',
     'Second $artifactLabel Lambda build',
-    '"--if-none-match", "*"',
+    '"--if-none-match=*"',
     '"--checksum-mode", "ENABLED"',
     '"development-document-lambda-publication"',
     '@($receipt.artifacts).Count -ne $expectedObjectCount',

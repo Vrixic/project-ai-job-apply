@@ -120,7 +120,7 @@ foreach ($required in @(
     'pnpm --filter @ai-job-apply/workflows build:lambda',
     '"lambda/workflows"',
     '"development-core-workflow-lambda-publication"',
-    '"--if-none-match", "*"',
+    '"--if-none-match=*"',
     '"list-object-versions"',
     '"--checksum-mode", "ENABLED"',
     'LambdaDeploymentChanged = $false',

@@ -86,7 +86,7 @@ foreach ($required in @(
     '"development-public-job-lambda-publication"',
     'pnpm --filter @ai-job-apply/gateway test',
     'pnpm --filter @ai-job-apply/gateway build:public-job-lambda',
-    '"--if-none-match", "*"',
+    '"--if-none-match=*"',
     '"list-object-versions"',
     '"--checksum-mode", "ENABLED"',
     'PublishedObjectCount',

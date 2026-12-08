@@ -56,7 +56,7 @@ foreach ($required in @(
     '"development-applications-recovery-artifacts"',
     'pnpm --filter @ai-job-apply/workflows test',
     'pnpm audit:dependencies',
-    '"--if-none-match", "*"',
+    '"--if-none-match=*"',
     '"--checksum-mode", "ENABLED"',
     'LambdaDeploymentChanged = $false',
     'TriggerChanged          = $false',

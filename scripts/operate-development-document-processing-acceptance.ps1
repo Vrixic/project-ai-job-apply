@@ -2808,7 +2808,7 @@ function Publish-CorpusSource {
   else { Assert-ReviewedRuntimeUnchanged }
   $put = Invoke-AwsJson @(
     's3api', 'put-object', '--bucket', $Runtime.CandidateDocumentBucket, '--key', $key,
-    '--body', $Path, '--if-none-match', '*', '--content-type', [string]$Entry.mediaType,
+    '--body', $Path, '--if-none-match=*', '--content-type', [string]$Entry.mediaType,
     '--server-side-encryption', 'aws:kms', '--ssekms-key-id', $Runtime.PlatformKmsKeyArn, '--bucket-key-enabled',
     '--checksum-sha256', $checksum, '--metadata', "document-id=$($Entry.documentId),sha256=$($Entry.sha256)", '--output', 'json'
   ) 'Corpus source object upload'

@@ -764,7 +764,7 @@ if ($Action -eq "Publish") {
       "s3api", "put-object", "--bucket", $boundary.Bucket, "--key", $object.Key,
       "--body", $object.Path, "--checksum-algorithm", "SHA256", "--checksum-sha256", $object.Base64Sha256,
       "--metadata", "source-sha=$SourceSha,artifact-sha256=$($object.ArtifactSha256)",
-      "--if-none-match", "*", "--output", "json"
+      "--if-none-match=*", "--output", "json"
     ) -Operation "Immutable $artifactLabel Lambda object publication"
     $versionId = [string]$put.VersionId
     if ([string]::IsNullOrWhiteSpace($versionId) -or $versionId -ceq "null") {
