@@ -74,7 +74,8 @@ export function GeneratedResumePanel({
         <>
           <p>
             Apply with your uploaded resume, or generate a version tailored to this job first. We
-            only reorder and trim your own bullets. We never add or reword anything.
+            reorder, trim and may reword your own bullets. We never add a bullet, a number or a
+            skill you did not list.
           </p>
           <button type="button" disabled={busy} onClick={onGenerate}>
             Generate resume

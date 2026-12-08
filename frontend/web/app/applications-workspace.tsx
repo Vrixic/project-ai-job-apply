@@ -946,6 +946,20 @@ function JobApplicationWorkspace({
         <>
           {!terminal && !inFlight && !approvedReady ? (
             <>
+              {/* A cover letter being written never hides the resume: only the letter's own
+                  section shows its progress, and the resume's actions wait for it. */}
+              <GeneratedResumePanel
+                application={application}
+                view={view}
+                nativeMaterials={nativeMaterials}
+                nowMs={clock}
+                busy={busy || Boolean(preparation)}
+                fileName={application ? resumeFileNameFor(application) : ""}
+                onGenerate={() => generate()}
+                onApplyWithUploaded={() => apply(true)}
+                onPreviewShown={setShownResumeHash}
+                {...(fetchImplementation ? { fetchImplementation } : {})}
+              />
               {preparation ? (
                 <ApplicationPreparationProgress
                   key={preparation.id}
@@ -954,20 +968,6 @@ function JobApplicationWorkspace({
                   {...(fetchImplementation ? { fetchImplementation } : {})}
                 />
               ) : (
-                <GeneratedResumePanel
-                  application={application}
-                  view={view}
-                  nativeMaterials={nativeMaterials}
-                  nowMs={clock}
-                  busy={busy}
-                  fileName={application ? resumeFileNameFor(application) : ""}
-                  onGenerate={() => generate()}
-                  onApplyWithUploaded={() => apply(true)}
-                  onPreviewShown={setShownResumeHash}
-                  {...(fetchImplementation ? { fetchImplementation } : {})}
-                />
-              )}
-              {!preparation ? (
                 <CoverLetterSection
                   key={`${application?.id}:${packet?.id}:${packet?.packetHash}`}
                   application={application}
@@ -976,7 +976,7 @@ function JobApplicationWorkspace({
                   onGenerate={() => generate(true)}
                   {...(fetchImplementation ? { fetchImplementation } : {})}
                 />
-              ) : null}
+              )}
               {application &&
               !preparation &&
               savedAnswerSelectionEnabled &&
