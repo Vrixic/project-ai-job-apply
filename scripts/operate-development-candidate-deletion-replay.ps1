@@ -457,7 +457,7 @@ try {
     Assert-ReplayReviewedFiles $preparation
     Write-DeletionReplayPrivateJson $attemptPath @{schemaVersion=1;startedAt=[datetimeoffset]::UtcNow.ToString('o');preparationSha256=$ReviewedPreparationSha256}
     if ($null -eq $remote) {
-      $remote = Invoke-ReplayAws @('s3api','put-object','--bucket',$bucket,'--key',$preparation.artifactKey,'--body',$zipPath,'--if-none-match','*','--checksum-algorithm','SHA256','--server-side-encryption','aws:kms','--ssekms-key-id',$artifactKmsKey,'--expected-bucket-owner',$ExpectedAccountId)
+      $remote = Invoke-ReplayAws @('s3api','put-object','--bucket',$bucket,'--key',$preparation.artifactKey,'--body',$zipPath,'--if-none-match=*','--checksum-algorithm','SHA256','--server-side-encryption','aws:kms','--ssekms-key-id',$artifactKmsKey,'--expected-bucket-owner',$ExpectedAccountId)
     }
     if (-not $remote.VersionId -or $remote.VersionId -ceq 'null') { throw 'DeletionReplayArtifactVersionMissing' }
     $versionId = $remote.VersionId

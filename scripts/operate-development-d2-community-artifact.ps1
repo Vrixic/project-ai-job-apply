@@ -229,7 +229,7 @@ if ($Action -ceq "Publish") {
   $key = "lambda/d2-community/$SourceSha/$first/d2-community-runtime-lambda.zip"
   $existing = & aws.exe s3api head-object --bucket $ArtifactBucket --key $key 2>$null
   if ($LASTEXITCODE -eq 0) { throw "The immutable D2 artifact key already exists." }
-  $put = Invoke-AwsJson @("s3api","put-object","--bucket",$ArtifactBucket,"--key",$key,"--body",$artifact,"--checksum-algorithm","SHA256","--if-none-match","*","--output","json")
+  $put = Invoke-AwsJson @("s3api","put-object","--bucket",$ArtifactBucket,"--key",$key,"--body",$artifact,"--checksum-algorithm","SHA256","--if-none-match=*","--output","json")
   if ($put.VersionId -isnot [string] -or $put.VersionId -cnotmatch '^[A-Za-z0-9._-]{1,1024}$' -or $put.VersionId -ceq 'null') { throw "The publication did not return an immutable version." }
   $path = Resolve-Private $(if ($ReceiptPath) {$ReceiptPath} else { Join-Path $privateRoot "receipt-$($SourceSha.Substring(0,12)).json" })
   $null = New-Item -ItemType Directory -Force -Path (Split-Path $path)

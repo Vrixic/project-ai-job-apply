@@ -107,7 +107,7 @@ foreach ($required in @(
     '"development-ingestion-lambda-publication"',
     'pnpm --filter @ai-job-apply/workflows test',
     'pnpm --filter @ai-job-apply/workflows build:lambda:ingestion',
-    '"--if-none-match", "*"',
+    '"--if-none-match=*"',
     '"list-object-versions"',
     '"--checksum-mode", "ENABLED"',
     'PublishedObjectCount',
