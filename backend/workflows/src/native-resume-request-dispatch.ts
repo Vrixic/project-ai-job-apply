@@ -14,8 +14,11 @@ import type { PreparationLambdaInvoker } from "./application-preparation-dispatc
 /** Queue delivery uses an original named durable execution. SQL capture commits before AWS.
  * Ambiguous delivery keeps its lease and original reservation for a later identical dispatch. */
 export function createNativeResumeRequestDispatcher(options: {
-  requests: Pick<PostgresNativeResumeRequestStore, "claim" | "started" | "withoutResume">;
-  generations: Pick<PostgresNativeResumeGenerationStore, "reserveRequest">;
+  requests: Pick<
+    PostgresNativeResumeRequestStore,
+    "claim" | "started" | "withoutResume" | "refusedForCoverLetter"
+  >;
+  generations: Pick<PostgresNativeResumeGenerationStore, "reserveRequest" | "coverLetterActive">;
   jobContext(application: NativeResumeReservation["application"]): Promise<string>;
   deployment: NativeResumeReservation["deployment"];
   workflowArn: string;
@@ -28,19 +31,46 @@ export function createNativeResumeRequestDispatcher(options: {
   const check = () => {
     if (!enabled()) throw Error("NativeResumeDispatchUnavailable");
   };
-  return async (eventId: string): Promise<"started" | "unavailable" | "no_resume"> => {
+  type Step = "claim" | "jobContext" | "reserveRequest" | "coverLetter" | "invoke" | "started";
+  const dispatch = async (
+    eventId: string,
+    at: { step: Step },
+  ): Promise<"started" | "unavailable" | "no_resume" | "cover_letter_active"> => {
+    at.step = "claim";
     check();
     const claim = await options.requests.claim(eventId, target);
     check();
     if (!claim) return "unavailable";
+    at.step = "jobContext";
     const context = await options.jobContext(claim.application);
     check();
-    const original = await options.generations.reserveRequest({
-      generationId: claim.eventId,
-      application: claim.application,
-      jobContextSha256: context,
-      deployment,
-    });
+    at.step = "reserveRequest";
+    let original: Awaited<ReturnType<typeof options.generations.reserveRequest>>;
+    try {
+      original = await options.generations.reserveRequest({
+        generationId: claim.eventId,
+        application: claim.application,
+        jobContextSha256: context,
+        deployment,
+      });
+    } catch (refusal) {
+      // A live cover-letter task holds the application until its material expires, so retrying
+      // cannot outlast it. Complete the request without a task and record why; anything else retries.
+      at.step = "coverLetter";
+      if (
+        !(await options.generations.coverLetterActive(
+          claim.application.ownerUserId,
+          claim.application.applicationId,
+        ))
+      ) {
+        at.step = "reserveRequest";
+        throw refusal;
+      }
+      check();
+      if (!(await options.requests.refusedForCoverLetter(claim)))
+        throw Error("NativeResumeDispatchUnavailable");
+      return "cover_letter_active";
+    }
     check();
     if (!original) {
       if (!(await options.requests.withoutResume(claim)))
@@ -58,6 +88,7 @@ export function createNativeResumeRequestDispatcher(options: {
       !isDeepStrictEqual(original.reservation.application, claim.application)
     )
       throw Error("NativeResumeDispatchUnavailable");
+    at.step = "invoke";
     const response = await options.invoker.send(
       new InvokeCommand({
         FunctionName: claim.workflowArn,
@@ -68,6 +99,7 @@ export function createNativeResumeRequestDispatcher(options: {
       { abortSignal: AbortSignal.timeout(10_000) },
     );
     check();
+    at.step = "started";
     if (
       response.StatusCode !== 202 ||
       !response.DurableExecutionArn ||
@@ -75,5 +107,25 @@ export function createNativeResumeRequestDispatcher(options: {
     )
       throw Error("NativeResumeDispatchUnavailable");
     return "started";
+  };
+  return async (eventId: string) => {
+    const at: { step: Step } = { step: "claim" };
+    try {
+      return await dispatch(eventId, at);
+    } catch (error) {
+      // Fixed step and error names only: no identifiers, candidate data or provider text.
+      const name = error instanceof Error ? error.name : "NonError";
+      const message =
+        error instanceof Error && /^[A-Za-z]{1,64}$/u.test(error.message)
+          ? error.message
+          : undefined;
+      console.error({
+        event: "native_resume_dispatch_failed",
+        step: at.step,
+        error: name,
+        ...(message ? { code: message } : {}),
+      });
+      throw error;
+    }
   };
 }

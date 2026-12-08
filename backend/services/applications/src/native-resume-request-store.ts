@@ -155,6 +155,11 @@ export class PostgresNativeResumeRequestStore {
   async withoutResume(claim: NativeResumeRequestClaim): Promise<boolean> {
     return this.finish(structuredClone(claim), null);
   }
+  /** Documents refused the request because this application's cover letter task is still live. That
+   * task keeps its material until expiry, so the request completes without a task and says why. */
+  async refusedForCoverLetter(claim: NativeResumeRequestClaim): Promise<boolean> {
+    return this.finish(structuredClone(claim), null, "cover_letter_active");
+  }
   /** Bounded original-version inventory for private recovery, independent of candidate activity.
    * Null receipts are unknown (including legacy publications), never proof of non-dispatch. */
   async executionReceipts(workflowArn: string, afterEventId: string | null = null, limit = 25) {
@@ -173,7 +178,7 @@ export class PostgresNativeResumeRequestStore {
         id: string;
         resume_workflow_arn: string;
         resume_execution_arn: string | null;
-        resume_dispatch_result: "started" | "no_resume" | null;
+        resume_dispatch_result: "started" | "no_resume" | "cover_letter_active" | null;
       }>
     >`
       SELECT id,resume_workflow_arn,resume_execution_arn,resume_dispatch_result
@@ -273,12 +278,13 @@ export class PostgresNativeResumeRequestStore {
   private async finish(
     fixed: NativeResumeRequestClaim,
     executionArn: string | null,
+    refusal?: "cover_letter_active",
   ): Promise<boolean> {
     this.check();
     const rows = await this
       .sql`UPDATE applications.outbox SET status='published',published_at=clock_timestamp(),
       claim_token=NULL,lease_expires_at=NULL,last_error_code=NULL,
-      resume_execution_arn=${executionArn},resume_dispatch_result=${executionArn === null ? "no_resume" : "started"}
+      resume_execution_arn=${executionArn},resume_dispatch_result=${executionArn === null ? (refusal ?? "no_resume") : "started"}
       WHERE id=${fixed.eventId} AND event_type='application.resume-preparation.requested.v1'
         AND owner_user_id=${fixed.application.ownerUserId} AND application_id=${fixed.application.applicationId}
         AND resume_packet_id=${fixed.application.packetId} AND application_revision=${fixed.application.expectedRevision}

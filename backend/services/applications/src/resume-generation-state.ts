@@ -11,7 +11,7 @@ export const RESUME_GENERATION_TIMEOUT_MS = 10 * 60_000;
 /** Metadata of the newest resume-generation request for one application. No content or identifiers. */
 export interface ResumeGenerationRequestRow {
   outboxStatus: "pending" | "processing" | "published" | "failed";
-  dispatchResult: "started" | "no_resume" | null;
+  dispatchResult: "started" | "no_resume" | "cover_letter_active" | null;
   terminalStatus: "SUCCEEDED" | "FAILED" | "TIMED_OUT" | "STOPPED" | null;
   requestedAtMs: number;
 }
@@ -49,6 +49,7 @@ export function deriveResumeGeneration(input: {
   if (input.withdrawnAtMs !== undefined && input.withdrawnAtMs >= request.requestedAtMs)
     return failed("generation_failed");
   if (request.dispatchResult === "no_resume") return failed("no_resume");
+  if (request.dispatchResult === "cover_letter_active") return failed("cover_letter_active");
   if (request.outboxStatus === "failed") return failed("generation_failed");
   if (
     request.terminalStatus === "FAILED" ||

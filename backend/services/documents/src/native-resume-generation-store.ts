@@ -387,6 +387,19 @@ export class PostgresNativeResumeGenerationStore {
       throw unavailable();
     return fresh;
   }
+  /** Read-only: whether any cover-letter task of this application has not positively retired. It only
+   * names why reserveRequest refused a request and grants no work, launch or material. */
+  async coverLetterActive(owner: string, app: string): Promise<boolean> {
+    return this.guarded(async () => {
+      const id = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/u;
+      if (!id.test(owner) || !id.test(app)) throw unavailable();
+      const [row] = await this.sql<Array<{ active: boolean }>>`
+        SELECT EXISTS (SELECT 1 FROM documents.native_material_allocations
+          WHERE user_id=${owner} AND application_id=${app} AND state NOT IN ('retired','abandoned')) AS active`;
+      this.check();
+      return row?.active === true;
+    });
+  }
   /** Capture a queued Applications request once, before durable dispatch. Replay loads the
    * original source selection; uploading a newer base never changes that generation's input. */
   async reserveRequest(input: {
@@ -431,11 +444,17 @@ export class PostgresNativeResumeGenerationStore {
         let previousEpochId = previous?.sealed_at ? previous.epoch_id : null;
         if (previous && !previous.sealed_at) {
           const [settled] = await tx<Array<{ settled: boolean }>>`
-            SELECT EXISTS (
+            SELECT (EXISTS (
               SELECT 1 FROM documents.native_resume_generations
               WHERE user_id=${fixed.application.ownerUserId} AND application_id=${fixed.application.applicationId}
                 AND epoch_id=${previous.epoch_id} AND state IN ('retired','abandoned','launch_rejected')
-            ) AND NOT EXISTS (
+            ) OR EXISTS (
+              -- A cover letter opens its own epoch and never seals it at launch. Its task's
+              -- positive stop receipt (state 'retired') settles that epoch for a resume too.
+              SELECT 1 FROM documents.native_material_allocations
+              WHERE user_id=${fixed.application.ownerUserId} AND application_id=${fixed.application.applicationId}
+                AND epoch_id=${previous.epoch_id} AND state='retired'
+            )) AND NOT EXISTS (
               SELECT 1 FROM documents.native_resume_generations
               WHERE user_id=${fixed.application.ownerUserId} AND application_id=${fixed.application.applicationId}
                 AND state NOT IN ('retired','abandoned','launch_rejected')

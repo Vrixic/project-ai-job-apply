@@ -123,6 +123,7 @@ export function createNativeResumeRequestDispatchRuntime(
         examined: 0,
         started: 0,
         noResume: 0,
+        coverLetterActive: 0,
         pending: 0,
         deliveryFailed: 0,
       };
@@ -135,6 +136,7 @@ export function createNativeResumeRequestDispatchRuntime(
             const result = await dispatch(id);
             if (result === "started") counts.started++;
             else if (result === "no_resume") counts.noResume++;
+            else if (result === "cover_letter_active") counts.coverLetterActive++;
             else counts.pending++;
           } catch {
             counts.pending++;
