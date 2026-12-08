@@ -111,10 +111,10 @@ export function ApplicationPreparationProgress({
   }, [preparation, cycle, onResolved, fetchImplementation]);
 
   return (
-    <section aria-label="Application preparation status">
+    <section aria-label="Your cover letter" className="resume-step">
+      <h3>Your cover letter</h3>
       <p role="status">
-        {message ??
-          (state === "queued" ? "Preparation queued." : "Preparing your resume and cover letter.")}
+        {message ?? (state === "queued" ? "Cover letter queued." : "Writing your cover letter.")}
       </p>
       <p>Nothing is submitted. Closing this page stops status checks; server work may continue.</p>
       {paused ? (

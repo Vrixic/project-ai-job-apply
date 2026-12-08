@@ -196,7 +196,7 @@ const button = (label: string | RegExp) =>
 describe("GeneratedResumePanel", () => {
   it("offers Generate before anything is requested, and calls it once", async () => {
     const handlers = await render({ kind: "idle" }, { application: undefined });
-    expect(container.textContent).toContain("We never add or reword anything");
+    expect(container.textContent).toContain("may reword your own bullets");
     await act(async () => button("Generate resume")?.click());
     expect(handlers.onGenerate).toHaveBeenCalledTimes(1);
     expect(container.textContent).not.toMatch(/Check generated resume|may still be preparing/u);

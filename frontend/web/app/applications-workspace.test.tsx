@@ -615,6 +615,32 @@ describe("ApplicationsWorkspace: cover letter", () => {
     });
   });
 
+  it("keeps the resume on screen while the cover letter is written", async () => {
+    const bff = new FakeBff();
+    const base = bff.fetch.getMockImplementation();
+    bff.fetch.mockImplementation(async (input, init) => {
+      const body = typeof init?.body === "string" ? JSON.parse(init.body) : undefined;
+      if (String(input).endsWith("/packets") && body?.coverLetter)
+        return new Response(
+          JSON.stringify({
+            id: "00000000-0000-7000-8000-0000000000c1",
+            applicationId: bff.app?.id,
+            state: "queued",
+          }),
+          { status: 202, headers: { "content-type": "application/json" } },
+        );
+      return base?.(input, init) as Promise<Response>;
+    });
+    await mount(bff, { coverLetterPreparationEnabled: true });
+    await click("Generate cover letter");
+    expect(container.textContent).toContain("Your resume for this job");
+    // The letter's own section shows its progress; the resume panel and its heading stay.
+    expect(container.querySelectorAll('section[aria-label="Your cover letter"]')).toHaveLength(1);
+    expect(container.textContent).not.toContain("Cover letter (optional)");
+    expect(button("Generate resume")?.disabled).toBe(true);
+    expect(button("Apply")?.disabled).toBe(true);
+  });
+
   it("does not request a cover letter when only the resume is generated", async () => {
     const bff = new FakeBff();
     await mount(bff, { coverLetterPreparationEnabled: true });
