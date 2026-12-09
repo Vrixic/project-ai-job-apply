@@ -349,6 +349,100 @@ describe("tailoredFromAnswer", () => {
   });
 });
 
+describe("vague bullets (amendment 2026-12-09)", () => {
+  const vagueAst = buildResumeAst(
+    syntheticDocument([
+      "Alex Example",
+      "Experience",
+      "Backend Engineer - Example Labs",
+      "2020 - 2022",
+      "• Helped improve performance",
+      "• Cut p95 latency by 40% by adding Redis caching to the orders API",
+      "• Built order services in Go and PostgreSQL",
+      "• Worked on various projects",
+      "Engineer - Globex",
+      "2018 - 2020",
+      "• Responsible for backend tasks",
+      "• Maintained Kafka consumers for 12 teams",
+    ]),
+  );
+  const [labs, other] =
+    vagueAst.sections.find((section) => section.kind === "experience")?.entries ?? [];
+  if (!labs || !other) throw new Error("fixture");
+  const ids = labs.bullets.map((bullet) => bullet.id);
+  const otherIds = other.bullets.map((bullet) => bullet.id);
+  const [perf, latency, services, projects] = ids as [string, string, string, string];
+  const [backend] = otherIds as [string];
+  const vagueEntries = [
+    { entryId: labs.id, bulletIds: ids },
+    { entryId: other.id, bulletIds: otherIds },
+  ];
+  const answer = (wording: Readonly<Record<string, string>>) =>
+    parseLiveAnswer(
+      {
+        entries: [labs, other].map((entry) => ({
+          entryId: entry.id,
+          bullets: entry.bullets.map(({ id }) =>
+            wording[id] === undefined ? { id } : { id, text: wording[id] },
+          ),
+        })),
+      },
+      vagueEntries,
+    ) as LiveAnswer;
+
+  it("flags only the vague bullets to the model and gives them one line", () => {
+    const prompt = renderLiveTailoringPrompt(vagueAst, job);
+    expect(prompt?.system).toContain("VAGUE BULLETS");
+    expect(prompt?.user).toContain(
+      JSON.stringify({ id: perf, text: "Helped improve performance", vague: true, max: 110 }),
+    );
+    expect(prompt?.user).toContain(
+      JSON.stringify({ id: backend, text: "Responsible for backend tasks", vague: true, max: 110 }),
+    );
+    const plain = "Built order services in Go and PostgreSQL";
+    expect(prompt?.user).toContain(
+      JSON.stringify({ id: services, text: plain, max: plain.length }),
+    );
+    expect(prompt?.user.match(/"vague":true/gu)).toHaveLength(3);
+  });
+
+  it("keeps a vague bullet made specific from its own entry and drops one that invents or borrows", () => {
+    const reworded = tailoredFromAnswer(
+      vagueAst,
+      job,
+      answer({
+        // Grounded in the entry: kept.
+        [perf]: "Helped cut p95 latency by 40% on the orders API with Redis caching",
+        // An invented number and an invented tool: dropped.
+        [projects]: "Worked on 5 projects using Terraform",
+        // Redis is a tool of another entry, not of this one: dropped.
+        [backend]: "Responsible for backend Redis caching",
+        // A bullet that is not vague still may not borrow a number of another bullet.
+        [services]: "Built 40 order services in Go and PostgreSQL",
+        [latency]: "Cut p95 latency by 40% by adding Redis caching to the orders API",
+      }),
+    );
+    expect(reworded.rewrites).toEqual({
+      [perf]: "Helped cut p95 latency by 40% on the orders API with Redis caching",
+    });
+    expect(verifyTailoredFactuality(vagueAst, reworded)).toEqual([]);
+  });
+
+  it("is refused by the factuality gate when an ungrounded number, tool or word is forced in", () => {
+    const base = tailoredFromAnswer(vagueAst, job, answer({}));
+    for (const text of [
+      "Helped improve orders API performance by 75%",
+      "Helped improve orders API performance with Kubernetes",
+      "Helped improve orders API performance through profiling",
+      "Improved orders API performance with Redis caching",
+    ])
+      expect(
+        verifyTailoredFactuality(vagueAst, { ...base, rewrites: { [perf]: text } }),
+        text,
+      ).toEqual([{ code: "rewrite_ungrounded", nodeId: perf }]);
+  });
+});
+
 describe("createLiveTailor", () => {
   const fixedNow = new Date("2026-11-13T12:00:00.000Z");
   const gateway = (value: unknown) =>

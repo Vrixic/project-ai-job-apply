@@ -1,6 +1,6 @@
 import { canonicalizeLeadingBullet } from "../leading-bullet.js";
 import type { AstEntry, AstLine, AstNode, AstSection, ResumeAst } from "../resume-ast/types.js";
-import { entryVocabulary, rewriteProblem } from "./rewrite-gate.js";
+import { entryRewriteGate } from "./rewrite-gate.js";
 import { isSkillsReorder } from "./skills-order.js";
 
 export const TAILORING_VERSION = "tailoring.v1" as const;
@@ -308,14 +308,14 @@ export function verifyTailoredFactuality(
         else if (!isSkillsReorder(canonicalRenderText(line.text), rewrite))
           issues.push({ code: "rewrite_ungrounded", nodeId: line.id });
       }
-      const vocabulary = entryVocabulary(baseEntry);
+      const gate = entryRewriteGate(baseEntry);
       for (const bullet of baseEntry.bullets) {
         const rewrite = tailored.rewrites?.[bullet.id];
         if (rewrite === undefined) continue;
         rewritten.add(bullet.id);
         if (!TAILORABLE_KINDS.includes(base.kind) || !entry.bulletNodeIds.includes(bullet.id))
           issues.push({ code: "rewrite_not_allowed", nodeId: bullet.id });
-        else if (rewriteProblem(bulletBody(canonicalRenderText(bullet.text)), rewrite, vocabulary))
+        else if (gate(bulletBody(canonicalRenderText(bullet.text)), rewrite))
           issues.push({ code: "rewrite_ungrounded", nodeId: bullet.id });
       }
     }
