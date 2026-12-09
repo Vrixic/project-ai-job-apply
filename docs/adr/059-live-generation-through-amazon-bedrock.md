@@ -231,6 +231,7 @@ Residual risks, recorded plainly:
 | 2026-12-09 | A resume task ECS reports MISSING counts as stopped after 24 hours and material expiry (amendment 19 to 21). | A missed stop otherwise blocks the application for good; a running task is always describable and stops itself at 30 minutes. Owner agreed. |
 | 2026-12-09 | Vague kept bullets are flagged in code and may be made specific with what their own entry states (amendment 22 to 25). | Owner request: bullets such as "Worked on various projects" stayed vague after rewording, while the same entry already stated the details. |
 | 2026-12-09 | One cover letter may join the open epoch of a bound resume, so an application can carry both (amendment 26 to 29). | The owner could not apply with a resume and a cover letter: the one-epoch rule kept them apart. |
+| 2026-12-09 | A cover-letter task ECS reports stopped is recorded retired when its stop event arrives (amendment 30). | Nothing retired a cover-letter task that stopped on its own, so the application refused every later resume until withdrawal. |
 
 ## Amendment 2026-12-01: the model may reword kept bullets
 
@@ -384,3 +385,16 @@ Limits known at decision time: two tasks of one application can now run at once,
 identity, network group, address and expiry; isolation between candidates is unchanged. Covered by the ledger
 integration tests in `native-resume-generation-store.integration.test.ts`; not yet checked end to end in the
 deployed app at decision time.
+
+## Amendment 2026-12-09: a stopped cover-letter task releases its application
+
+30. **Stop evidence retires a cover-letter task.** When the material task-state event reaches the launcher's
+    `recover` action and a fresh DescribeTasks shows the task STOPPED, the launcher records that allocation
+    retired, exactly as withdrawal and disposal already do. It never calls StopTask and holds no new AWS
+    permission: DescribeTasks was already part of `recover`. A task still running is left for its own later
+    stop event. Before this, only withdrawal or disposal retired a cover-letter allocation, so once a cover
+    letter's task stopped by itself the application refused every new resume as "cover letter still open".
+
+Limits known at decision time: a stop event that was lost before this change is not replayed. An
+allocation already stuck that way needs one operator recovery call, or withdrawal. Covered by
+`native-material-launch.integration.test.ts`.
