@@ -48,6 +48,7 @@ import {
 } from "./narrative-answer.js";
 import { authorizeNativeMaterialRead, authorizeNativeResumeRead } from "./native-material-read.js";
 import {
+  type ApplicationPacket,
   type ArtifactHashes,
   type CurrentBindings,
   type FormBinding,
@@ -676,7 +677,7 @@ export class ApplicationsService implements ApplicationsApi {
     } catch {
       throw new ApplicationsUnavailableError();
     }
-    const packet = await this.dependencies.packets.prepare({
+    const prepared = await this.dependencies.packets.prepare({
       ownerUserId,
       application: current.application,
       userEntries: command.request.userEntries ?? [],
@@ -685,6 +686,7 @@ export class ApplicationsService implements ApplicationsApi {
         : {}),
       form: command.request.form ?? null,
     });
+    const packet = keepGeneratedResume(prepared, current.currentPacket, this.clock());
     const accepted = await preparations.queuePreparation({ ...command, context, packet });
     if (!accepted.replayed) this.funnel("packet_preparation_queued");
     return toApiPreparation(accepted.preparation);
@@ -1296,6 +1298,44 @@ export class ApplicationsService implements ApplicationsApi {
       throw new ApplicationsUnavailableError();
     }
   }
+}
+
+/**
+ * A cover letter is added to the packet the candidate already reviewed. Its base packet keeps the
+ * current generated resume while that resume is still live, so asking for a letter never sends the
+ * candidate back to resume generation. An expired or absent resume is never carried.
+ */
+function keepGeneratedResume(
+  prepared: PacketPreparation,
+  current: ApplicationPacket | null | undefined,
+  now: Date,
+): PacketPreparation {
+  const material = current?.temporaryMaterials?.find((item) => item.kind === "tailored_resume");
+  if (
+    !material ||
+    current?.artifactHashes.resume !== material.contentSha256 ||
+    temporaryMaterialReasons([material], [material], now).length
+  )
+    return prepared;
+  return {
+    ...prepared,
+    artifactHashes: { ...prepared.artifactHashes, resume: material.contentSha256 },
+    temporaryMaterials: [
+      ...(prepared.temporaryMaterials ?? []).filter((item) => item.kind !== "tailored_resume"),
+      { ...material },
+    ],
+    fields: [
+      ...prepared.fields.filter((field) => field.fieldKey !== "documents.resume"),
+      {
+        fieldKey: "documents.resume",
+        value: material.contentSha256,
+        origin: "generated",
+        sourceFactIds: [],
+        sourceConfirmed: true,
+        confidence: 1,
+      },
+    ],
+  };
 }
 
 function approvalConsentId(idempotencyKey: string, applicationId: string): string {

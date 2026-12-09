@@ -16,6 +16,7 @@ import {
   definitions,
   HASH_A,
   HASH_B,
+  HASH_C,
   JOB_ID,
   NOW,
   PACKET_ID,
@@ -136,6 +137,68 @@ describe("owner-scoped cover-letter service", () => {
       packet: { jobRevision: HASH_A, form: null, fields: [], artifactHashes: {} },
     });
     expect(fixture.letters.file).not.toHaveBeenCalled();
+  });
+
+  it("keeps the live generated resume in the cover letter's base packet, never an expired one", async () => {
+    const completedAtMs = NOW.getTime() - 60_000;
+    const material = {
+      schemaVersion: 1 as const,
+      kind: "tailored_resume" as const,
+      generationId: PACKET_ID,
+      ownerUserId: USER_ID,
+      applicationId: APPLICATION_ID,
+      version: 1,
+      contentSha256: HASH_C,
+      completedAtMs,
+      expiresAtMs: completedAtMs + 1_800_000,
+    };
+    const generated = {
+      fieldKey: "documents.resume",
+      value: HASH_C,
+      origin: "generated" as const,
+      sourceFactIds: [],
+      sourceConfirmed: true,
+      confidence: 1,
+    };
+    const current = assemblePacket(
+      packetInputs({
+        artifactHashes: { resume: HASH_C },
+        fields: [generated],
+        temporaryMaterials: [material],
+      }),
+      definitions,
+    );
+    for (const [clock, kept] of [
+      [NOW, true],
+      [new Date(material.expiresAtMs + 1), false],
+    ] as const) {
+      const fixture = setup();
+      fixture.view.currentPacket = current;
+      fixture.packets.prepare.mockResolvedValueOnce({
+        jobRevision: HASH_A,
+        form: null,
+        fields: [{ ...generated, value: HASH_B, origin: "profile" }],
+        artifactHashes: { resume: HASH_B },
+      } as never);
+      const service = new ApplicationsService({ ...fixture.dependencies, clock: () => clock });
+      await service.prepareCoverLetter(USER_ID, APPLICATION_ID, request, `key-${kept}`);
+      const [[{ packet }]] = fixture.preparations.queuePreparation.mock.calls as unknown as [
+        [
+          {
+            packet: {
+              artifactHashes: { resume?: string };
+              fields: { fieldKey: string; value: unknown }[];
+              temporaryMaterials?: unknown[];
+            };
+          },
+        ],
+      ];
+      expect(packet.artifactHashes.resume).toBe(kept ? HASH_C : HASH_B);
+      expect(packet.fields.filter((field) => field.fieldKey === "documents.resume")).toEqual([
+        expect.objectContaining({ value: kept ? HASH_C : HASH_B }),
+      ]);
+      expect(packet.temporaryMaterials).toEqual(kept ? [material] : undefined);
+    }
   });
 
   it("replays before volatile evidence/base rendering, even when their ports are absent", async () => {
