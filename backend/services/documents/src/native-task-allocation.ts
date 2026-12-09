@@ -11,10 +11,14 @@ export interface NativeTaskAllocation {
   containerName: string;
 }
 
-/** Evidence for exactly this task, not provider settlement or all-copy candidate purge. */
+/** Evidence for exactly this task, not provider settlement or all-copy candidate purge.
+ * `native_task_missing`: ECS answered only MISSING for this exact task ARN. ECS keeps a stopped
+ * task describable for at least an hour, so `stoppedAtEpochMs` is then the upper bound
+ * (observation minus one hour), never an observed stop time. Only the resume ledger accepts it,
+ * and only for a launch over 24 hours old whose material has expired (ADR-059 amendment). */
 export interface NativeTaskRetirementReceipt {
   schemaVersion: 1;
-  kind: "native_task_stopped";
+  kind: "native_task_stopped" | "native_task_missing";
   allocationId: string;
   ownerUserId: string;
   applicationId: string;

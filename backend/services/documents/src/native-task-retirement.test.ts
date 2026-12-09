@@ -132,6 +132,25 @@ it("requires a fresh terminal observation after requesting one exact stop", asyn
   expect(send.mock.calls[2]?.[0]).toBeInstanceOf(DescribeTasksCommand);
 });
 
+it("reports a task ECS answers only MISSING for, as missing and without StopTask", async () => {
+  const missing = () => ({ tasks: [], failures: [{ arn: allocation.taskArn, reason: "MISSING" }] });
+  const send = vi.fn<Send>(async (): Promise<unknown> => missing());
+  const before = Date.now();
+  const receipt = await setup(send).client.retire(allocation);
+  expect(receipt).toMatchObject({ kind: "native_task_missing", taskArn: allocation.taskArn });
+  expect(receipt.observedAtEpochMs).toBeGreaterThanOrEqual(before);
+  expect(receipt.stoppedAtEpochMs).toBe(receipt.observedAtEpochMs - 3_600_000);
+  expect(send.mock.calls.every(([command]) => command instanceof DescribeTasksCommand)).toBe(true);
+  for (const reply of [
+    { tasks: [], failures: [{ arn: "another-task", reason: "MISSING" }] },
+    { tasks: [], failures: [{ arn: allocation.taskArn, reason: "ACCESS_DENIED" }] },
+    { tasks: [], failures: [missing().failures[0], missing().failures[0]] },
+  ])
+    await expect(
+      setup(vi.fn<Send>(async (): Promise<unknown> => reply)).client.observe(allocation),
+    ).rejects.toThrow("NativeTaskRetirementUnavailable");
+});
+
 it("independently reconciles a lost stop ACK without another stop request", async () => {
   const send = vi
     .fn()

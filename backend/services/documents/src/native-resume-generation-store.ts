@@ -1059,7 +1059,7 @@ export class PostgresNativeResumeGenerationStore {
           (v) => typeof v === "string" && uuid.test(v),
         ) ||
         fixed.schemaVersion !== 1 ||
-        fixed.kind !== "native_task_stopped" ||
+        !["native_task_stopped", "native_task_missing"].includes(fixed.kind) ||
         ![fixed.stoppedAtEpochMs, fixed.observedAtEpochMs].every(
           (v) => Number.isSafeInteger(v) && v > 0,
         ) ||
@@ -1079,6 +1079,19 @@ export class PostgresNativeResumeGenerationStore {
           row.task_definition_arn !== fixed.taskDefinitionArn
         )
           throw unavailable();
+        if (fixed.kind === "native_task_missing" && row.state !== "retired") {
+          // Owner decision 2026-12-09 (ADR-059 amendment): ECS forgetting the exact task counts
+          // as stopped only when the launch is over 24 hours old and its material has expired.
+          const [aged] = await tx<Array<{ aged: boolean }>>`SELECT
+            (launch_claimed_at IS NOT NULL AND bound_at IS NOT NULL
+              AND launch_claimed_at <= clock_timestamp() - interval '24 hours'
+              AND bound_at <= clock_timestamp() - interval '24 hours'
+              AND (expires_at_ms IS NULL
+                OR expires_at_ms < floor(extract(epoch FROM clock_timestamp())*1000)::bigint - 86400000)) AS aged
+            FROM documents.native_resume_generations WHERE id=${row.id}`;
+          if (!aged?.aged) throw unavailable("missing_task_too_recent");
+          console.error({ event: "native_resume_retired_missing_task" });
+        }
         if (row.state === "retired") {
           if (
             Number(row.stopped_at_ms) !== fixed.stoppedAtEpochMs ||
