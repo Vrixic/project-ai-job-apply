@@ -229,6 +229,7 @@ Residual risks, recorded plainly:
 | 2026-11-13 | $20 a month development ceiling, alarms at 50% and 80%, kill switch off by default. | Owner agreed to the recommendation. |
 | 2026-11-13 | Cover letters on Bedrock under the new notice `bedrock-cover-letter.v1`, model bound to the notice (addendum 12 to 16). | The disclosure names the model; one live path; the OpenAI notice would be false. |
 | 2026-12-09 | A resume task ECS reports MISSING counts as stopped after 24 hours and material expiry (amendment 19 to 21). | A missed stop otherwise blocks the application for good; a running task is always describable and stops itself at 30 minutes. Owner agreed. |
+| 2026-12-09 | Vague kept bullets are flagged in code and may be made specific with what their own entry states (amendment 22 to 25). | Owner request: bullets such as "Worked on various projects" stayed vague after rewording, while the same entry already stated the details. |
 
 ## Amendment 2026-12-01: the model may reword kept bullets
 
@@ -305,3 +306,47 @@ generation stayed `bound`, and every later resume on that application was refuse
 20. **What is recorded.** `stopped_at_ms` is the observation time minus one hour, an upper bound for the stop,
     not an observed stop time. The ledger logs the fixed event `native_resume_retired_missing_task`.
 21. **Scope.** Resume generations only. Cover-letter allocations still require an observed stop.
+
+## Amendment 2026-12-09: vague bullets may be made specific from their own entry
+
+Owner request. Rewording under the amendment of 2026-12-01 keeps a bullet to what it states, so a bullet such
+as "Worked on various projects" or "Helped improve performance" stayed vague even when the same entry states
+the tools, numbers and outcomes of that work. A vague bullet may now draw on its own entry.
+
+22. **Vague is decided in code** (`tailoring/vague-bullets.ts`). A kept experience or project bullet is vague
+    when it names nothing concrete (no digit, and no word with a capital that does not merely open it, `+` or
+    `#`) and it either opens with a weak verb ("Worked on", "Helped", "Assisted", "Supported", "Responsible
+    for", "Involved in", "Participated in", "Contributed to", "Handled", "Duties included") or leans on filler
+    ("various", "multiple", "several", "etc.", "as needed"). A bullet with a number or a named tool is never
+    vague and is reworded as before. The prompt (`resume_tailoring` 2.1.0) marks each vague bullet with
+    `vague: true`; nothing else about the request changes.
+23. **What a vague bullet may draw on.** Its new wording is checked by the rewrite gate (decision 15) with
+    these differences, in `tailoring/rewrite-gate.ts`, and dropped on any failure so the bullet keeps the
+    candidate's own words:
+    - a number may be a number of any bullet of the same entry (not a date or other figure of the entry's
+      header lines, and never of another entry);
+    - every other word must be a word of the same entry (its header lines and bullets, in any form:
+      "caching" for "cache") or a small linking word ("and", "for", "with", "using", "by"). This is stricter
+      than for other bullets, whose ordinary wording may take the job's language: a vague bullet's new
+      specifics come only from the candidate's own entry, never from the job or another entry;
+    - named things must be of the same entry, and the opening action word must be a word of the original
+      bullet, as before ("Responsible for" stays when the bullet states no other action).
+    The prompt asks for only details that plainly belong to the same work and, when the entry has none, for
+    the meaning kept and the wording only tightened.
+24. **The share in the work stays.** For every bullet, not only vague ones, a bullet that opens with a share
+    in the work ("Helped", "Assisted", "Supported", "Contributed to", "Participated in", "Involved in") must
+    still state a share after rewording, so "Helped improve" cannot become "Improved" or "Led". This is part
+    of the rewrite gate and is repeated by `verifyTailoredFactuality`, which now uses the same per-entry gate
+    as the live tailor (`entryRewriteGate`), so the two cannot disagree on which bullets are vague.
+25. **Concise, one line.** A vague bullet's new wording may run to about one line (110 characters, the
+    `max` the model is given) instead of about its original length, and the prompt asks for no filler and no
+    stacked clauses. Whether it really fits is the line-fit check of decision 16: wording that needs more
+    lines than the bullet had is taken back. A plain-text resume has no line fit, so there the 110 character
+    limit is the bound.
+
+Limits known at decision time: the gate checks that every word and number is the entry's, not that a detail
+belongs to the same piece of work as the vague bullet; a number or outcome of another bullet of the entry can
+be repeated on the vague one. That rests on the prompt and on the candidate's review before approval, as
+ordinary rewording does (decision 19). The detector is a word-list heuristic in English: it can miss a vague
+bullet (which is then reworded as before) or flag a terse one (which is then held to the stricter word rule).
+Quality of real model output on vague bullets has not been checked against the live model.

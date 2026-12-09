@@ -1,6 +1,12 @@
 import { describe, expect, it } from "vitest";
 import type { AstEntry } from "../resume-ast/types.js";
-import { entryVocabulary, rewriteProblem } from "./rewrite-gate.js";
+import {
+  entryRewriteGate,
+  entryVocabulary,
+  rewriteLengthLimit,
+  rewriteProblem,
+  VAGUE_REWRITE_MAX_CHARS,
+} from "./rewrite-gate.js";
 
 const node = (text: string, id: string) => ({
   id,
@@ -76,5 +82,103 @@ describe("rewriteProblem", () => {
       "unsupported_character",
     );
     expect(problem("Built a payments API\nin TypeScript")).toBe("unsupported_character");
+  });
+});
+
+// Synthetic entry with vague bullets next to bullets that state the details (amendment 2026-12-09).
+const labs: AstEntry = {
+  id: "v",
+  lines: [node("Backend Engineer - Example Labs", "v1"), node("2020 - 2022", "v2")],
+  bullets: [
+    node("• Helped improve performance", "vb1"),
+    node("• Responsible for backend tasks", "vb2"),
+    node("• Cut p95 latency by 40% by adding Redis caching to the orders API", "vb3"),
+    node("• Built order services in Go and PostgreSQL", "vb4"),
+    node("• Worked on various projects", "vb5"),
+  ],
+};
+const gate = entryRewriteGate(labs);
+
+describe("vague bullets", () => {
+  it("may be made specific with the tools, numbers and words of their own entry", () => {
+    for (const [original, rewrite] of [
+      [
+        "Helped improve performance",
+        "Helped improve orders API performance by adding Redis caching",
+      ],
+      ["Helped improve performance", "Helped cut p95 latency by 40% on the orders API"],
+      [
+        "Responsible for backend tasks",
+        "Responsible for backend order services in Go and PostgreSQL",
+      ],
+      ["Worked on various projects", "Worked on order services and the orders API"],
+      // No detail to add: the meaning is kept and only the wording is tightened.
+      ["Responsible for backend tasks", "Responsible for backend tasks and services"],
+    ] as const)
+      expect(gate(original, rewrite), rewrite).toBeUndefined();
+  });
+
+  it("refuses a number, tool or word the entry does not state", () => {
+    const cases: [string, string, string][] = [
+      ["Helped improve performance", "Helped improve performance by 60%", "new_number"],
+      ["Helped improve performance", "Helped cut p95 latency by 40% for 3 teams", "new_number"],
+      // A date of the entry header is not a number a bullet may claim.
+      ["Helped improve performance", "Helped improve orders API performance in 2020", "new_number"],
+      ["Helped improve performance", "Helped improve performance with Kafka", "new_named_term"],
+      [
+        "Responsible for backend tasks",
+        "Responsible for backend services on Kubernetes",
+        "new_named_term",
+      ],
+      [
+        "Helped improve performance",
+        "Helped improve performance through profiling and load testing",
+        "ungrounded_word",
+      ],
+      [
+        "Worked on various projects",
+        "Worked on customer-facing billing features",
+        "ungrounded_word",
+      ],
+    ];
+    for (const [original, rewrite, problem] of cases)
+      expect(gate(original, rewrite), rewrite).toBe(problem);
+  });
+
+  it("keeps the candidate's share and the bullet's own action", () => {
+    expect(
+      gate("Helped improve performance", "Improved orders API performance with Redis caching"),
+    ).toBe("lost_share");
+    expect(
+      gate("Helped improve performance", "Led orders API performance with Redis caching"),
+    ).toBe("new_action");
+    expect(gate("Worked on various projects", "Built order services in Go and PostgreSQL")).toBe(
+      "new_action",
+    );
+  });
+
+  it("may run to one line, not further", () => {
+    expect(rewriteLengthLimit("Helped improve performance", true)).toBe(VAGUE_REWRITE_MAX_CHARS);
+    expect(rewriteLengthLimit("Helped improve performance", false)).toBeLessThan(40);
+    const long =
+      `Helped improve performance of order services and the orders API ${"and order services ".repeat(3)}`.trim();
+    expect(long.length).toBeGreaterThan(VAGUE_REWRITE_MAX_CHARS);
+    expect(gate("Helped improve performance", long)).toBe("too_long");
+  });
+
+  it("leaves a bullet that is not vague under the rules it had", () => {
+    const original = "Built order services in Go and PostgreSQL";
+    // A number of another bullet may not be borrowed by a bullet that is not vague.
+    expect(gate(original, "Built 40 order services in Go and PostgreSQL")).toBe("new_number");
+    // Ordinary wording in the job's language is still governed by the prompt, not the gate.
+    expect(gate(original, "Built Go and PostgreSQL order services for payments")).toBeUndefined();
+    // A share stated by a bullet with specifics may not be dropped either.
+    expect(
+      rewriteProblem(
+        "Helped cut deploy time from 30 to 6 minutes",
+        "Cut deploy time from 30 to 6 minutes",
+        entryVocabulary(labs),
+      ),
+    ).toBe("lost_share");
   });
 });
