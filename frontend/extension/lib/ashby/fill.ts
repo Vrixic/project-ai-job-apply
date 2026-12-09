@@ -101,7 +101,7 @@ export async function fillAshbyFields(
   try {
     for (const action of plan.actions) {
       if (action.kind !== "fill" && action.kind !== "select") continue;
-      authority.onField?.(action.fieldKey);
+      authority.onField?.(action.fieldKey, action.ref);
       await Promise.race([authority.revalidateApproval(), stopped]);
       if (!current()) throw unavailable();
       const controls = inspection.resolve(action.ref);
@@ -187,6 +187,7 @@ export async function fillAshbyFields(
       inspection.resolve(action.ref);
       if (!current()) throw unavailable();
       requireWritten();
+      authority.onFilled?.(action.ref);
     }
     return {
       filled,

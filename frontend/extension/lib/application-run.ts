@@ -4,6 +4,7 @@ import type { AdapterRegistry } from "@ai-job-apply/ats-sdk/registry";
 import { isActionable } from "./actionable";
 import { runBudgetMs } from "./execution-budget";
 import { writtenValueMatches } from "./field-value";
+import { type FillProgressEvent, progressItems } from "./fill-progress";
 import type { TransferredNativeFile } from "./native-material-transfer";
 import type {
   ApplicationInspection,
@@ -72,6 +73,8 @@ export async function executeApplication(options: {
   paceMs?: number;
   /** Short codes for the candidate about what the fill left to them. Never any value. */
   onNotes?(notes: readonly string[]): void;
+  /** Live progress for the candidate: field labels and states only, never any value. */
+  onProgress?(event: FillProgressEvent): void;
 }): Promise<ApplicationSubmissionResultRequest> {
   const { document } = options;
   let where = "";
@@ -229,6 +232,26 @@ export async function executeApplication(options: {
     if (!options.claim()) throw unavailable();
     claimed = true;
     mark("fill");
+    const progress = (event: FillProgressEvent) => {
+      try {
+        options.onProgress?.(event);
+      } catch {
+        /* Progress is shown to the candidate only; it never decides the run. */
+      }
+    };
+    {
+      const read = inspection;
+      progress({
+        kind: "plan",
+        items: progressItems(plan, read.form.fields, (ref) => {
+          try {
+            return provider.controlsSatisfied(read.resolve(ref), true);
+          } catch {
+            return false;
+          }
+        }),
+      });
+    }
     const filled = await provider.fill(inspection, options.packet, {
       registry: options.registry,
       variantId: profile.variantId,
@@ -237,11 +260,15 @@ export async function executeApplication(options: {
       signal: controller.signal,
       revalidateApproval: fresh,
       throwOnFailure: true,
-      onField: (fieldKey) => {
+      onField: (fieldKey, ref) => {
         detail = fieldKey;
+        progress({ kind: "field", ref });
       },
+      onFilled: (ref) => progress({ kind: "filled", ref }),
       reveal: (control) => revealControl(control, options.paceMs ?? 0, stopped),
     });
+    for (const ref of [...filled.filled, ...(filled.selected ?? [])])
+      progress({ kind: "filled", ref });
     const expectedFills = plan.actions.filter(
       (action) => action.kind === "fill" || action.kind === "select",
     );
@@ -344,6 +371,7 @@ export async function executeApplication(options: {
       )
         throw unavailable();
       actionable(control);
+      progress({ kind: "field", ref: action.ref });
       await revealControl(control, options.paceMs ?? 0, stopped);
       current();
       const file = files.find((candidate) =>
@@ -425,6 +453,7 @@ export async function executeApplication(options: {
         inspection.resolve(action.ref);
         if (control.files?.length !== 1 || !control.validity.valid) throw unavailable();
       }
+      progress({ kind: "filled", ref: action.ref });
     }
     mark("final-check");
     await fresh();

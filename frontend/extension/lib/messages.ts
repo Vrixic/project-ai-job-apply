@@ -19,6 +19,8 @@ export type ExtensionMessage =
       accept: boolean;
     }
   | { action: "application_native_clear" }
+  /** Stops the fill running now; the page keeps what was already filled. */
+  | { action: "application_native_cancel" }
   | { action: "application_pending_intent" }
   | { action: "application_form_capture"; reviewLink: string }
   | { action: "application_handoff_read"; reviewLink: string }
@@ -121,6 +123,7 @@ export function parseExtensionMessage(value: unknown): ExtensionMessage | undefi
       "capture",
       "application_handoff_clear",
       "application_native_clear",
+      "application_native_cancel",
       "application_pending_intent",
       "clear_queue",
       "clear_stopped",

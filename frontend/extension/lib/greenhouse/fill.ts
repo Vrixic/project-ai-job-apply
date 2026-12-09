@@ -38,7 +38,8 @@ export async function fillGreenhouseFields(
     revalidateApproval(): Promise<void>;
     /** Submission composition must distinguish a stopped fill from candidate-only review. */
     throwOnFailure?: boolean;
-    onField?(fieldKey: string): void;
+    onField?(fieldKey: string, ref: string): void;
+    onFilled?(ref: string): void;
     reveal?(control: Element): Promise<void>;
   },
 ): Promise<{
@@ -77,7 +78,7 @@ export async function fillGreenhouseFields(
   try {
     for (const action of plan.actions) {
       if (action.kind !== "fill" && action.kind !== "select") continue;
-      authority.onField?.(action.fieldKey);
+      authority.onField?.(action.fieldKey, action.ref);
       await Promise.race([authority.revalidateApproval(), stopped]);
       if (!current()) throw new Error("GreenhouseFillUnavailable");
       const controls = inspection.resolve(action.ref);
@@ -171,6 +172,7 @@ export async function fillGreenhouseFields(
       requireActionable(control, view);
       if (!current()) throw new Error("GreenhouseFillUnavailable");
       requireWritten();
+      authority.onFilled?.(action.ref);
     }
     // Custom dropdowns the plan cannot fill as plain values: choose the one option that is exactly
     // the approved value. No exact option, or any doubt, leaves the dropdown to the candidate. The
@@ -222,7 +224,7 @@ export async function fillGreenhouseFields(
         if (action.fieldKey.startsWith("education.")) notes.push(`empty:${action.fieldKey}`);
         continue;
       }
-      authority.onField?.(action.fieldKey);
+      authority.onField?.(action.fieldKey, action.ref);
       await Promise.race([authority.revalidateApproval(), stopped]);
       if (!current()) throw new Error("GreenhouseFillUnavailable");
       const controls = inspection.resolve(action.ref);
@@ -254,6 +256,7 @@ export async function fillGreenhouseFields(
         inspection.resolve(action.ref);
         if (chosen) {
           selected.push(action.ref);
+          authority.onFilled?.(action.ref);
           if (!chosen.within) notes.push(`near:${action.fieldKey}`);
         }
         continue;
@@ -271,6 +274,7 @@ export async function fillGreenhouseFields(
       inspection.resolve(action.ref);
       if (chosen) {
         selected.push(action.ref);
+        authority.onFilled?.(action.ref);
         if (chosen.fallback) notes.push(`other:${action.fieldKey}`);
       }
     }

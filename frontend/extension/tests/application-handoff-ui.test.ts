@@ -18,6 +18,7 @@ const flush = async () => {
 const clipboard = vi.fn(async () => undefined);
 let send: ReturnType<typeof vi.fn>;
 let storageListener: (changes: Record<string, unknown>, area: string) => void;
+let runtimeListeners: ((message: unknown, sender: chrome.runtime.MessageSender) => unknown)[] = [];
 let snapshot: ReturnType<typeof approvedHandoff> & {
   title: string;
   company: string;
@@ -30,6 +31,7 @@ const domListeners: {
 }[] = [];
 beforeEach(() => {
   vi.useFakeTimers();
+  runtimeListeners = [];
   snapshot = {
     ...approvedHandoff(handoffFixture().application, Date.now()),
     title: "<img src=x onerror=alert(1)>",
@@ -44,7 +46,15 @@ beforeEach(() => {
         : { ok: true },
   );
   vi.stubGlobal("chrome", {
-    runtime: { sendMessage: send },
+    runtime: {
+      id: "extension-id",
+      sendMessage: send,
+      onMessage: {
+        addListener: (listener: (typeof runtimeListeners)[number]) => {
+          runtimeListeners.push(listener);
+        },
+      },
+    },
     storage: {
       onChanged: {
         addListener: (listener: typeof storageListener) => {
@@ -104,6 +114,60 @@ function copyButton() {
   return button;
 }
 describe("manual handoff UI", () => {
+  it("shows live fill progress and stops the run on Cancel", async () => {
+    let finishRun: (value: unknown) => void = () => undefined;
+    send.mockImplementation((message) =>
+      message.action === "application_native_apply"
+        ? new Promise((resolve) => {
+            finishRun = resolve;
+          })
+        : Promise.resolve({ ok: true }),
+    );
+    const page = { id: "extension-id", tab: { id: 7 } } as chrome.runtime.MessageSender;
+    const progress = (event: unknown, sender = page) => {
+      for (const listener of runtimeListeners)
+        listener({ schema: "application-fill-progress.v1", event }, sender);
+    };
+    control<HTMLInputElement>("input").value = LINK;
+    // Nothing is shown before a run is waiting.
+    progress({ kind: "plan", items: [] });
+    expect(document.querySelector("[data-fill-progress]")).toBeNull();
+    control<HTMLButtonElement>("[data-native-fill]").click();
+    await flush();
+    progress({
+      kind: "plan",
+      items: [
+        { ref: "f0", label: "First name", required: true, status: "waiting" },
+        { ref: "f1", label: "Phone", required: false, status: "waiting" },
+      ],
+    });
+    const view = control<HTMLElement>("[data-fill-progress]");
+    expect(view.querySelectorAll('[data-fill-section="required"] li')).toHaveLength(1);
+    expect(view.querySelectorAll('[data-fill-section="optional"] li')).toHaveLength(1);
+    expect(view.querySelector(".fill-progress-percent")?.textContent).toBe("0%");
+    progress({ kind: "field", ref: "f0" });
+    expect(view.querySelector('li[data-ref="f0"]')?.getAttribute("aria-current")).toBe("step");
+    expect(view.querySelector("[data-fill-announce]")?.textContent).toBe("Filling First name.");
+    progress({ kind: "filled", ref: "f0" });
+    // Only the extension's own page run is heard.
+    progress({ kind: "filled", ref: "f1" }, { id: "extension-id" } as chrome.runtime.MessageSender);
+    progress({ kind: "filled", ref: "f1" }, { id: "other", tab: { id: 7 } } as never);
+    expect(view.querySelector(".fill-progress-percent")?.textContent).toBe("50%");
+    expect(view.querySelector('[role="progressbar"]')?.getAttribute("aria-valuenow")).toBe("50");
+    control<HTMLButtonElement>("[data-fill-cancel]").click();
+    await flush();
+    expect(send).toHaveBeenCalledWith({ action: "application_native_cancel" });
+    expect(control<HTMLButtonElement>("[data-fill-cancel]").disabled).toBe(true);
+    finishRun({ ok: false, outcome: "review_required", result: "unrecognized_response" });
+    await flush();
+    expect(view.dataset.phase).toBe("cancelled");
+    expect(view.querySelector('li[data-ref="f1"]')?.getAttribute("data-status")).toBe("left");
+    expect(control<HTMLButtonElement>("[data-fill-cancel]").hidden).toBe(true);
+    expect(control<HTMLElement>("[data-handoff-status]").textContent).toContain(
+      "Cancelled. Nothing was submitted.",
+    );
+  });
+
   it("fills for the candidate's review without asking to submit", async () => {
     send.mockImplementation(async (message) =>
       message.action === "application_native_apply"

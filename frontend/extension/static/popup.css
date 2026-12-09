@@ -9,6 +9,10 @@
   --muted: #526057;
   --line: #dce4dc;
   --surface: #ffffff;
+  --success: #2f8f5b;
+  --success-soft: #dff3e7;
+  --warning: #a66b00;
+  --warning-soft: #fbefd6;
 }
 
 * {
@@ -590,4 +594,192 @@ textarea {
 
 [data-draft-choice] > p[data-draft-note] {
   font-weight: 700;
+}
+
+.visually-hidden {
+  border: 0;
+  clip-path: inset(50%);
+  height: 1px;
+  margin: -1px;
+  overflow: hidden;
+  padding: 0;
+  position: absolute;
+  white-space: nowrap;
+  width: 1px;
+}
+
+/* Live autofill progress: what is being filled now and what is left. */
+.fill-progress {
+  background: var(--surface);
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  display: grid;
+  gap: 10px;
+  margin-block: 8px;
+  padding: 12px;
+}
+
+.fill-progress-header {
+  align-items: center;
+  display: flex;
+  gap: 10px;
+}
+
+.fill-progress-title {
+  font-size: 15px;
+  font-weight: 700;
+}
+
+.fill-progress-percent {
+  border-left: 1px solid var(--line);
+  font-size: 15px;
+  font-variant-numeric: tabular-nums;
+  font-weight: 700;
+  padding-left: 10px;
+}
+
+button.fill-progress-cancel {
+  background: transparent;
+  border: 0;
+  color: var(--ink);
+  font-weight: 600;
+  margin-left: auto;
+  min-height: 32px;
+  padding: 4px 6px;
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+
+button.fill-progress-cancel:hover:not(:disabled) {
+  background: transparent;
+  color: var(--accent);
+}
+
+.fill-progress-dots::after {
+  animation: fill-progress-dots 1.2s steps(4, end) infinite;
+  content: "...";
+  display: inline-block;
+  overflow: hidden;
+  vertical-align: bottom;
+  width: 0;
+}
+
+@keyframes fill-progress-dots {
+  to {
+    width: 1.1em;
+  }
+}
+
+.fill-progress-bar {
+  background: var(--line);
+  border-radius: 999px;
+  height: 8px;
+  overflow: hidden;
+}
+
+.fill-progress-bar-fill {
+  background: var(--success);
+  border-radius: inherit;
+  height: 100%;
+  transition: width 240ms ease;
+  width: 0;
+}
+
+.fill-progress[data-phase="stopped"] .fill-progress-bar-fill,
+.fill-progress[data-phase="cancelled"] .fill-progress-bar-fill {
+  background: var(--muted);
+}
+
+.fill-progress-section h3 {
+  font-size: 14px;
+  margin: 0 0 6px;
+}
+
+.fill-progress-section ul {
+  display: grid;
+  gap: 8px;
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+
+.fill-progress-section li {
+  align-items: flex-start;
+  display: flex;
+  gap: 8px;
+  line-height: 1.35;
+}
+
+.fill-progress-section li[data-status="filling"] .fill-progress-label {
+  font-weight: 700;
+}
+
+.fill-progress-section li[data-status="waiting"] .fill-progress-label {
+  color: var(--muted);
+}
+
+.fill-progress-divider {
+  border: 0;
+  border-top: 1px solid var(--line);
+  margin: 0;
+  width: 100%;
+}
+
+.fill-progress-icon {
+  border-radius: 50%;
+  display: inline-grid;
+  flex: none;
+  font-size: 12px;
+  font-weight: 800;
+  height: 18px;
+  margin-top: 1px;
+  place-items: center;
+  width: 18px;
+}
+
+li[data-status="filled"] .fill-progress-icon {
+  background: var(--success);
+  color: #ffffff;
+}
+
+li[data-status="filled"] .fill-progress-icon::before {
+  content: "\2713";
+}
+
+li[data-status="waiting"] .fill-progress-icon {
+  border: 2px solid var(--line);
+}
+
+li[data-status="filling"] .fill-progress-icon {
+  animation: fill-progress-spin 0.9s linear infinite;
+  border: 2px solid var(--success-soft);
+  border-top-color: var(--success);
+}
+
+li[data-status="left"] .fill-progress-icon {
+  background: var(--warning-soft);
+  border: 1px solid var(--warning);
+  color: var(--warning);
+}
+
+li[data-status="left"] .fill-progress-icon::before {
+  content: "!";
+}
+
+@keyframes fill-progress-spin {
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .fill-progress-dots::after {
+    animation: none;
+    width: 1.1em;
+  }
+
+  li[data-status="filling"] .fill-progress-icon {
+    animation: none;
+    border-color: var(--success);
+  }
 }
