@@ -166,6 +166,8 @@ function JobApplicationWorkspace({
   const [application, setApplication] = useState<Application>();
   const [entries, setEntries] = useState<Entries>({});
   const [notice, setNotice] = useState<string>();
+  /** Why the last cover letter could not be written, shown where the candidate asked for it. */
+  const [coverLetterNotice, setCoverLetterNotice] = useState<string>();
   const [busy, setBusy] = useState(false);
   const [checking, setChecking] = useState(true);
   const [lookupFailed, setLookupFailed] = useState(false);
@@ -238,11 +240,9 @@ function JobApplicationWorkspace({
     (operation: ApplicationPacketPreparation, current: Application) => {
       acceptApplication(current);
       setPreparation(undefined);
-      setNotice(
-        operation.state === "failed"
-          ? preparationFailureCopy(operation.errorCode)
-          : "Your cover letter is ready.",
-      );
+      const failed = operation.state === "failed";
+      setCoverLetterNotice(failed ? preparationFailureCopy(operation.errorCode) : undefined);
+      setNotice(failed ? undefined : "Your cover letter is ready.");
     },
     [acceptApplication],
   );
@@ -973,10 +973,14 @@ function JobApplicationWorkspace({
                   application={application}
                   enabled={Boolean(coverLetterPreparationEnabled)}
                   busy={busy || checking}
-                  onGenerate={() => generate(true)}
+                  onGenerate={() => {
+                    setCoverLetterNotice(undefined);
+                    generate(true);
+                  }}
                   {...(fetchImplementation ? { fetchImplementation } : {})}
                 />
               )}
+              {!preparation && coverLetterNotice ? <p role="alert">{coverLetterNotice}</p> : null}
               {application &&
               !preparation &&
               savedAnswerSelectionEnabled &&

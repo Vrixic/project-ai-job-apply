@@ -2096,6 +2096,53 @@ describe.runIf(requested)("native resume generation ledger with real PostgreSQL"
       await sql`SELECT id FROM documents.native_resume_generations WHERE user_id=${input.identity.ownerUserId}`,
     ).toHaveLength(0);
   });
+  it("lets one cover letter join a bound resume's epoch and keeps disposal waiting for both", async () => {
+    const owner = input.identity.ownerUserId,
+      app = input.identity.applicationId;
+    const registry = new PostgresNativeMaterialRegistry(sql, () => true, admitAnyApplication);
+    const pending = store(),
+      reserved = await pending.reserve(input);
+    // A resume still launching cannot be joined.
+    await expect(registry.readPreviousEpoch(owner, app)).rejects.toThrow();
+    await pending.claimLaunch(scope(reserved), config);
+    const r = await pending.bindTask(scope(reserved), config, task);
+    expect(await registry.readPreviousEpoch(owner, app)).toBe(r.epochId);
+    const grant = await coverGrant();
+    const letter = await registry.admit({
+      ownerUserId: owner,
+      applicationId: app,
+      original: grant,
+      previousEpochId: r.epochId,
+      deployment: input.deployment,
+    });
+    expect(letter).toMatchObject({ state: "pending", epochId: r.epochId });
+    // One cover letter only, and the joined epoch was not rotated.
+    await expect(registry.readPreviousEpoch(owner, app)).rejects.toThrow();
+    const [head] =
+      await sql`SELECT epoch_id,sealed_at FROM documents.native_material_admission WHERE user_id=${owner} AND application_id=${app}`;
+    expect(head).toMatchObject({ epoch_id: r.epochId, sealed_at: null });
+    // A resume still cannot start beside a live cover letter.
+    await expect(
+      store().reserve({ ...input, identity: { ...input.identity, generationId: uuidv7() } }),
+    ).rejects.toThrow("NativeResumeGenerationUnavailable");
+    // Withdrawal seals the one epoch and disposal waits for both tasks.
+    await registry.sealApplication(owner, app);
+    expect(await registry.confirmApplicationDisposed(owner, app, r.epochId)).toBe(false);
+  });
+  it("refuses a cover letter beside a resume that is not bound, even in its epoch", async () => {
+    const r = await store().reserve(input),
+      grant = await coverGrant();
+    const registry = new PostgresNativeMaterialRegistry(sql, () => true, admitAnyApplication);
+    await expect(
+      registry.admit({
+        ownerUserId: input.identity.ownerUserId,
+        applicationId: input.identity.applicationId,
+        original: grant,
+        previousEpochId: r.epochId,
+        deployment: input.deployment,
+      }),
+    ).rejects.toThrow();
+  });
   it("reserves exactly once, with scalar metadata and the exact captured owner/base/packet", async () => {
     const s = store(),
       r = await s.reserve(input);

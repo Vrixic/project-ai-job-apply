@@ -30,6 +30,7 @@ const migrationVersions = [
   "0019_native_resume_purge_seals_epoch",
   "0020_resume_purge_reports_native_blockers",
   "0021_resume_purge_settles_absent_native_task",
+  "0022_cover_letter_joins_bound_resume",
 ] as const;
 const migrations = await Promise.all(
   migrationVersions.map(async (version) => {

@@ -42,6 +42,7 @@ function preReportRetentionManifest(source: RestoreManifestSource) {
               "0019_native_resume_purge_seals_epoch",
               "0020_resume_purge_reports_native_blockers",
               "0021_resume_purge_settles_absent_native_task",
+              "0022_cover_letter_joins_bound_resume",
               "0010_native_resume_requests",
               "0011_native_resume_execution_receipts",
               "0012_native_resume_execution_observation",
@@ -163,7 +164,7 @@ describe("current restore manifest", () => {
         (total, contributor) => total + contributor.migrations.length,
         0,
       ),
-    ).toBe(96);
+    ).toBe(97);
     expect(source.sha256).toMatch(/^[a-f0-9]{64}$/);
 
     // The exact seven-owner assertion above bounds I/O concurrency. Each owner still enumerates
@@ -317,7 +318,7 @@ describe("read-only aggregate restore verification", () => {
       manifestSha256: source.sha256,
       ownerCount: 8,
       relationCount: 106,
-      migrationCount: 96,
+      migrationCount: 97,
     });
     expect(result.aggregateDigest).toMatch(/^[a-f0-9]{64}$/);
     expect(Object.keys(result)).toEqual([

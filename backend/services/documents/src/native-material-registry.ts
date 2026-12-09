@@ -126,20 +126,72 @@ export class PostgresNativeMaterialRegistry {
     if (!this.enabled()) throw unavailable();
   }
 
-  /** Fresh explicit preparation may name a sealed prior epoch; this read grants no launch. */
+  /**
+   * The epoch a fresh explicit preparation names; this grants no launch. A sealed head is rotated at
+   * reserve. An open head is named only when the cover letter may join it beside the application's
+   * ready resume (ADR-059 amendment 2026-12-09, "resume and cover letter together"), or, when every
+   * task of it has positively settled, after this explicit request seals it, as a resume request
+   * already does. Any other open head is refused.
+   */
   async readPreviousEpoch(owner: string, app: string): Promise<string | null> {
     return this.guarded(async () => {
       if (!validScope(owner, app)) throw unavailable();
       return this.sql.begin(async (tx) => {
         await tx`SELECT identity.require_active_candidate(${owner}::uuid)`;
+        await this.lock(tx, owner, app);
         const [head] = await tx<Array<{ epoch_id: string; sealed_at: Date | null }>>`
           SELECT epoch_id, sealed_at FROM documents.native_material_admission
-          WHERE user_id=${owner} AND application_id=${app}`;
+          WHERE user_id=${owner} AND application_id=${app} FOR UPDATE`;
         this.check();
-        if (head && (!head.sealed_at || !uuid.test(head.epoch_id))) throw unavailable();
-        return head?.epoch_id ?? null;
+        if (!head) return null;
+        if (!uuid.test(head.epoch_id)) throw unavailable();
+        if (head.sealed_at) return head.epoch_id;
+        if (await this.joinable(tx, owner, app, head.epoch_id)) return head.epoch_id;
+        const [settled] = await tx<Array<{ settled: boolean }>>`SELECT (EXISTS (
+            SELECT 1 FROM documents.native_resume_generations WHERE user_id=${owner} AND application_id=${app}
+              AND epoch_id=${head.epoch_id} AND state IN ('retired','abandoned','launch_rejected')
+          ) OR EXISTS (
+            SELECT 1 FROM documents.native_material_allocations WHERE user_id=${owner} AND application_id=${app}
+              AND epoch_id=${head.epoch_id} AND state='retired'
+          )) AND NOT EXISTS (
+            SELECT 1 FROM documents.native_resume_generations WHERE user_id=${owner} AND application_id=${app}
+              AND state NOT IN ('retired','abandoned','launch_rejected')
+          ) AND NOT EXISTS (
+            SELECT 1 FROM documents.native_material_allocations WHERE user_id=${owner} AND application_id=${app}
+              AND state NOT IN ('retired','abandoned')
+          ) AS settled`;
+        if (!settled?.settled) throw unavailable();
+        await tx`UPDATE documents.native_material_admission SET sealed_at=t.at,minimum_work_issued_at=t.at
+          FROM (SELECT clock_timestamp() AS at) t
+          WHERE user_id=${owner} AND application_id=${app} AND epoch_id=${head.epoch_id} AND sealed_at IS NULL`;
+        this.check();
+        return head.epoch_id;
       });
     });
+  }
+
+  /**
+   * Whether a cover letter may join this open epoch: its resume is bound (its task launched) and no
+   * other cover-letter task of the application is unretired. Read under the application lock.
+   */
+  private async joinable(
+    tx: postgres.TransactionSql,
+    owner: string,
+    app: string,
+    epochId: string,
+  ): Promise<boolean> {
+    const [row] = await tx<Array<{ joinable: boolean }>>`SELECT EXISTS (
+        SELECT 1 FROM documents.native_resume_generations WHERE user_id=${owner} AND application_id=${app}
+          AND epoch_id=${epochId} AND state='bound'
+      ) AND NOT EXISTS (
+        SELECT 1 FROM documents.native_resume_generations WHERE user_id=${owner} AND application_id=${app}
+          AND state NOT IN ('retired','abandoned','launch_rejected') AND (epoch_id<>${epochId} OR state<>'bound')
+      ) AND NOT EXISTS (
+        SELECT 1 FROM documents.native_material_allocations WHERE user_id=${owner} AND application_id=${app}
+          AND (state NOT IN ('retired','abandoned') OR epoch_id=${epochId})
+      ) AS joinable`;
+    this.check();
+    return row?.joinable === true;
   }
   private async guarded<T>(run: () => Promise<T>): Promise<T> {
     try {
@@ -381,9 +433,17 @@ export class PostgresNativeMaterialRegistry {
               WHERE old.document_id = d.id AND old.purpose IN ('private_slots', 'final_document'))
           FOR UPDATE OF d, w`;
         if (!grant?.fresh) throw unavailable();
-        const epoch = uuidv7();
-        if (head) {
-          if (!head.sealed_at || fixed.previousEpochId !== head.epoch_id) throw unavailable();
+        let epoch = uuidv7();
+        if (head && !head.sealed_at) {
+          // Join the open epoch of the application's bound resume (decision 26); nothing rotates.
+          if (
+            fixed.previousEpochId !== head.epoch_id ||
+            !(await this.joinable(tx, fixed.ownerUserId, fixed.applicationId, head.epoch_id))
+          )
+            throw unavailable();
+          epoch = head.epoch_id;
+        } else if (head) {
+          if (fixed.previousEpochId !== head.epoch_id) throw unavailable();
           await tx`UPDATE documents.native_material_admission SET epoch_id = ${epoch}, sealed_at = NULL
             WHERE user_id = ${fixed.ownerUserId} AND application_id = ${fixed.applicationId}`;
         } else {

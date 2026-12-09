@@ -230,6 +230,7 @@ Residual risks, recorded plainly:
 | 2026-11-13 | Cover letters on Bedrock under the new notice `bedrock-cover-letter.v1`, model bound to the notice (addendum 12 to 16). | The disclosure names the model; one live path; the OpenAI notice would be false. |
 | 2026-12-09 | A resume task ECS reports MISSING counts as stopped after 24 hours and material expiry (amendment 19 to 21). | A missed stop otherwise blocks the application for good; a running task is always describable and stops itself at 30 minutes. Owner agreed. |
 | 2026-12-09 | Vague kept bullets are flagged in code and may be made specific with what their own entry states (amendment 22 to 25). | Owner request: bullets such as "Worked on various projects" stayed vague after rewording, while the same entry already stated the details. |
+| 2026-12-09 | One cover letter may join the open epoch of a bound resume, so an application can carry both (amendment 26 to 29). | The owner could not apply with a resume and a cover letter: the one-epoch rule kept them apart. |
 
 ## Amendment 2026-12-01: the model may reword kept bullets
 
@@ -350,3 +351,36 @@ be repeated on the vague one. That rests on the prompt and on the candidate's re
 ordinary rewording does (decision 19). The detector is a word-list heuristic in English: it can miss a vague
 bullet (which is then reworded as before) or flag a terse one (which is then held to the stricter word rule).
 Quality of real model output on vague bullets has not been checked against the live model.
+
+## Amendment 2026-12-09: resume and cover letter together
+
+Owner decision 2026-12-09, in the sd33 sitting. A candidate generated a resume, then asked for a cover letter
+to apply with both. The letter never started: each application has one admission epoch, a resume keeps its
+epoch open while its task serves the material, and a cover letter could start only after a sealed epoch. The
+database guard `guard_cover_letter_resume_exclusion` refused any cover-letter task while a resume task lived.
+So the two could never be live together, and an application could not carry both.
+
+26. **One cover letter may join a bound resume.** A cover letter may start beside the application's resume
+    when that resume's task is bound (launched) and no other cover-letter task of the application is
+    unretired. It joins the resume's open epoch and does not rotate it (`readPreviousEpoch` and `admit` in
+    `native-material-registry.ts`, under the shared application lock). Migration
+    `0022_cover_letter_joins_bound_resume` relaxes the guard to exactly that: it still refuses a cover letter
+    beside a resume that is reserved but not launched, or beside a settled generation of the same epoch. A
+    launch-rejected generation now counts as terminal there, as it does everywhere else.
+27. **Retirement and withdrawal are unchanged.** Withdrawal and application disposal seal the one epoch and
+    wait until every task of it has positively stopped, resume and cover letter alike
+    (`confirmApplicationDisposed` already checks both). A resume's normal retirement does not seal the epoch,
+    so the cover letter keeps serving until its own expiry. The next resume request still needs both tasks
+    settled before it seals and rotates the epoch.
+28. **A settled open epoch no longer blocks a cover letter.** When every task of the open epoch has
+    positively settled (for example the resume expired and its task stopped), an explicit cover-letter
+    request seals it, as a resume request already did (decision 16 of the 2026-11-13 addendum), and then
+    rotates. Before, a cover letter after an expired resume was refused until something else sealed the epoch.
+29. **Not the other way round.** A resume still cannot start while a cover letter is live. The page asks for
+    the resume first, and the cover letter's failure now shows under its own section instead of at the foot
+    of the page.
+
+Limits known at decision time: two tasks of one application can now run at once, each with its own task
+identity, network group, address and expiry; isolation between candidates is unchanged. Covered by the ledger
+integration tests in `native-resume-generation-store.integration.test.ts`; not yet checked end to end in the
+deployed app at decision time.
