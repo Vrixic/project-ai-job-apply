@@ -499,7 +499,23 @@ export class PostgresNativeResumeGenerationStore {
               WHERE user_id=${fixed.application.ownerUserId} AND application_id=${fixed.application.applicationId}
                 AND state NOT IN ('retired','abandoned')
             ) AS settled`;
-            if (!settled?.settled) throw unavailable();
+            if (!settled?.settled) {
+              // Read-only: name what holds the epoch open (fixed states only) for the dispatcher log.
+              const [held] = await tx<Array<{ reason: string }>>`
+              SELECT COALESCE(
+                (SELECT 'generation_' || state FROM documents.native_resume_generations
+                  WHERE user_id=${fixed.application.ownerUserId} AND application_id=${fixed.application.applicationId}
+                    AND state NOT IN ('retired','abandoned','launch_rejected') ORDER BY created_at LIMIT 1),
+                (SELECT 'allocation_' || state FROM documents.native_material_allocations
+                  WHERE user_id=${fixed.application.ownerUserId} AND application_id=${fixed.application.applicationId}
+                    AND state NOT IN ('retired','abandoned') ORDER BY id LIMIT 1),
+                (SELECT 'unsettled_' || (SELECT count(*) FROM documents.native_material_allocations
+                  WHERE user_id=${fixed.application.ownerUserId} AND application_id=${fixed.application.applicationId}
+                    AND epoch_id=${previous.epoch_id})::text || '_' || (SELECT count(*) FROM documents.native_resume_generations
+                  WHERE user_id=${fixed.application.ownerUserId} AND application_id=${fixed.application.applicationId}
+                    AND epoch_id=${previous.epoch_id})::text)) AS reason`;
+              throw unavailable(held?.reason.replace(/[^a-z0-9_]/gu, "_"));
+            }
             // A new admitted request may close a positively settled epoch. Expiry alone is
             // never retirement, and existing-generation replay above cannot rotate its epoch.
             await tx`UPDATE documents.native_material_admission SET sealed_at=t.at,minimum_work_issued_at=t.at
