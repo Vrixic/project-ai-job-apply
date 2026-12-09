@@ -439,6 +439,59 @@ const startTime = new Date("2026-10-02T12:00:00.000Z");
     });
   });
 
+  it.each(["live", "expired"])(
+    "claims a cover letter whose base packet keeps a %s generated resume only while it is live",
+    async (condition) => {
+      await withApplication(async (owner, app) => {
+        // Live when queued; the expired case reaches its deadline before the claim.
+        const completedAtMs = now.getTime() - 1_740_000;
+        const resume: TemporaryMaterialReference = {
+          schemaVersion: 1,
+          kind: "tailored_resume",
+          generationId: uuidv7(),
+          ownerUserId: owner,
+          applicationId: app,
+          version: 1,
+          contentSha256: HASH_C,
+          completedAtMs,
+          expiresAtMs: completedAtMs + 1_800_000,
+        };
+        const base = command(owner, app);
+        const queued = await store.queuePreparation({
+          ...base,
+          packet: {
+            ...base.packet,
+            temporaryMaterials: [resume],
+            fields: [
+              ...base.packet.fields,
+              {
+                fieldKey: "documents.resume",
+                value: HASH_C,
+                origin: "generated" as const,
+                sourceFactIds: [],
+                sourceConfirmed: true,
+                confidence: 1,
+              },
+            ],
+          },
+        });
+        const id = queued.preparation.id;
+        const queuedAt = now;
+        if (condition === "expired") now = new Date(resume.expiresAtMs + 1);
+        const claim = await store
+          .claimPreparationGeneration(await eventId(id), id, context)
+          .finally(() => {
+            now = queuedAt;
+          });
+        if (condition === "live") expect(claim.kind).toBe("claimed");
+        else {
+          expect(claim.kind).toBe("terminal");
+          expect(claim.preparation.errorCode).toBe("bindings_changed");
+        }
+      });
+    },
+  );
+
   it.each(["live", "expired", "foreign_owner"])(
     "completes only the original %s cover-letter metadata without content persistence",
     async (condition) => {

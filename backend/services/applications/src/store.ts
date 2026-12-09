@@ -1781,8 +1781,11 @@ export class PostgresApplicationStore {
         if (
           !original ||
           evaluateVaultBindings(original, vaultReferences, now).length > 0 ||
-          temporaryMaterialReasons(original.temporaryMaterials, current.temporaryMaterials, now)
-            .length > 0
+          temporaryMaterialReasons(
+            original.temporaryMaterials,
+            preparationMaterials(original, current),
+            now,
+          ).length > 0
         ) {
           await this.failPreparationRow(
             tx,
@@ -1808,8 +1811,8 @@ export class PostgresApplicationStore {
       const vaultChanged =
         !base ||
         evaluateVaultBindings(base, vaultReferences, now).length > 0 ||
-        temporaryMaterialReasons(base.temporaryMaterials, current.temporaryMaterials, now).length >
-          0;
+        temporaryMaterialReasons(base.temporaryMaterials, preparationMaterials(base, current), now)
+          .length > 0;
       const age = now.getTime() - preparation.approvedAt.getTime();
       const errorCode: PreparationFailureCode | null =
         !Number.isFinite(age) || age < 0 || now > preparation.expiresAt
@@ -1883,8 +1886,8 @@ export class PostgresApplicationStore {
       const vaultChanged =
         !base ||
         evaluateVaultBindings(base, vaultReferences, now).length > 0 ||
-        temporaryMaterialReasons(base.temporaryMaterials, current.temporaryMaterials, now).length >
-          0;
+        temporaryMaterialReasons(base.temporaryMaterials, preparationMaterials(base, current), now)
+          .length > 0;
       const failure =
         Number(app.revision) !== preparation.expectedRevision ||
         app.current_packet_id !== preparation.basePacketId ||
@@ -2968,4 +2971,23 @@ function reconciliationFingerprint(reconciliation: ReconciliationEvidence): unkn
     case "user_attested_not_submitted":
       return { kind: reconciliation.kind, risk: reconciliation.acknowledgesDuplicateRisk };
   }
+}
+
+/**
+ * The materials a cover-letter preparation compares its base packet against. Documents' context speaks
+ * for the kinds it returns. A generated resume the base packet already carries (kept there when the
+ * letter was requested, ADR-059 amendment 26 to 29) is the packet's own: the base packet is pinned by
+ * id and revision, so only its expiry can change, and `temporaryMaterialReasons` still checks that.
+ */
+function preparationMaterials(
+  base: { temporaryMaterials?: readonly TemporaryMaterialReference[] },
+  current: PreparationContext,
+): readonly TemporaryMaterialReference[] {
+  const reported = current.temporaryMaterials ?? [];
+  const kept = (base.temporaryMaterials ?? []).filter(
+    (reference) =>
+      reference.kind === "tailored_resume" &&
+      !reported.some((candidate) => candidate.kind === reference.kind),
+  );
+  return [...reported, ...kept];
 }
