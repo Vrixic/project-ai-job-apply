@@ -20,6 +20,23 @@ interface TaskClient {
 
 const unavailable = () => Error("NativeTaskRetirementUnavailable");
 
+const MISSING_STOP_BOUND_MS = 60 * 60 * 1000;
+
+/** Exactly one MISSING failure for exactly this task ARN and no task: ECS no longer knows it. */
+function missingTask(value: unknown, allocation: NativeTaskAllocation): boolean {
+  if (!value || typeof value !== "object") return false;
+  const response = value as { tasks?: unknown[]; failures?: unknown[] };
+  const failure = response.failures?.[0] as { arn?: unknown; reason?: unknown } | undefined;
+  return (
+    Array.isArray(response.tasks) &&
+    response.tasks.length === 0 &&
+    Array.isArray(response.failures) &&
+    response.failures.length === 1 &&
+    failure?.arn === allocation.taskArn &&
+    failure?.reason === "MISSING"
+  );
+}
+
 function describedTask(value: unknown, allocation: NativeTaskAllocation): Task {
   if (!value || typeof value !== "object") throw unavailable();
   const response = value as { tasks?: Task[]; failures?: unknown[] };
@@ -141,9 +158,30 @@ export function createNativeTaskRetirement(options: {
           { abortSignal: controller.signal },
         );
         permitted();
+        if (missingTask(response, allocation)) return null;
         return describedTask(response, allocation);
       };
-      let task = await describe();
+      const missing = () => {
+        const observedAt = Date.now();
+        permitted();
+        return Object.freeze({
+          schemaVersion: 1 as const,
+          kind: "native_task_missing" as const,
+          allocationId: allocation.allocationId,
+          ownerUserId: allocation.ownerUserId,
+          applicationId: allocation.applicationId,
+          generationId: allocation.generationId,
+          clusterArn: allocation.clusterArn,
+          taskArn: allocation.taskArn,
+          taskDefinitionArn: allocation.taskDefinitionArn,
+          stoppedAtEpochMs: observedAt - MISSING_STOP_BOUND_MS,
+          observedAtEpochMs: observedAt,
+        });
+      };
+      let described = await describe();
+      // No StopTask for a task ECS does not know. The owning ledger decides whether it may count.
+      if (described === null) return missing();
+      let task: Task = described;
       if (requestStop && task.lastStatus !== "STOPPED" && task.desiredStatus !== "STOPPED") {
         permitted();
         try {
@@ -167,7 +205,9 @@ export function createNativeTaskRetirement(options: {
         task.lastStatus !== "STOPPED" && observation < observations;
         observation++
       ) {
-        task = await describe();
+        described = await describe();
+        if (described === null) return missing();
+        task = described;
       }
       const observedAt = Date.now();
       const stoppedAt = task.stoppedAt instanceof Date ? task.stoppedAt.getTime() : Number.NaN;

@@ -2822,6 +2822,43 @@ describe.runIf(requested)("native resume generation ledger with real PostgreSQL"
     expect(fresh.reference).toBeNull();
     await expect(s.reserve(input)).rejects.toThrow();
   });
+  it("counts an ECS-forgotten task as stopped only after 24 hours and material expiry", async () => {
+    const { s, r } = await bound();
+    const now = Date.now();
+    const receipt: NativeTaskRetirementReceipt = {
+      schemaVersion: 1,
+      kind: "native_task_missing",
+      ...scope(r),
+      clusterArn: input.deployment.clusterArn,
+      taskArn: task,
+      taskDefinitionArn: input.deployment.taskDefinitionArn,
+      stoppedAtEpochMs: now - 3_600_000,
+      observedAtEpochMs: now,
+    };
+    delete (receipt as unknown as Record<string, unknown>).epochId;
+    await expect(s.recordRetirement(receipt)).rejects.toThrow();
+    const state = async () =>
+      (
+        await sql<Array<{ state: string }>>`SELECT state FROM documents.native_resume_generations
+        WHERE id=${scope(r).generationId}`
+      )[0]?.state;
+    expect(await state()).toBe("bound");
+    // Synthetic ageing only: the guard trigger forbids rewriting launch metadata.
+    await sql.begin(async (tx) => {
+      await tx`SET LOCAL session_replication_role = replica`;
+      await tx`UPDATE documents.native_resume_generations SET created_at=clock_timestamp() - interval '26 hours',
+        launch_claimed_at=clock_timestamp() - interval '25 hours',
+        bound_at=clock_timestamp() - interval '25 hours',
+        expires_at_ms=CASE WHEN expires_at_ms IS NULL THEN NULL
+          ELSE floor(extract(epoch FROM clock_timestamp() - interval '25 hours')*1000)::bigint END
+        WHERE id=${scope(r).generationId}`;
+    });
+    await expect(
+      s.recordRetirement({ ...receipt, taskArn: `${task.slice(0, -32)}${"0".repeat(32)}` }),
+    ).rejects.toThrow();
+    await s.recordRetirement(receipt);
+    expect(await state()).toBe("retired");
+  });
   it("withdrawal after insertion rolls back the generation and its application fence", async () => {
     let checks = 0;
     const s = new PostgresNativeResumeGenerationStore(sql, ports, () => ++checks < 3);

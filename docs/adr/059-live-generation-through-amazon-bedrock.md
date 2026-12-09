@@ -228,6 +228,7 @@ Residual risks, recorded plainly:
 | 2026-11-13 | Bedrock in our account with Claude Sonnet 4.6, model id as configuration. | `gpt-6-luna` is not available to the account and would not meet ADR-038 without zero retention; owner agreed. |
 | 2026-11-13 | $20 a month development ceiling, alarms at 50% and 80%, kill switch off by default. | Owner agreed to the recommendation. |
 | 2026-11-13 | Cover letters on Bedrock under the new notice `bedrock-cover-letter.v1`, model bound to the notice (addendum 12 to 16). | The disclosure names the model; one live path; the OpenAI notice would be false. |
+| 2026-12-09 | A resume task ECS reports MISSING counts as stopped after 24 hours and material expiry (amendment 19 to 21). | A missed stop otherwise blocks the application for good; a running task is always describable and stops itself at 30 minutes. Owner agreed. |
 
 ## Amendment 2026-12-01: the model may reword kept bullets
 
@@ -288,3 +289,19 @@ now change wording, not only move bullets.
     the same label and exactly the same items in another order (`tailoring/skills-order.ts`); a line with
     brackets, fewer than three items or any other shape is left alone. The line is drawn like reworded text
     (decisions 16 and 17): a bold label stays exactly as it was and the items follow it.
+
+## Amendment 2026-12-09: a task ECS has forgotten may count as stopped
+
+Owner decision. A resume generation is retired only on positive evidence that its exact task stopped. On
+2026-12-02 a resume task stopped while its stop was not recorded (the environment was shut down soon after).
+ECS keeps a stopped task describable for about an hour, so the observer could never again prove the stop, the
+generation stayed `bound`, and every later resume on that application was refused (D3.2-R7).
+
+19. **MISSING counts as stopped, within limits.** When DescribeTasks answers with no task and exactly one
+    `MISSING` failure for exactly the generation's task ARN, the observer returns a `native_task_missing`
+    receipt and sends no StopTask. The resume ledger accepts it only when the launch was claimed and bound
+    more than 24 hours ago and the material expired more than 24 hours ago (or never completed). The limits use
+    the database clock. Any other reply, or a younger launch, leaves the generation `bound` as before.
+20. **What is recorded.** `stopped_at_ms` is the observation time minus one hour, an upper bound for the stop,
+    not an observed stop time. The ledger logs the fixed event `native_resume_retired_missing_task`.
+21. **Scope.** Resume generations only. Cover-letter allocations still require an observed stop.
