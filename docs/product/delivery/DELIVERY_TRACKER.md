@@ -50,6 +50,8 @@ The owner answered the open questions in chat. Recorded decisions:
 
 2026-11-23 owner direction: the Sensitive answers tab is removed because typed answers are too much work; its questions are choices on the Screening and a new Equal employment tab, and every Profile field that can be a choice is one (ADR-062 amendment, #882, #883, released). Live resume tailoring, live cover letters, the 30-minute task expiry and the kill switch were proven on 2026-11-15 (D3.2-002 to D3.2-004 complete). D3.2 still needs the connected journey with the owner (D3.2-005 browser and ATS copies, D3.2-006), the narrative-answer icon (D3.2-009), threshold calibration (deferred) and the owner's TypeSafe terms (D3.2-013). [Evidence](evidence/d3-2-live-ai-and-profile-answers-2026-11-15-to-23.md).
 
+2026-12-09 owner request: the extension panel shows live fill progress (Autofilling, percent, Required and Optional fields, Cancel) while it fills a Greenhouse, Lever or Ashby form (D3.2-018). Built and unit-tested; not released and not yet tried on a live board.
+
 Still needing the owner: an AWS sign-in for the deployment, the Stripe account values (`STRIPE_SECRET_KEY`, `STRIPE_WEBHOOK_SECRETS`, `STRIPE_PRO_PRICE_ID`, `BILLING_APP_BASE_URL`), counsel, the independent assessor, and staging and production accounts and Auth0 tenants (D6-013, D6-014, D6-021).
 
 ## D3 — High-quality application preparation

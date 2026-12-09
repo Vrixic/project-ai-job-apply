@@ -74,6 +74,8 @@ export function installNativeTransferBackground(options: {
   let preparingUntil = 0;
   // Which step of a selection last ran, so a refusal can say where it stopped. Never any content.
   let stage = "";
+  // The candidate's Cancel for the run in progress, if any. In memory only.
+  let running: AbortController | undefined;
   // Identifiers only, in memory only. The packet itself is always re-read with the extension's own
   // session; this just lets the popup find the application without a pasted link.
   let intent:
@@ -794,6 +796,15 @@ export function installNativeTransferBackground(options: {
     consume: transfer.consume,
     consumeSelected: transfer.consumeSelected,
     waitForResume,
+    /**
+     * The candidate's Cancel: the run in progress writes no further field and never submits. What
+     * it already filled stays on the page, and the attempt is recorded as the run reports it.
+     */
+    cancelRun() {
+      if (!running || running.signal.aborted) return false;
+      running.abort();
+      return true;
+    },
     async apply(reviewLink: string, fillOnly = false, skipDraftOffer = false, skipChoices = false) {
       await waitForResume();
       let owned: ReturnType<typeof transfer.consumeSelected>;
@@ -804,8 +815,11 @@ export function installNativeTransferBackground(options: {
         throw Object.assign(unavailable(), { stage: `selection-or-resume:${transfer.phase()}` });
       }
       let unspent = false;
+      const cancel = new AbortController();
+      running = cancel;
       try {
         const result = await executeApprovedApplication({
+          cancel: cancel.signal,
           apiOrigin: options.apiOrigin,
           registry: options.registry,
           identity: options.identity,
@@ -845,6 +859,7 @@ export function installNativeTransferBackground(options: {
         }
         return result;
       } finally {
+        if (running === cancel) running = undefined;
         if (unspent) owned.release();
         else owned.dispose();
       }

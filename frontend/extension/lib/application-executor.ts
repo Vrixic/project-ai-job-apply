@@ -40,6 +40,12 @@ export async function executeApprovedApplication(options: {
   skipDraftOffer?: boolean;
   /** The choice questions were already decided (or declined): do not hold the fill back for them. */
   skipChoices?: boolean;
+  /**
+   * The candidate's Cancel. Before the page has the command the run just stops. Once it has, the
+   * page run is told to stop: it writes no further field, never submits, and reports how it ended,
+   * which is recorded like any other result.
+   */
+  cancel?: AbortSignal;
   owned: {
     files: TransferredNativeFile[];
     signal: AbortSignal;
@@ -85,6 +91,21 @@ export async function executeApprovedApplication(options: {
   });
   void stopped.catch(() => undefined);
   const bounded = <T>(work: Promise<T>): Promise<T> => Promise.race([work, stopped]);
+  const stopPage = () => {
+    if (!commandSent || !attempt) return;
+    void chrome.tabs
+      .sendMessage(
+        selection.tabId,
+        { schema: "application-execution-cancel.v1", nonce, attemptId: attempt.id },
+        { documentId: selection.documentId, frameId: 0 },
+      )
+      .catch(() => undefined);
+  };
+  const cancelled = () => {
+    if (commandSent) stopPage();
+    else abort();
+  };
+  options.cancel?.addEventListener("abort", cancelled, { once: true });
   const current = () => {
     if (
       controller.signal.aborted ||
@@ -583,6 +604,7 @@ export async function executeApprovedApplication(options: {
       throw unavailable();
     }
     stage = "page-fill";
+    if (options.cancel?.aborted) throw unavailable();
     chrome.runtime.onMessage.addListener(proofListener);
     commandSent = true;
     const response: unknown = await bounded(
@@ -663,21 +685,11 @@ export async function executeApprovedApplication(options: {
     abort();
     clearTimeout(timer);
     options.owned.signal.removeEventListener("abort", abort);
+    options.cancel?.removeEventListener("abort", cancelled);
     chrome.runtime.onMessage.removeListener(proofListener);
     for (const file of command?.files ?? []) file.contentBase64 = "";
     if (command) command.fields.length = 0;
     originalPacket = undefined;
-    if (commandSent && attempt)
-      void chrome.tabs
-        .sendMessage(
-          selection.tabId,
-          {
-            schema: "application-execution-cancel.v1",
-            nonce,
-            attemptId: attempt.id,
-          },
-          { documentId: selection.documentId, frameId: 0 },
-        )
-        .catch(() => undefined);
+    stopPage();
   }
 }

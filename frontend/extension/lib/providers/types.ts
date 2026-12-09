@@ -40,8 +40,10 @@ export interface FillAuthority {
   maximumMs?: number;
   /** Submission composition must distinguish a stopped fill from candidate-only review. */
   throwOnFailure?: boolean;
-  /** Names the field being filled, for a refusal message. Never any value. */
-  onField?(fieldKey: string): void;
+  /** Names the field being filled, for a refusal message and live progress. Never any value. */
+  onField?(fieldKey: string, ref: string): void;
+  /** The field was written and checked. Never any value. */
+  onFilled?(ref: string): void;
   /** Scrolls the control about to be filled into view for the candidate. Moves the view only. */
   reveal?(control: Element): Promise<void>;
 }

@@ -9,6 +9,8 @@ import {
 } from "./choice-results";
 import { extensionConfiguration } from "./config";
 import { type DraftOffer, offerDrafts } from "./draft-choice";
+import { parseFillProgressMessage } from "./fill-progress";
+import { type FillProgressView, showFillProgress } from "./fill-progress-view";
 import { isTokenRenewal } from "./session-change";
 
 /** How often the open panel reaches the worker so the browser does not stop it while idle. */
@@ -76,6 +78,52 @@ export function mountApplicationHandoff() {
   let choiceView: ChoiceResultsView | undefined;
   /** The page the application was last prepared for: the tab, and its address once visible. */
   let preparedFor: string | undefined;
+  // Live fill progress from the employer page, shown only while this panel's own run is waiting.
+  let fillView: FillProgressView | undefined;
+  let runWaiting = false;
+  let cancelRequested = false;
+  const cancelFill = () => {
+    if (!runWaiting || cancelRequested) return;
+    cancelRequested = true;
+    fillView?.cancelling();
+    status.textContent = "Cancelling. No further field is filled and nothing is submitted.";
+    void Promise.resolve()
+      .then(() => chrome.runtime.sendMessage({ action: "application_native_cancel" }))
+      .catch(() => undefined);
+  };
+  chrome.runtime.onMessage?.addListener((raw: unknown, sender) => {
+    // Only the extension's own page run, from a tab, while a run this panel started is waiting.
+    if (!runWaiting || sender.id !== chrome.runtime.id || sender.tab?.id === undefined)
+      return false;
+    const event = parseFillProgressMessage(raw);
+    if (!event) return false;
+    if (event.kind === "plan") {
+      fillView?.dispose();
+      fillView = showFillProgress(status, cancelFill);
+      if (cancelRequested) fillView.cancelling();
+    }
+    fillView?.apply(event);
+    return false;
+  });
+  /** One fill or submit run, with its live progress shown while it runs. */
+  const sendRun = async (message: object) => {
+    runWaiting = true;
+    try {
+      const response = await chrome.runtime.sendMessage(message);
+      // The run's answer may come before the page's last progress message.
+      fillView?.finish(
+        cancelRequested
+          ? "cancelled"
+          : response?.ok &&
+              (response.result === "challenge_required" || response.outcome === "confirmed")
+            ? "done"
+            : "stopped",
+      );
+      return response;
+    } finally {
+      runWaiting = false;
+    }
+  };
   const activeTabKey = async () => {
     try {
       const [tab] = await chrome.tabs.query({ active: true, currentWindow: true });
@@ -106,6 +154,11 @@ export function mountApplicationHandoff() {
       if (busy && ownsBusy) return;
       if (ownsBusy) busy = true;
       button.disabled = true;
+      if (action === "fill" || action === "apply" || action === "clear") {
+        fillView?.dispose();
+        fillView = undefined;
+        cancelRequested = false;
+      }
       try {
         // Nothing to select, fill or submit until Apply has set the review link on this panel.
         if (!input.value && action !== "clear") {
@@ -129,7 +182,10 @@ export function mountApplicationHandoff() {
               : action === "fill"
                 ? { action: "application_native_apply", reviewLink: input.value, fillOnly: true }
                 : { action: "application_native_clear" };
-        let response = await chrome.runtime.sendMessage(message);
+        let response =
+          action === "fill" || action === "apply"
+            ? await sendRun(message)
+            : await chrome.runtime.sendMessage(message);
         // The extension holds the selected page and its resume in memory only. If the browser
         // stopped its worker, or the page reloaded and dropped them, nothing has started: select the
         // same page once more, as the candidate would, and carry on with their press.
@@ -147,7 +203,7 @@ export function mountApplicationHandoff() {
               action === "fill"
                 ? "Filling in your application. Watch the employer page; nothing is submitted."
                 : "Filling in and submitting your application. Watch the employer page.";
-            response = await chrome.runtime.sendMessage(message);
+            response = await sendRun(message);
           } else if (typeof again?.stage === "string" && again.stage)
             response = { ...response, stage: `reconnect>${again.stage}` };
         }
@@ -215,7 +271,7 @@ export function mountApplicationHandoff() {
           shown = "fill";
           status.textContent =
             "Filling in your application. Watch the employer page; nothing is submitted.";
-          response = await chrome.runtime.sendMessage({
+          response = await sendRun({
             action: "application_native_apply",
             reviewLink: input.value,
             fillOnly: true,
@@ -275,7 +331,7 @@ export function mountApplicationHandoff() {
             ) {
               status.textContent =
                 "Filling in and submitting your application. Watch the employer page.";
-              response = await chrome.runtime.sendMessage(message);
+              response = await sendRun(message);
             } else {
               // Some answer could not be written, or the candidate must answer some themselves:
               // fill everything else and stop, so they read the drafts and submit themselves.
@@ -288,13 +344,13 @@ export function mountApplicationHandoff() {
               shown = "fill";
               status.textContent =
                 "Filling in your application. Watch the employer page; nothing is submitted.";
-              response = await chrome.runtime.sendMessage(fillForReview);
+              response = await sendRun(fillForReview);
             }
           } else {
             shown = "fill";
             status.textContent =
               "Filling in your application. Watch the employer page; nothing is submitted.";
-            response = await chrome.runtime.sendMessage(fillForReview);
+            response = await sendRun(fillForReview);
           }
         }
         const where =
@@ -306,6 +362,15 @@ export function mountApplicationHandoff() {
           typeof response.result === "string"
             ? ` (page run: ${response.result}${typeof response.pageStage === "string" && response.pageStage ? `, at ${response.pageStage}` : ""})`
             : "";
+        if (cancelRequested && (shown === "fill" || shown === "apply")) {
+          status.textContent =
+            shown === "apply" && response.outcome === "confirmed"
+              ? "The employer confirmed submission before Cancel reached the page. Return to the application workspace to view history."
+              : shown === "apply"
+                ? `Cancelled. Fields already filled stay on the employer page. Return to the application workspace to review this attempt before trying again.${where}`
+                : "Cancelled. Nothing was submitted. Fields already filled stay on the employer page: check them, finish the form yourself, or leave it.";
+          return;
+        }
         if (shown === "fill") {
           status.textContent =
             response.ok && response.result === "challenge_required"

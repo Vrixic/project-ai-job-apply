@@ -10,6 +10,7 @@ import {
 import { buildFillPlan } from "@ai-job-apply/ats-sdk/plan";
 import { executeApplication, incompleteCandidateQuestions } from "../lib/application-run";
 import { FILL_ONLY_BUDGET_MS, runBudgetMs, STEPPED_BUDGET_MS } from "../lib/execution-budget";
+import { FILL_PROGRESS, type FillEndOutcome, type FillProgressEvent } from "../lib/fill-progress";
 import { draftableQuestion, writeValue } from "../lib/narrative-answer-page";
 import {
   NARRATIVE_ANSWER_REQUEST,
@@ -49,8 +50,18 @@ if (!Object.hasOwn(globalThis, installed)) {
         controller: AbortController;
         files: TransferredNativeFile[];
         payload: ApplicationExecutionCommand;
+        /** The candidate pressed Cancel in the panel (through the extension worker). */
+        cancelled: boolean;
       }
     | undefined;
+  /** Live progress for the panel: field labels and states only, never any value. */
+  const sendProgress = (event: FillProgressEvent) => {
+    try {
+      void chrome.runtime.sendMessage({ schema: FILL_PROGRESS, event }).catch(() => undefined);
+    } catch {
+      /* No panel is listening: progress is only shown, never required. */
+    }
+  };
   const clear = () => {
     const prior = active;
     active = undefined;
@@ -64,7 +75,10 @@ if (!Object.hasOwn(globalThis, installed)) {
   chrome.runtime.onMessage.addListener((message: unknown, sender, respond) => {
     if (sender.id !== chrome.runtime.id || sender.tab) return false;
     if (validateApplicationExecutionCancel(message)) {
-      if (active?.nonce === message.nonce && active.attemptId === message.attemptId) clear();
+      if (active?.nonce === message.nonce && active.attemptId === message.attemptId) {
+        active.cancelled = true;
+        clear();
+      }
       respond({ ok: true });
       return false;
     }
@@ -340,6 +354,9 @@ if (!Object.hasOwn(globalThis, installed)) {
     void (async () => {
       let timer: ReturnType<typeof setTimeout> | undefined;
       let state: NonNullable<typeof active> | undefined;
+      // Set once the run has listed its fields to the panel, until it says how the run ended.
+      let progressOpen = false;
+      let progressEnd: FillEndOutcome = "stopped";
       try {
         const hasUploaded = message.files.some((file) => file.kind === "uploaded_resume");
         let wire = JSON.stringify(message);
@@ -365,6 +382,7 @@ if (!Object.hasOwn(globalThis, installed)) {
           controller,
           files: [],
           payload: message,
+          cancelled: false,
         };
         active = state;
         const stopped = new Promise<never>((_, reject) => {
@@ -482,7 +500,13 @@ if (!Object.hasOwn(globalThis, installed)) {
               packetHash: message.packetHash,
               attemptId: message.attemptId,
               ...(message.fillOnly ? { fillOnly: true } : {}),
+              onProgress: (event) => {
+                if (event.kind === "plan") progressOpen = true;
+                if (progressOpen) sendProgress(event);
+              },
             });
+        progressEnd =
+          result.kind === "confirmed" || result.kind === "challenge_required" ? "done" : "stopped";
         return {
           schema: "application-execution-result.v1",
           nonce: message.nonce,
@@ -498,6 +522,8 @@ if (!Object.hasOwn(globalThis, installed)) {
         message.fields.length = 0;
         clearTimeout(timer);
         if (active === state) clear();
+        if (progressOpen)
+          sendProgress({ kind: "end", outcome: state?.cancelled ? "cancelled" : progressEnd });
       }
     })().then(respond, () => respond({ error: "ApplicationExecutionUnavailable" }));
     return true;

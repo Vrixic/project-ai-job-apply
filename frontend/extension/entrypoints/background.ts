@@ -44,6 +44,7 @@ import {
 } from "../lib/contribution-receipts";
 import { detectPublicJob } from "../lib/detectors";
 import { DevelopmentContributionRuntime } from "../lib/development-contributions";
+import { isFillProgressMessage } from "../lib/fill-progress";
 import type { CaptureField, SanitizedJobCapture } from "../lib/job-capture";
 import { prepareContribution, sendJobIntent } from "../lib/job-intent-api";
 import { parseExtensionMessage } from "../lib/messages";
@@ -1037,6 +1038,8 @@ chrome.runtime.onMessage.addListener((rawMessage, sender, sendResponse) => {
   if (validateApplicationExecutionProof(rawMessage)) return false;
   // The answer icon's requests belong to the answer session, which checks its own sender.
   if (isNarrativeAnswerMessage(rawMessage)) return false;
+  // Fill progress goes from the employer page to the panel only.
+  if (isFillProgressMessage(rawMessage)) return false;
   const message = parseExtensionMessage(rawMessage);
   if (!message || !trustedSender(sender)) {
     sendResponse({ error: "Invalid extension request.", ok: false });
@@ -1079,6 +1082,8 @@ chrome.runtime.onMessage.addListener((rawMessage, sender, sendResponse) => {
         return await nativeTransfer.confirmChoice(message.reviewLink, message.ref, message.accept);
       }
       if (message.action === "application_native_clear") return { ok: true };
+      if (message.action === "application_native_cancel")
+        return { ok: nativeTransfer?.cancelRun() === true };
       if (message.action === "application_pending_intent")
         return nativeTransfer?.pendingIntent() ?? { ok: true };
       if (message.action === "application_form_capture")

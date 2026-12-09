@@ -112,7 +112,7 @@ export async function fillWorkdayFields(
   };
   /** Proves the approval again and returns the question's live controls, brought into view. */
   const prepare = async (ref: string, fieldKey: string) => {
-    authority.onField?.(fieldKey);
+    authority.onField?.(fieldKey, ref);
     await Promise.race([authority.revalidateApproval(), stopped]);
     if (!current()) throw unavailable();
     const controls = inspection.resolve(ref);
@@ -188,6 +188,7 @@ export async function fillWorkdayFields(
       inspection.resolve(action.ref);
       if (!current()) throw unavailable();
       requireWritten();
+      authority.onFilled?.(action.ref);
     }
     // Dropdowns: the planner cannot match an option it was not shown, so it hands these back with
     // the answer's key. Each is opened and set only on one exact option, else left as it was found.
@@ -204,7 +205,10 @@ export async function fillWorkdayFields(
       if (!current()) throw unavailable();
       // Choosing may show further questions; then the step is no longer the one that was read.
       inspection.resolve(action.ref);
-      if (chosen !== undefined) selected.push(action.ref);
+      if (chosen !== undefined) {
+        selected.push(action.ref);
+        authority.onFilled?.(action.ref);
+      }
     }
     return {
       filled,
