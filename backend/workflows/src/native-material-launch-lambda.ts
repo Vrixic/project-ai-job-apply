@@ -15,6 +15,7 @@ import {
   createNativeTaskLaunch,
   nativeTaskLaunchConfiguration,
 } from "@ai-job-apply/documents-service/native-task-launch";
+import { createNativeTaskRetirement } from "@ai-job-apply/documents-service/native-task-retirement";
 import { resolveLambdaDatabaseUrl } from "@ai-job-apply/profile-service/lambda-database-url";
 
 type Environment = Readonly<Record<string, string | undefined>>;
@@ -27,7 +28,8 @@ import {
 import { createNativeMaterialRouteControlLambda } from "./native-material-route-control-lambda.js";
 
 /** Actual owner composition, one native-codec SQL pool. It has no grant issuer, provider,
- * content, object, renderer, task-stop or retirement/settlement authority. */
+ * content, object, renderer, task-stop or settlement authority. A recovered task that ECS
+ * positively reports STOPPED is recorded retired (ADR-059 decision 30); nothing stops a task. */
 export function createNativeMaterialLaunchRuntime(
   url: string,
   config: Configuration,
@@ -51,6 +53,30 @@ export function createNativeMaterialLaunchRuntime(
     launchEnabled,
     ...(testClient ? { testClient } : {}),
   });
+  // A cover-letter task that stops on its own must release the application, or the next resume
+  // request is refused as "cover letter still open" until withdrawal. Only fresh DescribeTasks
+  // evidence of STOPPED counts; a task still running is left for its own later stop event.
+  const retireIfStopped = async (
+    allocation: Parameters<typeof createNativeTaskRetirement>[0]["allocation"],
+  ) => {
+    try {
+      const receipt = await createNativeTaskRetirement({
+        allocation,
+        enabled,
+        maximumObservations: 1,
+        ...(testClient
+          ? {
+              testClient: testClient as NonNullable<
+                Parameters<typeof createNativeTaskRetirement>[0]["testClient"]
+              >,
+            }
+          : {}),
+      }).observe(allocation);
+      if (receipt.kind === "native_task_stopped") await registry.recordRetirement(receipt);
+    } catch {
+      // Not stopped yet, or not provably stopped: the capture still stands.
+    }
+  };
   let active = false;
   return Object.freeze({
     async run(input: NativeLaunchControlInput): Promise<NativeLaunchControlOutput> {
@@ -66,6 +92,7 @@ export function createNativeMaterialLaunchRuntime(
       try {
         if (fixed.action === "recover") {
           const allocation = await control.recover(fixed.scope, fixed.taskArn);
+          await retireIfStopped(allocation);
           return {
             schemaVersion: 1,
             request: fixed,

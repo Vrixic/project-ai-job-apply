@@ -237,7 +237,12 @@ describe.runIf(requested)(
     function fixture() {
       const commands: string[] = [];
       let sentTask: object | undefined;
-      const effects = { failRun: false, wrongOwner: false, afterRun: async () => undefined };
+      const effects = {
+        failRun: false,
+        wrongOwner: false,
+        stopped: false,
+        afterRun: async () => undefined,
+      };
       const send: ECS["send"] = vi.fn(async (command) => {
         const name = command.constructor.name;
         commands.push(name);
@@ -293,6 +298,15 @@ describe.runIf(requested)(
             containerOverrides: Array<{ environment: Array<{ name: string; value: string }> }>;
           };
         };
+        if (effects.stopped) {
+          const stopped = observed as unknown as Record<string, unknown> & {
+            containers: Array<Record<string, unknown>>;
+          };
+          stopped.lastStatus = "STOPPED";
+          stopped.desiredStatus = "STOPPED";
+          stopped.stoppedAt = new Date();
+          for (const container of stopped.containers) container.lastStatus = "STOPPED";
+        }
         if (effects.wrongOwner) {
           const value = observed.overrides.containerOverrides[0]?.environment.find(
             (entry) => entry.name === "NATIVE_MATERIAL_OWNER_USER_ID",
@@ -596,6 +610,37 @@ describe.runIf(requested)(
       ).resolves.toMatchObject({ scope });
       expect(f.commands.filter((name) => name === "RunTaskCommand")).toHaveLength(1);
       await unchangedWork(request);
+    });
+    it("retires a recovered cover-letter task only once ECS reports it stopped", async () => {
+      const request = await original();
+      const f = fixture();
+      const launched = await f.client.launch(request);
+      const [row] =
+        await sql`SELECT id,epoch_id FROM documents.native_material_allocations WHERE document_id=${request.original.documentId}`;
+      const scope: NativeMaterialLaunchScope = {
+        allocationId: String(row?.id),
+        ownerUserId: request.ownerUserId,
+        applicationId: request.applicationId,
+        generationId: request.original.documentId,
+        epochId: String(row?.epoch_id),
+      };
+      const recover = () =>
+        f.client.recover({
+          schemaVersion: 1,
+          action: "recover",
+          scope,
+          taskArn: launched.allocation.taskArn,
+        });
+      const state = async () =>
+        (
+          await sql`SELECT state FROM documents.native_material_allocations WHERE id=${scope.allocationId}`
+        )[0]?.state;
+      await expect(recover()).resolves.toMatchObject({ scope });
+      expect(await state()).toBe("bound");
+      f.effects.stopped = true;
+      await expect(recover()).resolves.toMatchObject({ scope });
+      expect(await state()).toBe("retired");
+      expect(f.commands).not.toContain("StopTaskCommand");
     });
     it("captures a fulfilled reply before withholding a shutdown acknowledgement", async () => {
       const request = await original();
