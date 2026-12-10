@@ -52,6 +52,8 @@ The owner answered the open questions in chat. Recorded decisions:
 
 2026-12-09 owner request: the extension panel shows live fill progress (Autofilling, percent, Required and Optional fields, Cancel) while it fills a Greenhouse, Lever or Ashby form (D3.2-018). Built and unit-tested; not released and not yet tried on a live board.
 
+2026-12-10 (D3.2-013): TypeSafe's public terms were read. They publish no retention period, so retention is not confirmed and the task stays In progress with the owner: obtain zero data retention or a written retention period from TypeSafe. [Record](../../security/typesafe-provider-terms.md).
+
 Still needing the owner: an AWS sign-in for the deployment, the Stripe account values (`STRIPE_SECRET_KEY`, `STRIPE_WEBHOOK_SECRETS`, `STRIPE_PRO_PRICE_ID`, `BILLING_APP_BASE_URL`), counsel, the independent assessor, and staging and production accounts and Auth0 tenants (D6-013, D6-014, D6-021).
 
 ## D3 — High-quality application preparation

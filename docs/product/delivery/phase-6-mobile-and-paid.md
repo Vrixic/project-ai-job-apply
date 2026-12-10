@@ -102,6 +102,8 @@ cache, WAF, or ALB controls supported by evidence.
 
 ## Decisions and scope changes
 
+2026-12-10: draft Terms of Service wording that names TypeSafe (Jev, ADR-061) and its data categories, with TypeSafe's public terms as read that day, is in the [TypeSafe provider terms record](../../security/typesafe-provider-terms.md#4-draft-wording-for-the-terms-of-service-for-d6-016) as input for D6-016. It is engineering input, not approved text; the retention sentence waits for TypeSafe's written answer (D3.2-013).
+
 2026-10-26: D3's accountable legal and security review is carried here. D6-015 (independent assessment) and D6-016 (counsel review) must cover application preparation: packets and the approval binding, Apply, the Greenhouse and Ashby submit step, candidate rights export and deletion, and the AI provider data path once D3.2 lands.
 
 | Date | Decision or change | Reason | Evidence |

@@ -113,3 +113,18 @@ Building the extension side settled four points the decisions above left open:
    list form of the retained-deployments variable, so the variable gets a compact form that
    names the cluster once (3,669 bytes); one parser reads both forms. Order matters: the parser is released as
    Gateway code first, and only then does Terraform start writing the compact form.
+
+## Amendment (2026-12-10): TypeSafe's public terms read, retention still open
+
+Decision 9 stands. TypeSafe's public documents were read on 2026-12-10
+([record](../security/typesafe-provider-terms.md)). They publish no retention period for API input or
+output. The Master Customer Agreement, which applies by use of the API, lets TypeSafe keep customer data
+indefinitely for telemetry, abuse monitoring and legal compliance, gives no deletion right, and says
+customer data is not used for training without the customer's consent. Zero data retention is offered to
+enterprise customers on request. Retention therefore cannot be confirmed from public documents: the owner
+must obtain zero data retention or a written retention period from TypeSafe before any real-candidate use.
+
+Two corrections to decision 7 as built: the context also holds the country of residence as a two-letter
+code (never the street address), relocation, notice period and earliest start date
+([ADR-062](062-profile-answers-for-recurring-application-questions.md)), and a restricted question is sent
+with the job's title, company and locations.
