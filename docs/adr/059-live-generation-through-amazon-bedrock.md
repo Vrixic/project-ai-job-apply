@@ -232,6 +232,7 @@ Residual risks, recorded plainly:
 | 2026-12-09 | Vague kept bullets are flagged in code and may be made specific with what their own entry states (amendment 22 to 25). | Owner request: bullets such as "Worked on various projects" stayed vague after rewording, while the same entry already stated the details. |
 | 2026-12-09 | One cover letter may join the open epoch of a bound resume, so an application can carry both (amendment 26 to 29). | The owner could not apply with a resume and a cover letter: the one-epoch rule kept them apart. |
 | 2026-12-09 | A cover-letter task ECS reports stopped is recorded retired when its stop event arrives (amendment 30). | Nothing retired a cover-letter task that stopped on its own, so the application refused every later resume until withdrawal. |
+| 2026-12-10 | Personal details are removed before a resume prompt is built and put back only locally; a request that still holds one is not sent (amendment 40 to 44). | Owner requirement: no personal data reaches any third party, AI models included, during resume generation. |
 
 ## Amendment 2026-12-01: the model may reword kept bullets
 
@@ -458,3 +459,36 @@ age rule is what makes the action safe. Covered by `native-material-launch.integ
     the cap is a completed response with no output and is settled as rejected. This amends "one model call
     per request"; the consent notice wording is an open owner item. Found live (D3.2-006): two of three
     requests on one profile ran to the 4,096-token cap.
+
+## Amendment 2026-12-10: no personal data in a resume prompt
+
+Owner requirement: resume generation removes all personal data before any resume information goes to a third
+party, and a model on Amazon Bedrock counts as one. Before this amendment the request carried the experience
+and project entries as written (decision 8): header lines and bullets, with any name, email address, phone
+number or link written inside them, the document's node ids, and the job text as posted.
+
+40. **Removed before the prompt exists** (`tailoring/outbound-pii.ts`). Every line bound for the model is
+    scrubbed first, and so is the job text. Removed are the candidate's own values, read from the contact
+    section of the resume (the name and each word of it, email addresses and their local part, phone numbers,
+    links and their handles, any contact part with a digit such as a street address or postal code), and
+    anything shaped like an identifier wherever it appears: an email address, a link, an @handle, a phone
+    number, a social security number, a number after a document word (passport, visa, licence, date of birth)
+    and a person named after a title. Each value becomes a token such as `[[LINK_1]]`. Contact, summary,
+    education and skills lines are still not sent at all.
+41. **Put back only locally.** The real values stay in the task's memory. The model's answer is decoded in
+    the task before anything else reads it: tokens become their values again, so the rewrite gate
+    (decision 15), the factuality gate and the render work on the candidate's real text as before. New
+    wording that holds a token this request never issued is dropped and that bullet keeps its own words.
+42. **No document identifiers.** Entries and bullets go out under per-request names (`e1`, `e1b2`). The
+    document's node ids, which are stable across requests, stay in the task.
+43. **Fail closed, twice.** A prompt that still holds a known identifier, or anything shaped like one, is not
+    handed to the gateway. At the transport, the exact Converse input (every string and key) is checked again
+    and refused unless this request's scrubber is armed and finds nothing; with no scrubber armed nothing is
+    sent. A resume that does not open with a name is not sent, because the name could not be recognized. In
+    each case the deterministic tailor runs (decision 9).
+44. **What still goes out, and what is not detected.** Employer and school names, job titles, employment
+    dates and the employer's city in an entry header go out as written: the model cannot tailor without
+    them and the rewrite gate checks against them. Without the values above they do not name a person,
+    though a rare combination could still single one out. Not detected: another person's name written
+    without a title inside a bullet. Cover letters, narrative answers and choice answers send profile facts
+    by another route and are not changed here. The prompt version is `2.2.0`.
