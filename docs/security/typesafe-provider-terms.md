@@ -156,9 +156,13 @@ is engineering input for counsel, waiting for the owner's confirmation.
 > topic together with the job, without your work history or any other information about you, and the
 > answer is used only after you confirm it.
 >
-> TypeSafe does not use this data to train its models, and we will not permit it to. TypeSafe does not
-> commit to deleting what it receives within a fixed time, which is why we send it nothing that names
-> you. You review every answer chosen this way before anything is submitted.
+> TypeSafe is a separate company. We do not control how long it keeps what it receives or how it uses
+> it, and we cannot guarantee either, which is why we send it nothing that names you. We have not given
+> TypeSafe permission to train its models on this data. You review every answer chosen this way before
+> anything is submitted.
+
+Owner direction 2026-12-10: the Terms must not promise that TypeSafe does not train on the data, because
+the platform cannot guarantee it. The draft states only what the platform itself does.
 
 Subprocessor list entry for the public list: "TypeSafe AI, Inc. (United States): chooses answers to
 multiple-choice application questions; receives career facts, job preferences, saved answers and the job
