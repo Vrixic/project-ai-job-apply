@@ -492,3 +492,11 @@ number or link written inside them, the document's node ids, and the job text as
     though a rare combination could still single one out. Not detected: another person's name written
     without a title inside a bullet. Cover letters, narrative answers and choice answers send profile facts
     by another route and are not changed here. The prompt version is `2.2.0`.
+
+## Amendment 2026-12-10: reading a cover letter after the consent window
+
+45. **A settled cover letter stays readable after the consent window.** Each read re-checks the evidence
+    through the owner function, and that check required the 15-minute consent window to be open, so a
+    letter could only be read for the first 15 of its 30 minutes. The window gates sending data to the
+    model. Once the single dispatch is settled no model call can follow, so the evidence check now also
+    passes for a settled dispatch. Before settlement nothing changes. Found live (D3.2-006).
