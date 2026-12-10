@@ -158,8 +158,7 @@ is engineering input for counsel, waiting for the owner's confirmation.
 >
 > TypeSafe is a separate company. We do not control how long it keeps what it receives or how it uses
 > it, and we cannot guarantee either, which is why we send it nothing that names you. We have not given
-> TypeSafe permission to train its models on this data. You review every answer chosen this way before
-> anything is submitted.
+> TypeSafe permission to train its models on this data.
 
 Owner direction 2026-12-10: the Terms must not promise that TypeSafe does not train on the data, because
 the platform cannot guarantee it. The draft states only what the platform itself does.
