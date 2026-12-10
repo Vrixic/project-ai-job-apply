@@ -110,9 +110,13 @@ it("composes the live tailor on the task role path and stays inert while disable
   ];
   const ast = buildResumeAst(syntheticDocument(lines));
   const job = { title: "Backend Engineer", description: "Payments APIs in TypeScript" };
-  const entry = renderLiveTailoringPrompt(ast, job)?.entries[0];
-  if (!entry) throw new Error("fixture");
+  const prompt = renderLiveTailoringPrompt(ast, job);
+  const entry = prompt?.entries[0];
+  // The model is shown per-request names, never the document's node ids.
+  const sentEntry = prompt?.sent[0];
+  if (!entry || !sentEntry) throw new Error("fixture");
   const wanted = [entry.bulletIds[1], entry.bulletIds[0], entry.bulletIds[3]];
+  const answered = [sentEntry.bulletIds[1], sentEntry.bulletIds[0], sentEntry.bulletIds[3]];
   const send = vi.fn(async (_command: ConverseCommand, _options: { abortSignal: AbortSignal }) => ({
     $metadata: {},
     stopReason: "tool_use" as const,
@@ -125,7 +129,7 @@ it("composes the live tailor on the task role path and stays inert while disable
               toolUseId: "t",
               name: LIVE_TAILORING_OUTPUT.name,
               input: {
-                entries: [{ entryId: entry.entryId, bullets: wanted.map((id) => ({ id })) }],
+                entries: [{ entryId: sentEntry.entryId, bullets: answered.map((id) => ({ id })) }],
               },
             },
           },

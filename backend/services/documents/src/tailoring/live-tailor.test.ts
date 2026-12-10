@@ -82,6 +82,21 @@ const choice = (
     ],
   };
 };
+/** A model answer written with the per-request names the model is shown instead of the document's node ids. */
+const asSent = (value: unknown, of = ast): unknown => {
+  const prompt = renderLiveTailoringPrompt(of, job);
+  if (!prompt) throw new Error("fixture");
+  let text = JSON.stringify(value);
+  prompt.entries.forEach((entry, index) => {
+    const sent = prompt.sent[index];
+    if (!sent) throw new Error("fixture");
+    entry.bulletIds.forEach((id, position) => {
+      text = text.replaceAll(`"${id}"`, `"${sent.bulletIds[position]}"`);
+    });
+    text = text.replaceAll(`"${entry.entryId}"`, `"${sent.entryId}"`);
+  });
+  return JSON.parse(text);
+};
 // Payments, PostgreSQL and Kubernetes bullets first, then deploy time, then two more; four bullets left out.
 const wanted = [0, 5, 4, 1, 2, 3].map((index) => acmeIds[index] as string);
 
@@ -90,7 +105,12 @@ describe("renderLiveTailoringPrompt", () => {
     const prompt = renderLiveTailoringPrompt(ast, job);
     expect(prompt?.entries).toEqual(entries);
     const sent = `${prompt?.system}\n${prompt?.user}`;
-    expect(sent).toContain(acmeIds[0]);
+    // The document's node ids stay here; the model sees per-request names.
+    for (const id of [acme.id, globex.id, ...acmeIds, ...globexIds]) expect(sent).not.toContain(id);
+    expect(prompt?.sent[0]).toEqual({
+      entryId: "e1",
+      bulletIds: acmeIds.map((_, index) => `e1b${index + 1}`),
+    });
     expect(sent).toContain(BULLETS[0]);
     for (const absent of ["alex@example.test", "Springfield", "Example University", "Alex Example"])
       expect(sent).not.toContain(absent);
@@ -99,7 +119,7 @@ describe("renderLiveTailoringPrompt", () => {
     expect(prompt?.system).toContain("REWORDING");
     // The model sees the words of a bullet without its marker, and how long new wording may be.
     expect(prompt?.user).toContain(
-      JSON.stringify({ id: acmeIds[0], text: BULLETS[0], max: BULLETS[0]?.length }),
+      JSON.stringify({ id: "e1b1", text: BULLETS[0], max: BULLETS[0]?.length }),
     );
   });
 
@@ -392,16 +412,28 @@ describe("vague bullets (amendment 2026-12-09)", () => {
 
   it("flags only the vague bullets to the model and gives them one line", () => {
     const prompt = renderLiveTailoringPrompt(vagueAst, job);
+    const name = (id: string) => {
+      for (const [index, entry] of (prompt?.entries ?? []).entries()) {
+        const position = entry.bulletIds.indexOf(id);
+        if (position >= 0) return prompt?.sent[index]?.bulletIds[position];
+      }
+      throw new Error("fixture");
+    };
     expect(prompt?.system).toContain("VAGUE BULLETS");
     expect(prompt?.user).toContain(
-      JSON.stringify({ id: perf, text: "Helped improve performance", vague: true, max: 110 }),
+      JSON.stringify({ id: name(perf), text: "Helped improve performance", vague: true, max: 110 }),
     );
     expect(prompt?.user).toContain(
-      JSON.stringify({ id: backend, text: "Responsible for backend tasks", vague: true, max: 110 }),
+      JSON.stringify({
+        id: name(backend),
+        text: "Responsible for backend tasks",
+        vague: true,
+        max: 110,
+      }),
     );
     const plain = "Built order services in Go and PostgreSQL";
     expect(prompt?.user).toContain(
-      JSON.stringify({ id: services, text: plain, max: plain.length }),
+      JSON.stringify({ id: name(services), text: plain, max: plain.length }),
     );
     expect(prompt?.user.match(/"vague":true/gu)).toHaveLength(3);
   });
@@ -457,7 +489,7 @@ describe("createLiveTailor", () => {
     }) satisfies LiveTailoringGateway;
 
   it("asks for exactly this purpose and these categories and returns a live tailoring", async () => {
-    const fake = gateway(choice(wanted));
+    const fake = gateway(asSent(choice(wanted)));
     const result = await createLiveTailor({ gateway: fake, clock: () => fixedNow })(ast, job);
     expect(result?.tailoringVersion).toBe(LIVE_REWRITE_TAILORING_VERSION);
     const [request, disclosure] = fake.generate.mock.calls[0] ?? [];
@@ -477,7 +509,9 @@ describe("createLiveTailor", () => {
   it("returns undefined, so the caller falls back, for every failure", async () => {
     const refusals = [
       gateway({ entries: [] }),
-      gateway(choice(acmeIds.slice(0, 2))),
+      gateway(asSent(choice(acmeIds.slice(0, 2)))),
+      // An answer that names the document's own node ids, which the model is never shown.
+      gateway(choice(wanted)),
       gateway(null),
       { generate: vi.fn().mockRejectedValue(new Error("provider prompt text")) },
     ];
@@ -502,7 +536,11 @@ describe("createLiveTailor", () => {
           role: "assistant",
           content: [
             {
-              toolUse: { toolUseId: "t", name: LIVE_TAILORING_OUTPUT.name, input: choice(wanted) },
+              toolUse: {
+                toolUseId: "t",
+                name: LIVE_TAILORING_OUTPUT.name,
+                input: asSent(choice(wanted)) as Record<string, unknown>,
+              },
             },
           ],
         },

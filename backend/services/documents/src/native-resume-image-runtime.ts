@@ -1,5 +1,9 @@
 // Subpath imports on purpose: the resume image must not bundle the barrel, which carries the OpenAI provider.
-import { BedrockConverseProvider, validBedrockModelId } from "@ai-job-apply/ai-sdk/bedrock";
+import {
+  type BedrockConversePort,
+  BedrockConverseProvider,
+  validBedrockModelId,
+} from "@ai-job-apply/ai-sdk/bedrock";
 import { ModelGateway } from "@ai-job-apply/ai-sdk/gateway";
 import { createNativeBedrockConversePort } from "./native-bedrock-converse.js";
 import { nativeImageTls } from "./native-image-tls.js";
@@ -20,6 +24,7 @@ import {
   validNativeSecretReference,
 } from "./native-task-secrets.js";
 import { createLiveTailor, LIVE_TAILORING_OUTPUT } from "./tailoring/live-tailor.js";
+import { createOutboundDispatchGuard } from "./tailoring/outbound-pii.js";
 
 export interface NativeResumeImageConfiguration {
   schemaVersion: 1;
@@ -121,10 +126,19 @@ export function composeNativeLiveTailor(options: {
     ...(options.testBedrockClient ? { testClient: options.testBedrockClient } : {}),
     ...(options.testCredentials ? { testCredentials: options.testCredentials } : {}),
   });
+  // Fail closed at the transport (ADR-059 decision 43): the exact Converse input is refused unless the live tailor
+  // armed the guard for this request and no string in it holds an identifier of the candidate.
+  const guard = createOutboundDispatchGuard();
+  const guarded: BedrockConversePort = {
+    async converse(input, callOptions) {
+      if (!guard.permits(input)) throw unavailable();
+      return port.converse(input, callOptions);
+    },
+  };
   const provider = new BedrockConverseProvider({
     modelId: options.modelId,
     enabled: options.enabled,
-    port,
+    port: guarded,
     output: LIVE_TAILORING_OUTPUT,
     maxOutputTokens: 4_096,
   });
@@ -134,7 +148,7 @@ export function composeNativeLiveTailor(options: {
     maxInputChars: 60_000,
     maxOutputChars: 16_000,
   });
-  return { liveTailor: createLiveTailor({ gateway }), destroy: () => port.destroy() };
+  return { liveTailor: createLiveTailor({ gateway, guard }), destroy: () => port.destroy() };
 }
 
 /** Image-owned composition, no candidate parameters or secret values in configuration. Actual
