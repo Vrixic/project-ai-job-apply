@@ -5,7 +5,9 @@ const unavailable = () => Error("NativeMaterialCleanupWorkerUnavailable");
 type Runtime = Pick<
   NonNullable<ReturnType<typeof nativeMaterialDisposalFromEnvironment>>,
   "runOwnerCleanup" | "close"
->;
+> & {
+  retireStopped?: () => Promise<number>;
+};
 /** Private numeric Lambda invocation with identifier-free scheduled input. Invocation authority
  * is IAM, not payload fields. One queue lease per invocation; crashes recover after lease expiry. */
 export function createNativeMaterialCleanupWorker(
@@ -56,6 +58,14 @@ export function createNativeMaterialCleanupWorker(
       runtime = (options.createRuntime ?? nativeMaterialDisposalFromEnvironment)(url, env);
       if (!runtime) throw unavailable();
       try {
+        // A cover-letter task whose stop event was lost would block the next resume until withdrawal.
+        // Best effort: a failed check never fails the drain.
+        try {
+          const retired = (await runtime.retireStopped?.()) ?? 0;
+          if (retired > 0) console.error({ event: "native_stopped_task_recorded", count: retired });
+        } catch {
+          // The next minute retries.
+        }
         return await runtime.runOwnerCleanup();
       } finally {
         await runtime.close();

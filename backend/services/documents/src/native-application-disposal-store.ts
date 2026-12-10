@@ -5,7 +5,10 @@ import {
   PostgresNativeMaterialRegistry,
 } from "./native-material-registry.js";
 import { PostgresNativeResumeGenerationStore } from "./native-resume-generation-store.js";
-import type { NativeTaskRetirementReceipt } from "./native-task-allocation.js";
+import type {
+  NativeTaskAllocation,
+  NativeTaskRetirementReceipt,
+} from "./native-task-allocation.js";
 
 const uuid = /^[a-f0-9]{8}-[a-f0-9]{4}-7[a-f0-9]{3}-[89ab][a-f0-9]{3}-[a-f0-9]{12}$/u;
 const unavailable = () => Error("NativeApplicationDisposalUnavailable");
@@ -63,6 +66,38 @@ export class PostgresNativeApplicationDisposalStore {
       ) pending WHERE (${afterApplicationId}::uuid IS NULL OR application_id > ${afterApplicationId}::uuid) ORDER BY application_id LIMIT ${limit}`;
     if (!this.enabled()) throw unavailable();
     return rows.map((row) => row.application_id);
+  }
+  /** Cover-letter tasks still recorded as running, oldest first. A stop event can be lost (a release
+   * moves the event rule to the new task definition), so the cleanup worker re-checks these against
+   * ECS and records the ones that have stopped (ADR-059 decision 47). Identifiers only. */
+  async boundLetterAllocations(limit = 5): Promise<NativeTaskAllocation[]> {
+    if (!this.enabled() || !Number.isSafeInteger(limit) || limit < 1 || limit > 5)
+      throw unavailable();
+    const rows = await this.sql<
+      Array<{
+        allocation_id: string;
+        generation_id: string;
+        user_id: string;
+        application_id: string;
+        task_arn: string;
+        cluster_arn: string;
+        task_definition_arn: string;
+        container_name: string;
+      }>
+    >`SELECT id AS allocation_id,document_id AS generation_id,user_id,application_id,task_arn,cluster_arn,task_definition_arn,container_name
+      FROM documents.native_material_allocations
+      WHERE state='bound' AND task_arn IS NOT NULL ORDER BY bound_at LIMIT ${limit}`;
+    if (!this.enabled()) throw unavailable();
+    return rows.map((row) => ({
+      allocationId: row.allocation_id,
+      generationId: row.generation_id,
+      ownerUserId: row.user_id,
+      applicationId: row.application_id,
+      taskArn: row.task_arn,
+      clusterArn: row.cluster_arn,
+      taskDefinitionArn: row.task_definition_arn,
+      containerName: row.container_name,
+    }));
   }
   async sealApplicationThrough(owner: string, application: string, throughMicros: string) {
     if (!/^\d{16,17}$/u.test(throughMicros)) throw unavailable();

@@ -199,3 +199,39 @@ it("snapshots the retained deployment before later caller mutation", async () =>
   expect(await discard(client)).toBe("discarded");
   expect(retire).toHaveBeenCalledExactlyOnceWith(allocation);
 });
+
+it("records a cover-letter task that stopped without its stop event, and leaves the others alone", async () => {
+  const f = setup();
+  const deployment = {
+    clusterArn: allocation.clusterArn,
+    taskDefinitionArn: allocation.taskDefinitionArn,
+    containerName: allocation.containerName,
+  };
+  const foreign = { ...allocation, taskDefinitionArn: `${allocation.taskDefinitionArn}9` };
+  const running = { ...allocation, allocationId: "019d04cf-1f80-7000-8000-000000000199" };
+  const registry = {
+    ...f.registry,
+    boundLetterAllocations: vi.fn(async () => [allocation, foreign, running]),
+  };
+  f.retire.mockImplementation(async (seen) => {
+    if (seen.allocationId === running.allocationId) throw Error("still running");
+    return receipt;
+  });
+  const client = createNativeMaterialDisposal({
+    registry,
+    enabled: () => true,
+    deployments: [deployment],
+    testRetire: f.retire,
+  });
+  expect(await client.retireStopped()).toBe(1);
+  expect(f.retire).toHaveBeenCalledTimes(2);
+  expect(registry.recordRetirement).toHaveBeenCalledExactlyOnceWith(receipt);
+  // Without the release's deployment list nothing is checked.
+  expect(
+    await createNativeMaterialDisposal({
+      registry,
+      enabled: () => true,
+      testRetire: f.retire,
+    }).retireStopped(),
+  ).toBe(0);
+});

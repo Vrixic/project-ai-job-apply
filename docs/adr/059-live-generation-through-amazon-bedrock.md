@@ -528,3 +528,13 @@ Either withholds the whole draft, and a second call often repeated it, so about 
     stored fact id no longer reaches the provider. The request text changes, so the request hash does: the
     code that issues a cover-letter dispatch and the task image that claims it must be released together.
     The prompt version stays `1.0.0`, as with the earlier rule additions.
+
+## Amendment 2026-12-10: a stopped cover-letter task is recorded even when its stop event is lost
+
+47. **The cleanup worker re-checks running records.** The stop-event rule and its handler follow only the
+    current task definition, so a release made while a cover-letter task runs loses that task's stop
+    event. The record then stays "running" and the next resume is refused as "cover letter still open"
+    (seen on development at 18:43 UTC). Each minute the cleanup worker now reads up to five cover-letter
+    records still marked running, asks ECS about each one that belongs to a retained deployment, and
+    records those ECS positively reports STOPPED. It never stops a task; a running, missing or unknown
+    task is left alone, and a failed check never fails the drain.
