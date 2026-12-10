@@ -20,7 +20,7 @@ export type NativeLaunchControlInput =
   | {
       schemaVersion: 1;
       action: "refuse";
-      scope: NativeMaterialLaunchScope;
+      applicationId: string;
       requestId: string;
     };
 export interface NativeLaunchControlCapture {
@@ -82,11 +82,11 @@ export function validateNativeLaunchControlInput(
         /^[a-f0-9]{64}$/u.test(work.requestSha256)
       );
     }
-    if (closed(value, ["schemaVersion", "action", "scope", "requestId"]))
+    if (closed(value, ["schemaVersion", "action", "applicationId", "requestId"]))
       return (
         value.schemaVersion === 1 &&
         value.action === "refuse" &&
-        nativeLaunchControlScope(value.scope) &&
+        id(value.applicationId) &&
         typeof value.requestId === "string" &&
         /^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/u.test(value.requestId)
       );

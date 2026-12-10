@@ -101,7 +101,7 @@ export function createNativeMaterialLaunchRuntime(
           };
         }
         if (fixed.action === "refuse") {
-          await control.refuse(fixed.scope, fixed.requestId);
+          await control.refuse(fixed.applicationId, fixed.requestId);
           return { schemaVersion: 1, request: fixed, outcome: "refused", capture: null };
         }
         const intent = await registry.admit({

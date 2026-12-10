@@ -33,7 +33,7 @@ import {
 
 type Registry = Pick<
   PostgresNativeMaterialRegistry,
-  "claimLaunch" | "readLaunch" | "bindTask" | "recordLaunchRefusal"
+  "claimLaunch" | "readLaunch" | "bindTask" | "recordLaunchRefusal" | "recordOperatorLaunchRefusal"
 >;
 /** Longer than any task of this kind can live (30 minutes of material plus boot). */
 const OPERATOR_REFUSAL_MINIMUM_CLAIM_AGE_MS = 35 * 60_000;
@@ -296,14 +296,13 @@ export function createNativeTaskLaunch(options: {
     /**
      * Operator path for a claim made before refusals were recorded (decision 32): the id of the
      * ECS request that refused it, read from CloudTrail, and a claim older than any task could
-     * live. Sends nothing to ECS.
+     * live. Addressed by application (decision 34). Sends nothing to ECS.
      */
-    refuse: async (input: NativeMaterialLaunchScope, requestId: string) => {
+    refuse: async (applicationId: string, requestId: string) => {
       if (!enabled() || (testClient && process.env.NODE_ENV !== "test")) throw unavailable();
       try {
-        await registry.recordLaunchRefusal(
-          scope(input),
-          configSha,
+        await registry.recordOperatorLaunchRefusal(
+          applicationId,
           requestId,
           OPERATOR_REFUSAL_MINIMUM_CLAIM_AGE_MS,
         );

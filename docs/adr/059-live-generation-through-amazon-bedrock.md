@@ -419,3 +419,8 @@ allocation already stuck that way needs one operator recovery call, or withdrawa
 Limits known at decision time: the operator's request id is not verified against CloudTrail by code; the
 age rule is what makes the action safe. Covered by `native-material-launch.integration.test.ts`,
 `native-resume-generation-store.integration.test.ts` and `native-task-launch.test.ts`.
+
+34. **The operator refusal is addressed by application.** Decision 32's action takes the application id
+    and the refusing request id, not the allocation scope: the allocation id of a refused launch never
+    leaves the launcher and CloudTrail hides the request, so an operator cannot know it. The application
+    holds at most one claimed launch without a task, and that one is settled under the same age rule.
