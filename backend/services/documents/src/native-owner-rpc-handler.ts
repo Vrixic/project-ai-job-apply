@@ -62,10 +62,32 @@ export function createNativeOwnerRpcHandler(options: {
       return false;
     }
   };
+  // Content-free trace: fixed action and outcome names only, so a task that stops can be located.
+  const name = (value: unknown) =>
+    typeof value === "string" && /^[a-z_]{1,40}$/u.test(value) ? value : undefined;
+  const trace = (raw: unknown, output: NativeOwnerRpcOutput) => {
+    const request = (raw as { request?: { action?: unknown; input?: { action?: unknown } } })
+      .request;
+    console.error({
+      event: "native_owner_rpc",
+      action: name(request?.action),
+      step: name(request?.input?.action),
+      outcome: output.outcome,
+      result: name((output.result as { outcome?: unknown } | null)?.outcome),
+    });
+  };
   return async (
     raw: unknown,
     context: { invokedFunctionArn: string },
   ): Promise<NativeOwnerRpcOutput> => {
+    const output = await handle(raw, context);
+    trace(raw, output);
+    return output;
+  };
+  async function handle(
+    raw: unknown,
+    context: { invokedFunctionArn: string },
+  ): Promise<NativeOwnerRpcOutput> {
     if (!validateNativeOwnerRpcInput(raw)) throw nativeOwnerRpcUnavailable();
     const binding = nativeEvidenceBinding(raw.binding);
     const request = JSON.parse(nativeOwnerJson(raw.request)) as typeof raw.request;
@@ -150,5 +172,5 @@ export function createNativeOwnerRpcHandler(options: {
       }
       active = false;
     }
-  };
+  }
 }
