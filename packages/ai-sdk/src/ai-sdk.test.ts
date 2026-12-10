@@ -308,6 +308,40 @@ describe("cover letter generation", () => {
   });
 });
 
+describe("a name from a disclosed fact that the paragraph forgot to cite", () => {
+  it("gets the citation added instead of withholding the draft", async () => {
+    const provider = new ScriptedProvider(
+      paragraphOutput("At my previous role I shipped services in TypeScript every week.", ["f1"]),
+    );
+    const result = await generateCoverLetter(dependencies(provider));
+    expect(result.status).toBe("needs_review");
+    expect(result.paragraphs[0]?.factIds).toEqual(["f1", "f2"]);
+    expect(result.sourceFactIds).toEqual(["f1", "f2"]);
+  });
+
+  it("never borrows from an unconfirmed or restricted fact", async () => {
+    for (const text of ["I also write Rust daily.", "I know SecretRestrictedSkill well."]) {
+      const result = await generateCoverLetter(
+        dependencies(new ScriptedProvider(paragraphOutput(text, ["f1"]))),
+      );
+      expect(result.status).toBe("rejected");
+      expect(result.findings).toContainEqual({ code: "ungrounded_entity", paragraph: 0 });
+    }
+  });
+
+  it("labels a name that only the job posting contains, and still withholds it", async () => {
+    const result = await generateCoverLetter(
+      dependencies(new ScriptedProvider(paragraphOutput("I have long used Kubernetes.", ["f1"])), {
+        job: { ...job, description: "We run everything on Kubernetes." },
+      }),
+    );
+    expect(result.status).toBe("rejected");
+    expect(result.findings).toEqual([
+      { code: "ungrounded_entity", paragraph: 0, origin: "job_posting" },
+    ]);
+  });
+});
+
 describe("adversarial model output is rejected and withheld", () => {
   const cases: Array<[string, string, string]> = [
     [
