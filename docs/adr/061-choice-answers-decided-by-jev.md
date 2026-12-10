@@ -135,3 +135,21 @@ Two corrections to decision 7 as built: the context also holds the country of re
 code (never the street address), relocation, notice period and earliest start date
 ([ADR-062](062-profile-answers-for-recurring-application-questions.md)), and a restricted question is sent
 with the job's title, company and locations.
+
+## Amendment (2026-12-10): personal details scrubbed and the job removed from sensitive requests
+
+Built for the owner's condition of the same day (unit-tested, not released):
+
+1. **Standard request.** Before the context is built, the candidate's own name, email, phone, street
+   address, postal code and links, and anything shaped like an email address, link, handle, phone number
+   or document number, are replaced by tokens in the fact text, saved answers, notice period, preferred
+   locations and the job's title and description. It is the resume scrubber of
+   [ADR-059](059-live-generation-through-amazon-bedrock.md), built from the Profile's contact values
+   instead of a resume. Jev returns an option, so nothing is put back. The finished text is checked again;
+   a remaining identifier, or a candidate whose name is not known, sends nothing and the questions stay
+   with the candidate.
+2. **Restricted request.** It no longer carries the job's title, company or description. A
+   work-authorization topic carries the job's posted locations; every other topic carries nothing about
+   the job. The two kinds of request therefore share no job.
+3. **Not closed.** Requests for one form still leave seconds apart on one key; another person's name
+   written without a title is not detected; the employer's question text is sent as written.

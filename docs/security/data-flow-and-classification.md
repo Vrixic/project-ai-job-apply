@@ -1025,6 +1025,9 @@ chooses the standard answers on the page and lists them in the panel.
 Controls: the Gateway route is owner-scoped (`applications:write`); the Gateway classifies each question
 itself and does not trust the client; a restricted question is decided only from the candidate's own saved
 statement and never from other facts (gender, race, disability and veteran status are never inferred);
+built 2026-12-10 and not yet released: the candidate's own contact values and anything shaped like an
+identifier are replaced by tokens in the standard request, and a restricted request carries no job title,
+company or description (the job's locations only for a work-authorization topic);
 the extension chooses only a question that is still unanswered, on an option present on the page, and only
 for a form whose hash it read before the fill; restricted answers are confirmed one at a time before the
 fill; nothing AI-chosen is submitted without the candidate's check; thresholds for probability,

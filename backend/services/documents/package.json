@@ -80,6 +80,10 @@
       "types": "./dist/src/index.d.ts",
       "default": "./dist/src/index.js"
     },
+    "./outbound-pii": {
+      "types": "./dist/src/tailoring/outbound-pii.d.ts",
+      "default": "./dist/src/tailoring/outbound-pii.js"
+    },
     "./resume-tailoring": {
       "types": "./dist/src/resume-tailoring.d.ts",
       "default": "./dist/src/resume-tailoring.js"

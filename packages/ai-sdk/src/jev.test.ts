@@ -75,15 +75,25 @@ describe("buildChoiceContext", () => {
     expect(context.text).not.toMatch(/email|phone|address|@/iu);
   });
 
-  it("gives a restricted question its own statement and the job title only", () => {
+  it("gives a restricted question its own statement and nothing that names the job", () => {
     const context = buildChoiceContext({
       facts: [{ id: "f1", kind: "employment", key: "current_title", value: "Brand Designer" }],
       workModes: ["remote"],
       job,
       restrictedStatement: { topic: "Sponsorship required", value: "No" },
     });
-    expect(context.categories).toEqual(["job_posting", "restricted_statement"]);
+    expect(context.categories).toEqual(["restricted_statement"]);
     expect(context.text).toContain("Sponsorship required");
+    expect(context.text).not.toContain("Designer");
+    expect(context.text).not.toContain("Acme");
+    const located = buildChoiceContext({
+      facts: [],
+      job: { ...job, locations: ["Toronto, Canada"] },
+      restrictedStatement: { topic: "Sponsorship required", value: "No" },
+    });
+    expect(located.categories).toEqual(["job_posting", "restricted_statement"]);
+    expect(located.text).toContain("Toronto, Canada");
+    expect(located.text).not.toContain("Acme");
     expect(context.text).not.toContain("Brand Designer");
     expect(context.text).not.toContain("remote");
     expect(context.text).not.toContain("Design things.");

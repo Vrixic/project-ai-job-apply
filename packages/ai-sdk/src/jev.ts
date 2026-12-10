@@ -101,8 +101,9 @@ const clip = (value: string, limit: number) => value.slice(0, limit);
 /**
  * The state Jev reads. Only what a choice can depend on: confirmed work history, education, skills,
  * work-mode preferences and locations, relocation, notice and start date, the country of residence,
- * saved answers and the job. Name, email, phone and the street address are never included. A restricted question gets its own statement and the job title only, so no other
- * candidate data is sent for it.
+ * saved answers and the job. Name, email, phone and the street address are never included. A
+ * restricted question gets its own statement and, when the caller passes them, the job's posted
+ * locations: no title, company, description or other candidate data is sent for it.
  */
 export function buildChoiceContext(input: ChoiceContextInput): ChoiceContext {
   const categories = new Set<ChoiceDisclosureCategory>(["job_posting"]);
@@ -114,9 +115,13 @@ export function buildChoiceContext(input: ChoiceContextInput): ChoiceContext {
       : {}),
   };
   if (input.restrictedStatement) {
+    // Never the title, company or description: a sensitive request must share nothing with the
+    // request that carries the career history, so the two cannot be matched by their job.
+    categories.delete("job_posting");
     categories.add("restricted_statement");
+    if (job.locations) categories.add("job_posting");
     const text = JSON.stringify({
-      job,
+      ...(job.locations ? { job_locations: job.locations } : {}),
       candidate_statement: {
         topic: clip(input.restrictedStatement.topic, 100),
         value: clip(input.restrictedStatement.value, 500),

@@ -54,6 +54,8 @@ The owner answered the open questions in chat. Recorded decisions:
 
 2026-12-10 (D3.2-013): TypeSafe's public terms were read. They publish no retention period, and the owner accepted that the same day on the condition that TypeSafe never receives personal data that can relate a sensitive answer to a specific user. The owner confirmed the draft Terms wording: D3.2-013 Complete; the Terms themselves are D6-016. [Record](../../security/typesafe-provider-terms.md).
 
+2026-12-10 owner request (D3.2-020): Jev requests are scrubbed of personal details and a sensitive request no longer names the job (ADR-061 amendment). Built and unit-tested; not released.
+
 Still needing the owner: an AWS sign-in for the deployment, the Stripe account values (`STRIPE_SECRET_KEY`, `STRIPE_WEBHOOK_SECRETS`, `STRIPE_PRO_PRICE_ID`, `BILLING_APP_BASE_URL`), counsel, the independent assessor, and staging and production accounts and Auth0 tenants (D6-013, D6-014, D6-021).
 
 ## D3 — High-quality application preparation
