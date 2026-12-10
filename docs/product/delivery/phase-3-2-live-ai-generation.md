@@ -215,6 +215,8 @@ and extension.
 
 2026-12-10 (owner confirmation): resume and cover-letter generation work successfully and are tested on AWS development: generate, view, the read after minute 15, the joint 30-minute expiry and a new request after expiry were each seen live in two runs. The owner said nothing is left for this work.
 
+2026-12-10 (D3.2-006, extension): a fill no longer refuses when the employer page has no single upload place for an approved file. Seen 23:05 UTC: the first fill with a resume and a cover letter stopped at the page run's `plan` step (every API call answered 200), because `application-run.ts` required one upload control per file. Now that file is left to the candidate with a note, the rest is filled, and nothing is submitted for them. Extension tests pass; not yet tried on the live page.
+
 ## Risks and blockers
 
 | ID | Risk | Status |
