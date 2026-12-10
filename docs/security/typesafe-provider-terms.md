@@ -185,6 +185,6 @@ trust.typesafe.ai/subprocessors."
 
 1. Counsel reviews the wording in section 5 with the launch Terms (D6-016).
 2. Never consent to training on customer data (MCA 4.1); standing rule, no action.
-3. Release the Gateway with the scrubbing and job-removal change (D3.2-020); until then the released
-   code behaves as before.
+3. Done 2026-12-10: the Gateway with the scrubbing and job-removal change (D3.2-020) is released on
+   AWS development (source `54081750`). A live choice-answers request has not been run since.
 4. The three residuals in section 4 are open engineering facts, not owner actions.
