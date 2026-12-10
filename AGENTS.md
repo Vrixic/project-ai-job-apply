@@ -71,8 +71,7 @@ short line per change.
 ## Generation tests (owner rule 2026-12-10)
 
 Run `pnpm test:generation` before merging any change that touches resume or cover-letter
-generation, and do not merge while it fails. It takes under a minute and needs no AWS or database.
-This applies to changes under:
+generation, and do not merge while it fails. This applies to changes under:
 
 - `packages/ai-sdk/`
 - `backend/services/documents/`
@@ -80,9 +79,23 @@ This applies to changes under:
 - `packages/domain/src/profile-entry-facts.ts`
 
 The two files are `backend/services/documents/src/cover-letter.generation.test.ts` and
-`backend/services/documents/src/resume.generation.test.ts`. They run generation start to finish with
-only the model's reply faked. When a live generation failure is found, add one short case there
-that reproduces it before fixing it. Keep them about generation only. State the result in the PR.
+`backend/services/documents/src/resume.generation.test.ts`. Nothing in them is faked (owner decision
+2026-12-10): each calls the real model on Amazon Bedrock and records the reservation, claim,
+settlement and completion in a real local PostgreSQL. The candidate, resume and job are synthetic;
+never point them at real candidate data. They do not launch a Fargate task or read through the web
+app. A case that needs a scripted model reply (a cut-off reply, an invented employer) belongs in the
+ordinary unit tests beside the code, not here.
+
+The command needs, and fails without:
+
+- Docker running. It starts the `postgres` service of `compose.yaml` and uses its own database,
+  `generation_tests`. Follow "Local runtime hygiene" afterwards.
+- AWS credentials that may call the model in `us-east-2`, for example
+  `AWS_PROFILE=ai-job-apply-development-admin`. It makes at most four model calls (a few cents) and
+  touches nothing else in AWS, so the AWS shutdown rule does not apply to it.
+
+A real model does not answer the same way twice. If a run fails, read why before running it again,
+and say in the PR how many runs it took. State the result in the PR.
 
 ## Local runtime hygiene
 
