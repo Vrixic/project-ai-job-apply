@@ -1080,14 +1080,15 @@ export class PostgresNativeResumeGenerationStore {
         )
           throw unavailable();
         if (fixed.kind === "native_task_missing" && row.state !== "retired") {
-          // Owner decision 2026-12-09 (ADR-059 amendment): ECS forgetting the exact task counts
-          // as stopped only when the launch is over 24 hours old and its material has expired.
+          // Owner decisions 2026-12-09 and 2026-12-10 (ADR-059 decisions 19 and 35): ECS forgetting
+          // the exact task counts as stopped only when the launch is over 2 hours old and its
+          // material expired over 2 hours ago. A task lives about 31 minutes at most.
           const [aged] = await tx<Array<{ aged: boolean }>>`SELECT
             (launch_claimed_at IS NOT NULL AND bound_at IS NOT NULL
-              AND launch_claimed_at <= clock_timestamp() - interval '24 hours'
-              AND bound_at <= clock_timestamp() - interval '24 hours'
+              AND launch_claimed_at <= clock_timestamp() - interval '2 hours'
+              AND bound_at <= clock_timestamp() - interval '2 hours'
               AND (expires_at_ms IS NULL
-                OR expires_at_ms < floor(extract(epoch FROM clock_timestamp())*1000)::bigint - 86400000)) AS aged
+                OR expires_at_ms < floor(extract(epoch FROM clock_timestamp())*1000)::bigint - 7200000)) AS aged
             FROM documents.native_resume_generations WHERE id=${row.id}`;
           if (!aged?.aged) throw unavailable("missing_task_too_recent");
           console.error({ event: "native_resume_retired_missing_task" });
