@@ -436,6 +436,32 @@ describe("original memory-only cover-letter generation actor", () => {
     expect(f.transport).toHaveBeenCalledOnce();
   });
 
+  it("keeps a draft whose paragraph names a disclosed fact it forgot to cite", async () => {
+    const employer: GraphFact = {
+      id: "018f8f8f-8f8f-7f8f-8f8f-8f8f8f8f8f77",
+      kind: "employment",
+      key: "employer",
+      value: "Acme Corp",
+      verification: "confirmed",
+      sensitivity: "standard",
+      source: { type: "user", reference: "synthetic" },
+      version: 1,
+    };
+    facts.push(employer);
+    try {
+      const f = setup({
+        value: {
+          paragraphs: [{ text: "At Acme Corp I worked daily with TypeScript.", factIds: [FACT] }],
+        },
+      });
+      const generated = await f.actor.generate(f.identity);
+      expect(generated.kind).toBe("ready");
+      expect(f.work.settleProviderDispatch).toHaveBeenCalledExactlyOnceWith(f.reference);
+    } finally {
+      facts.pop();
+    }
+  });
+
   it("withholds ungrounded output even though the original provider positively completed", async () => {
     const f = setup({
       value: { paragraphs: [{ text: "Invented expertise", factIds: [WORK] }] },
