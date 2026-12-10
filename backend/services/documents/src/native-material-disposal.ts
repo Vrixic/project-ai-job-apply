@@ -25,6 +25,7 @@ export function createNativeMaterialDisposal(options: {
       epochId: string;
       intents: import("./native-material-registry.js").NativeMaterialIntent[];
     } | null>;
+    boundLetterAllocations?: () => Promise<NativeTaskAllocation[]>;
   };
   enabled?: () => boolean;
   /** Original deployments retained by the caller's release; when supplied, no other task is stopped. */
@@ -111,7 +112,41 @@ export function createNativeMaterialDisposal(options: {
       active.delete(key);
     }
   };
+  /** Records cover-letter tasks that ECS positively reports STOPPED but whose stop event never arrived.
+   * It never stops a task: a running, unknown or foreign-deployment task is left alone. */
+  const retireStopped = async (): Promise<number> => {
+    permitted();
+    if (!deployments || !options.registry.boundLetterAllocations) return 0;
+    let retired = 0;
+    for (const allocation of await options.registry.boundLetterAllocations()) {
+      try {
+        if (
+          !deployments.some(
+            (deployment) =>
+              deployment.clusterArn === allocation.clusterArn &&
+              deployment.taskDefinitionArn === allocation.taskDefinitionArn &&
+              deployment.containerName === allocation.containerName,
+          )
+        )
+          continue;
+        const receipt = testRetire
+          ? await testRetire(allocation)
+          : await createNativeTaskRetirement({
+              allocation,
+              enabled,
+              maximumObservations: 1,
+            }).observe(allocation);
+        if (receipt.kind !== "native_task_stopped" || !enabled()) continue;
+        await options.registry.recordRetirement(receipt);
+        retired++;
+      } catch {
+        // Still running, not provably stopped, or already recorded by its own stop event.
+      }
+    }
+    return retired;
+  };
   return Object.freeze({
+    retireStopped,
     discardApplication: (owner: string, application: string) => discard(owner, application),
     discardApplicationThrough: (owner: string, application: string, throughMicros: string) =>
       discard(owner, application, throughMicros),
