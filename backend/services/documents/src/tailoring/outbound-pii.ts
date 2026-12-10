@@ -56,7 +56,11 @@ const PATTERNS: readonly (readonly [Kind, RegExp])[] = [
   ["PHONE", PHONE],
 ];
 
-const CONTACT_SEPARATOR = /[|•·●▪◦‣⁃∙\t]|\s{2,}|\s[-–—]\s/u;
+/** Bullets, bars, wide gaps and spaced dashes (hyphen, U+2013, U+2014) between the parts of a contact line. */
+const CONTACT_SEPARATOR = new RegExp(
+  `[|•·●▪◦‣⁃∙\\t]|\\s{2,}|\\s[-${String.fromCharCode(0x2013, 0x2014)}]\\s`,
+  "u",
+);
 const NAME_PART = /^\p{L}[\p{L}\p{M}.'’-]*(?:\s+\p{L}[\p{L}\p{M}.'’-]*){0,5}$/u;
 const NOT_A_NAME = /^(?:resume|résumé|curriculum vitae|cv|contact|profile)$/iu;
 
