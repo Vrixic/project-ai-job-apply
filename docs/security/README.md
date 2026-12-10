@@ -10,6 +10,7 @@ Contains the security architecture and evidence required to protect candidate id
 - [Consent model](consent-model.md)
 - [Retention and deletion](retention-and-deletion.md)
 - [Subprocessor register](subprocessors.md)
+- [TypeSafe (Jev) provider terms: retention and data processing](typesafe-provider-terms.md)
 - [Auth0 configuration and migration baseline](auth0-configuration-baseline.md)
 - [Auth0 development tenant runbook](auth0-development-runbook.md)
 - [Auth0 development conformance evidence](auth0-development-conformance.md)
