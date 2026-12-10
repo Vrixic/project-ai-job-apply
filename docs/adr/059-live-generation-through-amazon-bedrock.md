@@ -233,6 +233,7 @@ Residual risks, recorded plainly:
 | 2026-12-09 | One cover letter may join the open epoch of a bound resume, so an application can carry both (amendment 26 to 29). | The owner could not apply with a resume and a cover letter: the one-epoch rule kept them apart. |
 | 2026-12-09 | A cover-letter task ECS reports stopped is recorded retired when its stop event arrives (amendment 30). | Nothing retired a cover-letter task that stopped on its own, so the application refused every later resume until withdrawal. |
 | 2026-12-10 | Personal details are removed before a resume prompt is built and put back only locally; a request that still holds one is not sent (amendment 40 to 44). | Owner requirement: no personal data reaches any third party, AI models included, during resume generation. |
+| 2026-12-10 | The cover-letter prompt rules out a paragraph with no citation, and facts go to the model under per-request names (amendment 47 to 48). | Found with the real model: about 1 request in 7 failed on an uncited closing paragraph or a shortened fact id. |
 
 ## Amendment 2026-12-01: the model may reword kept bullets
 
@@ -510,3 +511,20 @@ number or link written inside them, the document's node ids, and the job text as
     the direction ADR-038 allows. Without an open, completed resume nothing changes. Known edges: a resume
     still being generated when the cover letter starts gives no limit, and a resume that expires while the
     letter is being written ends the task before it settles.
+
+## Amendment 2026-12-10: every paragraph cites a fact, and facts go out under short names
+
+Found with the real model, once the generation tests called it: about 1 cover-letter draft in 4 ended with a
+thank-you paragraph that cited no fact, and about 1 in 15 cited a fact by the last 12 characters of its id.
+Either withholds the whole draft, and a second call often repeated it, so about 1 request in 7 failed.
+
+47. **A paragraph with no citation is ruled out in the prompt.** The cover-letter prompt now says that a
+    paragraph whose `factIds` is empty is rejected, the opening and closing included, and that the closing
+    sentence belongs at the end of the last paragraph that cites a fact. The check is unchanged.
+48. **Facts go out under per-request names.** In the cover-letter and narrative-answer prompts each fact is
+    named by its position (`f1`, `f2`, ...), not its stored id. The answer's names are turned back into
+    stored ids before any check runs, so grounding works on stored ids as before; a name the request did
+    not issue is refused as an unknown fact. A stored id still in an answer is accepted as before. The
+    stored fact id no longer reaches the provider. The request text changes, so the request hash does: the
+    code that issues a cover-letter dispatch and the task image that claims it must be released together.
+    The prompt version stays `1.0.0`, as with the earlier rule additions.

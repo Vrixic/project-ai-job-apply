@@ -41,8 +41,18 @@ function untrustedBlock(job: JobPromptFacts): string {
   ].join("\n");
 }
 
+/**
+ * The id a fact goes out under: its position in this request (`f1`, `f2`, ...), never its stored id.
+ * Found with the real model on 2026-12-10: about 1 draft in 15 cited a fact by the last 12 characters of its
+ * 36-character id when the ids began the same way (ids created together do), and an id that is not in FACTS
+ * withholds the draft (`unknown_fact`). A rule telling the model to copy ids in full did not end it; a short
+ * name leaves nothing to shorten. The stored id also no longer leaves the platform. `groundOutput` turns the
+ * names back into stored ids before any check runs.
+ */
+export const promptFactName = (index: number): string => `f${index + 1}`;
+
 function factsBlock(facts: readonly PromptFact[]): string {
-  return `FACTS:\n${JSON.stringify(facts)}`;
+  return `FACTS:\n${JSON.stringify(facts.map((fact, index) => ({ ...fact, id: promptFactName(index) })))}`;
 }
 
 /**
@@ -66,12 +76,21 @@ const COVER_LETTER_CAPITALIZATION_RULE =
   "product from the job posting unless it appears in a cited fact. Keep each paragraph about one or two facts and " +
   "cite every fact whose names you use.";
 
+/**
+ * Found with the real model on 2026-12-10 (`pnpm test:generation`): about 1 draft in 4 ended with a thank-you
+ * paragraph whose factIds was empty, and a paragraph that cites nothing withholds the whole draft (`no_evidence`).
+ * Like the two rules above, this only restates how the check works; the check itself is unchanged.
+ */
+const COVER_LETTER_EVERY_PARAGRAPH_RULE =
+  "Every paragraph rule: a paragraph whose factIds is empty is rejected, and the whole draft with it. This includes " +
+  "the opening and the closing. Do not write a paragraph that only greets, thanks or signs off. Put the closing " +
+  "sentence at the end of the last paragraph that cites a fact, and never invent a factId to fill the list.";
 export function renderCoverLetterPrompt(
   facts: readonly PromptFact[],
   job: JobPromptFacts,
 ): { system: string; user: string } {
   return {
-    system: `${RULES}\nTask: write a cover letter of 2 to 4 short paragraphs.\n${COVER_LETTER_CITATION_RULE}\n${COVER_LETTER_CAPITALIZATION_RULE}`,
+    system: `${RULES}\nTask: write a cover letter of 2 to 4 short paragraphs.\n${COVER_LETTER_CITATION_RULE}\n${COVER_LETTER_CAPITALIZATION_RULE}\n${COVER_LETTER_EVERY_PARAGRAPH_RULE}`,
     user: `${factsBlock(facts)}\n${untrustedBlock(job)}`,
   };
 }

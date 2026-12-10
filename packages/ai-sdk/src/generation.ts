@@ -19,6 +19,7 @@ import {
   type JobPromptFacts,
   PROMPT_VERSIONS,
   type PromptFact,
+  promptFactName,
   renderCoverLetterPrompt,
   renderNarrativePrompt,
 } from "./prompts.js";
@@ -132,7 +133,17 @@ function groundOutput(
       confidence: 0,
     };
   }
-  const read = parseParagraphs(output.value, DEFAULT_LIMITS);
+  const parsedOutput = parseParagraphs(output.value, DEFAULT_LIMITS);
+  // The prompt named each fact by its position; the checks below work on stored ids. A name this request did not
+  // issue stays as written and is refused as an unknown fact.
+  const stored = new Map(promptFacts.map((fact, index) => [promptFactName(index), fact.id]));
+  const read = {
+    findings: parsedOutput.findings,
+    paragraphs: parsedOutput.paragraphs.map((paragraph) => ({
+      ...paragraph,
+      factIds: paragraph.factIds.map((id) => stored.get(id) ?? id),
+    })),
+  };
   const allowed = {
     jobTerms: [context.job.company, context.job.title],
     postingText: context.job.description,
