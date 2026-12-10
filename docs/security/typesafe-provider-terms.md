@@ -116,7 +116,8 @@ The owner answered the five open questions on 2026-12-10:
 3. Restricted statements (work authorization, sponsorship, gender, race and ethnicity, disability,
    veteran status, age, attestations) may be sent to TypeSafe under that same condition.
 4. Consent to training on customer data: never.
-5. The Terms wording is to be reworded to these answers; the owner confirms it afterwards (section 5).
+5. The Terms wording is reworded to these answers (section 5). It must not promise anything about
+   TypeSafe's training or retention. Confirmed by the owner on 2026-12-10.
 
 How the code meets the condition today, and where it does not prove it:
 
@@ -140,7 +141,7 @@ work in a later task; nothing in this record changes code.
 ## 5. Draft wording for the Terms of Service (for D6-016), reworded 2026-12-10
 
 The Terms of Service do not exist yet; they are written and reviewed at launch under D6-016. This draft
-is engineering input for counsel, waiting for the owner's confirmation.
+is engineering input for counsel. The owner confirmed this wording on 2026-12-10; it is not legal approval.
 
 > **Answering multiple-choice questions.** When you fill an employer's application form with the
 > extension, we may ask an AI service to pick the option that matches your information for required
@@ -170,7 +171,6 @@ trust.typesafe.ai/subprocessors."
 
 ## 6. What is left
 
-1. The owner confirms or changes the wording in section 5.
-2. Counsel reviews that wording with the launch Terms (D6-016).
-3. Never consent to training on customer data (MCA 4.1); standing rule, no action.
-4. The three residuals in section 4 are open engineering facts, not owner actions.
+1. Counsel reviews the wording in section 5 with the launch Terms (D6-016).
+2. Never consent to training on customer data (MCA 4.1); standing rule, no action.
+3. The three residuals in section 4 are open engineering facts, not owner actions.
