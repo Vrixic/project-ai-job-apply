@@ -33,6 +33,8 @@ export interface NativeCoverLetterRuntimeOptions {
   checkAdmission(binding: Readonly<NativeEvidenceBinding>): Promise<void>;
   enabled?: () => boolean;
   maximumLifetimeMs?: number;
+  /** The process ends no later than this moment (the open resume's expiry). */
+  endsAtMs?: number;
   bootBudgetMs?: number;
 }
 
@@ -103,6 +105,7 @@ export async function createNativeCoverLetterRuntime(options: NativeCoverLetterR
       ? {}
       : { maximumLifetimeMs: options.maximumLifetimeMs }),
     ...(options.bootBudgetMs === undefined ? {} : { bootBudgetMs: options.bootBudgetMs }),
+    ...(options.endsAtMs === undefined ? {} : { endsAtMs: options.endsAtMs }),
   };
   let kernel: KernelMemoryDeadline | undefined;
   let session: ReturnType<typeof createNativeMemorySession> | undefined;

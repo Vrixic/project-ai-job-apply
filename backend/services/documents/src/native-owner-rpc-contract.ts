@@ -374,6 +374,8 @@ export interface NativeOwnerBootstrap {
   noticeVersion: "bedrock-cover-letter.v1";
   approvedAt: string;
   expiresAt: string;
+  /** When a resume is open for this application, the moment it expires. The cover letter ends then too. */
+  resumeExpiresAtMs?: number;
 }
 
 export function validNativePrincipalIssuer(value: unknown): value is string {
@@ -410,18 +412,24 @@ export function validateNativeOwnerBootstrap(
   binding: NativeEvidenceBinding,
 ): value is NativeOwnerBootstrap {
   try {
+    const keys = [
+      "documentVersion",
+      "id",
+      "ownerUserId",
+      "applicationId",
+      "jobContextHash",
+      "confirmedFactsHash",
+      "noticeVersion",
+      "approvedAt",
+      "expiresAt",
+    ];
     if (
-      !nativeOwnerClosed(value, [
-        "documentVersion",
-        "id",
-        "ownerUserId",
-        "applicationId",
-        "jobContextHash",
-        "confirmedFactsHash",
-        "noticeVersion",
-        "approvedAt",
-        "expiresAt",
-      ])
+      !nativeOwnerClosed(value, keys) &&
+      !(
+        nativeOwnerClosed(value, [...keys, "resumeExpiresAtMs"]) &&
+        Number.isSafeInteger(value.resumeExpiresAtMs) &&
+        (value.resumeExpiresAtMs as number) > 0
+      )
     )
       return false;
     if (

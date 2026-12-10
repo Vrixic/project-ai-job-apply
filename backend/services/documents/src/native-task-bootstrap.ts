@@ -85,7 +85,7 @@ export async function startNativeMaterialTask(options: Options) {
       }
     }
     if (!enabled() || Date.now() >= deadline) throw unavailable();
-    const identity = await rpc.bootstrap();
+    const { resumeExpiresAtMs, ...identity } = await rpc.bootstrap();
     if (!enabled()) throw unavailable();
     const ports = await loadPorts({ binding, identity: structuredClone(identity) });
     const provider = ports.provider;
@@ -108,6 +108,7 @@ export async function startNativeMaterialTask(options: Options) {
     runtime = await start({
       documentVersion: identity.documentVersion,
       ...limits,
+      ...(resumeExpiresAtMs === undefined ? {} : { endsAtMs: resumeExpiresAtMs }),
       binding,
       identity,
       source: evidence.source,

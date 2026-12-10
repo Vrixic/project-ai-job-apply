@@ -36,9 +36,23 @@ export interface NativeMemorySessionOptions {
   enabled?: () => boolean;
   /** Only lower native process limits; public material metadata keeps its original max expiry. */
   maximumLifetimeMs?: number;
+  /** The process ends no later than this moment: the open resume's expiry (ADR-059 decision 46). */
+  endsAtMs?: number;
   bootBudgetMs?: number;
   /** Private test/render adapter; production defaults to actual PDF/DOCX verification. */
   render?: ConstructorParameters<typeof TemporaryCoverLetterService>[5];
+}
+
+/** How long the process may live after the model completes: its own limit, or less when the open resume
+ * expires sooner. A resume that is already over leaves nothing, and the kernel then ends the process. */
+export function nativeMaterialLifetime(
+  lifetime: number,
+  completedAtMs: number,
+  endsAtMs: number | undefined,
+): number {
+  if (endsAtMs === undefined) return lifetime;
+  if (!Number.isSafeInteger(endsAtMs)) return 0;
+  return Math.max(0, Math.min(lifetime, endsAtMs - completedAtMs));
 }
 
 /** One native allocation and one immutable candidate/application/generation. No auth bypass,
@@ -81,7 +95,10 @@ export function createNativeMemorySession(options: NativeMemorySessionOptions) {
   const gateway = new ModelGateway(retrying?.provider ?? options.provider, {
     enabled,
     originalCompletionObserver: (completedAtMs) =>
-      options.kernel.bindCompletion(completedAtMs, lifetime),
+      options.kernel.bindCompletion(
+        completedAtMs,
+        nativeMaterialLifetime(lifetime, completedAtMs, options.endsAtMs),
+      ),
   });
   const actor = new OriginalCoverLetterGenerationActor(
     options.source,
