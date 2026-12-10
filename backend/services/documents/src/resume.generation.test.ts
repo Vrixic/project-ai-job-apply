@@ -46,12 +46,15 @@ const answer = (entries: Entries): BedrockConverseOutput => ({
 });
 const CUT_OFF: BedrockConverseOutput = { stopReason: "max_tokens", output: {} };
 
-/** `reply` builds the model's answer from the bullets it was offered. Without it, no model is composed. */
+/**
+ * `reply` builds the model's answer from the bullets it was offered, under the names the request carries
+ * (ADR-059 decision 42). Without it, no model is composed.
+ */
 async function generate(reply?: (offered: Entries) => BedrockConverseOutput) {
   const original = await resumePdf();
   const document = await parse(original);
   const offered: Entries = (
-    renderLiveTailoringPrompt(buildResumeAst(document), job)?.entries ?? []
+    renderLiveTailoringPrompt(buildResumeAst(document), job)?.sent ?? []
   ).map((entry) => ({
     entryId: entry.entryId,
     bullets: entry.bulletIds.map((bulletId) => ({ id: bulletId })),
