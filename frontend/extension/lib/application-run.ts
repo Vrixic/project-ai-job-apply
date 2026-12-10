@@ -200,25 +200,27 @@ export async function executeApplication(options: {
       ),
       coverLetter: files.some((file) => file.kind === "cover_letter"),
     });
+    // An approved file is attached only where the page has exactly one upload control for it. A
+    // page with no place for a file (many boards take no cover letter), or with more than one, is
+    // not a reason to refuse the fill: that file is left to the candidate, the run says so, and
+    // nothing is submitted for them.
+    const plannedAttachments = plan.actions.filter((action) => action.kind === "attach_artifact");
+    const unplaced = new Set<"documents.resume" | "documents.cover_letter">();
+    for (const file of files) {
+      const fieldKey = file.kind === "cover_letter" ? "documents.cover_letter" : "documents.resume";
+      if (plannedAttachments.filter((action) => action.fieldKey === fieldKey).length !== 1)
+        unplaced.add(fieldKey);
+    }
     // A challenge page is prepared completely but never submitted: the candidate completes the
     // challenge and submits themselves (ADR-046 amendment). The click below is unreachable for it.
     // A fill-only run is the same preparation the candidate reviews and submits themselves.
     // A provider whose submit control starts a challenge is always the candidate's to submit.
+    // So is a page that could not take every approved file.
     const takeover =
-      plan.requiresTakeover || options.fillOnly === true || provider.candidateSubmits === true;
-    const plannedAttachments = plan.actions.filter((action) => action.kind === "attach_artifact");
-    if (
-      plannedAttachments.length !== files.length ||
-      files.some(
-        (file) =>
-          plannedAttachments.filter(
-            (action) =>
-              action.fieldKey ===
-              (file.kind === "cover_letter" ? "documents.cover_letter" : "documents.resume"),
-          ).length !== 1,
-      )
-    )
-      throw unavailable();
+      plan.requiresTakeover ||
+      options.fillOnly === true ||
+      provider.candidateSubmits === true ||
+      unplaced.size > 0;
     mark("root");
     const root = provider.root(document);
     // Required candidate-only controls may already be completed; inspect validity, never values.
@@ -296,6 +298,7 @@ export async function executeApplication(options: {
           !provider.controlsSatisfied(inspection?.resolve(ref) ?? [], true),
       ).length;
       if (needs > 0) notes.push(`needs:${needs}`);
+      for (const fieldKey of unplaced) notes.push(`unplaced:${fieldKey}`);
       options.onNotes?.(notes);
     }
     mark("fill-check");
@@ -357,6 +360,10 @@ export async function executeApplication(options: {
     mark("attach");
     for (const action of plan.actions) {
       if (action.kind !== "attach_artifact") continue;
+      if (unplaced.has(action.fieldKey)) {
+        progress({ kind: "left", ref: action.ref });
+        continue;
+      }
       await fresh();
       requireAttachments();
       requireWrittenFields();
@@ -471,7 +478,8 @@ export async function executeApplication(options: {
     actionable(button);
     current();
     if (takeover) {
-      keepForReview = options.fillOnly === true || provider.candidateSubmits === true;
+      keepForReview =
+        options.fillOnly === true || provider.candidateSubmits === true || unplaced.size > 0;
       return { kind: "challenge_required" };
     }
     // Spend synchronously before click. No later code path invokes click again.

@@ -25,6 +25,11 @@ const NOTE_FIELDS: Readonly<Record<string, string>> = {
   "job.salary_expectation": "Salary",
 };
 
+const UNPLACED_FILES: Readonly<Record<string, string>> = {
+  "documents.resume": "resume",
+  "documents.cover_letter": "cover letter",
+};
+
 /** What the fill left to the candidate, in words. The codes carry no page text and no value. */
 function fillNotes(notes: unknown): string {
   if (!Array.isArray(notes)) return "";
@@ -45,6 +50,10 @@ function fillNotes(notes: unknown): string {
     else if (kind === "check" && NOTE_FIELDS[rest])
       parts.push(
         `${NOTE_FIELDS[rest]}: your United States answer does not settle a question that names another country, so it is left to you.`,
+      );
+    else if (kind === "unplaced" && UNPLACED_FILES[rest])
+      parts.push(
+        `Your ${UNPLACED_FILES[rest]} was not attached: the employer page has no single upload place for it. Attach it yourself if the page asks for one.`,
       );
     else if (kind === "needs" && /^[0-9]{1,3}$/u.test(rest))
       parts.push(
@@ -414,7 +423,7 @@ export function mountApplicationHandoff() {
                   ? // The page was not ready before anything was filled or clicked (for example a
                     // required question that only the candidate can answer is still empty).
                     `Nothing was submitted: the employer page was not ready. A required question may still need your own answer. Answer it on the page, record this attempt as not submitted in the application workspace, then try again.${where}${pageRun}`
-                  : `Not submitted by the extension, or not confirmed. Check the employer page, finish by hand if needed, then record the outcome in the application workspace.${where}${pageRun}`;
+                  : `Not submitted by the extension, or not confirmed. Check the employer page, finish by hand if needed, then record the outcome in the application workspace.${fillNotes(response.notes)}${where}${pageRun}`;
           return;
         }
         if (!response.ok) throw Object.assign(Error(), { stage: response.stage });
