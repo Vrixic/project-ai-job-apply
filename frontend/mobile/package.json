@@ -19,6 +19,6 @@
     "react-native-auth0": "6.2.1"
   },
   "devDependencies": {
-    "@types/react": "19.3.0"
+    "@types/react": "19.3.3"
   }
 }
