@@ -155,6 +155,9 @@ function fixture() {
         record = { ...record, intent: { ...record.intent, state: "abandoned" } };
       },
     ),
+    recordOperatorLaunchRefusal: vi.fn(
+      async (_applicationId: string, _requestId: string, _age: number) => undefined,
+    ),
   };
   const send = vi.fn(
     async (command: DescribeTaskDefinitionCommand | DescribeTasksCommand | RunTaskCommand) =>
@@ -501,9 +504,13 @@ describe("private one-attempt native ECS launch", () => {
   it("records an operator refusal only through the registry, with the minimum claim age", async () => {
     const f = fixture();
     const requestId = "1e917104-e13c-4ee2-af6e-6baba958cbf7";
-    await createNativeTaskLaunch(f.options).refuse(scope, requestId);
+    await createNativeTaskLaunch(f.options).refuse(scope.applicationId, requestId);
     expect(f.send).not.toHaveBeenCalled();
-    expect(f.registry.recordLaunchRefusal.mock.calls[0]?.slice(2)).toEqual([requestId, 2_100_000]);
+    expect(f.registry.recordOperatorLaunchRefusal.mock.calls[0]).toEqual([
+      scope.applicationId,
+      requestId,
+      2_100_000,
+    ]);
   });
   it.each(["owner", "work", "epoch", "extra", "missing", "command", "role", "memory"])(
     "refuses mismatched observed %s overrides before capture",

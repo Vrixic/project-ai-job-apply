@@ -329,6 +329,35 @@ export class PostgresNativeMaterialRegistry {
     });
   }
 
+  /**
+   * Operator form of `recordLaunchRefusal` (decision 34): the application's one claimed launch that
+   * has no task is found by application, because its allocation id never left the launcher.
+   */
+  async recordOperatorLaunchRefusal(
+    applicationId: string,
+    requestId: string,
+    minimumClaimAgeMs: number,
+  ): Promise<void> {
+    const [row] = await this.guarded(async () => {
+      if (typeof applicationId !== "string" || !uuid.test(applicationId)) throw unavailable();
+      return this.sql<Row[]>`SELECT * FROM documents.native_material_allocations
+        WHERE application_id = ${applicationId} AND state = 'pending'
+          AND launch_claimed_at IS NOT NULL AND task_arn IS NULL`;
+    });
+    if (!row?.launch_configuration_sha256) throw unavailable();
+    await this.recordLaunchRefusal(
+      {
+        allocationId: row.id,
+        ownerUserId: row.user_id,
+        applicationId: row.application_id,
+        generationId: row.document_id,
+        epochId: row.epoch_id,
+      },
+      row.launch_configuration_sha256,
+      requestId,
+      minimumClaimAgeMs,
+    );
+  }
   async readLaunch(
     scope: NativeMaterialLaunchScope,
     configurationSha256: string,

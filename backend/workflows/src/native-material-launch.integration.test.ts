@@ -651,13 +651,7 @@ describe.runIf(requested)(
           {
             schemaVersion: 1,
             action: "refuse",
-            scope: {
-              allocationId: String(pending?.id),
-              ownerUserId: lost.ownerUserId,
-              applicationId: lost.applicationId,
-              generationId: lost.original.documentId,
-              epochId: String(pending?.epoch_id),
-            },
+            applicationId: lost.applicationId,
             requestId: "2e917104-e13c-4ee2-af6e-6baba958cbf7",
           },
           { invokedFunctionArn: target },
