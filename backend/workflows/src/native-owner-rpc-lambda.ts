@@ -162,7 +162,8 @@ export function createNativeOwnerRpcRuntime(
       if (JSON.stringify(identity) !== JSON.stringify(rechecked)) throw nativeOwnerRpcUnavailable();
       const result = { ...identity, documentVersion };
       await controls.checkBootstrap(binding, result);
-      return result;
+      const resumeExpiresAtMs = await controls.resumeExpiresAtMs(binding);
+      return resumeExpiresAtMs === undefined ? result : { ...result, resumeExpiresAtMs };
     },
     evidence: (
       binding: Parameters<typeof checkAdmission>[0],

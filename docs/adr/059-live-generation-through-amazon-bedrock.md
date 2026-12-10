@@ -500,3 +500,13 @@ number or link written inside them, the document's node ids, and the job text as
     letter could only be read for the first 15 of its 30 minutes. The window gates sending data to the
     model. Once the single dispatch is settled no model call can follow, so the evidence check now also
     passes for a settled dispatch. Before settlement nothing changes. Found live (D3.2-006).
+
+## Amendment 2026-12-10: a cover letter ends with its resume
+
+46. **Both close together (owner decision).** A cover-letter task learns at startup when the resume open for
+    the same application expires, and ends itself at that moment, never later than its own 30 minutes.
+    Before this, a cover letter requested late outlived the resume and blocked the next resume until it
+    closed. The recorded metadata keeps its original maximum expiry; only the process ends sooner, which is
+    the direction ADR-038 allows. Without an open, completed resume nothing changes. Known edges: a resume
+    still being generated when the cover letter starts gives no limit, and a resume that expires while the
+    letter is being written ends the task before it settles.

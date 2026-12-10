@@ -241,6 +241,16 @@ describe("authenticated original native owner RPC", () => {
     f.bootstrap.mockResolvedValueOnce({ ...stored, documentVersion: 2 });
     expect((await f.client.bootstrap()).documentVersion).toBe(2);
   });
+  it("carries the open resume's expiry in the bootstrap and refuses a malformed one", async () => {
+    const f = fixture();
+    const stored = await f.bootstrap();
+    f.bootstrap.mockResolvedValueOnce({ ...stored, resumeExpiresAtMs: 1_800_000_000_000 } as never);
+    expect((await f.client.bootstrap()).resumeExpiresAtMs).toBe(1_800_000_000_000);
+    for (const resumeExpiresAtMs of [0, -1, 1.5, "1"]) {
+      f.bootstrap.mockResolvedValueOnce({ ...stored, resumeExpiresAtMs } as never);
+      await expect(f.client.bootstrap()).rejects.toThrow("NativeOwnerRpcUnavailable");
+    }
+  });
   it.each([undefined, null, "2", 0, -1, 1.5, 2_147_483_648])(
     "refuses missing or invalid original document version %s",
     async (documentVersion) => {

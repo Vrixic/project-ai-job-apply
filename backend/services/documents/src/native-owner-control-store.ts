@@ -70,6 +70,21 @@ export function createNativeOwnerControlStore(
         throw Error("NativeOwnerRpcUnavailable");
       return row.version;
     },
+    /** The expiry of the resume that is open for this application, if one is. The cover letter task ends
+     * at that moment so both always close together (ADR-059 decision 46). */
+    async resumeExpiresAtMs(raw: Readonly<NativeEvidenceBinding>): Promise<number | undefined> {
+      if (!enabled()) throw Error("NativeOwnerRpcUnavailable");
+      const binding = nativeEvidenceBinding(raw);
+      const [row] = await controls<Array<{ expires: string | null }>>`
+        SELECT expires_at_ms::text AS expires FROM documents.native_resume_generations
+        WHERE user_id=${binding.scope.ownerUserId} AND application_id=${binding.scope.applicationId}
+          AND state='bound' AND expires_at_ms IS NOT NULL`;
+      if (!enabled()) throw Error("NativeOwnerRpcUnavailable");
+      const expires = row?.expires ? Number(row.expires) : undefined;
+      return expires !== undefined && Number.isSafeInteger(expires) && expires > 0
+        ? expires
+        : undefined;
+    },
     /** The 15-minute consent window gates sending data to the model. Once the one dispatch is settled no
      * model call can follow, so the task may keep re-checking evidence to show the letter for its full
      * 30 minutes (ADR-059 decision 45). Found live: every read failed from minute 15. */
