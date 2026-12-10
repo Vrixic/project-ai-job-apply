@@ -86,7 +86,8 @@ export function parseParagraphs(
     if (entry.text.length > limits.maxParagraphChars) {
       findings.push({ code: "paragraph_too_long", paragraph: index });
     }
-    paragraphs.push({ text: entry.text.trim(), factIds: [...(entry.factIds as string[])] });
+    // A fact cited twice in one paragraph is one citation; a stored draft never repeats an id.
+    paragraphs.push({ text: entry.text.trim(), factIds: [...new Set(entry.factIds as string[])] });
   }
   return { paragraphs, findings };
 }

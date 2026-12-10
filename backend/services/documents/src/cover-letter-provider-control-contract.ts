@@ -77,6 +77,7 @@ export const COVER_LETTER_DRAFT_FINDINGS = [
   "ungrounded_entity",
   "ungrounded_entity_job_posting",
   "sensitive_content",
+  "document_invalid",
 ] as const;
 export type CoverLetterDraftFinding = (typeof COVER_LETTER_DRAFT_FINDINGS)[number];
 export function validateCoverLetterDraftFindings(

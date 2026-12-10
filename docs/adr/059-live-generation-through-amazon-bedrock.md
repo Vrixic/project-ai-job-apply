@@ -446,3 +446,7 @@ age rule is what makes the action safe. Covered by `native-material-launch.integ
     content-free finding codes, which the owner function logs (`cover_letter_draft_withheld`). No text, fact
     identifier or paragraph position leaves the task. `ungrounded_entity_job_posting` marks the case where
     every offending word also appears in the posting.
+38. **A repeated citation counts once, and an unstorable draft is withheld with a code.** A fact identifier the
+    model lists twice in one paragraph is read as one citation. Before settlement the task checks that a
+    grounded draft can become a stored document; if not it is withheld with `document_invalid`. Found live
+    (D3.2-006): such a draft settled as fulfilled and then failed with no trace.
