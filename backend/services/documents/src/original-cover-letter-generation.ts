@@ -233,7 +233,15 @@ export class OriginalCoverLetterGenerationActor {
           ? []
           : !generated
             ? ["model_mismatch"]
-            : [...new Set(generated.findings.map((finding) => finding.code))].sort();
+            : [
+                ...new Set(
+                  generated.findings.map((finding) =>
+                    finding.code === "ungrounded_entity" && finding.origin === "job_posting"
+                      ? ("ungrounded_entity_job_posting" as const)
+                      : finding.code,
+                  ),
+                ),
+              ].sort();
       if (withheld.length > 0) await this.work.settleProviderDispatch(reference, withheld);
       else await this.work.settleProviderDispatch(reference);
       if (receipt.kind === "completed_discarded" || !available() || contentSignal.aborted)

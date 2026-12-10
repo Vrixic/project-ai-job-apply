@@ -433,3 +433,16 @@ age rule is what makes the action safe. Covered by `native-material-launch.integ
     task cannot be running. Reason: on 2026-12-09 a shutdown stage switched the observer off 13 minutes before
     a resume task stopped, and the application then refused every resume for a day. The purge path of a
     deleted resume (migration 0021) keeps its one-day grace. Everything else in decisions 19 to 21 stands.
+
+## Amendment 2026-12-10: a forgotten citation is added, and a withheld draft says why
+
+36. **A name from a disclosed fact gets its citation added.** On 2026-12-10 three of three cover-letter drafts
+    on development were withheld for `ungrounded_entity`. When a paragraph names something that is in a usable
+    confirmed fact this request disclosed, but did not cite that fact, the grounding step now adds the citation
+    instead of withholding the whole draft. Nothing new is allowed: a name found in no disclosed fact is still
+    refused, unconfirmed and restricted facts are never borrowed, and every name remains traceable to a fact
+    the paragraph cites. A name that only the job posting contains is still refused.
+37. **A withheld draft reports fixed codes.** The native task's positive settlement may carry a closed list of
+    content-free finding codes, which the owner function logs (`cover_letter_draft_withheld`). No text, fact
+    identifier or paragraph position leaves the task. `ungrounded_entity_job_posting` marks the case where
+    every offending word also appears in the posting.

@@ -75,6 +75,7 @@ export const COVER_LETTER_DRAFT_FINDINGS = [
   "unusable_fact",
   "ungrounded_number",
   "ungrounded_entity",
+  "ungrounded_entity_job_posting",
   "sensitive_content",
 ] as const;
 export type CoverLetterDraftFinding = (typeof COVER_LETTER_DRAFT_FINDINGS)[number];

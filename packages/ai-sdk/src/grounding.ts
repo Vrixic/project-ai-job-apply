@@ -20,6 +20,8 @@ export type FindingCode =
 export interface GroundingFinding {
   code: FindingCode;
   paragraph?: number;
+  /** Only for ungrounded_entity: every offending word also appears in the job posting text. */
+  origin?: "job_posting";
 }
 
 export interface GroundingLimits {
@@ -102,6 +104,66 @@ function words(text: string): string[] {
 export interface AllowedContext {
   /** Terms from the target job the letter may address, such as the company and role title. */
   jobTerms: readonly string[];
+  /** The posting's own text. Never allows a word; it only labels where an ungrounded one came from. */
+  postingText?: string;
+}
+
+/** Mid-sentence capitalized words of a paragraph that none of the given word sets contain. */
+function ungroundedEntities(text: string, allowed: readonly ReadonlySet<string>[]): string[] {
+  const found: string[] = [];
+  for (const sentence of text.split(/(?<=[.!?])\s+/u)) {
+    for (const token of words(sentence).slice(1)) {
+      const lower = token.toLowerCase();
+      if (
+        token[0] !== token[0]?.toUpperCase() ||
+        token[0] === token[0]?.toLowerCase() ||
+        ALWAYS_ALLOWED.has(lower) ||
+        allowed.some((set) => set.has(lower))
+      )
+        continue;
+      found.push(lower);
+    }
+  }
+  return found;
+}
+
+/**
+ * A paragraph that names something from a fact this request disclosed, but forgot to cite that
+ * fact, gets the citation added instead of being withheld. Nothing new is allowed: the name must
+ * be in a usable confirmed fact of the candidate that the request disclosed, and after this every
+ * name is still traceable to a fact the paragraph cites. Names found in no disclosed fact are left
+ * for checkParagraphs to refuse.
+ */
+export function citeDisclosedEntities(
+  paragraphs: readonly GeneratedParagraph[],
+  graph: FactGraph,
+  disclosedFactIds: readonly string[],
+  context: AllowedContext,
+): GeneratedParagraph[] {
+  const jobWords = new Set(context.jobTerms.flatMap((term) => words(term.toLowerCase())));
+  const disclosed = disclosedFactIds.flatMap((id) => {
+    const fact = graph.get(id);
+    return fact && graph.usability(id)?.usable === true
+      ? [{ id, words: new Set(words(factText(fact).toLowerCase())) }]
+      : [];
+  });
+  return paragraphs.map((paragraph) => {
+    const factIds = [...paragraph.factIds];
+    const citedWords = new Set(
+      factIds.flatMap((id) => {
+        const fact = graph.get(id);
+        return fact ? words(factText(fact).toLowerCase()) : [];
+      }),
+    );
+    for (const entity of ungroundedEntities(paragraph.text, [citedWords, jobWords])) {
+      if (citedWords.has(entity)) continue;
+      const source = disclosed.find((fact) => !factIds.includes(fact.id) && fact.words.has(entity));
+      if (!source) continue;
+      factIds.push(source.id);
+      for (const word of source.words) citedWords.add(word);
+    }
+    return factIds.length === paragraph.factIds.length ? paragraph : { ...paragraph, factIds };
+  });
 }
 
 /**
@@ -116,6 +178,7 @@ export function checkParagraphs(
 ): GroundingFinding[] {
   const findings: GroundingFinding[] = [];
   const jobWords = new Set(context.jobTerms.flatMap((term) => words(term.toLowerCase())));
+  const postingWords = new Set(words((context.postingText ?? "").toLowerCase()));
   for (const [index, paragraph] of paragraphs.entries()) {
     const grounding = graph.ground({ text: paragraph.text, factIds: paragraph.factIds });
     if (!grounding.grounded) {
@@ -146,24 +209,15 @@ export function checkParagraphs(
     }
 
     // Proper nouns: capitalized words that do not start a sentence must come from the facts.
-    let ungroundedEntity = false;
-    for (const sentence of paragraph.text.split(/(?<=[.!?])\s+/u)) {
-      const tokens = words(sentence);
-      for (const token of tokens.slice(1)) {
-        const lower = token.toLowerCase();
-        if (
-          token[0] !== token[0]?.toUpperCase() ||
-          token[0] === token[0]?.toLowerCase() ||
-          ALWAYS_ALLOWED.has(lower) ||
-          citedWords.has(lower) ||
-          jobWords.has(lower)
-        ) {
-          continue;
-        }
-        ungroundedEntity = true;
-      }
-    }
-    if (ungroundedEntity) findings.push({ code: "ungrounded_entity", paragraph: index });
+    const entities = ungroundedEntities(paragraph.text, [citedWords, jobWords]);
+    if (entities.length > 0)
+      findings.push({
+        code: "ungrounded_entity",
+        paragraph: index,
+        ...(entities.every((entity) => postingWords.has(entity))
+          ? { origin: "job_posting" as const }
+          : {}),
+      });
   }
   return findings;
 }

@@ -9,6 +9,7 @@ import {
 } from "./gateway.js";
 import {
   checkParagraphs,
+  citeDisclosedEntities,
   DEFAULT_LIMITS,
   type GeneratedParagraph,
   type GroundingFinding,
@@ -131,7 +132,21 @@ function groundOutput(
       confidence: 0,
     };
   }
-  const parsed = parseParagraphs(output.value, DEFAULT_LIMITS);
+  const read = parseParagraphs(output.value, DEFAULT_LIMITS);
+  const allowed = {
+    jobTerms: [context.job.company, context.job.title],
+    postingText: context.job.description,
+  };
+  // A name from a disclosed fact that the paragraph forgot to cite gets its citation added.
+  const parsed = {
+    findings: read.findings,
+    paragraphs: citeDisclosedEntities(
+      read.paragraphs,
+      graph,
+      promptFacts.map((fact) => fact.id),
+      allowed,
+    ),
+  };
   const selectedIds = new Set(promptFacts.map((fact) => fact.id));
   const excludedCitations: GroundingFinding[] = parsed.paragraphs.flatMap((paragraph, index) =>
     paragraph.factIds.some((id) => !selectedIds.has(id) && graph.usability(id)?.usable === true)
@@ -140,9 +155,7 @@ function groundOutput(
   );
   const findings = [
     ...parsed.findings,
-    ...checkParagraphs(parsed.paragraphs, graph, {
-      jobTerms: [context.job.company, context.job.title],
-    }),
+    ...checkParagraphs(parsed.paragraphs, graph, allowed),
     // A known usable fact still cannot be cited unless this exact request disclosed it.
     // Keep the existing unknown/unusable diagnostics for truly unknown or unusable evidence.
     ...excludedCitations,
