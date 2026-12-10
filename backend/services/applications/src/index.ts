@@ -9,6 +9,7 @@ export * from "./metrics.js";
 export * from "./narrative-answer.js";
 export {
   lockNativeMaterialApplicationAdmission,
+  lockNativeMaterialApplicationUseAdmission,
   lockNativePreparationLaunchAdmission,
 } from "./native-material-admission.js";
 export * from "./native-material-read.js";

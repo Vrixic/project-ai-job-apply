@@ -4,7 +4,7 @@ import {
   PostgresApplicationStore,
 } from "@ai-job-apply/applications-service";
 import {
-  lockNativeMaterialApplicationAdmission,
+  lockNativeMaterialApplicationUseAdmission,
   lockNativePreparationLaunchAdmission,
   readNativePreparationBootstrap,
 } from "@ai-job-apply/applications-service/native-material-runtime";
@@ -124,7 +124,8 @@ export function createNativeOwnerRpcRuntime(
   const registry = new PostgresNativeMaterialRegistry(
     applicationPool,
     enabled,
-    lockNativeMaterialApplicationAdmission,
+    // This registry only checks the running task's owner calls; it never allocates or launches.
+    lockNativeMaterialApplicationUseAdmission,
     lockNativePreparationLaunchAdmission,
   );
   const checkAdmission = registry.checkEvidenceAdmission.bind(registry);

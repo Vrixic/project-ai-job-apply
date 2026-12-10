@@ -2,6 +2,7 @@
 export { createApplicationsDatabase } from "./database.js";
 export {
   lockNativeMaterialApplicationAdmission,
+  lockNativeMaterialApplicationUseAdmission,
   lockNativePreparationLaunchAdmission,
 } from "./native-material-admission.js";
 export { readNativePreparationBootstrap } from "./native-preparation-bootstrap.js";

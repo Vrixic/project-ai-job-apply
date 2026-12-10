@@ -10,6 +10,37 @@ export async function lockNativeMaterialApplicationAdmission(
   applicationId: string,
   query: NativeMaterialAdmissionQuery,
 ): Promise<void> {
+  await lockApplicationInStatus(ownerUserId, applicationId, query, [
+    "preparing",
+    "review_required",
+  ]);
+}
+
+/** For the running task's owner calls only, never for a new allocation or a launch. Generated
+ * materials stay usable through the submission handoff until their deadline (ADR-038), so an
+ * approved application and one with a submission in flight are admitted too. A submitted or
+ * cancelled application never is. */
+export async function lockNativeMaterialApplicationUseAdmission(
+  ownerUserId: string,
+  applicationId: string,
+  query: NativeMaterialAdmissionQuery,
+): Promise<void> {
+  await lockApplicationInStatus(ownerUserId, applicationId, query, [
+    "preparing",
+    "review_required",
+    "approved",
+    "submitting",
+    "takeover",
+    "reconciliation_required",
+  ]);
+}
+
+async function lockApplicationInStatus(
+  ownerUserId: string,
+  applicationId: string,
+  query: NativeMaterialAdmissionQuery,
+  statuses: readonly string[],
+): Promise<void> {
   const uuid = /^[a-f0-9]{8}-[a-f0-9]{4}-7[a-f0-9]{3}-[89ab][a-f0-9]{3}-[a-f0-9]{12}$/u;
   if (!uuid.test(ownerUserId) || !uuid.test(applicationId))
     throw Error("NativeApplicationAdmissionUnavailable");
@@ -18,7 +49,7 @@ export async function lockNativeMaterialApplicationAdmission(
     Array<{ status: string }>
   >`SELECT status FROM applications.applications
     WHERE owner_user_id = ${ownerUserId} AND id = ${applicationId} FOR UPDATE`;
-  if (!application || !["preparing", "review_required"].includes(application.status))
+  if (!application || !statuses.includes(application.status))
     throw Error("NativeApplicationAdmissionUnavailable");
 }
 

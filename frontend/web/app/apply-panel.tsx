@@ -4,6 +4,7 @@ import type { Application } from "@ai-job-apply/api-contracts";
 import { workdayPosting } from "@ai-job-apply/ats-sdk/workday-url";
 import { type KeyboardEvent, useEffect, useId, useRef, useState } from "react";
 import { materialsExpired } from "../lib/application-material-lifetime";
+import { applicationsProblemCode, applicationsProblemCopy } from "../lib/applications-client";
 import { packetResumeSource } from "../lib/apply-flow";
 import { ManualFormConfirmation, type ManualFormObservation } from "./manual-form-confirmation";
 
@@ -122,8 +123,14 @@ export function ApplyPanel({
     try {
       await onRecordSubmission({ outcome, observation });
       setOpen(false);
-    } catch {
-      setMessage("That did not go through. Check the application state and try again.");
+    } catch (error) {
+      // A known failure code carries its own fixed copy; anything else keeps the general text.
+      const code = error instanceof Error ? error.message : "";
+      setMessage(
+        applicationsProblemCode(code) === code
+          ? applicationsProblemCopy(code)
+          : "That did not go through. Check the application state and try again.",
+      );
     } finally {
       setRecording(false);
     }
