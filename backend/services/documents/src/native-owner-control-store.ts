@@ -70,6 +70,9 @@ export function createNativeOwnerControlStore(
         throw Error("NativeOwnerRpcUnavailable");
       return row.version;
     },
+    /** The 15-minute consent window gates sending data to the model. Once the one dispatch is settled no
+     * model call can follow, so the task may keep re-checking evidence to show the letter for its full
+     * 30 minutes (ADR-059 decision 45). Found live: every read failed from minute 15. */
     async checkEvidenceContext(
       raw: Readonly<NativeEvidenceBinding>,
       context: { jobContextHash: string; confirmedFactsHash: string },
@@ -87,7 +90,7 @@ export function createNativeOwnerControlStore(
           AND d.application_id=${binding.scope.applicationId} AND d.status='pending'
           AND d.job_revision=${context.jobContextHash} AND d.confirmed_facts_hash=${context.confirmedFactsHash}
           AND w.id=${binding.original.id} AND w.purpose='provider_dispatch' AND w.request_sha256=${binding.original.requestSha256}
-          AND w.consent_expires_at > clock_timestamp()`;
+          AND (w.consent_expires_at > clock_timestamp() OR w.state='settled')`;
       if (!enabled() || !row) throw Error("NativeOwnerRpcUnavailable");
     },
     work: createCoverLetterProviderControlHandler({
