@@ -19,7 +19,10 @@ import {
   encodeCoverLetterProviderObject,
   validateNativeCoverLetterModel,
 } from "./cover-letter-provider-contract.js";
-import { validateProviderControlReference } from "./cover-letter-provider-control-contract.js";
+import {
+  type CoverLetterDraftFinding,
+  validateProviderControlReference,
+} from "./cover-letter-provider-control-contract.js";
 import type { PostgresCoverLetterWorkStore } from "./cover-letter-work-store.js";
 import type { TemporaryCoverLetterService } from "./temporary-cover-letter.js";
 import {
@@ -83,11 +86,13 @@ export type OriginalCoverLetterGenerationOutcome =
 
 type Work = Pick<
   PostgresCoverLetterWorkStore,
-  | "claimProviderDispatch"
-  | "settleProviderDispatch"
-  | "settleRejectedProviderDispatch"
-  | "settleUndispatchedProviderDispatch"
->;
+  "claimProviderDispatch" | "settleRejectedProviderDispatch" | "settleUndispatchedProviderDispatch"
+> & {
+  settleProviderDispatch(
+    reference: Parameters<PostgresCoverLetterWorkStore["settleProviderDispatch"]>[0],
+    findings?: readonly CoverLetterDraftFinding[],
+  ): Promise<void>;
+};
 
 /** Default-off original foreground actor: owner evidence -> consume an EXISTING dispatch grant
  * -> one SDK call -> positive scalar settlement -> original memory completion. No issue/renew,
@@ -222,7 +227,15 @@ export class OriginalCoverLetterGenerationActor {
       }
       // Only actual original fulfillment reaches settlement. Exceptions/abort/deadline never do.
       // Owned generated paragraphs actively expire even while this control acknowledgement waits.
-      await this.work.settleProviderDispatch(reference);
+      // A fulfilled draft that will be withheld says why, in fixed content-free codes only.
+      const withheld: CoverLetterDraftFinding[] =
+        receipt.kind !== "completed" || generated?.status === "needs_review"
+          ? []
+          : !generated
+            ? ["model_mismatch"]
+            : [...new Set(generated.findings.map((finding) => finding.code))].sort();
+      if (withheld.length > 0) await this.work.settleProviderDispatch(reference, withheld);
+      else await this.work.settleProviderDispatch(reference);
       if (receipt.kind === "completed_discarded" || !available() || contentSignal.aborted)
         return { kind: "in_progress" };
       if (generated?.status !== "needs_review")

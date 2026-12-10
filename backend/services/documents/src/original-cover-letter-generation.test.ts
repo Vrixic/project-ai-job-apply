@@ -10,6 +10,7 @@ import {
 import type { GraphFact } from "@ai-job-apply/domain";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { COVER_LETTER_PROVIDER_MODEL } from "./cover-letter-provider-contract.js";
+import { validateCoverLetterDraftFindings } from "./cover-letter-provider-control-contract.js";
 import type { CoverLetterWorkReference } from "./cover-letter-work-store.js";
 import {
   OriginalCoverLetterGenerationActor,
@@ -440,7 +441,10 @@ describe("original memory-only cover-letter generation actor", () => {
       value: { paragraphs: [{ text: "Invented expertise", factIds: [WORK] }] },
     });
     expect(await f.actor.generate(f.identity)).toMatchObject({ kind: "failed" });
-    expect(f.work.settleProviderDispatch).toHaveBeenCalledExactlyOnceWith(f.reference);
+    expect(f.work.settleProviderDispatch).toHaveBeenCalledTimes(1);
+    const [settled, findings] = (f.work.settleProviderDispatch.mock.calls[0] ?? []) as unknown[];
+    expect(settled).toEqual(f.reference);
+    expect(validateCoverLetterDraftFindings(findings)).toBe(true);
     expect(f.authority.claimOriginalCompletion).not.toHaveBeenCalled();
   });
 });

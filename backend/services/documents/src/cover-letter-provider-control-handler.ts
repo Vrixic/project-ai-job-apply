@@ -72,6 +72,11 @@ export function createCoverLetterProviderControlHandler(options: {
           return unavailable;
         return output;
       }
+      // Content-free: a fixed code list, never text, identifiers or positions.
+      if (input.action === "settle_rejected")
+        console.error({ event: "cover_letter_draft_withheld", findings: ["output_rejected"] });
+      else if (input.action === "settle" && input.findings)
+        console.error({ event: "cover_letter_draft_withheld", findings: [...input.findings] });
       if (input.action === "settle_rejected") {
         if (!work.settleRejectedProviderDispatch) return unavailable;
         await work.settleRejectedProviderDispatch(input.reference);

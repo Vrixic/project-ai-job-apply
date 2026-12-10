@@ -23,6 +23,8 @@ export type CoverLetterProviderControlInput =
       action: "settle" | "settle_rejected" | "settle_undispatched";
       documentId: string;
       reference: CoverLetterWorkReference;
+      /** Content-free codes saying why a fulfilled draft was withheld. Only with "settle". */
+      findings?: CoverLetterDraftFinding[];
     }
   | {
       schemaVersion: 1;
@@ -60,6 +62,33 @@ export type CoverLetterProviderControlOutput =
       termination: ProviderBackgroundTerminal;
       outcome: "settled" | "unavailable";
     };
+
+/** Fixed vocabulary only: no text, no fact identifier, no paragraph position. */
+export const COVER_LETTER_DRAFT_FINDINGS = [
+  "model_mismatch",
+  "schema_invalid",
+  "empty_output",
+  "too_many_paragraphs",
+  "paragraph_too_long",
+  "no_evidence",
+  "unknown_fact",
+  "unusable_fact",
+  "ungrounded_number",
+  "ungrounded_entity",
+  "sensitive_content",
+] as const;
+export type CoverLetterDraftFinding = (typeof COVER_LETTER_DRAFT_FINDINGS)[number];
+export function validateCoverLetterDraftFindings(
+  value: unknown,
+): value is CoverLetterDraftFinding[] {
+  return (
+    Array.isArray(value) &&
+    value.length >= 1 &&
+    value.length <= COVER_LETTER_DRAFT_FINDINGS.length &&
+    new Set(value).size === value.length &&
+    value.every((code) => (COVER_LETTER_DRAFT_FINDINGS as readonly unknown[]).includes(code))
+  );
+}
 
 const UUID = /^[a-f0-9]{8}-[a-f0-9]{4}-[1-8][a-f0-9]{3}-[89ab][a-f0-9]{3}-[a-f0-9]{12}$/u;
 const HASH = /^[a-f0-9]{64}$/u;
@@ -113,6 +142,15 @@ export function validateProviderControlInput(
       typeof value.requestSha256 === "string" &&
       HASH.test(value.requestSha256) &&
       coverLetterProviderTimestamp(value.consentExpiresAt) !== undefined
+    );
+  if (record(value, ["schemaVersion", "action", "documentId", "reference", "findings"]))
+    return (
+      value.schemaVersion === 1 &&
+      value.action === "settle" &&
+      id(value.documentId) &&
+      validateProviderControlReference(value.reference) &&
+      value.reference.documentId === value.documentId &&
+      validateCoverLetterDraftFindings(value.findings)
     );
   return (
     record(value, ["schemaVersion", "action", "documentId", "reference"]) &&
