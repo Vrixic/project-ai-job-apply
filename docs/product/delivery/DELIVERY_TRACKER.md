@@ -58,6 +58,8 @@ The owner answered the open questions in chat. Recorded decisions:
 
 2026-12-10 evening: released on AWS development and seen live: cover-letter image r12 (#961, with the preparation step), resume image r7 (D3.2-019, #951) and the Gateway (D3.2-020). Resume and cover letter closed together at the resume's expiry (D3.2-005). Development stays up by owner instruction.
 
+2026-12-10 (owner confirmation, D3.2-005 and D3.2-006): resume and cover-letter generation work and are tested end to end on AWS development, in two full runs through the web app.
+
 Still needing the owner: an AWS sign-in for the deployment, the Stripe account values (`STRIPE_SECRET_KEY`, `STRIPE_WEBHOOK_SECRETS`, `STRIPE_PRO_PRICE_ID`, `BILLING_APP_BASE_URL`), counsel, the independent assessor, and staging and production accounts and Auth0 tenants (D6-013, D6-014, D6-021).
 
 ## D3 — High-quality application preparation
