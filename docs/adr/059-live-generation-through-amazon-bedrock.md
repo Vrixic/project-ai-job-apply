@@ -424,3 +424,12 @@ age rule is what makes the action safe. Covered by `native-material-launch.integ
     and the refusing request id, not the allocation scope: the allocation id of a refused launch never
     leaves the launcher and CloudTrail hides the request, so an operator cannot know it. The application
     holds at most one claimed launch without a task, and that one is settled under the same age rule.
+
+## Amendment 2026-12-10: the forgotten-task wait is 2 hours
+
+35. **Two hours, not 24.** Owner decision. Decision 19's limits become: the launch was claimed and bound more
+    than 2 hours ago and the material expired more than 2 hours ago (or never completed). A resume task lives
+    about 31 minutes at most and ECS forgets a stopped task after about an hour, so 2 hours still means the
+    task cannot be running. Reason: on 2026-12-09 a shutdown stage switched the observer off 13 minutes before
+    a resume task stopped, and the application then refused every resume for a day. The purge path of a
+    deleted resume (migration 0021) keeps its one-day grace. Everything else in decisions 19 to 21 stands.

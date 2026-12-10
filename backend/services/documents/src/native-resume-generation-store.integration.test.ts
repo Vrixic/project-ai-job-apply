@@ -2920,7 +2920,7 @@ describe.runIf(requested)("native resume generation ledger with real PostgreSQL"
     expect(fresh.reference).toBeNull();
     await expect(s.reserve(input)).rejects.toThrow();
   });
-  it("counts an ECS-forgotten task as stopped only after 24 hours and material expiry", async () => {
+  it("counts an ECS-forgotten task as stopped only after 2 hours and material expiry", async () => {
     const { s, r } = await bound();
     const now = Date.now();
     const receipt: NativeTaskRetirementReceipt = {
@@ -2942,15 +2942,21 @@ describe.runIf(requested)("native resume generation ledger with real PostgreSQL"
       )[0]?.state;
     expect(await state()).toBe("bound");
     // Synthetic ageing only: the guard trigger forbids rewriting launch metadata.
-    await sql.begin(async (tx) => {
-      await tx`SET LOCAL session_replication_role = replica`;
-      await tx`UPDATE documents.native_resume_generations SET created_at=clock_timestamp() - interval '26 hours',
-        launch_claimed_at=clock_timestamp() - interval '25 hours',
-        bound_at=clock_timestamp() - interval '25 hours',
-        expires_at_ms=CASE WHEN expires_at_ms IS NULL THEN NULL
-          ELSE floor(extract(epoch FROM clock_timestamp() - interval '25 hours')*1000)::bigint END
-        WHERE id=${scope(r).generationId}`;
-    });
+    const age = (minutes: number) =>
+      sql.begin(async (tx) => {
+        await tx`SET LOCAL session_replication_role = replica`;
+        await tx`UPDATE documents.native_resume_generations
+          SET created_at=clock_timestamp() - make_interval(mins => ${minutes + 5}),
+          launch_claimed_at=clock_timestamp() - make_interval(mins => ${minutes}),
+          bound_at=clock_timestamp() - make_interval(mins => ${minutes}),
+          expires_at_ms=CASE WHEN expires_at_ms IS NULL THEN NULL
+            ELSE floor(extract(epoch FROM clock_timestamp() - make_interval(mins => ${minutes}))*1000)::bigint END
+          WHERE id=${scope(r).generationId}`;
+      });
+    await age(110);
+    await expect(s.recordRetirement(receipt)).rejects.toThrow();
+    expect(await state()).toBe("bound");
+    await age(125);
     await expect(
       s.recordRetirement({ ...receipt, taskArn: `${task.slice(0, -32)}${"0".repeat(32)}` }),
     ).rejects.toThrow();
