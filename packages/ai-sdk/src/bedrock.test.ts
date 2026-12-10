@@ -171,6 +171,19 @@ describe("BedrockConverseProvider (offline port)", () => {
     }
   });
 
+  it("reports a cut-off reply as completed with no output on the lifecycle path, at the set temperature", async () => {
+    const { provider } = setup(reply({ stopReason: "max_tokens" }));
+    expect(await provider.completeForLifecycle(request())).toEqual({ text: "" });
+    expect(
+      () =>
+        new BedrockConverseProvider({
+          modelId: MODEL,
+          port: { converse: vi.fn<BedrockConversePort["converse"]>() },
+          temperature: 1.5,
+        }),
+    ).toThrow();
+  });
+
   it("refuses output larger than the caller allows", async () => {
     const { provider } = setup();
     await expect(provider.complete({ ...request(), maxOutputChars: 10 })).rejects.toMatchObject({

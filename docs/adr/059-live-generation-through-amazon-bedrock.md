@@ -450,3 +450,11 @@ age rule is what makes the action safe. Covered by `native-material-launch.integ
     model lists twice in one paragraph is read as one citation. Before settlement the task checks that a
     grounded draft can become a stored document; if not it is withheld with `document_invalid`. Found live
     (D3.2-006): such a draft settled as fulfilled and then failed with no trace.
+39. **One request may make a second model call (owner decision, 2026-12-10).** When the first cover-letter
+    reply is cut off, fails, or is a draft that would be withheld, the task makes one second call with the
+    same prompt at temperature 0.4. Never a third. A provider refusal is never retried. Both calls sit
+    inside one provider step, so there is still one claim, one settlement and one completion time, and the
+    30-minute window starts at the kept reply. The per-call output cap is 2,048 tokens. A reply cut off at
+    the cap is a completed response with no output and is settled as rejected. This amends "one model call
+    per request"; the consent notice wording is an open owner item. Found live (D3.2-006): two of three
+    requests on one profile ran to the 4,096-token cap.

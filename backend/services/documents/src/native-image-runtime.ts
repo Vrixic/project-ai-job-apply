@@ -159,10 +159,20 @@ export async function startNativeImage(options: {
           ...(options.testCredentials ? { testCredentials: { ...options.testCredentials } } : {}),
         });
         return {
+          // A normal draft is about 1,000 tokens; the lower cap ends a runaway sooner (ADR-059 decision 39).
           provider: new BedrockConverseProvider({
             modelId: config.liveGeneration.modelId,
             enabled,
             port,
+            maxOutputTokens: 2_048,
+          }),
+          // The one permitted second call samples differently so it does not repeat the first.
+          retryProvider: new BedrockConverseProvider({
+            modelId: config.liveGeneration.modelId,
+            enabled,
+            port,
+            maxOutputTokens: 2_048,
+            temperature: 0.4,
           }),
           loadKernel,
           transport: {
