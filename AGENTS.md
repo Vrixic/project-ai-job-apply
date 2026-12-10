@@ -68,6 +68,22 @@ Say plainly what works and what does not. Do not describe untested behavior as v
 label simulated responses as simulated. Record status in the phase document and tracker with one
 short line per change.
 
+## Generation tests (owner rule 2026-12-10)
+
+Run `pnpm test:generation` before merging any change that touches resume or cover-letter
+generation, and do not merge while it fails. It takes under a minute and needs no AWS or database.
+This applies to changes under:
+
+- `packages/ai-sdk/`
+- `backend/services/documents/`
+- `backend/workers/ai/`
+- `packages/domain/src/profile-entry-facts.ts`
+
+The two files are `backend/services/documents/src/cover-letter.generation.test.ts` and
+`backend/services/documents/src/resume.generation.test.ts`. They run generation start to finish with
+only the model's reply faked. When a live generation failure is found, add one short case there
+that reproduces it before fixing it. Keep them about generation only. State the result in the PR.
+
 ## Local runtime hygiene
 
 When a Docker-dependent step is complete and no immediately following step needs Docker, stop the
