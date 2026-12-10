@@ -56,7 +56,7 @@ if ($source -notmatch '\[string\]\$ReviewedBaselineToCurrentDeltaSha256 = ""' -o
 $currentSuccessMarkers = @(
   "Database migrations through 0015_profile_personal_pronouns_languages applied and verified.",
   "Jobs migrations through 0028_workday_job_contributions applied and verified.",
-  "Documents migrations through 0022_cover_letter_joins_bound_resume applied and verified.",
+  "Documents migrations through 0023_cover_letter_refused_launch_and_retry applied and verified.",
   "Matching migrations through 0003_private_saved_page_captures applied and verified.",
   "Billing migrations through 0003_metered_usage applied and verified.",
   "Trust migrations through 0006_reviewer_checked_public_page applied and verified.",

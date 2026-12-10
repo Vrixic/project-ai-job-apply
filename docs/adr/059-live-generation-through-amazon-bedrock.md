@@ -398,3 +398,24 @@ deployed app at decision time.
 Limits known at decision time: a stop event that was lost before this change is not replayed. An
 allocation already stuck that way needs one operator recovery call, or withdrawal. Covered by
 `native-material-launch.integration.test.ts`.
+
+## Amendment 2026-12-10: a refused cover-letter launch, and a second attempt
+
+31. **A launch ECS refused is settled.** When the one RunTask of a cover-letter allocation is answered by
+    Amazon ECS itself with `AccessDeniedException` or `InvalidParameterException` (HTTP 400, first and only
+    attempt, no retry delay, a request id), no task was started. The launcher records the allocation
+    `abandoned` with that request id. A timeout, a retried send or any other error still leaves the claim
+    pending, and RunTask is still never sent twice for one allocation. Before this, a refused launch stayed
+    pending for ever and the application refused every later resume and cover letter.
+32. **An operator may settle an old lost claim.** The launcher accepts a `refuse` action carrying the
+    allocation scope and the id of the refusing ECS request as read from CloudTrail. It settles only a claim
+    with no task that is older than 35 minutes, which is longer than any material task can live. It sends
+    nothing to ECS. This exists for claims made before decision 31.
+33. **A cover letter may be attempted again beside the same resume.** The one-allocation-per-epoch key is
+    removed. A new cover letter may join the bound resume's open epoch once every earlier cover-letter
+    allocation of the application is retired or abandoned. The application still holds at most one
+    unsettled cover-letter allocation at a time (migration 0023).
+
+Limits known at decision time: the operator's request id is not verified against CloudTrail by code; the
+age rule is what makes the action safe. Covered by `native-material-launch.integration.test.ts`,
+`native-resume-generation-store.integration.test.ts` and `native-task-launch.test.ts`.

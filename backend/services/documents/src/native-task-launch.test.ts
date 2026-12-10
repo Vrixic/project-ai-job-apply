@@ -1,4 +1,5 @@
 import {
+  AccessDeniedException,
   DescribeTaskDefinitionCommand,
   DescribeTasksCommand,
   InvalidParameterException,
@@ -144,6 +145,16 @@ function fixture() {
       record = { ...record, intent: { ...record.intent, state: "bound", allocation } };
       return structuredClone(record.intent);
     }),
+    recordLaunchRefusal: vi.fn(
+      async (
+        _input: NativeMaterialLaunchScope,
+        _digest: string,
+        _requestId: string,
+        _age?: number,
+      ) => {
+        record = { ...record, intent: { ...record.intent, state: "abandoned" } };
+      },
+    ),
   };
   const send = vi.fn(
     async (command: DescribeTaskDefinitionCommand | DescribeTasksCommand | RunTaskCommand) =>
@@ -455,6 +466,44 @@ describe("private one-attempt native ECS launch", () => {
     );
     expect(f.send.mock.calls.filter(([c]) => c instanceof RunTaskCommand)).toHaveLength(0);
     expect(f.record.intent.state).toBe("pending");
+  });
+  it("settles the claim when ECS itself refuses the one RunTask, and only then", async () => {
+    const requestId = "1e917104-e13c-4ee2-af6e-6baba958cbf7";
+    const refused = (metadata: object) =>
+      new AccessDeniedException({
+        message: "synthetic",
+        $metadata: { httpStatusCode: 400, attempts: 1, totalRetryDelay: 0, requestId, ...metadata },
+      });
+    const f = fixture();
+    f.send.mockImplementation(async (command) => {
+      if (command instanceof RunTaskCommand) throw refused({});
+      return definition();
+    });
+    await expect(createNativeTaskLaunch(f.options).launch(scope)).rejects.toThrow(
+      "NativeTaskLaunchUnavailable",
+    );
+    expect(f.registry.recordLaunchRefusal).toHaveBeenCalledTimes(1);
+    expect(f.registry.recordLaunchRefusal.mock.calls[0]?.slice(2)).toEqual([requestId]);
+    expect(f.record.intent.state).toBe("abandoned");
+    for (const error of [refused({ attempts: 2 }), refused({ httpStatusCode: 500 }), Error("x")]) {
+      const other = fixture();
+      other.send.mockImplementation(async (command) => {
+        if (command instanceof RunTaskCommand) throw error;
+        return definition();
+      });
+      await expect(createNativeTaskLaunch(other.options).launch(scope)).rejects.toThrow(
+        "NativeTaskLaunchUnavailable",
+      );
+      expect(other.registry.recordLaunchRefusal).not.toHaveBeenCalled();
+      expect(other.record.intent.state).toBe("pending");
+    }
+  });
+  it("records an operator refusal only through the registry, with the minimum claim age", async () => {
+    const f = fixture();
+    const requestId = "1e917104-e13c-4ee2-af6e-6baba958cbf7";
+    await createNativeTaskLaunch(f.options).refuse(scope, requestId);
+    expect(f.send).not.toHaveBeenCalled();
+    expect(f.registry.recordLaunchRefusal.mock.calls[0]?.slice(2)).toEqual([requestId, 2_100_000]);
   });
   it.each(["owner", "work", "epoch", "extra", "missing", "command", "role", "memory"])(
     "refuses mismatched observed %s overrides before capture",

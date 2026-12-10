@@ -100,6 +100,10 @@ export function createNativeMaterialLaunchRuntime(
             capture: { scope: fixed.scope, allocation },
           };
         }
+        if (fixed.action === "refuse") {
+          await control.refuse(fixed.scope, fixed.requestId);
+          return { schemaVersion: 1, request: fixed, outcome: "refused", capture: null };
+        }
         const intent = await registry.admit({
           ownerUserId: fixed.ownerUserId,
           applicationId: fixed.applicationId,
