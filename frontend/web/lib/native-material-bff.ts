@@ -29,6 +29,7 @@ const HASH = /^[a-f0-9]{64}$/u;
 const DNS = /^(?=.{1,253}$)[a-z0-9](?:[a-z0-9-]*[a-z0-9])?(?:\.[a-z0-9](?:[a-z0-9-]*[a-z0-9])?)+$/u;
 const MAXIMUM_BYTES = 512 * 1024;
 const READ_DEADLINE_MS = 15_000;
+const READ_RETRY_PAUSES_MS = [400, 1_200] as const;
 
 export type NativeMaterialKind = "resume" | "cover-letter";
 export type NativeMaterialFormat = "preview" | "pdf";
@@ -204,14 +205,26 @@ export async function nativeMaterialContentRoute(
       `/v1/applications/${applicationId}/${kind}${format === "preview" ? "" : "/file?format=pdf"}`,
       before.origin,
     );
-    const response = await send(url.href, {
-      method: "GET",
-      cache: "no-store",
-      redirect: "error",
-      referrerPolicy: "no-referrer",
-      signal,
-      headers: { authorization: `Bearer ${token}`, accept: "application/json" },
-    });
+    // The native process checks every read with its owner function, which serves one call at a
+    // time. Two overlapping reads of one page can collide there, and the refused one answers
+    // with a server error although the material is fine (seen 2026-12-10). The same read is
+    // repeated after a short pause, inside the one deadline; a refusal (401/403) is never retried.
+    let response: Response;
+    for (let attempt = 0; ; attempt += 1) {
+      response = await send(url.href, {
+        method: "GET",
+        cache: "no-store",
+        redirect: "error",
+        referrerPolicy: "no-referrer",
+        signal,
+        headers: { authorization: `Bearer ${token}`, accept: "application/json" },
+      });
+      const busy = response.status === 429 || response.status >= 500;
+      if (!busy || attempt >= READ_RETRY_PAUSES_MS.length) break;
+      void response.body?.cancel().catch(() => undefined);
+      await new Promise((resolve) => setTimeout(resolve, READ_RETRY_PAUSES_MS[attempt]));
+      if (signal.aborted) throw new Unavailable();
+    }
     // Only the native process's own verdict about this owner and material is trusted.
     if (response.status === 401 || response.status === 403) {
       void response.body?.cancel().catch(() => undefined);
