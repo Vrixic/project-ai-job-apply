@@ -136,7 +136,7 @@ export function createNativeRouteLifecycle(
     async function propagated(id: string, name: string, expected: "present" | "absent") {
       // DNS may remain PENDING beyond one minute. Observe the sole original CREATE
       // until its material deadline; never renew that deadline or issue another write.
-      const polls = expected === "present" ? 360 : 12;
+      const polls = expected === "present" ? 378 : 12;
       for (let n = 0; n < polls; n++) {
         const ready = await context.step(
           `${name}.poll-${n}`,
@@ -165,7 +165,13 @@ export function createNativeRouteLifecycle(
         );
         if (ready === "ended") return false;
         if (ready) return true;
-        if (n < polls - 1) await context.wait(`${name}.wait-${n}`, { seconds: 5 });
+        // Route 53 reported INSYNC after 32 to 37 seconds in measured runs. Creation is looked at
+        // every 2 seconds for the first minute so the candidate does not wait out a 5 second
+        // interval; a slow change and every removal keep the 5 second interval.
+        if (n < polls - 1)
+          await context.wait(`${name}.wait-${n}`, {
+            seconds: expected === "present" && n < 30 ? 2 : 5,
+          });
       }
       return false;
     }

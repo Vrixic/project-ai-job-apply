@@ -245,7 +245,7 @@ describe.each(["resume", "material"] as const)("%s original route lifecycle", (k
     } as unknown as DurableContext;
     const result = await createLifecycle(x.options)(context, scope);
     expect(result).toMatchObject({ cleanup: "unresolved", attachment: "not_attempted" });
-    expect(polls).toBe(360);
+    expect(polls).toBe(378);
     expect(x.create).toHaveBeenCalledOnce();
     expect(x.attach).not.toHaveBeenCalled();
     expect(x.capture).toHaveBeenCalledOnce();

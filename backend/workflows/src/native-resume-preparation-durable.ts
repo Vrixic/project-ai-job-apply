@@ -45,6 +45,7 @@ async function invoke(
   name: string,
   input: NativeResumePreparationControlInput,
   attempts: number,
+  delaySeconds: (attempt: number) => number = (attempt) => Math.min(2 ** attempt, 10),
 ): Promise<NativeResumePreparationControlOutput> {
   return withRetry(
     context,
@@ -71,11 +72,19 @@ async function invoke(
       wrapWithRunInChildContext: false,
       retryStrategy: (error, attempt) => ({
         shouldRetry: !(error instanceof ContractRejected) && attempt < attempts,
-        delay: { seconds: Math.min(2 ** attempt, 10) },
+        delay: { seconds: delaySeconds(attempt) },
       }),
     },
   );
 }
+
+/** A task is never ready in under about 30 seconds (Fargate start, boot, model call), so the
+ * first waits back off as before (2, 4, 8, 10). After that the address is asked for every 3
+ * seconds instead of every 10, which measured runs showed cost 6 to 9 seconds each. The total
+ * budget stays about two minutes: 24 + 34 x 3 = 126 seconds. */
+const ROUTE_CAPTURE_ATTEMPTS = 39;
+const routeCaptureDelaySeconds = (attempt: number) =>
+  attempt <= 4 ? Math.min(2 ** attempt, 10) : 3;
 
 /** Deterministic scalar orchestration. Start is checkpointed before polling; every retry uses
  * the identical original reservation or scope. Only the owner control may mutate SQL/launch.
@@ -109,7 +118,8 @@ export function createNativeResumePreparationWorkflow(
           action: "route_capture",
           scope,
         },
-        15,
+        ROUTE_CAPTURE_ATTEMPTS,
+        routeCaptureDelaySeconds,
       );
       if (captured.outcome !== "route_captured" || !captured.route) throw new ContractRejected();
       const route = structuredClone(captured.route);

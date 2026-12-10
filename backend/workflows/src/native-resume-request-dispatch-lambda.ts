@@ -21,7 +21,14 @@ interface Configuration {
   secretId: string;
   workflowArn: string;
   deployment: NativeResumeReservation["deployment"];
+  /** How long one scheduled invocation keeps sweeping. 0 sweeps once, as before. */
+  lingerSeconds: number;
 }
+/** Between sweeps of one lingering invocation. */
+const LINGER_SWEEP_INTERVAL_MS = 2_000;
+/** Longest linger: the function timeout is 60 seconds and the schedule fires every minute with
+ * reserved concurrency 1, so a longer invocation would make the next scheduled one be dropped. */
+const MAXIMUM_LINGER_SECONDS = 50;
 const unavailable = () => Error("NativeResumeDispatchUnavailable");
 function configuration(env: Environment): Configuration | undefined {
   if (
@@ -69,7 +76,9 @@ function configuration(env: Environment): Configuration | undefined {
     )
   )
     return;
-  return { target, secretId, workflowArn, deployment };
+  const linger = env.NATIVE_RESUME_DISPATCH_LINGER_SECONDS ?? "0";
+  if (!/^(?:0|[1-9][0-9]?)$/u.test(linger) || Number(linger) > MAXIMUM_LINGER_SECONDS) return;
+  return { target, secretId, workflowArn, deployment, lingerSeconds: Number(linger) };
 }
 /** Scheduled private consumer of the existing Applications outbox. Captures original Documents
  * metadata before named durable invocation; it has no model/source-object/generated-body port. */
@@ -158,11 +167,17 @@ export function createNativeResumeRequestDispatchLambda(
     environment?: () => Environment;
     resolveDatabaseUrl?: typeof resolveLambdaDatabaseUrl;
     createRuntime?: typeof createNativeResumeRequestDispatchRuntime;
+    sleep?: (milliseconds: number) => Promise<void>;
+    now?: () => number;
   } = {},
 ) {
   const environment = options.environment ?? (() => process.env),
     resolve = options.resolveDatabaseUrl ?? resolveLambdaDatabaseUrl;
   const createRuntime = options.createRuntime ?? createNativeResumeRequestDispatchRuntime;
+  const sleep =
+    options.sleep ??
+    ((milliseconds: number) => new Promise<void>((resolve) => setTimeout(resolve, milliseconds)));
+  const now = options.now ?? Date.now;
   let pinned: Configuration | undefined,
     initialization: Promise<ReturnType<typeof createRuntime>> | undefined;
   const enabled = () => {
@@ -175,7 +190,11 @@ export function createNativeResumeRequestDispatchLambda(
       return false;
     }
   };
-  return async (raw: unknown, context: { invokedFunctionArn: string }) => {
+  return async (
+    raw: unknown,
+    context: { invokedFunctionArn: string; getRemainingTimeInMillis?: () => number },
+  ) => {
+    const startedAt = now();
     if (
       !raw ||
       typeof raw !== "object" ||
@@ -215,7 +234,32 @@ export function createNativeResumeRequestDispatchLambda(
         throw unavailable();
       }
       if (!enabled()) throw unavailable();
-      return await runtime.run();
+      // The schedule fires once a minute, so a request made just after a sweep used to wait up to
+      // a minute for the next. A lingering invocation repeats the same sweep every two seconds
+      // instead. Each sweep is the complete original one; a later failure keeps what was counted.
+      const counts = await runtime.run();
+      const until = startedAt + config.lingerSeconds * 1000;
+      while (
+        enabled() &&
+        now() + LINGER_SWEEP_INTERVAL_MS < until &&
+        (context.getRemainingTimeInMillis?.() ?? 0) > LINGER_SWEEP_INTERVAL_MS + 8_000
+      ) {
+        await sleep(LINGER_SWEEP_INTERVAL_MS);
+        if (!enabled()) break;
+        let next: typeof counts;
+        try {
+          next = await runtime.run();
+        } catch {
+          break;
+        }
+        counts.examined += next.examined;
+        counts.started += next.started;
+        counts.noResume += next.noResume;
+        counts.coverLetterActive += next.coverLetterActive;
+        counts.pending += next.pending;
+        counts.deliveryFailed += next.deliveryFailed;
+      }
+      return counts;
     } catch {
       throw unavailable();
     }
