@@ -48,12 +48,13 @@ related is tracked here so it is handled next and is not lost.
 | D3.2-019 | Vague resume bullets made specific ([ADR-059](../../adr/059-live-generation-through-amazon-bedrock.md), amendment 2026-12-09 "vague bullets", decisions 22 to 25): a vague kept bullet is flagged in code and the model may make it specific with what its own entry states. | In progress | Claude | D3.2-017 | Owner request 2026-12-09. Code and unit tests built (detector, prompt `resume_tailoring` 2.1.0, gate grounding rule, share rule); not released. Left: release with the next resume image and a look at real model output with the owner. |
 | D3.2-016 | ADR-062 slice 3: profile UI for the new fields and the stricter required-before-Apply check, then one release (Profile migration, Gateway, web, extension). | Complete | Claude; owner | D3.2-015 | The owner turns on the Sensitive answers tab in Vercel. Released 2026-11-19 (#880). Follow-ups released 2026-11-23: required answers always checked (#882) and every field that can be a choice is one (#883). [Evidence](evidence/d3-2-live-ai-and-profile-answers-2026-11-15-to-23.md). |
 | D3.2-018 | Live fill progress in the extension panel: while the fill runs, a header with Autofilling, the percent filled and Cancel, a progress bar, and Required and Optional lists of the employer's field labels, each filled, being filled, waiting, or left to the candidate. Cancel stops the page run: no further field is written and nothing is submitted. | In progress | Claude | None | Owner request 2026-12-09. Built and unit-tested (extension tests, typecheck, Biome); Greenhouse, Lever and Ashby only, Workday's stepped run shows no list yet. Left: release the extension and try it on a live board. |
+| D3.2-020 | Jev requests carry nothing that names the candidate or ties a sensitive answer to the job ([ADR-061](../../adr/061-choice-answers-decided-by-jev.md), amendment 2026-12-10): personal details are replaced by tokens in the career-history request, and a sensitive request carries no job title, company or description. | In progress | Claude | D3.2-013 | Owner request 2026-12-10. Built and unit-tested (Gateway, `packages/ai-sdk`, the shared scrubber in Documents); `pnpm test:generation` passed in one run. Not released: needs a Gateway release at a sitting. |
 
 ## Exit criteria
 
 - [x] An accountable decision record names the provider and account arrangement and states how it meets ADR-038. Evidence: [ADR-059](../../adr/059-live-generation-through-amazon-bedrock.md), accepted by the owner 2026-11-13, with the checked AWS statements, the residual risks and the rejected alternatives. Real-candidate use stays gated by D6-015 and D6-016.
 - [ ] A candidate can generate a tailored resume and a cover letter with live AI, review them, approve and apply, and see the confirmed submission in history.
-- [ ] No generated content persists, and every copy including the provider's expires within 30 minutes, with evidence from live traffic.
+- [ ] No generated resume or cover letter persists, and every copy including the provider's expires within 30 minutes ([ADR-038](../../adr/038-one-off-generated-application-materials.md)), with evidence from live traffic. Narrative answers (ADR-057) and choice answers (ADR-061) are outside this rule, as those decisions record.
 - [ ] The kill switch turns live AI off without a release, and the deterministic fallback keeps working.
 - [ ] The Ashby live submission proof is done.
 
@@ -207,6 +208,8 @@ Release pending: migration image and run (profile 0015), Gateway, web (Vercel, w
 and extension.
 
 2026-12-10 (D3.2-013): TypeSafe's public terms read; no retention period is published. Owner decision the same day: retention is accepted as unknown as long as nothing sent can relate a sensitive answer to a specific user. Record, corrected register entry and draft Terms wording: [TypeSafe provider terms](../../security/typesafe-provider-terms.md). The owner confirmed the Terms wording the same day: D3.2-013 Complete, with the Terms themselves carried by D6-016.
+
+2026-12-10 (D3.2-020, owner request): Jev's career-history request is scrubbed of the candidate's contact values and identifier-shaped text, and a sensitive request no longer names the job. Built and unit-tested, not released. The 30-minute exit criterion now names resumes and cover letters (ADR-038), which is all that decision covers. The record's claim that a sensitive answer could hold identifying text was wrong and is corrected.
 
 ## Risks and blockers
 

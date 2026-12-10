@@ -21,6 +21,7 @@ import {
   profileQuestionAnswers,
   profileQuestionFor,
 } from "@ai-job-apply/ats-sdk/profile-questions";
+import { createOutboundScrubberFromContactLines } from "@ai-job-apply/documents-service/outbound-pii";
 import { FactGraph, type GraphFact } from "@ai-job-apply/domain";
 import type { JobCatalogReader } from "@ai-job-apply/jobs-service";
 import {
@@ -184,12 +185,23 @@ export function createChoiceAnswers(options: ChoiceAnswerOptions): ApplicationCh
           const savedAnswers = (await savedAnswersOf(ownerUserId)).filter(
             (entry) => !isRestrictedSavedAnswer(entry.question),
           );
+          // Personal details never reach the provider (owner condition 2026-12-10): the candidate's
+          // own contact values, and anything shaped like an identifier, become tokens in every text
+          // the candidate or the employer wrote. Jev returns an option, so nothing is put back.
+          const scrubber = createOutboundScrubberFromContactLines(contactLines(facts));
+          if (!scrubber.candidateKnown) throw new JevUnavailableError();
           const context = buildChoiceContext({
-            facts: selectPromptFacts(graph, facts),
+            facts: selectPromptFacts(graph, facts).map((fact) => ({
+              ...fact,
+              value: scrubber.scrub(fact.value),
+            })),
             workModes: preferences?.workModes,
-            locations: preferences?.locations,
+            locations: preferences?.locations?.map((location) => scrubber.scrub(location)),
             relocation: preferences?.relocation,
-            noticePeriod: preferences?.noticePeriod,
+            noticePeriod:
+              preferences?.noticePeriod === undefined
+                ? undefined
+                : scrubber.scrub(preferences.noticePeriod),
             availableStartDate: preferences?.availableStartDate,
             // The country only: an identity fact, read here because prompt facts leave identity out.
             countryOfResidence: (() => {
@@ -198,9 +210,19 @@ export function createChoiceAnswers(options: ChoiceAnswerOptions): ApplicationCh
               )?.value;
               return typeof country === "string" ? country : undefined;
             })(),
-            savedAnswers,
-            job: jobContext,
+            savedAnswers: savedAnswers.map((entry) => ({
+              question: scrubber.scrub(entry.question),
+              answer: scrubber.scrub(entry.answer),
+            })),
+            job: {
+              title: scrubber.scrub(jobContext.title),
+              company: jobContext.company,
+              description: scrubber.scrub(jobContext.description),
+              locations: jobContext.locations,
+            },
           });
+          // The exact text bound for the provider is judged again; a remaining identifier sends nothing.
+          if (scrubber.leaks(context.text)) throw new JevUnavailableError();
           const decided = await options.decider.decide({
             context,
             disclosure: disclosure(context),
@@ -227,9 +249,19 @@ export function createChoiceAnswers(options: ChoiceAnswerOptions): ApplicationCh
               results.set(question.ref, leftToCandidate(question.ref, "no_evidence"));
               return;
             }
+            // Only a work-authorization topic depends on where the job is; no sensitive request
+            // carries the title, company or description, so none can be matched to the request
+            // above by its job.
             const context = buildChoiceContext({
               facts: [],
-              job: jobContext,
+              job: {
+                title: "",
+                company: "",
+                description: "",
+                ...(fieldKey.startsWith("authorization.") && jobContext.locations
+                  ? { locations: jobContext.locations }
+                  : {}),
+              },
               restrictedStatement: {
                 topic: definitions.get(topicKey)?.label ?? topicKey,
                 value: statement,
@@ -254,6 +286,36 @@ export function createChoiceAnswers(options: ChoiceAnswerOptions): ApplicationCh
       return { answers: answers as ChoiceAnswer[] } satisfies ChoiceAnswers;
     },
   };
+}
+
+/**
+ * The candidate's own contact values, one per line and the name first, for the outbound scrubber:
+ * name, email, phone, street address, postal code and links. They are never sent; they are what the
+ * scrubber looks for in the text that is.
+ */
+function contactLines(facts: readonly GraphFact[]): string[] {
+  const value = (key: string) => {
+    const found = facts.find((fact) => fact.kind === "identity" && fact.key === key)?.value;
+    return typeof found === "string" && found.trim() ? found.trim() : undefined;
+  };
+  const name = ["legal_name.first", "legal_name.middle", "legal_name.last"]
+    .map(value)
+    .filter((part): part is string => part !== undefined)
+    .join(" ");
+  const rest = [
+    "email",
+    "phone",
+    "address.line1",
+    "address.postal_code",
+    "linkedin",
+    "github",
+    "portfolio",
+    "website",
+    "x",
+  ]
+    .map(value)
+    .filter((part): part is string => part !== undefined);
+  return name ? [name, ...rest] : [];
 }
 
 const leftToCandidate = (ref: string, reason: "no_evidence"): ChoiceAnswer => ({

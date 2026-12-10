@@ -93,15 +93,18 @@ interface KnownIdentifiers {
   phones: readonly string[];
 }
 
-function knownIdentifiers(ast: ResumeAst): KnownIdentifiers {
+function contactLines(ast: ResumeAst): string[] {
+  return ast.sections
+    .filter((section) => section.kind === "contact")
+    .flatMap((section) => section.entries.flatMap((entry) => [...entry.lines, ...entry.bullets]))
+    .map((node) => node.text);
+}
+
+function knownIdentifiers(lines: readonly string[]): KnownIdentifiers {
   const exact: [Kind, string][] = [];
   const words: string[] = [];
   const phones: string[] = [];
   let name: string | undefined;
-  const lines = ast.sections
-    .filter((section) => section.kind === "contact")
-    .flatMap((section) => section.entries.flatMap((entry) => [...entry.lines, ...entry.bullets]))
-    .map((node) => node.text);
   for (const line of lines) {
     let rest = line;
     for (const email of matches(EMAIL, line)) {
@@ -190,7 +193,16 @@ export interface OutboundScrubber {
 }
 
 export function createOutboundScrubber(ast: ResumeAst): OutboundScrubber {
-  const known = knownIdentifiers(ast);
+  return createOutboundScrubberFromContactLines(contactLines(ast));
+}
+
+/**
+ * The same scrubber for a caller that holds the candidate's contact values itself and has no resume: one line per
+ * value (the name first, then each email address, phone number, link and street address), read exactly as the
+ * contact section of a resume is. The Gateway uses it for the text it gives Jev (ADR-061).
+ */
+export function createOutboundScrubberFromContactLines(lines: readonly string[]): OutboundScrubber {
+  const known = knownIdentifiers(lines);
   const all = [...known.matchers, ...PATTERNS];
   const tokenOf = new Map<string, string>();
   const values = new Map<string, string>();

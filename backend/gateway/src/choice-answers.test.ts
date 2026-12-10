@@ -57,6 +57,8 @@ function setup(
     enabled?: boolean;
     statement?: string;
     job?: unknown;
+    /** Replaces the name facts; an empty list is a candidate whose name is not known. */
+    facts?: GraphFact[];
     decide?: (input: {
       questions: readonly { ref: string }[];
       context: { text: string };
@@ -89,6 +91,10 @@ function setup(
       listGroundingFacts: async () => [
         fact("f1"),
         fact("f2", { kind: "identity", key: "email", value: "mason@example.test" }),
+        ...(options.facts ?? [
+          fact("f3", { kind: "identity", key: "legal_name.first", value: "Mason" }),
+          fact("f4", { kind: "identity", key: "legal_name.last", value: "Okafor" }),
+        ]),
       ],
       getPreferences: async () => ({ workModes: ["remote"], locations: ["New York"] }),
       listApplicationAnswers: async () => savedAnswers,
@@ -160,6 +166,45 @@ describe("createChoiceAnswers", () => {
     expect(context).not.toContain("mason@example.test");
   });
 
+  it("replaces the candidate's own details and anything shaped like an identifier before the provider sees the text", async () => {
+    const { answers, decide } = setup({
+      facts: [
+        fact("f3", { kind: "identity", key: "legal_name.first", value: "Mason" }),
+        fact("f4", { kind: "identity", key: "legal_name.last", value: "Okafor" }),
+        fact("f5", { kind: "identity", key: "phone", value: "+1 415 555 0134" }),
+        fact("f6", {
+          key: "summary",
+          value:
+            "Mason Okafor led the rebrand; reach me at mason@example.test or 415-555-0134, github.com/masonokafor",
+        }),
+      ],
+      job: {
+        ...job,
+        description:
+          "Design things. Questions to recruiter@acme.example or https://acme.example/jobs.",
+      },
+    });
+    await ask(answers, inOffice);
+    const context = decide.mock.calls[0]?.[0].context.text ?? "";
+    expect(context).toContain("led the rebrand");
+    for (const leaked of [
+      "Mason",
+      "Okafor",
+      "example.test",
+      "555",
+      "masonokafor",
+      "recruiter@",
+      "acme.example",
+    ])
+      expect(context).not.toContain(leaked);
+  });
+
+  it("sends nothing when the candidate's name is not known, because it could not be recognized", async () => {
+    const { answers, decide } = setup({ facts: [] });
+    await expect(ask(answers, inOffice)).rejects.toBeInstanceOf(ChoiceAnswersUnavailableError);
+    expect(decide).not.toHaveBeenCalled();
+  });
+
   it("decides a restricted question only from the candidate's own saved statement, in its own call", async () => {
     const { answers, decide } = setup({ statement: "No" });
     const result = await ask(answers, inOffice, sponsorship);
@@ -173,6 +218,9 @@ describe("createChoiceAnswers", () => {
     const restrictedContext = decide.mock.calls[1]?.[0].context.text ?? "";
     expect(restrictedContext).toContain('"No"');
     expect(restrictedContext).not.toContain("Brand Designer");
+    // Nothing that names the job: the two requests cannot be matched by it.
+    expect(restrictedContext).not.toContain("Designer");
+    expect(restrictedContext).not.toContain("Acme");
     // The restricted answer is used only for its own topic.
     expect(decide.mock.calls[0]?.[0].context.text ?? "").not.toContain("visa sponsorship");
     expect(restrictedContext).not.toContain("remote");

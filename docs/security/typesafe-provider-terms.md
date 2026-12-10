@@ -23,11 +23,15 @@ One HTTPS request per batch of up to 10 questions to `https://api.typesafe.ai/v1
 | Job preferences: work modes, preferred locations, relocation, notice period, earliest start date | Standard only | Short fields |
 | Country of residence as a two-letter code | Standard only | The code only, never the street address |
 | Saved answers that are not on a restricted topic (question and answer) | Standard only | 30 answers, dropped first when the context is too large |
-| The candidate's own saved statement on one restricted topic (work authorization, sponsorship, gender, race and ethnicity, disability, veteran status, age, attestations) | That one restricted question only, with the job title, company and locations | 500 characters |
+| The candidate's own saved statement on one restricted topic (work authorization, sponsorship, gender, race and ethnicity, disability, veteran status, age, attestations) | That one restricted question only. As built on 2026-12-10 (not released): with the job's posted locations for a work-authorization topic and nothing about the job otherwise. Released code still adds the job title, company and locations | A Yes or No, one of the Profile's fixed options, or two-letter country codes; anything else is not sent |
 
-Not sent as fields: name, email, phone, street address, the resume file, any account identifier. The fact
-text is the candidate's own wording and is not scrubbed, so anything the candidate typed into a fact
-travels with it. No user id is sent; all requests use the one platform API key.
+Not sent as fields: name, email, phone, street address, the resume file, any account identifier. No user
+id is sent; all requests use the one platform API key. The fact text is the candidate's own wording. In
+released code it is not scrubbed. As built on 2026-12-10 (not released), the candidate's own name, email,
+phone, street address, postal code and links, and anything shaped like an email address, link, handle,
+phone number or document number, are replaced by tokens in the fact text, saved answers, notice period,
+preferred locations and the job's title and description; the request is refused when an identifier
+remains or the candidate's name is not known.
 
 What the code assumes about retention: nothing. The platform stores and logs neither the context nor the
 decisions, and ADR-061 decision 9 records TypeSafe's retention as an open fact that code cannot establish.
@@ -119,29 +123,37 @@ The owner answered the five open questions on 2026-12-10:
 5. The Terms wording is reworded to these answers (section 5). It must not promise anything about
    TypeSafe's training or retention. Confirmed by the owner on 2026-12-10.
 
-How the code meets the condition today, and where it does not prove it:
+How the code meets the condition, after the change built on 2026-12-10 (unit-tested, not released; the
+released Gateway does not have it yet):
 
-- A restricted question travels in its own request holding only the question, its options, the job's
-  title, company and locations, and the candidate's saved statement on that topic. No name, contact
-  detail, account identifier, work history, education or other saved answer is in that request.
+- A restricted question travels in its own request holding only the question, its options, the
+  candidate's saved statement on that topic and, for a work-authorization topic, the job's posted
+  locations. No job title, company or description, no name, contact detail, account identifier, work
+  history, education or other saved answer is in that request.
 - No request carries a user or account identifier; every call uses the one platform key.
-- Residual 1: the standard request (career facts as the candidate's own text, preferences, country code)
-  and the restricted requests for the same form are sent seconds apart with the same key and the same
-  job. Anyone holding TypeSafe's logs could pair them by time and job. Career history can identify a
-  person even without a name.
-- Residual 2: fact text and non-restricted saved answers are not scrubbed, so a name or contact detail the
-  candidate typed into one would be sent in the standard request.
-- Residual 3: a restricted statement is the candidate's saved choice, clipped to 500 characters; it is not
-  checked for identifying text.
+- The statement itself cannot hold identifying text: it is a Yes or No, one of the Profile's fixed
+  options, or two-letter country codes. (An earlier version of this record listed it as a gap; that was
+  wrong.)
+- In the career-history request the candidate's own contact values and anything shaped like an
+  identifier are replaced by tokens before the text is built, with the resume scrubber of ADR-059, and
+  the finished text is checked again before it is sent.
 
-These residuals are engineering facts for the owner and for the D6-015 and D6-016 reviews. Closing
-them (for example scrubbing fact text, or separating the two kinds of request in time) would be code
-work in a later task; nothing in this record changes code.
+What it still does not prove:
+
+- Residual 1 (timing): the career-history request and the restricted requests for one form leave
+  seconds apart on the same key. With few users, timing alone can pair them, and career history can
+  identify a person without a name. This only blurs as traffic grows.
+- Residual 2 (other people's names): the name of another person written inside a fact without a title
+  (Dr, Mr, Ms) is not detected, the same limit ADR-059 records for resumes.
+- Residual 3 (employer wording): the employer's question text is sent as written, in both kinds of
+  request. A question that names the company gives the two requests a shared word.
 
 ## 5. Draft wording for the Terms of Service (for D6-016), reworded 2026-12-10
 
 The Terms of Service do not exist yet; they are written and reviewed at launch under D6-016. This draft
 is engineering input for counsel. The owner confirmed this wording on 2026-12-10; it is not legal approval.
+One clause changed after that confirmation to match the code built the same day: a sensitive question is
+sent with the job's location where needed, no longer "together with the job".
 
 > **Answering multiple-choice questions.** When you fill an employer's application form with the
 > extension, we may ask an AI service to pick the option that matches your information for required
@@ -154,8 +166,8 @@ is engineering input for counsel. The owner confirmed this wording on 2026-12-10
 >
 > Questions about work authorization, sponsorship, gender, race or ethnicity, disability, veteran status
 > or age are handled separately. For such a question we send only the answer you saved for that one
-> topic together with the job, without your work history or any other information about you, and the
-> answer is used only after you confirm it.
+> topic and, where the question depends on it, the job's location, without your work history or any
+> other information about you, and the answer is used only after you confirm it.
 >
 > TypeSafe is a separate company. We do not control how long it keeps what it receives or how it uses
 > it, and we cannot guarantee either, which is why we send it nothing that names you. We have not given
@@ -173,4 +185,6 @@ trust.typesafe.ai/subprocessors."
 
 1. Counsel reviews the wording in section 5 with the launch Terms (D6-016).
 2. Never consent to training on customer data (MCA 4.1); standing rule, no action.
-3. The three residuals in section 4 are open engineering facts, not owner actions.
+3. Release the Gateway with the scrubbing and job-removal change (D3.2-020); until then the released
+   code behaves as before.
+4. The three residuals in section 4 are open engineering facts, not owner actions.
