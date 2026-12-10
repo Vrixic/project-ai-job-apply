@@ -1,7 +1,8 @@
 # TypeSafe (Jev) provider terms: retention and data processing
 
-- Status: Research record for D3.2-013. Not a legal conclusion and not provider approval. Retention is
-  **not confirmed**; no real-candidate use of choice answers is authorized.
+- Status: Research record for D3.2-013 with the owner's decisions of 2026-12-10 (section 4). Not a legal
+  conclusion. TypeSafe's retention stays unknown; the owner accepted that on the condition that nothing
+  sent can link a sensitive answer to a specific person.
 - Read on: 2026-12-10, from TypeSafe's public pages only. Nothing was signed in to, accepted or submitted,
   and no project or owner detail was sent to TypeSafe.
 - Scope: what the platform sends to TypeSafe, what TypeSafe publishes about keeping it, how that compares
@@ -101,15 +102,45 @@ What they say, paraphrased:
 | Restricted statements (race, disability, veteran status) handled as restricted data | ADR-010, ADR-061 decision 6 | Silent; DPA marks sensitive data "N/A" | **Open.** Needs TypeSafe's written answer or counsel (D6-016) |
 
 Conclusion: retention **cannot** be confirmed from public documents. The published default is that
-TypeSafe may keep request data for an unstated time. Only two things can close the gap, and both need the
-owner: TypeSafe turning on zero data retention for the account (an enterprise arrangement made through
-their support or sales), or a written retention period and deletion commitment from TypeSafe.
+TypeSafe may keep request data for an unstated time. The owner decided on 2026-12-10 not to pursue a
+retention commitment and to rely instead on what is sent (section 4).
 
-## 4. Draft wording for the Terms of Service (for D6-016)
+## 4. Owner decisions (2026-12-10)
+
+The owner answered the five open questions on 2026-12-10:
+
+1. Console retention or logging setting: no.
+2. TypeSafe's retention period does not matter and TypeSafe will not be asked for it. The condition that
+   replaces "retention confirmed" is: **TypeSafe is never given personal data that lets it relate a
+   sensitive answer to a specific user.**
+3. Restricted statements (work authorization, sponsorship, gender, race and ethnicity, disability,
+   veteran status, age, attestations) may be sent to TypeSafe under that same condition.
+4. Consent to training on customer data: never.
+5. The Terms wording is to be reworded to these answers; the owner confirms it afterwards (section 5).
+
+How the code meets the condition today, and where it does not prove it:
+
+- A restricted question travels in its own request holding only the question, its options, the job's
+  title, company and locations, and the candidate's saved statement on that topic. No name, contact
+  detail, account identifier, work history, education or other saved answer is in that request.
+- No request carries a user or account identifier; every call uses the one platform key.
+- Residual 1: the standard request (career facts as the candidate's own text, preferences, country code)
+  and the restricted requests for the same form are sent seconds apart with the same key and the same
+  job. Anyone holding TypeSafe's logs could pair them by time and job. Career history can identify a
+  person even without a name.
+- Residual 2: fact text and non-restricted saved answers are not scrubbed, so a name or contact detail the
+  candidate typed into one would be sent in the standard request.
+- Residual 3: a restricted statement is the candidate's saved choice, clipped to 500 characters; it is not
+  checked for identifying text.
+
+These residuals are engineering facts for the owner and for the D6-015 and D6-016 reviews. Closing
+them (for example scrubbing fact text, or separating the two kinds of request in time) would be code
+work in a later task; nothing in this record changes code.
+
+## 5. Draft wording for the Terms of Service (for D6-016), reworded 2026-12-10
 
 The Terms of Service do not exist yet; they are written and reviewed at launch under D6-016. This draft
-is engineering input for counsel, not approved text. The retention sentence must be replaced by whatever
-TypeSafe confirms in writing.
+is engineering input for counsel, waiting for the owner's confirmation.
 
 > **Answering multiple-choice questions.** When you fill an employer's application form with the
 > extension, we may ask an AI service to pick the option that matches your information for required
@@ -117,39 +148,26 @@ TypeSafe confirms in writing.
 > this we send TypeSafe: the employer's question and its options; the job's title, company, locations and
 > description; your confirmed work history, education, skills, projects and certifications; your job
 > preferences (work modes, locations, relocation, notice period, earliest start date) and your country of
-> residence; and your saved answers. For a question about work authorization, sponsorship, gender, race
-> or ethnicity, disability, veteran status or age, we send only the answer you saved for that one topic,
-> and the answer is used only after you confirm it. We do not send your name, email address, phone number
-> or street address. TypeSafe does not use this data to train its models. [Retention: to be completed
-> from TypeSafe's written confirmation.] You review every answer chosen this way before anything is
-> submitted.
+> residence; and your saved answers. We do not send your name, email address, phone number, street
+> address or any account identifier.
+>
+> Questions about work authorization, sponsorship, gender, race or ethnicity, disability, veteran status
+> or age are handled separately. For such a question we send only the answer you saved for that one
+> topic together with the job, without your work history or any other information about you, and the
+> answer is used only after you confirm it.
+>
+> TypeSafe does not use this data to train its models, and we will not permit it to. TypeSafe does not
+> commit to deleting what it receives within a fixed time, which is why we send it nothing that names
+> you. You review every answer chosen this way before anything is submitted.
 
 Subprocessor list entry for the public list: "TypeSafe AI, Inc. (United States): chooses answers to
 multiple-choice application questions; receives career facts, job preferences, saved answers and the job
-posting; its own subprocessors are listed at trust.typesafe.ai/subprocessors."
+posting, without name, contact details or account identifier; its own subprocessors are listed at
+trust.typesafe.ai/subprocessors."
 
-## 5. Draft request to TypeSafe (for the owner to send)
+## 6. What is left
 
-To their support form or sales contact, from the owner's own account. Nothing here was sent.
-
-> We use the System One API (model jev-1.14.0) and plan to send personal data of job applicants,
-> including, for some requests, an applicant's own statement about work authorization, disability, race
-> or veteran status. Before we do, please confirm in writing:
-> 1. How long API input and output are stored for our account, including in logs, backups and abuse
->    monitoring, and whether zero data retention can be enabled for our account and on which plan.
-> 2. What "Telemetry" under MCA 4.3 contains for our requests, and that it never contains input or output
->    text.
-> 3. How we request deletion of our input and output, and how long deletion takes.
-> 4. Whether the DPA covers special categories of personal data, given Schedule I marks sensitive data
->    "N/A".
-> 5. Which subprocessors store, rather than only process, our request data.
-
-## 6. What only the owner can do
-
-1. Check the TypeSafe console (account, organization, data or privacy settings) for any data-retention,
-   logging or zero-data-retention control and for the plan and terms shown on the account.
-2. Ask TypeSafe for zero data retention, or a written retention period and deletion process (section 5).
-3. Decide whether restricted statements may go to TypeSafe before that answer arrives. Development today
-   uses synthetic data and the owner's own data only.
-4. Never consent to training on customer data (MCA 4.1).
-5. Take the draft in section 4 to counsel with the launch Terms (D6-016).
+1. The owner confirms or changes the wording in section 5.
+2. Counsel reviews that wording with the launch Terms (D6-016).
+3. Never consent to training on customer data (MCA 4.1); standing rule, no action.
+4. The three residuals in section 4 are open engineering facts, not owner actions.
