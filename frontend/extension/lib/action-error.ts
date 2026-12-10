@@ -13,6 +13,14 @@ export function safeActionErrorMessage(error: unknown, action: string): string {
   ) {
     return "Authentication action cancelled.";
   }
+  // The browser's own sign-in window errors (chrome.identity.launchWebAuthFlow). Auth0 answers an
+  // unregistered callback URL with an error page, which the browser reports as one of these two.
+  if (action === "login" && message.includes("Authorization page could not be loaded")) {
+    return "Auth0 did not open the sign-in page. Register this extension's exact callback URL in the Auth0 application, then try again.";
+  }
+  if (action === "login" && message.includes("did not approve access")) {
+    return "The sign-in window closed before sign-in finished. If it showed an Auth0 error, register this extension's exact callback URL in the Auth0 application.";
+  }
   if (message === "configuration_required") return "Public Auth0 configuration is required.";
   if (message === "api_configuration_required") {
     return "Configure the API origin before using account delivery.";
