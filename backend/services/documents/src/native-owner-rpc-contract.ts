@@ -1,6 +1,9 @@
 import { createHash } from "node:crypto";
 import type { CoverLetterEvidenceSource } from "./cover-letter-generation.js";
-import type { CoverLetterProviderControlInput } from "./cover-letter-provider-control-contract.js";
+import {
+  type CoverLetterProviderControlInput,
+  validateCoverLetterDraftFindings,
+} from "./cover-letter-provider-control-contract.js";
 import { type NativeEvidenceBinding, nativeEvidenceBinding } from "./native-evidence-binding.js";
 import { type NativeMaterialReady, validateNativeMaterialReady } from "./native-material-ready.js";
 import type { NativeTaskCallerProof } from "./native-task-caller-contract.js";
@@ -143,6 +146,16 @@ export function validateNativeOwnerRequest(
           typeof input.consentExpiresAt === "string" &&
           /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d{3}Z$/u.test(input.consentExpiresAt) &&
           new Date(input.consentExpiresAt).toISOString() === input.consentExpiresAt
+        );
+      if (
+        nativeOwnerClosed(input, ["schemaVersion", "action", "documentId", "reference", "findings"])
+      )
+        return (
+          input.schemaVersion === 1 &&
+          input.action === "settle" &&
+          input.documentId === binding.original.documentId &&
+          nativeOwnerJson(input.reference) === nativeOwnerJson(binding.original) &&
+          validateCoverLetterDraftFindings(input.findings)
         );
       return (
         nativeOwnerClosed(input, ["schemaVersion", "action", "documentId", "reference"]) &&

@@ -1,4 +1,8 @@
 import { InvokeCommand, LambdaClient } from "@aws-sdk/client-lambda";
+import {
+  type CoverLetterDraftFinding,
+  validateCoverLetterDraftFindings,
+} from "./cover-letter-provider-control-contract.js";
 import type { CoverLetterWorkReference } from "./cover-letter-work-store.js";
 import { type NativeEvidenceBinding, nativeEvidenceBinding } from "./native-evidence-binding.js";
 import {
@@ -252,6 +256,7 @@ export function createNativeMaterialControls(options: {
   async function settle(
     reference: CoverLetterWorkReference,
     action: "settle" | "settle_rejected" | "settle_undispatched",
+    findings?: readonly CoverLetterDraftFinding[],
   ): Promise<void> {
     if (!permitted() || active || !claimed || settlementAttempted || !sameWork(reference, original))
       throw unavailable();
@@ -261,6 +266,9 @@ export function createNativeMaterialControls(options: {
       action,
       documentId: original.documentId,
       reference: original,
+      ...(action === "settle" && findings && validateCoverLetterDraftFindings([...findings])
+        ? { findings: [...findings] }
+        : {}),
     });
     if (
       !permitted() ||
@@ -354,7 +362,10 @@ export function createNativeMaterialControls(options: {
           return { kind: "unavailable" };
         }
       },
-      settleProviderDispatch: (reference: CoverLetterWorkReference) => settle(reference, "settle"),
+      settleProviderDispatch: (
+        reference: CoverLetterWorkReference,
+        findings?: readonly CoverLetterDraftFinding[],
+      ) => settle(reference, "settle", findings),
       settleRejectedProviderDispatch: (reference: CoverLetterWorkReference) =>
         settle(reference, "settle_rejected"),
       settleUndispatchedProviderDispatch: (reference: CoverLetterWorkReference) =>
