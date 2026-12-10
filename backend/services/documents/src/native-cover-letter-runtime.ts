@@ -19,6 +19,7 @@ export interface NativeCoverLetterRuntimeOptions {
   identity: CoverLetterPreparationIdentity;
   source: CoverLetterEvidenceSource;
   provider: ModelProvider;
+  retryProvider?: ModelProvider;
   controls: Omit<
     Parameters<typeof createNativeMaterialControls>[0],
     "allocation" | "original" | "consentExpiresAt" | "enabled" | "documentVersion"
@@ -70,6 +71,7 @@ export async function createNativeCoverLetterRuntime(options: NativeCoverLetterR
   const admit = options.checkAdmission;
   const source = options.source;
   const provider = options.provider;
+  const retryProvider = options.retryProvider;
   const loadKernel = options.loadKernel;
   const controlsOptions = {
     ...options.controls,
@@ -122,6 +124,7 @@ export async function createNativeCoverLetterRuntime(options: NativeCoverLetterR
       identity,
       kernel,
       provider,
+      ...(retryProvider ? { retryProvider } : {}),
       ...controls,
       enabled,
       source: {

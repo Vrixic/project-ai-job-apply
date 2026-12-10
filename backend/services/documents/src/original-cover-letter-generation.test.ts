@@ -16,6 +16,7 @@ import {
   OriginalCoverLetterGenerationActor,
   prepareOriginalCoverLetterRequest,
 } from "./original-cover-letter-generation.js";
+import { retryOnceProvider } from "./retry-once-provider.js";
 import { TemporaryCoverLetterService } from "./temporary-cover-letter.js";
 import { type TemporaryMaterialReference, TemporaryMaterialStore } from "./temporary-materials.js";
 
@@ -70,6 +71,8 @@ function setup(
     gatewayEnabled?: boolean;
     value?: unknown;
     timeoutMs?: number;
+    /** Replies in order; with this set the provider may make one second call. */
+    replies?: BedrockConverseOutput[];
   } = {},
 ) {
   let now = NOW;
@@ -105,14 +108,20 @@ function setup(
     settleRejectedProviderDispatch: vi.fn(async () => {}),
     settleUndispatchedProviderDispatch: vi.fn(async () => {}),
   };
-  const transport = vi.fn<BedrockConversePort["converse"]>(async () =>
-    reply(options.value ?? { paragraphs: [{ text: TEXT, factIds: [FACT] }] }),
+  const queued = [...(options.replies ?? [])];
+  const transport = vi.fn<BedrockConversePort["converse"]>(
+    async () =>
+      queued.shift() ?? reply(options.value ?? { paragraphs: [{ text: TEXT, factIds: [FACT] }] }),
   );
-  const provider = new BedrockConverseProvider({
-    modelId: COVER_LETTER_PROVIDER_MODEL.model,
-    enabled: () => true,
-    port: { converse: transport },
-  });
+  const direct = (temperature: number) =>
+    new BedrockConverseProvider({
+      modelId: COVER_LETTER_PROVIDER_MODEL.model,
+      enabled: () => true,
+      port: { converse: transport },
+      temperature,
+    });
+  const retrying = options.replies ? retryOnceProvider(direct(0), direct(0.4)) : undefined;
+  const provider = retrying?.provider ?? direct(0);
   const gateway = new ModelGateway(provider, {
     enabled: () => options.gatewayEnabled ?? true,
     clock: () => new Date(now),
@@ -143,6 +152,7 @@ function setup(
     () => enabled,
     () => new Date(now),
     options.documentVersion ?? 1,
+    retrying?.judge,
   );
   return {
     actor,
@@ -466,6 +476,40 @@ describe("original memory-only cover-letter generation actor", () => {
     const f = setup({ value: { paragraphs: [{ text: TEXT, factIds: [FACT, FACT] }] } });
     expect((await f.actor.generate(f.identity)).kind).toBe("ready");
     expect(f.work.settleProviderDispatch).toHaveBeenCalledExactlyOnceWith(f.reference);
+  });
+
+  it("makes one second call when the first reply is cut off, and keeps the second draft", async () => {
+    const f = setup({ replies: [{ stopReason: "max_tokens", output: {} }] });
+    expect((await f.actor.generate(f.identity)).kind).toBe("ready");
+    expect(f.transport).toHaveBeenCalledTimes(2);
+    expect(f.transport.mock.calls.map((call) => call[0].inferenceConfig.temperature)).toEqual([
+      0, 0.4,
+    ]);
+    expect(f.work.settleProviderDispatch).toHaveBeenCalledExactlyOnceWith(f.reference);
+  });
+
+  it("makes one second call when the first draft is ungrounded, and never a third", async () => {
+    const bad = reply({ paragraphs: [{ text: "I led work at Globex.", factIds: [FACT] }] });
+    const f = setup({ replies: [bad] });
+    expect((await f.actor.generate(f.identity)).kind).toBe("ready");
+    expect(f.transport).toHaveBeenCalledTimes(2);
+    const g = setup({ replies: [bad, bad] });
+    expect((await g.actor.generate(g.identity)).kind).toBe("failed");
+    expect(g.transport).toHaveBeenCalledTimes(2);
+    expect(g.work.settleProviderDispatch).toHaveBeenCalledExactlyOnceWith(g.reference, [
+      "ungrounded_entity",
+    ]);
+  });
+
+  it("settles as rejected when both replies are cut off, and keeps a good first draft to one call", async () => {
+    const cut = { stopReason: "max_tokens", output: {} };
+    const f = setup({ replies: [cut, cut] });
+    expect((await f.actor.generate(f.identity)).kind).toBe("failed");
+    expect(f.transport).toHaveBeenCalledTimes(2);
+    expect(f.work.settleRejectedProviderDispatch).toHaveBeenCalledExactlyOnceWith(f.reference);
+    const g = setup({ replies: [] });
+    expect((await g.actor.generate(g.identity)).kind).toBe("ready");
+    expect(g.transport).toHaveBeenCalledOnce();
   });
 
   it("withholds ungrounded output even though the original provider positively completed", async () => {

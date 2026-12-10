@@ -6,6 +6,7 @@ import type {
 } from "./cover-letter-generation.js";
 import { claimNativeMaterialProcess } from "./native-material-process.js";
 import { OriginalCoverLetterGenerationActor } from "./original-cover-letter-generation.js";
+import { retryOnceProvider } from "./retry-once-provider.js";
 import { TemporaryCoverLetterService } from "./temporary-cover-letter.js";
 import {
   GENERATED_MATERIAL_LIFETIME_MS,
@@ -27,6 +28,8 @@ export interface NativeMemorySessionOptions {
   identity: CoverLetterPreparationIdentity;
   source: CoverLetterEvidenceSource;
   provider: ModelProvider;
+  /** When present, one request may make a second call through this provider (ADR-059 decision 39). */
+  retryProvider?: ModelProvider;
   work: ConstructorParameters<typeof OriginalCoverLetterGenerationActor>[2];
   completion: TemporaryMaterialCompletionAuthority;
   kernel: KernelMemoryDeadline;
@@ -72,7 +75,10 @@ export function createNativeMemorySession(options: NativeMemorySessionOptions) {
     () => new Date(),
     options.render,
   );
-  const gateway = new ModelGateway(options.provider, {
+  const retrying = options.retryProvider
+    ? retryOnceProvider(options.provider, options.retryProvider)
+    : undefined;
+  const gateway = new ModelGateway(retrying?.provider ?? options.provider, {
     enabled,
     originalCompletionObserver: (completedAtMs) =>
       options.kernel.bindCompletion(completedAtMs, lifetime),
@@ -85,6 +91,7 @@ export function createNativeMemorySession(options: NativeMemorySessionOptions) {
     enabled,
     () => new Date(),
     documentVersion,
+    retrying?.judge,
   );
   const reader = temporary.reader();
   const scoped = (owner: string, application: string) => {

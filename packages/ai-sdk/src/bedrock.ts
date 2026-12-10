@@ -95,6 +95,7 @@ export class BedrockConverseProvider implements ModelProvider {
   readonly identity: Readonly<ModelIdentity>;
   private readonly output: Readonly<BedrockOutputSchema>;
   private readonly maxOutputTokens: number;
+  private readonly temperature: number;
 
   constructor(
     private readonly options: {
@@ -107,6 +108,8 @@ export class BedrockConverseProvider implements ModelProvider {
       output?: BedrockOutputSchema;
       /** Per-request output token cap (ADR-059 decision 6). Never more than 4,096. */
       maxOutputTokens?: number;
+      /** Sampling temperature from 0 to 1. Defaults to 0. */
+      temperature?: number;
     },
   ) {
     if (!validBedrockModelId(options.modelId)) throw new ModelGatewayError("PROVIDER_FAILED");
@@ -115,15 +118,20 @@ export class BedrockConverseProvider implements ModelProvider {
       schema: GROUNDED_PARAGRAPHS_SCHEMA,
     };
     const cap = options.maxOutputTokens ?? MAX_TOKEN_CAP;
+    const temperature = options.temperature ?? 0;
     if (
       !TOOL_NAME.test(output.name) ||
       !Number.isSafeInteger(cap) ||
       cap < 1 ||
-      cap > MAX_TOKEN_CAP
+      cap > MAX_TOKEN_CAP ||
+      !Number.isFinite(temperature) ||
+      temperature < 0 ||
+      temperature > 1
     )
       throw new ModelGatewayError("PROVIDER_FAILED");
     this.output = Object.freeze({ name: output.name, schema: structuredClone(output.schema) });
     this.maxOutputTokens = cap;
+    this.temperature = temperature;
     // A US profile is an alias that AWS may repoint within a model generation; do not imply a dated snapshot.
     this.identity = Object.freeze({
       provider: "bedrock",
@@ -134,6 +142,8 @@ export class BedrockConverseProvider implements ModelProvider {
 
   async complete(request: ProviderRequest): Promise<{ text: string }> {
     const result = await this.completeForLifecycle(request);
+    // Only the lifecycle path reports a cut-off reply as completed; here it stays a provider failure.
+    if (result.text === "") throw new ModelGatewayError("PROVIDER_FAILED");
     if (result.text.length > request.maxOutputChars)
       throw new ModelGatewayError("OUTPUT_TOO_LARGE");
     return result;
@@ -152,7 +162,7 @@ export class BedrockConverseProvider implements ModelProvider {
           messages: [{ role: "user", content: [{ text: request.user }] }],
           inferenceConfig: {
             maxTokens: Math.min(this.maxOutputTokens, request.maxOutputChars),
-            temperature: 0,
+            temperature: this.temperature,
           },
           toolConfig: {
             tools: [
@@ -170,6 +180,10 @@ export class BedrockConverseProvider implements ModelProvider {
         { abortSignal: request.signal },
       );
       request.signal.throwIfAborted();
+      // A reply cut off at the token cap is a completed provider response with no usable output. Empty text
+      // is rejected downstream as not JSON, so it is settled as rejected instead of left unknown.
+      if ((response as { stopReason?: unknown } | null)?.stopReason === "max_tokens")
+        return { text: "" };
       return toolJsonText(response, this.output.name);
     } catch (error) {
       // Never expose provider bodies, prompts, credentials or transport exception messages.

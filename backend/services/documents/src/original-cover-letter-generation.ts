@@ -17,6 +17,7 @@ import type {
   CoverLetterReadyBinding,
 } from "./cover-letter-generation.js";
 import {
+  COVER_LETTER_PROVIDER_MODEL,
   encodeCoverLetterProviderObject,
   validateNativeCoverLetterModel,
 } from "./cover-letter-provider-contract.js";
@@ -115,6 +116,8 @@ export class OriginalCoverLetterGenerationActor {
     private readonly enabled: () => boolean = () => false,
     private readonly clock: () => Date = () => new Date(),
     private readonly documentVersion: number = 1,
+    /** Tells the retrying provider which first drafts to keep (ADR-059 decision 39). */
+    private readonly judge?: (accept: ((text: string) => boolean) | undefined) => void,
   ) {}
 
   async generate(
@@ -195,6 +198,36 @@ export class OriginalCoverLetterGenerationActor {
         await this.work.settleUndispatchedProviderDispatch(reference);
         return { kind: "in_progress" };
       }
+      const storable = (draft: GenerationResult, at: Date): boolean => {
+        try {
+          const document = createCoverLetterDocument(
+            {
+              id: identity.id,
+              ownerUserId: identity.ownerUserId,
+              applicationId: identity.applicationId,
+              version: this.documentVersion,
+              jobRevision: identity.jobContextHash,
+              confirmedFactsHash: identity.confirmedFactsHash,
+            },
+            structuredClone(draft),
+            at,
+          );
+          encodeCoverLetterDocument(document).fill(0);
+          for (const paragraph of document.paragraphs) paragraph.text = "";
+          return true;
+        } catch {
+          return false;
+        }
+      };
+      // The first call's draft is kept only if it would be shown; otherwise one second call is made.
+      this.judge?.((text) => {
+        if (text.length > 8_000) return false;
+        const draft = groundCoverLetterOutput(context, {
+          value: JSON.parse(text),
+          model: { ...COVER_LETTER_PROVIDER_MODEL },
+        });
+        return draft.status === "needs_review" && storable(draft, this.clock());
+      });
       const dispatched = this.gateway.generateOriginalWithCompletion(prepared.request, {
         purpose: "cover_letter",
         categories: ["profile_facts", "job_posting"],
@@ -228,27 +261,10 @@ export class OriginalCoverLetterGenerationActor {
       }
       // A grounded draft that cannot become a stored document is withheld here, with a code, instead of
       // failing after settlement where nothing can report it.
-      let documentInvalid = false;
-      if (receipt.kind === "completed" && generated?.status === "needs_review") {
-        try {
-          const draft = createCoverLetterDocument(
-            {
-              id: identity.id,
-              ownerUserId: identity.ownerUserId,
-              applicationId: identity.applicationId,
-              version: this.documentVersion,
-              jobRevision: identity.jobContextHash,
-              confirmedFactsHash: identity.confirmedFactsHash,
-            },
-            structuredClone(generated),
-            new Date(receipt.completedAtMs),
-          );
-          encodeCoverLetterDocument(draft).fill(0);
-          for (const paragraph of draft.paragraphs) paragraph.text = "";
-        } catch {
-          documentInvalid = true;
-        }
-      }
+      const documentInvalid =
+        receipt.kind === "completed" &&
+        generated?.status === "needs_review" &&
+        !storable(generated, new Date(receipt.completedAtMs));
       // Only actual original fulfillment reaches settlement. Exceptions/abort/deadline never do.
       // Owned generated paragraphs actively expire even while this control acknowledgement waits.
       // A fulfilled draft that will be withheld says why, in fixed content-free codes only.
@@ -295,6 +311,7 @@ export class OriginalCoverLetterGenerationActor {
       // Unknown claim/dispatch/settlement/completion acknowledgements are never retried here.
       return { kind: "in_progress" };
     } finally {
+      this.judge?.(undefined);
       if (prepared) {
         prepared.request.system = "";
         prepared.request.user = "";
