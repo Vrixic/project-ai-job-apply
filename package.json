@@ -81,6 +81,7 @@
     "test:d2-community-operators": "node scripts/run-powershell.mjs -File scripts/tests/development-d2-community-operators.tests.ps1 && pnpm test:d2-artifact-source && node scripts/run-powershell.mjs -File scripts/tests/development-d2-dark-boundary.tests.ps1 && node scripts/run-powershell.mjs -File scripts/tests/development-d2-alarm-exercise.tests.ps1 && node scripts/run-powershell.mjs -File scripts/tests/development-d2-provider-recovery.tests.ps1 && pnpm test:d2-runtime-release && pnpm test:d2-provider-configuration",
     "test:d2-public-boundary": "pnpm --filter @ai-job-apply/api-contracts build && node --test scripts/tests/development-d2-public-boundary.test.mjs",
     "test:d2-authenticated-intake": "pnpm --filter @ai-job-apply/jobs-service... build && node --test scripts/tests/development-d2-authenticated-intake.test.mjs",
+    "test:generation": "turbo run build --filter=@ai-job-apply/documents-service^... && pnpm --filter @ai-job-apply/documents-service test:generation",
     "test:integration": "turbo run test:integration --concurrency=1",
     "typecheck": "turbo run typecheck",
     "verify:d1-004-catalog-invariants": "node scripts/run-powershell.mjs -File scripts/verify-d1-004-catalog-invariants.ps1 -Mode All"
