@@ -114,8 +114,15 @@ export function createNativeCoverLetterPreparationPort(options: {
     },
     async generate(record) {
       let prepared: ReturnType<typeof prepareOriginalCoverLetterRequest> = null;
+      // Content-free step name only: says where a preparation is held, never why in user terms.
+      let step = "identity";
+      const held = (): { kind: "in_progress" } => {
+        console.error({ event: "native_cover_letter_preparation_held", step });
+        return { kind: "in_progress" };
+      };
       try {
         const fixed = identity(record);
+        step = "recover";
         const recovered = await recover(record);
         if (recovered) return { kind: "ready", letter: recovered };
         if (!launchEnabled()) return { kind: "in_progress" };
@@ -130,18 +137,21 @@ export function createNativeCoverLetterPreparationPort(options: {
           );
         };
         if (!fresh()) return { kind: "failed", errorCode: "disclosure_expired" };
+        step = "source";
         const evidence = await source.load(fixed.ownerUserId, fixed.applicationId);
-        if (!fresh()) return { kind: "in_progress" };
+        if (!fresh()) return held();
         prepared = prepareOriginalCoverLetterRequest(fixed, { ...evidence, now: clock() });
         if (!prepared) return { kind: "failed", errorCode: "bindings_changed" };
         const requestSha256 = prepared.requestSha256;
         prepared.request.system = "";
         prepared.request.user = "";
+        step = "admission";
         const previousEpochId = await options.admission.readPreviousEpoch(
           fixed.ownerUserId,
           fixed.applicationId,
         );
-        if (!fresh()) return { kind: "in_progress" };
+        if (!fresh()) return held();
+        step = "reserve";
         const reserved = await options.documents.reserveGeneration({
           id: fixed.id,
           ownerUserId: fixed.ownerUserId,
@@ -151,7 +161,10 @@ export function createNativeCoverLetterPreparationPort(options: {
         });
         // Reservation is the second durable one-winner boundary. A crash between reservation
         // and dispatch leaves incomplete original work; it never authorizes replay to launch.
-        if (reserved.kind !== "claimed" || !fresh()) return { kind: "in_progress" };
+        // A replay of an already reserved generation is the normal waiting path: not logged.
+        if (reserved.kind !== "claimed") return { kind: "in_progress" };
+        if (!fresh()) return held();
+        step = "work";
         const issued = await options.work.issue({
           ownerUserId: fixed.ownerUserId,
           documentId: fixed.id,
@@ -159,7 +172,7 @@ export function createNativeCoverLetterPreparationPort(options: {
           requestSha256,
           consentExpiresAt: fixed.expiresAt,
         });
-        if (issued.kind !== "issued" || !fresh()) return { kind: "in_progress" };
+        if (issued.kind !== "issued" || !fresh()) return held();
         const grant = issued.authorization;
         if (
           grant.documentId !== fixed.id ||
@@ -171,7 +184,8 @@ export function createNativeCoverLetterPreparationPort(options: {
           grant.consentExpiresAt.getTime() !== fixed.expiresAt.getTime() ||
           clock().getTime() >= grant.expiresAt.getTime()
         )
-          return { kind: "in_progress" };
+          return held();
+        step = "launch";
         await options.launcher.launch({
           schemaVersion: 1,
           action: "launch",
@@ -186,10 +200,11 @@ export function createNativeCoverLetterPreparationPort(options: {
           previousEpochId,
         });
         // A launch ACK is not readiness. Read only the original owning receipt.
+        step = "recover_after_launch";
         const letter = await recover(record);
         return letter ? { kind: "ready", letter } : { kind: "in_progress" };
       } catch {
-        return { kind: "in_progress" };
+        return held();
       } finally {
         if (prepared) {
           prepared.request.system = "";
