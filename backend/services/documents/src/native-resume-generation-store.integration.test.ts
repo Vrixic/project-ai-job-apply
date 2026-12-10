@@ -2129,6 +2129,57 @@ describe.runIf(requested)("native resume generation ledger with real PostgreSQL"
     await registry.sealApplication(owner, app);
     expect(await registry.confirmApplicationDisposed(owner, app, r.epochId)).toBe(false);
   });
+  it("settles a cover-letter launch ECS refused and lets a second attempt join the same resume", async () => {
+    const owner = input.identity.ownerUserId,
+      app = input.identity.applicationId;
+    const registry = new PostgresNativeMaterialRegistry(sql, () => true, admitAnyApplication);
+    const pending = store(),
+      reserved = await pending.reserve(input);
+    await pending.claimLaunch(scope(reserved), config);
+    const r = await pending.bindTask(scope(reserved), config, task);
+    const admit = async () =>
+      registry.admit({
+        ownerUserId: owner,
+        applicationId: app,
+        original: await coverGrant(),
+        previousEpochId: r.epochId,
+        deployment: input.deployment,
+      });
+    const first = await admit();
+    const firstScope = {
+      allocationId: first.allocationId,
+      ownerUserId: owner,
+      applicationId: app,
+      generationId: first.generationId,
+      epochId: first.epochId,
+    };
+    const requestId = "1e917104-e13c-4ee2-af6e-6baba958cbf7";
+    // Not before the launch is claimed, and the operator path not before any task would be dead.
+    await expect(registry.recordLaunchRefusal(firstScope, config, requestId)).rejects.toThrow();
+    await registry.claimLaunch(firstScope, config);
+    await expect(
+      registry.recordLaunchRefusal(firstScope, config, requestId, 2_100_000),
+    ).rejects.toThrow();
+    await registry.recordLaunchRefusal(firstScope, config, requestId);
+    await registry.recordLaunchRefusal(firstScope, config, requestId);
+    await expect(
+      registry.recordLaunchRefusal(firstScope, config, "2e917104-e13c-4ee2-af6e-6baba958cbf7"),
+    ).rejects.toThrow();
+    const [settled] =
+      await sql`SELECT state,task_arn,launch_refusal_request_id FROM documents.native_material_allocations WHERE id=${first.allocationId}`;
+    expect(settled).toMatchObject({
+      state: "abandoned",
+      task_arn: null,
+      launch_refusal_request_id: requestId,
+    });
+    // The refused attempt no longer holds the application: the same bound resume may be joined again.
+    expect(await registry.readPreviousEpoch(owner, app)).toBe(r.epochId);
+    const second = await admit();
+    expect(second).toMatchObject({ state: "pending", epochId: r.epochId });
+    expect(second.allocationId).not.toBe(first.allocationId);
+    // Still one unsettled cover letter at a time.
+    await expect(registry.readPreviousEpoch(owner, app)).rejects.toThrow();
+  });
   it("refuses a cover letter beside a resume that is not bound, even in its epoch", async () => {
     const r = await store().reserve(input),
       grant = await coverGrant();

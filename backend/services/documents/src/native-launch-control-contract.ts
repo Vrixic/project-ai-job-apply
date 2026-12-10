@@ -16,6 +16,12 @@ export type NativeLaunchControlInput =
       action: "recover";
       scope: NativeMaterialLaunchScope;
       taskArn: string;
+    }
+  | {
+      schemaVersion: 1;
+      action: "refuse";
+      scope: NativeMaterialLaunchScope;
+      requestId: string;
     };
 export interface NativeLaunchControlCapture {
   scope: NativeMaterialLaunchScope;
@@ -24,7 +30,7 @@ export interface NativeLaunchControlCapture {
 export interface NativeLaunchControlOutput {
   schemaVersion: 1;
   request: NativeLaunchControlInput;
-  outcome: "captured" | "unavailable";
+  outcome: "captured" | "refused" | "unavailable";
   capture: NativeLaunchControlCapture | null;
 }
 export const nativeLaunchControlUnavailable = () => Error("NativeLaunchControlUnavailable");
@@ -76,6 +82,14 @@ export function validateNativeLaunchControlInput(
         /^[a-f0-9]{64}$/u.test(work.requestSha256)
       );
     }
+    if (closed(value, ["schemaVersion", "action", "scope", "requestId"]))
+      return (
+        value.schemaVersion === 1 &&
+        value.action === "refuse" &&
+        nativeLaunchControlScope(value.scope) &&
+        typeof value.requestId === "string" &&
+        /^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/u.test(value.requestId)
+      );
     return (
       closed(value, ["schemaVersion", "action", "scope", "taskArn"]) &&
       value.schemaVersion === 1 &&
@@ -101,6 +115,10 @@ export function validateNativeLaunchControlOutput(
     )
       return false;
     if (value.outcome === "unavailable") return value.capture === null;
+    if (value.request.action === "refuse" || value.outcome === "refused")
+      return (
+        value.request.action === "refuse" && value.outcome === "refused" && value.capture === null
+      );
     const capture = value.capture;
     if (
       value.outcome !== "captured" ||

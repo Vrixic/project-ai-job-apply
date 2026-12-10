@@ -14,9 +14,11 @@ export {
 
 import { createHash } from "node:crypto";
 import {
+  AccessDeniedException,
   DescribeTaskDefinitionCommand,
   DescribeTasksCommand,
   ECSClient,
+  InvalidParameterException,
   RunTaskCommand,
 } from "@aws-sdk/client-ecs";
 import type {
@@ -29,7 +31,13 @@ import {
   nativeTaskDeploymentRegion,
 } from "./native-task-allocation.js";
 
-type Registry = Pick<PostgresNativeMaterialRegistry, "claimLaunch" | "readLaunch" | "bindTask">;
+type Registry = Pick<
+  PostgresNativeMaterialRegistry,
+  "claimLaunch" | "readLaunch" | "bindTask" | "recordLaunchRefusal"
+>;
+/** Longer than any task of this kind can live (30 minutes of material plus boot). */
+const OPERATOR_REFUSAL_MINIMUM_CLAIM_AGE_MS = 35 * 60_000;
+const requestIdPattern = /^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/u;
 interface TaskClient {
   send(
     command: DescribeTaskDefinitionCommand | DescribeTasksCommand | RunTaskCommand,
@@ -192,34 +200,52 @@ export function createNativeTaskLaunch(options: {
         }
         if (record.intent.state !== "pending" || record.intent.allocation !== null)
           throw unavailable();
-        const response = await send(
-          new RunTaskCommand({
-            cluster: config.clusterArn,
-            taskDefinition: config.taskDefinitionArn,
-            launchType: "FARGATE",
-            platformVersion: "1.4.0",
-            count: 1,
-            startedBy: fixed.allocationId,
-            clientToken: fixed.allocationId,
-            enableExecuteCommand: false,
-            enableECSManagedTags: false,
-            networkConfiguration: {
-              awsvpcConfiguration: {
-                subnets: [...config.subnets],
-                securityGroups: [...config.securityGroups],
-                assignPublicIp: config.assignPublicIp,
-              },
-            },
-            overrides: {
-              containerOverrides: [
-                {
-                  name: config.containerName,
-                  environment: nativeMaterialLaunchEnvironment(fixed, record.original),
+        let response: unknown;
+        try {
+          response = await send(
+            new RunTaskCommand({
+              cluster: config.clusterArn,
+              taskDefinition: config.taskDefinitionArn,
+              launchType: "FARGATE",
+              platformVersion: "1.4.0",
+              count: 1,
+              startedBy: fixed.allocationId,
+              clientToken: fixed.allocationId,
+              enableExecuteCommand: false,
+              enableECSManagedTags: false,
+              networkConfiguration: {
+                awsvpcConfiguration: {
+                  subnets: [...config.subnets],
+                  securityGroups: [...config.securityGroups],
+                  assignPublicIp: config.assignPublicIp,
                 },
-              ],
-            },
-          }),
-        );
+              },
+              overrides: {
+                containerOverrides: [
+                  {
+                    name: config.containerName,
+                    environment: nativeMaterialLaunchEnvironment(fixed, record.original),
+                  },
+                ],
+              },
+            }),
+          );
+        } catch (error) {
+          // Only the sole original send, and only an answer from ECS itself that it refused the
+          // request: nothing was started (decision 31). A timeout, a retry or any other error stays
+          // pending, exactly as before.
+          if (
+            (error instanceof AccessDeniedException ||
+              error instanceof InvalidParameterException) &&
+            error.$metadata.httpStatusCode === 400 &&
+            error.$metadata.attempts === 1 &&
+            error.$metadata.totalRetryDelay === 0 &&
+            typeof error.$metadata.requestId === "string" &&
+            requestIdPattern.test(error.$metadata.requestId)
+          )
+            await registry.recordLaunchRefusal(fixed, configSha, error.$metadata.requestId);
+          throw unavailable();
+        }
         // An actually fulfilled late launch must be captured even after timeout/withdrawal.
         // The owning registry keeps capture authority independent of new-launch activation.
         const allocation = nativeLaunchedTask(
@@ -267,5 +293,23 @@ export function createNativeTaskLaunch(options: {
     launch: (input: NativeMaterialLaunchScope) => run(input, "launch"),
     recover: (input: NativeMaterialLaunchScope, originalTaskArn: string) =>
       run(input, "recover", originalTaskArn),
+    /**
+     * Operator path for a claim made before refusals were recorded (decision 32): the id of the
+     * ECS request that refused it, read from CloudTrail, and a claim older than any task could
+     * live. Sends nothing to ECS.
+     */
+    refuse: async (input: NativeMaterialLaunchScope, requestId: string) => {
+      if (!enabled() || (testClient && process.env.NODE_ENV !== "test")) throw unavailable();
+      try {
+        await registry.recordLaunchRefusal(
+          scope(input),
+          configSha,
+          requestId,
+          OPERATOR_REFUSAL_MINIMUM_CLAIM_AGE_MS,
+        );
+      } catch {
+        throw unavailable();
+      }
+    },
   });
 }

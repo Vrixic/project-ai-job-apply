@@ -214,6 +214,10 @@
         {
           "version": "0022_cover_letter_joins_bound_resume",
           "checksum": "8802a5b0b6d934f59a462f4d43ff5f89a1de560051b88d9346ab4d83f12c24d1"
+        },
+        {
+          "version": "0023_cover_letter_refused_launch_and_retry",
+          "checksum": "d415129c6815e5e8074ae2dbf332e7714de9f127cfd80602cfac293818f88ee2"
         }
       ],
       "relations": [

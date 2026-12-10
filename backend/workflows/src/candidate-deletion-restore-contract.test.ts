@@ -165,7 +165,7 @@ describe("cross-runtime restore contract fixture", () => {
     ).toEqual(fixture.replay);
   });
 
-  it("binds primary recovery to current 97-migration source while retaining the isolated fixture", () => {
+  it("binds primary recovery to current 98-migration source while retaining the isolated fixture", () => {
     const bytes = readFileSync(
       new URL("../../services/database-migrations/restore-manifest.v1.json", import.meta.url),
     );
@@ -175,12 +175,12 @@ describe("cross-runtime restore contract fixture", () => {
     const manifest = JSON.parse(bytes.toString("utf8"));
     expect(
       manifest.contributors.flatMap((owner: { migrations: unknown[] }) => owner.migrations),
-    ).toHaveLength(97);
+    ).toHaveLength(98);
     expect(
       manifest.contributors
         .find((owner: { owner: string }) => owner.owner === "documents")
         .migrations.at(-1).version,
-    ).toBe("0022_cover_letter_joins_bound_resume");
+    ).toBe("0023_cover_letter_refused_launch_and_retry");
     expect(fixture.configuration.restoreManifestSha256).toBe(CURRENT_RESTORE_MANIFEST_SHA256);
   });
 

@@ -39,6 +39,7 @@ import { PostgresJobCatalog } from "@ai-job-apply/jobs-service";
 import { createDatabase, createProfileSectionStore } from "@ai-job-apply/profile-service";
 import { withDurableExecution } from "@aws/durable-execution-sdk-js";
 import { ExecutionStatus, LocalDurableTestRunner } from "@aws/durable-execution-sdk-js-testing";
+import { AccessDeniedException } from "@aws-sdk/client-ecs";
 import { type InvokeCommand, LambdaClient } from "@aws-sdk/client-lambda";
 import { v7 as uuidv7 } from "uuid";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
@@ -239,6 +240,7 @@ describe.runIf(requested)(
       let sentTask: object | undefined;
       const effects = {
         failRun: false,
+        refuseRun: false,
         wrongOwner: false,
         stopped: false,
         afterRun: async () => undefined,
@@ -290,6 +292,18 @@ describe.runIf(requested)(
             overrides: structuredClone(request.overrides),
           };
           await effects.afterRun();
+          if (effects.refuseRun) {
+            sentTask = undefined;
+            throw new AccessDeniedException({
+              message: "synthetic",
+              $metadata: {
+                httpStatusCode: 400,
+                attempts: 1,
+                totalRetryDelay: 0,
+                requestId: "1e917104-e13c-4ee2-af6e-6baba958cbf7",
+              },
+            });
+          }
           if (effects.failRun) throw Error("SyntheticLostRunAck");
         }
         if (!sentTask) throw Error("SyntheticTaskMissing");
@@ -610,6 +624,55 @@ describe.runIf(requested)(
       ).resolves.toMatchObject({ scope });
       expect(f.commands.filter((name) => name === "RunTaskCommand")).toHaveLength(1);
       await unchangedWork(request);
+    });
+    it("settles a launch ECS refused, and the operator refusal only for an old lost claim", async () => {
+      const request = await original();
+      const f = fixture();
+      f.effects.refuseRun = true;
+      await expect(f.client.launch(request)).rejects.toThrow();
+      const row = async (document: string) =>
+        (
+          await sql`SELECT id,epoch_id,state,launch_refusal_request_id FROM documents.native_material_allocations WHERE document_id=${document}`
+        )[0];
+      expect(await row(request.original.documentId)).toMatchObject({
+        state: "abandoned",
+        launch_refusal_request_id: "1e917104-e13c-4ee2-af6e-6baba958cbf7",
+      });
+      expect(f.commands.filter((name) => name === "RunTaskCommand")).toHaveLength(1);
+      // A lost acknowledgement is not a refusal: the operator action waits out any possible task.
+      const lost = await original();
+      const g = fixture();
+      g.effects.failRun = true;
+      await expect(g.client.launch(lost)).rejects.toThrow();
+      const pending = await row(lost.original.documentId);
+      expect(pending?.state).toBe("pending");
+      const refuse = () =>
+        g.handler(
+          {
+            schemaVersion: 1,
+            action: "refuse",
+            scope: {
+              allocationId: String(pending?.id),
+              ownerUserId: lost.ownerUserId,
+              applicationId: lost.applicationId,
+              generationId: lost.original.documentId,
+              epochId: String(pending?.epoch_id),
+            },
+            requestId: "2e917104-e13c-4ee2-af6e-6baba958cbf7",
+          },
+          { invokedFunctionArn: target },
+        );
+      await expect(refuse()).resolves.toMatchObject({ outcome: "unavailable" });
+      expect((await row(lost.original.documentId))?.state).toBe("pending");
+      await sql`ALTER TABLE documents.native_material_allocations DISABLE TRIGGER USER`;
+      await sql`UPDATE documents.native_material_allocations SET created_at = created_at - interval '1 hour', launch_claimed_at = launch_claimed_at - interval '1 hour' WHERE id=${String(pending?.id)}`;
+      await sql`ALTER TABLE documents.native_material_allocations ENABLE TRIGGER USER`;
+      await expect(refuse()).resolves.toMatchObject({ outcome: "refused", capture: null });
+      expect(await row(lost.original.documentId)).toMatchObject({
+        state: "abandoned",
+        launch_refusal_request_id: "2e917104-e13c-4ee2-af6e-6baba958cbf7",
+      });
+      expect(g.commands.filter((name) => name === "RunTaskCommand")).toHaveLength(1);
     });
     it("retires a recovered cover-letter task only once ECS reports it stopped", async () => {
       const request = await original();

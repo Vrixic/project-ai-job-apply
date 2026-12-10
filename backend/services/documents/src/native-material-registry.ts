@@ -56,6 +56,7 @@ interface Row {
   observed_at_ms: string | null;
   launch_claimed_at: Date | null;
   launch_configuration_sha256: string | null;
+  launch_refusal_request_id: string | null;
 }
 const uuid = /^[a-f0-9]{8}-[a-f0-9]{4}-7[a-f0-9]{3}-[89ab][a-f0-9]{3}-[a-f0-9]{12}$/u;
 const unavailable = () => Error("NativeMaterialRegistryUnavailable");
@@ -172,7 +173,9 @@ export class PostgresNativeMaterialRegistry {
 
   /**
    * Whether a cover letter may join this open epoch: its resume is bound (its task launched) and no
-   * other cover-letter task of the application is unretired. Read under the application lock.
+   * other cover-letter task of the application is unretired. An earlier attempt beside the same
+   * resume that is retired or abandoned does not stop a second one (decision 33). Read under the
+   * application lock.
    */
   private async joinable(
     tx: postgres.TransactionSql,
@@ -188,7 +191,7 @@ export class PostgresNativeMaterialRegistry {
           AND state NOT IN ('retired','abandoned','launch_rejected') AND (epoch_id<>${epochId} OR state<>'bound')
       ) AND NOT EXISTS (
         SELECT 1 FROM documents.native_material_allocations WHERE user_id=${owner} AND application_id=${app}
-          AND (state NOT IN ('retired','abandoned') OR epoch_id=${epochId})
+          AND state NOT IN ('retired','abandoned')
       ) AS joinable`;
     this.check();
     return row?.joinable === true;
@@ -274,6 +277,58 @@ export class PostgresNativeMaterialRegistry {
   }
 
   /** Positive launch recovery may read after sealing/quarantine; it grants no new work or launch. */
+  /**
+   * Settle a claimed launch that Amazon ECS refused, so no task exists for it (ADR-059 decision 31).
+   * The row keeps the refusing request's id and becomes abandoned; the same id may be recorded again,
+   * any other is refused. `minimumClaimAgeMs` is for the operator path (decision 32): the claim must
+   * be older than any task could live. Never binds, stops or retires a task.
+   */
+  async recordLaunchRefusal(
+    scope: NativeMaterialLaunchScope,
+    configurationSha256: string,
+    requestId: string,
+    minimumClaimAgeMs = 0,
+  ): Promise<void> {
+    return this.guarded(async () => {
+      const fixed = this.launchScope(scope);
+      if (
+        !/^[a-f0-9]{64}$/u.test(configurationSha256) ||
+        typeof requestId !== "string" ||
+        !/^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/u.test(requestId) ||
+        !Number.isSafeInteger(minimumClaimAgeMs) ||
+        minimumClaimAgeMs < 0 ||
+        minimumClaimAgeMs > 86_400_000
+      )
+        throw unavailable();
+      await this.sql.begin(async (tx) => {
+        await this.lock(tx, fixed.ownerUserId, fixed.applicationId);
+        const [row] = await tx<Row[]>`SELECT * FROM documents.native_material_allocations
+          WHERE id = ${fixed.allocationId} AND user_id = ${fixed.ownerUserId}
+            AND application_id = ${fixed.applicationId} AND document_id = ${fixed.generationId}
+            AND epoch_id = ${fixed.epochId} FOR UPDATE`;
+        if (
+          !row ||
+          !row.launch_claimed_at ||
+          row.launch_configuration_sha256 !== configurationSha256 ||
+          row.task_arn !== null
+        )
+          throw unavailable();
+        if (row.state === "abandoned") {
+          if (row.launch_refusal_request_id !== requestId) throw unavailable();
+          return;
+        }
+        if (row.state !== "pending") throw unavailable();
+        const settled = await tx`UPDATE documents.native_material_allocations
+          SET state = 'abandoned', launch_refusal_request_id = ${requestId}, launch_refused_at = clock_timestamp()
+          WHERE id = ${row.id}
+            AND launch_claimed_at <= clock_timestamp() - make_interval(secs => ${minimumClaimAgeMs / 1000})
+          RETURNING id`;
+        this.check();
+        if (settled.length !== 1) throw unavailable();
+      });
+    });
+  }
+
   async readLaunch(
     scope: NativeMaterialLaunchScope,
     configurationSha256: string,
