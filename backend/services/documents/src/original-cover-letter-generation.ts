@@ -10,6 +10,7 @@ import { coverLetterContext } from "@ai-job-apply/ai-sdk/context";
 import { groundCoverLetterOutput, prepareCoverLetterPrompt } from "@ai-job-apply/ai-sdk/generation";
 import { PROMPT_VERSIONS } from "@ai-job-apply/ai-sdk/prompts";
 import { COVER_LETTER_DISCLOSURE_VERSION } from "@ai-job-apply/api-contracts";
+import { createCoverLetterDocument, encodeCoverLetterDocument } from "./cover-letter.js";
 import type {
   CoverLetterEvidenceSource,
   CoverLetterPreparationIdentity,
@@ -225,11 +226,35 @@ export class OriginalCoverLetterGenerationActor {
         else expiryTimer = setTimeout(() => lifetime.abort(), remaining);
         if (contentSignal.aborted) clearGenerated();
       }
+      // A grounded draft that cannot become a stored document is withheld here, with a code, instead of
+      // failing after settlement where nothing can report it.
+      let documentInvalid = false;
+      if (receipt.kind === "completed" && generated?.status === "needs_review") {
+        try {
+          const draft = createCoverLetterDocument(
+            {
+              id: identity.id,
+              ownerUserId: identity.ownerUserId,
+              applicationId: identity.applicationId,
+              version: this.documentVersion,
+              jobRevision: identity.jobContextHash,
+              confirmedFactsHash: identity.confirmedFactsHash,
+            },
+            structuredClone(generated),
+            new Date(receipt.completedAtMs),
+          );
+          encodeCoverLetterDocument(draft).fill(0);
+          for (const paragraph of draft.paragraphs) paragraph.text = "";
+        } catch {
+          documentInvalid = true;
+        }
+      }
       // Only actual original fulfillment reaches settlement. Exceptions/abort/deadline never do.
       // Owned generated paragraphs actively expire even while this control acknowledgement waits.
       // A fulfilled draft that will be withheld says why, in fixed content-free codes only.
-      const withheld: CoverLetterDraftFinding[] =
-        receipt.kind !== "completed" || generated?.status === "needs_review"
+      const withheld: CoverLetterDraftFinding[] = documentInvalid
+        ? ["document_invalid"]
+        : receipt.kind !== "completed" || generated?.status === "needs_review"
           ? []
           : !generated
             ? ["model_mismatch"]
@@ -246,7 +271,7 @@ export class OriginalCoverLetterGenerationActor {
       else await this.work.settleProviderDispatch(reference);
       if (receipt.kind === "completed_discarded" || !available() || contentSignal.aborted)
         return { kind: "in_progress" };
-      if (generated?.status !== "needs_review")
+      if (generated?.status !== "needs_review" || documentInvalid)
         return { kind: "failed", errorCode: "generation_unavailable" };
       const completed = await this.completion.complete(
         {

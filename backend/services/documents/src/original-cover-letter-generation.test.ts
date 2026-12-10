@@ -462,6 +462,12 @@ describe("original memory-only cover-letter generation actor", () => {
     }
   });
 
+  it("keeps a draft that cites the same fact twice in one paragraph", async () => {
+    const f = setup({ value: { paragraphs: [{ text: TEXT, factIds: [FACT, FACT] }] } });
+    expect((await f.actor.generate(f.identity)).kind).toBe("ready");
+    expect(f.work.settleProviderDispatch).toHaveBeenCalledExactlyOnceWith(f.reference);
+  });
+
   it("withholds ungrounded output even though the original provider positively completed", async () => {
     const f = setup({
       value: { paragraphs: [{ text: "Invented expertise", factIds: [WORK] }] },
