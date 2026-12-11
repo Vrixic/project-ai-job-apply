@@ -425,6 +425,61 @@ describe("Workday fill", () => {
     expect(doc.querySelectorAll('input[type="radio"]:checked')).toHaveLength(0);
     inspected.dispose();
   });
+  it("shows an answer the page already holds as done, and says why a dropdown was left", async () => {
+    const doc = mount(3, QUESTIONS);
+    (doc.getElementById("q3") as HTMLInputElement | null)?.setAttribute("value", "kept");
+    const inspected = inspectWorkdayApplication(doc, URL);
+    const done: string[] = [];
+    const left: string[] = [];
+    const labels = (refs: string[]) =>
+      refs.map((ref) => inspected.form.fields.find((field) => field.ref === ref)?.name);
+    const result = await workdayProvider.fill(
+      inspected,
+      [...PACKET, { fieldKey: "custom.cover_note", value: "x", needsUserAction: false }],
+      { ...authority(), onFilled: (ref) => done.push(ref), onLeft: (ref) => left.push(ref) },
+    );
+    expect(labels(done)).toContain("q1");
+    expect(labels(left)).toEqual(["q2"]);
+    expect(result.notes).toEqual(["halt:dropdown-match:authorization.us_authorized"]);
+    inspected.dispose();
+  });
+  it("takes a state by its code or its name, and finds a list the button does not name", async () => {
+    window.history.replaceState(null, "", URL);
+    document.body.innerHTML = shell(
+      1,
+      `<div data-automation-id="applyFlowMyInfoPage">${field("address--countryRegion", "State", dropdown("address--countryRegion"), true)}</div>`,
+    );
+    const button = document.getElementById("address--countryRegion") as HTMLButtonElement;
+    // As a real page may: the list is not named by the button.
+    button.addEventListener("click", () => {
+      if (button.getAttribute("aria-expanded") === "true") return;
+      const list = document.createElement("ul");
+      list.setAttribute("role", "listbox");
+      for (const label of ["Select One", "Tennessee", "Texas", "Utah"]) {
+        const item = document.createElement("li");
+        item.setAttribute("role", "option");
+        item.textContent = label;
+        item.addEventListener("click", () => {
+          button.setAttribute("value", label);
+          button.textContent = label;
+          button.removeAttribute("aria-expanded");
+          list.remove();
+        });
+        list.append(item);
+      }
+      document.body.append(list);
+      button.setAttribute("aria-expanded", "true");
+    });
+    const inspected = inspectWorkdayApplication(document, URL);
+    const result = await workdayProvider.fill(
+      inspected,
+      [{ fieldKey: "contact.address.region", value: "TX", needsUserAction: false }],
+      authority(),
+    );
+    expect(shownChoice("address--countryRegion")).toBe("Texas");
+    expect(result.notes).toEqual([]);
+    inspected.dispose();
+  });
   it("goes on to the next field when one cannot be filled, and says where it stopped", async () => {
     const doc = mount(1, MY_INFORMATION);
     // A box the candidate could not type in either.
@@ -721,7 +776,12 @@ describe("Workday stepped run", () => {
     expect(shownChoice("q1")).toBe("Select One");
     window.history.replaceState(null, "", POSTING);
     expect(await result).toEqual({ kind: "challenge_required" });
-    expect(notes).toEqual(["steps:3", "waits:application_questions:3"]);
+    expect(notes).toEqual([
+      "steps:3",
+      "waits:application_questions:3",
+      // The dropdown with no exact option says at which point it was left.
+      "halt:dropdown-match:authorization.us_authorized",
+    ]);
     expect(app.pressed).not.toContain("submit");
   });
 

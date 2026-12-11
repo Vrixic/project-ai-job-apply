@@ -43,8 +43,81 @@ export function workdayDropdownShows(control: Element, label: string): boolean {
 function listOf(control: Element): Element | null {
   const id = control.getAttribute("aria-controls");
   const list = id ? control.ownerDocument.getElementById(id) : null;
-  return list?.getAttribute("role") === "listbox" ? list : null;
+  if (list?.getAttribute("role") === "listbox") return list;
+  // A page that does not name its list on the button: the one list on the page while it is open.
+  if (id || control.getAttribute("aria-expanded") !== "true") return null;
+  const lists = Array.from(control.ownerDocument.querySelectorAll('[role="listbox"]')).filter(
+    (candidate) => !candidate.contains(control) && candidate.querySelector('[role="option"]'),
+  );
+  return lists.length === 1 ? (lists[0] ?? null) : null;
 }
+
+const US_STATES: readonly (readonly [string, string])[] = [
+  ["al", "alabama"],
+  ["ak", "alaska"],
+  ["az", "arizona"],
+  ["ar", "arkansas"],
+  ["ca", "california"],
+  ["co", "colorado"],
+  ["ct", "connecticut"],
+  ["de", "delaware"],
+  ["dc", "district of columbia"],
+  ["fl", "florida"],
+  ["ga", "georgia"],
+  ["hi", "hawaii"],
+  ["id", "idaho"],
+  ["il", "illinois"],
+  ["in", "indiana"],
+  ["ia", "iowa"],
+  ["ks", "kansas"],
+  ["ky", "kentucky"],
+  ["la", "louisiana"],
+  ["me", "maine"],
+  ["md", "maryland"],
+  ["ma", "massachusetts"],
+  ["mi", "michigan"],
+  ["mn", "minnesota"],
+  ["ms", "mississippi"],
+  ["mo", "missouri"],
+  ["mt", "montana"],
+  ["ne", "nebraska"],
+  ["nv", "nevada"],
+  ["nh", "new hampshire"],
+  ["nj", "new jersey"],
+  ["nm", "new mexico"],
+  ["ny", "new york"],
+  ["nc", "north carolina"],
+  ["nd", "north dakota"],
+  ["oh", "ohio"],
+  ["ok", "oklahoma"],
+  ["or", "oregon"],
+  ["pa", "pennsylvania"],
+  ["ri", "rhode island"],
+  ["sc", "south carolina"],
+  ["sd", "south dakota"],
+  ["tn", "tennessee"],
+  ["tx", "texas"],
+  ["ut", "utah"],
+  ["vt", "vermont"],
+  ["va", "virginia"],
+  ["wa", "washington"],
+  ["wv", "west virginia"],
+  ["wi", "wisconsin"],
+  ["wy", "wyoming"],
+];
+
+/**
+ * The ways one approved answer may be written in a list: itself, and for a United States state
+ * its two-letter code or its name. The same state either way, never a different answer.
+ */
+export function workdayAnswerForms(wanted: string): readonly string[] {
+  const text = normalize(wanted);
+  const state = US_STATES.find(([code, name]) => code === text || name === text);
+  return state ? [state[0], state[1]] : [text];
+}
+
+/** Why a dropdown was left: a fixed word for a note, never page content. */
+export type DropdownLeft = "open" | "options" | "match" | "take" | "stopped";
 
 const optionsOf = (control: Element) =>
   Array.from(listOf(control)?.querySelectorAll('[role="option"]') ?? []).filter(
@@ -61,6 +134,8 @@ export async function selectWorkdayOption(
   view: View,
   wanted: string,
   hooks: DropdownHooks,
+  /** Told why when the dropdown is left as it was found. */
+  onLeft?: (why: DropdownLeft) => void,
 ): Promise<string | undefined> {
   const until = async (done: () => boolean, ms: number) => {
     const end = Date.now() + ms;
@@ -68,7 +143,8 @@ export async function selectWorkdayOption(
     return done();
   };
   const open = () => control.getAttribute("aria-expanded") === "true" && listOf(control) !== null;
-  const giveUp = async () => {
+  const giveUp = async (why: DropdownLeft) => {
+    onLeft?.(why);
     if (open()) {
       const init = { key: "Escape", code: "Escape", bubbles: true, cancelable: true };
       (listOf(control) ?? control).dispatchEvent(new view.KeyboardEvent("keydown", init));
@@ -79,16 +155,20 @@ export async function selectWorkdayOption(
   if (!workdayDropdownEmpty(control) || open() || !normalize(wanted) || !hooks.current())
     return undefined;
   control.click();
-  if (!(await until(open, 1_500))) return giveUp();
+  if (!(await until(open, 1_500))) return giveUp(hooks.current() ? "open" : "stopped");
   // The options render with the list; give a slow page a moment.
-  await until(() => optionsOf(control).length > 0, 800);
-  const matches = optionsOf(control).filter(
-    (option) => normalize(option.textContent) === normalize(wanted),
+  if (!(await until(() => optionsOf(control).length > 0, 1_500)))
+    return giveUp(hooks.current() ? "options" : "stopped");
+  const forms = workdayAnswerForms(wanted);
+  const matches = optionsOf(control).filter((option) =>
+    forms.includes(normalize(option.textContent)),
   );
   const option = matches[0];
-  if (matches.length !== 1 || !option || !hooks.current()) return giveUp();
+  if (!hooks.current()) return giveUp("stopped");
+  if (matches.length !== 1 || !option) return giveUp("match");
   const label = (option.textContent ?? "").replace(/\s+/gu, " ").trim();
   (option as HTMLElement).click();
-  if (!(await until(() => workdayDropdownShows(control, label), 1_500))) return giveUp();
+  if (!(await until(() => workdayDropdownShows(control, label), 1_500)))
+    return giveUp(hooks.current() ? "take" : "stopped");
   return label;
 }

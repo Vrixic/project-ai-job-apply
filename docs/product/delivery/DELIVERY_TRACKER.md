@@ -293,6 +293,8 @@ D3.1-003 is complete: the Profile section, answer and import-draft contracts are
 
 2026-12-11 (D4-013): development sitting: the share route was switched on with Workday, the owner shared three Workday postings and accepted them in the admin console after the contract fix (#977) was released to the Gateway, and the route, the extra reviewer role and the self-check were switched off again. Found: a contributed page can only be accepted within 24 hours of the share, and the Gateway does not log why a Trust decision is refused. Not checked: that the three jobs show in job search.
 
+2026-12-11 (D4-002): second real Workday run by the owner: text boxes the account had already filled were shown as left, and the State dropdown was not set. Now an answer the page already holds is shown as done; a dropdown that is left says at which point (open, options, match, take); a United States state is matched by its code or its name; a list the button does not name is found when it is the only one open. Why State was left on the live page is not known yet.
+
 ## D5 — Personalized outreach and application notifications
 
 [Phase 5 tasks](phase-5-outreach-and-notifications.md).

@@ -268,6 +268,7 @@ export async function executeSteppedApplication(options: {
             progress({ kind: "field", ref });
           },
           onFilled: (ref) => progress({ kind: "filled", ref }),
+          onLeft: (ref) => progress({ kind: "left", ref }),
           reveal: (control) => revealControl(control, options.paceMs ?? 0, stopped),
         });
         for (const ref of [...filled.filled, ...(filled.selected ?? [])])

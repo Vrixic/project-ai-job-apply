@@ -191,7 +191,11 @@ export async function fillWorkdayFields(
           } else {
             if (field.type === "file") throw unavailable();
             // Never over what the candidate, or Workday from their own account, already entered.
-            if (control.value.trim() !== "") continue;
+            if (control.value.trim() !== "") {
+              // Answered already: shown as done, and never counted as written by this run.
+              authority.onFilled?.(action.ref);
+              continue;
+            }
             const text = String(action.value);
             const prototype =
               control instanceof view.HTMLTextAreaElement
@@ -246,7 +250,12 @@ export async function fillWorkdayFields(
           continue;
         requireActionable(control, view, true);
         where = "dropdown";
-        const chosen = await selectWorkdayOption(control, view, wanted, hooks);
+        const chosen = await selectWorkdayOption(control, view, wanted, hooks, (why) => {
+          // Left as it was found; the note says at which point, for the next fix.
+          where = `dropdown-${why}`;
+          halted();
+          authority.onLeft?.(action.ref);
+        });
         if (!current()) throw unavailable();
         // Choosing may show further questions; then the step is no longer the one that was read.
         where = "after";
