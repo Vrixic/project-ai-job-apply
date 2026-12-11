@@ -274,8 +274,9 @@ export function progressItems(
     const action = actions.get(field.ref);
     if (!action || action.kind === "skip" || !REF.test(field.ref)) continue;
     let status: FillItemStatus;
-    if (action.kind !== "require_user") status = "waiting";
-    else if (answered(field.ref)) status = "filled";
+    // A question that already holds an answer is done, whoever answered it.
+    if (action.kind !== "attach_artifact" && answered(field.ref)) status = "filled";
+    else if (action.kind !== "require_user") status = "waiting";
     else if (
       action.fieldKey &&
       (action.reason === "unsupported_control" || action.reason === "option_not_found")

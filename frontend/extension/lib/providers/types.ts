@@ -44,6 +44,8 @@ export interface FillAuthority {
   onField?(fieldKey: string, ref: string): void;
   /** The field was written and checked. Never any value. */
   onFilled?(ref: string): void;
+  /** The field was tried and is left to the candidate. Never any value. */
+  onLeft?(ref: string): void;
   /** Scrolls the control about to be filled into view for the candidate. Moves the view only. */
   reveal?(control: Element): Promise<void>;
 }
