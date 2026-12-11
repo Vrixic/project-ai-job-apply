@@ -4,6 +4,12 @@ import { RUN_BUDGET_MS } from "../execution-budget";
 import type { ApplicationInspection, FillAuthority } from "../providers/types";
 import { selectWorkdayOption, workdayDropdownEmpty, workdayDropdownShows } from "./dropdown";
 import { workdayDropdownSelector, workdayOptionLabel } from "./inspect";
+import {
+  phoneCodeCountry,
+  pickWorkdayPrompt,
+  workdayCountryForms,
+  workdayPromptAnswered,
+} from "./prompt";
 
 const unavailable = () => new Error("WorkdayFillUnavailable");
 export const workdayAdapterId = "workday-application-v1";
@@ -69,6 +75,80 @@ function wantedText(entry: PacketValue | undefined): string {
   return typeof entry.value === "string" ? entry.value.trim() : "";
 }
 
+type HouseAnswer =
+  | { kind: "radio"; key: string; option: string }
+  | {
+      kind: "prompt";
+      key: string;
+      wanted: (row: string) => boolean;
+      search: string;
+      /** Text for a box the page shows after the pick. */
+      detail?: string;
+    };
+
+/** Where the candidate heard of the job: through this product. */
+const HEARD_THROUGH = "applydash.ai";
+
+/**
+ * The owner's standing answers for three Workday questions (ADR-063 amendment 2026-12-11), by the
+ * question's own name on the page. They apply only in a build that carries the owner's Workday
+ * authorization, which is the only kind of build that fills Workday at all.
+ */
+function houseAnswer(
+  field: { name: string; label: string; type: string; options: readonly string[] },
+  values: ReadonlyMap<string, PacketValue>,
+): HouseAnswer | undefined {
+  const name = field.name.toLowerCase();
+  if (name === "candidateispreviousworker" && field.type === "radio")
+    return { kind: "radio", key: "workday.previous_worker", option: "No" };
+  if (name === "source--source")
+    return {
+      kind: "prompt",
+      key: "workday.source",
+      wanted: (row) => row === "other",
+      search: "Other",
+      detail: HEARD_THROUGH,
+    };
+  if (name === "phonenumber--countryphonecode") {
+    const country = wantedText(values.get("contact.address.country"));
+    const { search, forms } = workdayCountryForms(country);
+    if (forms.length === 0) return undefined;
+    return {
+      kind: "prompt",
+      key: "workday.phone_code",
+      wanted: (row) => forms.includes(phoneCodeCountry(row)),
+      search,
+    };
+  }
+  return undefined;
+}
+
+/** Writes the detail into the one empty text box the page shows for the same question. */
+function writeFollowUp(entry: Element, view: View, text: string) {
+  const own = entry.getAttribute("data-automation-id") ?? "";
+  const stem = own.split("--")[0] ?? "";
+  if (!stem.startsWith("formField-")) return;
+  const boxes = Array.from(entry.ownerDocument.querySelectorAll(`[data-automation-id^="${stem}"]`))
+    .filter((other) => other !== entry && !other.contains(entry) && !entry.contains(other))
+    .flatMap((other) => Array.from(other.querySelectorAll('input[type="text"], textarea')))
+    .filter(
+      (box): box is HTMLInputElement | HTMLTextAreaElement =>
+        (box instanceof view.HTMLInputElement || box instanceof view.HTMLTextAreaElement) &&
+        box.value.trim() === "" &&
+        isActionable(box, view, { hitTest: false }),
+    );
+  const box = boxes[0];
+  if (boxes.length !== 1 || !box) return;
+  const prototype =
+    box instanceof view.HTMLTextAreaElement
+      ? view.HTMLTextAreaElement.prototype
+      : view.HTMLInputElement.prototype;
+  Object.getOwnPropertyDescriptor(prototype, "value")?.set?.call(box, text);
+  for (const event of ["input", "change"])
+    box.dispatchEvent(new view.Event(event, { bubbles: true }));
+  box.dispatchEvent(new view.FocusEvent("focusout", { bubbles: true }));
+}
+
 /** Internal adapter primitive. Caller must supply fresh owning approval checks, never page data. */
 export async function fillWorkdayFields(
   inspection: ApplicationInspection,
@@ -88,7 +168,7 @@ export async function fillWorkdayFields(
   let where = "start";
   let key = "";
   const halted = () => {
-    if (notes.length === 0)
+    if (!notes.some((note) => note.startsWith("halt:")))
       notes.push(`halt:${where}:${key.replace(/[^a-z0-9_.-]/gu, "").slice(0, 50) || "none"}`);
   };
   const deadline = authority.deadline;
@@ -267,6 +347,56 @@ export async function fillWorkdayFields(
       } catch (error) {
         if (authority.throwOnFailure) throw error;
         if (!goOn(action.ref)) return { filled, selected, notes, reviewRequired: true };
+      }
+    }
+    // The owner's standing answers (ADR-063 amendment 2026-12-11) for three questions no saved
+    // answer covers. Each is set only where the page holds nothing yet, and is named in a note.
+    for (const field of inspection.form.fields) {
+      const house = houseAnswer(field, values);
+      if (!house) continue;
+      try {
+        const { controls, view } = await prepare(field.ref, house.key);
+        const entry = controls[0];
+        if (!entry) continue;
+        if (house.kind === "radio") {
+          if (
+            controls.some((control) => control instanceof view.HTMLInputElement && control.checked)
+          )
+            continue;
+          where = "house-radio";
+          chooseRadio(controls, field.options, house.option, view);
+          if (!workdaySelectionWritten(controls, house.option)) throw unavailable();
+        } else {
+          if (workdayPromptAnswered(entry)) continue;
+          requireActionable(entry, view);
+          where = "house-prompt";
+          const picked = await pickWorkdayPrompt(
+            entry,
+            view,
+            house.wanted,
+            house.search,
+            hooks,
+            (why) => {
+              where = `prompt-${why}`;
+              halted();
+              authority.onLeft?.(field.ref);
+            },
+          );
+          if (!current()) throw unavailable();
+          if (!picked) continue;
+          if (house.detail) {
+            // Choosing may show one more box for the detail; it is answered when it is empty.
+            await hooks.wait(600);
+            if (!current()) throw unavailable();
+            writeFollowUp(entry, view, house.detail);
+          }
+        }
+        selected.push(field.ref);
+        notes.push(`assumed:${house.key}`);
+        authority.onFilled?.(field.ref);
+      } catch (error) {
+        if (authority.throwOnFailure) throw error;
+        if (!goOn(field.ref)) return { filled, selected, notes, reviewRequired: true };
       }
     }
     return {

@@ -299,6 +299,8 @@ D3.1-003 is complete: the Profile section, answer and import-draft contracts are
 
 2026-12-11 (D4-002): second real Workday run by the owner: text boxes the account had already filled were shown as left, and the State dropdown was not set. Now an answer the page already holds is shown as done; a dropdown that is left says at which point (open, options, match, take); a United States state is matched by its code or its name; a list the button does not name is found when it is the only one open. Why State was left on the live page is not known yet.
 
+2026-12-11 (D4-002): third real Workday run filled My Information and waited on three questions. By the owner's direction (ADR-063 amendment) the owner-authorized build now answers "previously worked here" No, "How did you hear" Other with applydash.ai, and sets the phone country code from the address country, each only where the page holds nothing and each named in the panel. Not yet tried on the live page. Before Workday opens to other candidates these must come from saved answers.
+
 ## D5 — Personalized outreach and application notifications
 
 [Phase 5 tasks](phase-5-outreach-and-notifications.md).

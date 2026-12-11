@@ -152,6 +152,42 @@ function wireDropdowns(doc: Document, options: Record<string, string[]>) {
   }
 }
 
+/** The rows each search-and-pick widget lists, by its question's name. Synthetic. */
+const PROMPTS: Record<string, string[]> = {
+  "source--source": ["Job Board", "Other"],
+  "phoneNumber--countryPhoneCode": ["Canada (+1)", "United States of America (+1)"],
+};
+/** A search-and-pick widget: its box opens a list; a row becomes a pick shown beside the box. */
+document.addEventListener("click", (event) => {
+  const target = event.target as Element;
+  const entry = target.closest?.('[data-automation-id^="formField-"]');
+  const name = (entry?.getAttribute("data-automation-id") ?? "").slice("formField-".length);
+  const labels = PROMPTS[name];
+  if (!entry || !labels || target.tagName !== "INPUT") return;
+  if (document.querySelector('[data-automation-id="activeListContainer"]')) return;
+  const list = document.createElement("div");
+  list.setAttribute("data-automation-id", "activeListContainer");
+  for (const label of labels) {
+    const row = document.createElement("div");
+    row.setAttribute("data-automation-id", "promptOption");
+    row.textContent = label;
+    row.addEventListener("click", () => {
+      const pick = document.createElement("div");
+      pick.setAttribute("data-automation-id", "selectedItem");
+      pick.textContent = label;
+      target.parentElement?.append(pick);
+      list.remove();
+      if (name === "source--source" && label === "Other")
+        entry.insertAdjacentHTML(
+          "afterend",
+          field("source--sourceOther", "Please specify", '<input type="text" id="source-other">'),
+        );
+    });
+    list.append(row);
+  }
+  document.body.append(list);
+});
+
 const CHOICES = {
   "phoneNumber--phoneDeviceType": ["Home", "Mobile"],
   q1: ["Yes", "No"],
@@ -480,6 +516,48 @@ describe("Workday fill", () => {
     expect(result.notes).toEqual([]);
     inspected.dispose();
   });
+  it("gives the owner's three standing answers where the page holds none, and names each", async () => {
+    const page = (source = "", checked = "") =>
+      `<div data-automation-id="applyFlowMyInfoPage">
+        ${field("source--source", "How Did You Hear About Us?", `<div data-automation-id="multiselectInputContainer"><input type="text" id="source--source">${source}</div>`, true)}
+        <div data-automation-id="formField-candidateIsPreviousWorker"><fieldset><legend>Worked here before?</legend><div>
+          <input type="radio" name="candidateIsPreviousWorker" id="pw-yes" ${checked}><label for="pw-yes">Yes</label>
+          <input type="radio" name="candidateIsPreviousWorker" id="pw-no"><label for="pw-no">No</label></div></fieldset></div>
+        ${field("phoneNumber--countryPhoneCode", "Country Phone Code", '<div data-automation-id="multiselectInputContainer"><input type="text" id="phone-code"></div>', true)}
+      </div>`;
+    const picks = () =>
+      Array.from(document.querySelectorAll('[data-automation-id="selectedItem"]')).map(
+        (pick) => pick.textContent,
+      );
+    const packet = [{ fieldKey: "contact.address.country", value: "US", needsUserAction: false }];
+    let inspected = inspectWorkdayApplication(mount(1, page()), URL);
+    let result = await workdayProvider.fill(inspected, packet, authority());
+    inspected.dispose();
+    // Choosing Other showed one more box, so the page is read again, as the run does.
+    inspected = inspectWorkdayApplication(document, URL);
+    const again = await workdayProvider.fill(inspected, packet, authority());
+    inspected.dispose();
+    expect(picks()).toEqual(["Other", "United States of America (+1)"]);
+    expect(value("source-other")).toBe("applydash.ai");
+    expect((document.getElementById("pw-no") as HTMLInputElement).checked).toBe(true);
+    expect(
+      [...(result.notes ?? []), ...(again.notes ?? [])]
+        .filter((note) => note.startsWith("assumed:"))
+        .sort(),
+    ).toEqual([
+      "assumed:workday.phone_code",
+      "assumed:workday.previous_worker",
+      "assumed:workday.source",
+    ]);
+    // What the candidate already answered is kept, and no country means no phone code.
+    const kept = '<div data-automation-id="selectedItem">Job Board</div>';
+    inspected = inspectWorkdayApplication(mount(1, page(kept, "checked")), URL);
+    result = await workdayProvider.fill(inspected, [], authority());
+    inspected.dispose();
+    expect(picks()).toEqual(["Job Board"]);
+    expect((document.getElementById("pw-yes") as HTMLInputElement).checked).toBe(true);
+    expect(result.notes).toEqual([]);
+  });
   it("goes on to the next field when one cannot be filled, and says where it stopped", async () => {
     const doc = mount(1, MY_INFORMATION);
     // A box the candidate could not type in either.
@@ -489,7 +567,10 @@ describe("Workday fill", () => {
     expect(value("name--legalName--firstName")).toBe("Pat");
     expect(value("name--legalName--lastName")).toBe("");
     expect(value("phoneNumber--phoneNumber")).toBe("+1 555 010 0000");
-    expect(result.notes).toEqual(["halt:control:identity.legal_name.last"]);
+    expect(result.notes).toEqual([
+      "halt:control:identity.legal_name.last",
+      "assumed:workday.source",
+    ]);
     inspected.dispose();
   });
   it("does nothing without the owner's evidence for Workday", async () => {
@@ -588,7 +669,7 @@ describe("Workday stepped run", () => {
     return { result, notes, stages };
   };
   const until = async (done: () => boolean) => {
-    for (let turn = 0; turn < 400 && !done(); turn++)
+    for (let turn = 0; turn < 800 && !done(); turn++)
       await new Promise((resolve) => setTimeout(resolve, 5));
     expect(done()).toBe(true);
   };
@@ -662,7 +743,12 @@ describe("Workday stepped run", () => {
     expect(filledOnPage).toEqual({ first: "Pat", q1: "No", gender: "Select One" });
     expect(uploads.taken).toEqual(["Pat-Candidate-Resume.pdf"]);
     // Three pages filled; the sensitive page was passed unfilled and is named for the candidate.
-    expect(notes).toEqual(["steps:3", "review", "skipped:voluntary_disclosures"]);
+    expect(notes).toEqual([
+      "steps:3",
+      "review",
+      "assumed:workday.source",
+      "skipped:voluntary_disclosures",
+    ]);
     const steps = events.filter((event) => event.kind === "step");
     expect(steps.at(-1)).toMatchObject({ state: "review", index: 6, name: "Review" });
     expect(steps.some((event) => event.state === "filling" && event.name === "My Experience")).toBe(
@@ -695,7 +781,7 @@ describe("Workday stepped run", () => {
     expect(await result).toEqual({ kind: "challenge_required" });
     expect(left).toEqual({ first: "Pat", last: "Candidate", phone: "+1 555 010 0000" });
     expect(app.pressed).toEqual(["next:1"]);
-    expect(notes).toEqual(["steps:1", "review"]);
+    expect(notes).toEqual(["steps:1", "review", "assumed:workday.source"]);
   });
 
   it("does not leave a page whose fill stopped part-way, and names where", async () => {
@@ -724,6 +810,7 @@ describe("Workday stepped run", () => {
     expect(notes).toEqual([
       "steps:1",
       "waits:my_information:1",
+      "assumed:workday.source",
       "halt:control:identity.legal_name.last",
     ]);
   });
@@ -745,9 +832,9 @@ describe("Workday stepped run", () => {
       advanceWaitMs: 500,
       onProgress: (event) => events.push(event),
     });
-    // My Information: the radio question and one dropdown have no approved answer.
+    // My Information: one dropdown has no approved answer (the radio gets the standing No).
     await until(() => events.some((event) => event.state === "waiting"));
-    expect(events.find((event) => event.state === "waiting")).toMatchObject({ open: 2 });
+    expect(events.find((event) => event.state === "waiting")).toMatchObject({ open: 1 });
     expect(value("phoneNumber--phoneNumber")).toBe("+1 555 010 0000");
     await new Promise((resolve) => setTimeout(resolve, 60));
     expect(app.pressed).toEqual([]);
@@ -779,6 +866,8 @@ describe("Workday stepped run", () => {
     expect(notes).toEqual([
       "steps:3",
       "waits:application_questions:3",
+      "assumed:workday.source",
+      "assumed:workday.previous_worker",
       // The dropdown with no exact option says at which point it was left.
       "halt:dropdown-match:authorization.us_authorized",
     ]);
@@ -811,7 +900,7 @@ describe("Workday stepped run", () => {
 
     window.history.replaceState(null, "", POSTING);
     expect(await result).toEqual({ kind: "challenge_required" });
-    expect(notes).toEqual(["steps:1", "waits:voluntary_disclosures:1"]);
+    expect(notes).toEqual(["steps:1", "waits:voluntary_disclosures:1", "assumed:workday.source"]);
   });
 
   it("names the page it could not leave when the run ends there", async () => {
@@ -824,7 +913,7 @@ describe("Workday stepped run", () => {
     await new Promise((resolve) => setTimeout(resolve, 30));
     window.history.replaceState(null, "", POSTING);
     expect(await result).toEqual({ kind: "challenge_required" });
-    expect(notes).toEqual(["steps:1", "blocked:my_information"]);
+    expect(notes).toEqual(["steps:1", "blocked:my_information", "assumed:workday.source"]);
     expect(app.pressed).toEqual(["next:1"]);
   });
 
@@ -877,7 +966,7 @@ describe("Workday stepped run", () => {
         if (!valid) throw new Error("revoked");
       },
     });
-    await until(() => value("phoneNumber--phoneNumber") !== "");
+    await until(() => (document.getElementById("pw-no") as HTMLInputElement).checked);
     valid = false;
     mount(3, QUESTIONS);
     await new Promise((resolve) => setTimeout(resolve, 80));
@@ -890,7 +979,7 @@ describe("Workday stepped run", () => {
   it("ends when the page leaves the application", async () => {
     mount(1, MY_INFORMATION);
     const { result } = run({ formHash: await formHash() });
-    await until(() => value("phoneNumber--phoneNumber") !== "");
+    await until(() => (document.getElementById("pw-no") as HTMLInputElement).checked);
     window.history.replaceState(null, "", POSTING);
     expect(await result).toEqual({ kind: "challenge_required" });
   });
