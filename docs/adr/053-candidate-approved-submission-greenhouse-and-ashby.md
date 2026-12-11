@@ -277,3 +277,28 @@ acknowledging the duplicate risk.
 
 Checked by unit tests of the rule and a PostgreSQL test of the store (late result and late dispatch
 refused, one confirmation in history, another owner refused). Not yet tried on the deployed app.
+
+## Amendment: a dispatched run reports even when its selection was cleared (2026-12-11)
+
+Owner run, 2026-12-11: an attempt was dispatched at 18:05:45 UTC, the run made its checks for 26
+seconds, and then the platform heard nothing more: no result and no recovery report. The 2026-11-06
+amendment left a run "the owner stopped (cleared, signed out, page moved)" to the sweep, and the
+extension treated every clearing of the selection that way. The selection is cleared by more than
+the owner's Clear: the website withdraws the resume when its job panel closes, its tab reloads or
+its packet changes; a change of the website's own tab or of the employer tab clears it; so does
+selecting the page again. Each of these ended a dispatched run without a word.
+
+- A dispatched attempt whose run ends is now reported (`unrecognized_response`, recorded as
+  ambiguous) in all of these cases too. The page is told to stop first. The report keeps its own
+  15-second budget, authorizes no page action, and still requires the same signed-in owner, so
+  after a sign-out or a change of account nothing is sent, as before.
+- While a run is in progress the background worker makes a harmless extension call every 20
+  seconds. Chrome stops an idle worker after about 30 seconds, and a stepped run can wait for the
+  candidate for minutes; a stopped worker forgets the run and can report nothing. Until now only
+  the open side panel kept the worker alive.
+- Not changed: a worker that Chrome stops anyway (browser closed, extension reloaded) reports
+  nothing. The candidate's own answer on the job page (amendment above) and the sweep cover that.
+
+Which of the causes ended the owner's run cannot be told from the platform's logs. Checked by tests
+of the executor (one report, the command never sent again, nothing sent for another account). Not
+yet seen on a real page.

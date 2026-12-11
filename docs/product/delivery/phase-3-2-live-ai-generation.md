@@ -221,6 +221,8 @@ and extension.
 
 2026-12-11 (D3.2-006): the job page no longer waits about 15 minutes when a fill has not reported back; it asks at once whether the candidate submitted, and the answer settles the open attempt and shuts the page run out (ADR-053 amendment). Seen in the logs for the owner's run: dispatched 18:05:45 UTC, freshness checks until 18:06:11, then no result call and no error, so the run stopped on the extension side; that cause is not fixed here. Unit and PostgreSQL tests pass; not yet tried on the deployed app.
 
+2026-12-11 (D3.2-006, extension): a dispatched fill now reports its end even when the selection it ran on was cleared (the website withdrew the resume or its tab changed, the page was selected again, Clear), and the background worker is kept awake while a run is in progress (ADR-053 amendment). Before, each of these ended the run with no result, which is what the owner's 18:05 UTC run showed. Which cause it was is not known. Extension tests pass; not yet seen on a real page.
+
 2026-12-11 (D3.2-018, extension): the live fill panel now also names the page of a run of several pages (Workday): page name, number, and whether it is filling, moving on, waiting for the candidate, or stopped on Review. Synthetic pages only.
 
 ## Risks and blockers

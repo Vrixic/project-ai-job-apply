@@ -638,12 +638,15 @@ export async function executeApprovedApplication(options: {
     return await record(response.result, response.stage, response.notes);
   } catch {
     // A sent dispatch is ambiguous even if its acknowledgement was lost. Never resend it. It is
-    // reported however the run ended, including when its own budget ran out or it was stopped:
-    // an attempt left "dispatched" strands the application until the platform's sweep resolves it.
-    // The report has a short budget of its own, authorizes no page action, and needs the same
-    // signed-in owner. When the owner stopped the run (cleared it, signed out, moved the page) it
-    // is left to the platform's sweep, as before.
-    if (dispatchSent && attempt && !resultSent && !options.owned.signal.aborted) {
+    // reported however the run ended: its own budget ran out, it failed, or the selection it ran
+    // on was cleared under it (the website withdrew the resume or left the page, the candidate
+    // selected again or pressed Clear, a tab moved). An attempt left "dispatched" tells the
+    // platform nothing until its sweep, and the candidate's job page cannot say what happened.
+    // The page is told to stop first. The report has a short budget of its own, authorizes no page
+    // action, and needs the same signed-in owner, so after a sign-out nothing is sent and the
+    // attempt is left to the candidate's own answer or the sweep.
+    stopPage();
+    if (dispatchSent && attempt && !resultSent) {
       const own = new AbortController();
       const ownTimer = setTimeout(() => own.abort(), RECOVERY_BUDGET_MS);
       const ownStopped = new Promise<never>((_, reject) => {
