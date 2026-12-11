@@ -30,14 +30,51 @@ const UNPLACED_FILES: Readonly<Record<string, string>> = {
   "documents.cover_letter": "cover letter",
 };
 
+/** The pages of an application of several pages (ADR-063), by the code a note names them with. */
+const PAGE_NAMES: Readonly<Record<string, string>> = {
+  autofill: "the resume page",
+  my_information: "My Information",
+  my_experience: "My Experience",
+  application_questions: "Application Questions",
+  my_availability: "My Availability",
+  voluntary_disclosures: "Voluntary Disclosures",
+  self_identify: "Self Identify",
+  sign_in: "the sign-in page",
+  other: "a page ApplyDash does not fill",
+};
+
+/** Shown when this build may not act on the employer site on screen (its registry gate is closed). */
+const SWITCHED_OFF =
+  "Autofill is switched off for this employer site in this build of the extension, so nothing can be filled here. Fill in the page yourself. (A Workday site needs the owner's authorization record in the build.)";
+
 /** What the fill left to the candidate, in words. The codes carry no page text and no value. */
 function fillNotes(notes: unknown): string {
   if (!Array.isArray(notes)) return "";
   const parts: string[] = [];
   for (const note of notes) {
     if (typeof note !== "string") continue;
-    const [kind, rest = ""] = note.split(":");
-    if (kind === "other" && NOTE_FIELDS[rest])
+    const [kind, rest = "", count = ""] = note.split(":");
+    const page = PAGE_NAMES[rest];
+    if (kind === "review")
+      parts.push(
+        "Autofill went through the pages and stopped on Review. Read every page there and submit it yourself.",
+      );
+    else if (kind === "waits" && page && /^[0-9]{1,3}$/u.test(count))
+      parts.push(
+        `Autofill stopped on ${page}: ${count} required question${count === "1" ? " has" : "s have"} no answer. Answer ${count === "1" ? "it" : "them"} and continue on the page yourself.`,
+      );
+    else if (kind === "blocked" && page)
+      parts.push(
+        `Autofill stopped on ${page}: the page did not move on. Check the messages on the page, fix what it asks for and continue yourself.`,
+      );
+    else if (kind === "manual" && page)
+      parts.push(
+        `Autofill stopped on ${page} and did not press its button. Check the page and continue yourself.`,
+      );
+    else if (kind === "skipped" && page)
+      parts.push(`${page} was not filled by ApplyDash: go back and check it before you submit.`);
+    else if (kind === "step_left") parts.push("One page could not be read and was left to you.");
+    else if (kind === "other" && NOTE_FIELDS[rest])
       parts.push(
         `${NOTE_FIELDS[rest]} was not in the board's list, so Other was chosen: check it.`,
       );
@@ -107,9 +144,14 @@ export function mountApplicationHandoff() {
     const event = parseFillProgressMessage(raw);
     if (!event) return false;
     if (event.kind === "plan") {
+      // A run of several pages lists each page afresh and keeps saying which page it is on.
+      const step = fillView?.state.step;
       fillView?.dispose();
       fillView = showFillProgress(status, cancelFill);
       if (cancelRequested) fillView.cancelling();
+      fillView.apply(event);
+      if (step) fillView.apply({ kind: "step", ...step });
+      return false;
     }
     fillView?.apply(event);
     return false;
@@ -362,6 +404,11 @@ export function mountApplicationHandoff() {
             response = await sendRun(fillForReview);
           }
         }
+        // The page was selected again for this press and the build may not act on it.
+        if (typeof response.stage === "string" && response.stage.endsWith("provider-off")) {
+          status.textContent = `${SWITCHED_OFF} Nothing was filled or submitted.`;
+          return;
+        }
         const where =
           typeof response.stage === "string" && response.stage
             ? ` (stopped at: ${response.stage})`
@@ -448,6 +495,12 @@ export function mountApplicationHandoff() {
           error instanceof Error &&
           "stage" in error &&
           error.stage === "sign-in";
+        // This build may not act on this employer site (kill switch off, or no accepted evidence).
+        const switchedOff =
+          action === "select" &&
+          error instanceof Error &&
+          "stage" in error &&
+          error.stage === "provider-off";
         status.textContent =
           action === "apply"
             ? `Apply could not complete. Review the application workspace before trying any further submission.${step}`
@@ -455,7 +508,9 @@ export function mountApplicationHandoff() {
               ? `The page could not be filled. Nothing was submitted. Select the employer page again and retry.${step}`
               : signedOut
                 ? "Sign in to ApplyDash in this panel first, then press Apply on the website again."
-                : `The file transfer could not be selected. Check the employer tab, current approval and extension sign-in.${step}`;
+                : switchedOff
+                  ? SWITCHED_OFF
+                  : `The file transfer could not be selected. Check the employer tab, current approval and extension sign-in.${step}`;
       } finally {
         if (ownsBusy) busy = false;
         button.disabled = false;

@@ -8,8 +8,10 @@ import {
   workdayChallengePresent,
   workdayDropdownSelector,
   workdayEntrySelector,
+  workdayNextControl,
   workdaySameApplication,
   workdayStep,
+  workdayStepRefused,
 } from "./inspect";
 import { workdayExecutionProfile, workdayVariantId } from "./profiles";
 
@@ -49,6 +51,32 @@ function controlsSatisfied(controls: readonly Element[], required: boolean): boo
   return first.value.trim() !== "";
 }
 
+/**
+ * Required questions of the step on screen that the extension can read and that have no answer.
+ * A widget it cannot read (a search box, date parts, a repeating section) is not counted: Workday
+ * itself says whether it is answered when the step is left. Emptiness only, never a value.
+ */
+function openQuestions(root: Element): number {
+  const view = root.ownerDocument.defaultView;
+  if (!view) return 0;
+  let open = 0;
+  for (const entry of Array.from(root.querySelectorAll(workdayEntrySelector))) {
+    if (entry.parentElement?.closest(workdayEntrySelector)) continue;
+    const described = describeWorkdayEntry(entry);
+    const first = described.controls[0];
+    const readable =
+      first !== undefined &&
+      (first.matches(workdayDropdownSelector) ||
+        first instanceof view.HTMLInputElement ||
+        first instanceof view.HTMLSelectElement ||
+        first instanceof view.HTMLTextAreaElement);
+    // An upload shows what it took in a list beside it, which only the run that attached it reads.
+    if (!described.field.required || !readable || described.field.type === "file") continue;
+    if (!controlsSatisfied(described.controls, true)) open++;
+  }
+  return open;
+}
+
 /** The step on screen, which must be one the extension fills. */
 function stepRoot(document: Document): Element {
   const step = workdayStep(document);
@@ -60,7 +88,8 @@ export const workdayProvider: ApplicationProvider = {
   id: "workday",
   adapterId: workdayAdapterId,
   variantId: workdayVariantId,
-  // Every button that moves between steps or submits is the candidate's to press (ADR-063).
+  // Submit is the candidate's to press. The run presses only the button that moves to the next
+  // step, and never on the last step (ADR-063 amendment 2026-12-11).
   candidateSubmits: true,
   identity: workdayApplicationIdentity,
   challengePresent: workdayChallengePresent,
@@ -94,9 +123,33 @@ export const workdayProvider: ApplicationProvider = {
   steps: {
     current(document) {
       const step = workdayStep(document);
-      return step ? { key: step.key, kind: step.kind } : undefined;
+      return step
+        ? {
+            key: step.key,
+            kind: step.kind,
+            code: step.code,
+            name: step.name,
+            index: step.index,
+            total: step.total,
+          }
+        : undefined;
     },
     sameApplication: workdaySameApplication,
+    advance(document) {
+      const step = workdayStep(document);
+      // Sign-in and Review are never moved on from: the first is the candidate's, the last submits.
+      if (!step || step.kind === "end" || step.code === "sign_in") return undefined;
+      let open: number;
+      try {
+        open = openQuestions(step.root);
+      } catch {
+        // A step that cannot be read is not moved on from.
+        return { open: 0 };
+      }
+      const control = workdayNextControl(document);
+      return control ? { open, control } : { open };
+    },
+    advanceRefused: workdayStepRefused,
     uploadSurface(control) {
       // The file input is never shown; the candidate uses the button or the drop zone around it.
       const zone = control.closest('[data-automation-id="file-upload-drop-zone"]');

@@ -528,6 +528,19 @@ export function installNativeTransferBackground(options: {
         const work = async () => {
           const tabs = await chrome.tabs.query({ active: true, currentWindow: true });
           if (tabs.length !== 1 || tabs[0]?.id === undefined) throw unavailable();
+          // A provider this build may not act on (its kill switch is off, or it has no accepted
+          // evidence) is refused here and named, before anything is read. Without this the page
+          // was selected, the resume was then refused, and a fill ended twenty seconds later at
+          // "selection-or-resume:selected" with no reason given.
+          const provider = tabs[0].url ? providerForUrl(tabs[0].url) : undefined;
+          if (
+            provider &&
+            options.registry.status(provider.adapterId, provider.variantId, new Date()).mode !==
+              "autofill"
+          ) {
+            stage = "provider-off";
+            throw unavailable();
+          }
           const selected = await protectedSelection(reviewLink, tabs[0].id, controller.signal);
           stage = "transfer";
           if (fence !== generation || controller.signal.aborted) throw unavailable();

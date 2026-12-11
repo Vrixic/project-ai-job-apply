@@ -5,6 +5,7 @@ import {
   type FillProgressEvent,
   type FillProgressItem,
   type FillProgressState,
+  type FillProgressStep,
   INITIAL_FILL_PROGRESS,
   summarizeFillProgress,
 } from "./fill-progress";
@@ -23,6 +24,24 @@ const TITLES: Readonly<Record<FillProgressState["phase"], string>> = {
   stopped: "Stopped",
   cancelled: "Cancelled",
 };
+
+/** Where a run of several pages is, in one sentence. The page name is the employer's own wording. */
+export function stepSentence(step: FillProgressStep): string {
+  const place = step.index > 0 && step.total > 0 ? `Page ${step.index} of ${step.total}` : "Page";
+  const page = step.name ? `${place}: ${step.name}.` : `${place}.`;
+  if (step.state === "review")
+    return `${page} Autofill stopped here. Read the page and submit it yourself.`;
+  if (step.state === "moving") return `${page} Going to the next page.`;
+  if (step.state === "waiting")
+    return `${page} Waiting for you: ${
+      step.open === 1
+        ? "1 required question has no answer. Answer it"
+        : step.open > 1
+          ? `${step.open} required questions have no answer. Answer them`
+          : "check the page"
+    }, then press the page's own button to continue. Autofill carries on from the next page.`;
+  return `${page} Filling.`;
+}
 
 export interface FillProgressView {
   /** Applies one progress event from the page run. */
@@ -86,11 +105,17 @@ export function showFillProgress(before: HTMLElement, onCancel: () => void): Fil
   announce.setAttribute("aria-live", "polite");
   announce.dataset.fillAnnounce = "";
 
+  // Only a run of several pages names its page.
+  const stepLine = doc.createElement("p");
+  stepLine.className = "fill-progress-step";
+  stepLine.dataset.fillStep = "";
+  stepLine.hidden = true;
+
   const required = section("Required", "required");
   const divider = doc.createElement("hr");
   divider.className = "fill-progress-divider";
   const optional = section("Optional", "optional");
-  box.append(header, bar, announce, required.wrap, divider, optional.wrap);
+  box.append(header, bar, stepLine, announce, required.wrap, divider, optional.wrap);
   before.before(box);
 
   let state: FillProgressState = INITIAL_FILL_PROGRESS;
@@ -137,6 +162,10 @@ export function showFillProgress(before: HTMLElement, onCancel: () => void): Fil
     bar.setAttribute("aria-valuetext", `${summary.filled} of ${summary.total} fields filled`);
     barFill.style.width = `${summary.percent}%`;
     const running = state.phase === "filling" || state.phase === "idle";
+    stepLine.hidden = !state.step;
+    stepLine.textContent = state.step ? stepSentence(state.step) : "";
+    if (state.step) box.dataset.stepState = state.step.state;
+    else delete box.dataset.stepState;
     cancel.hidden = !running;
     cancel.disabled = cancelRequested;
     required.list.replaceChildren(...summary.required.map(row));
@@ -147,7 +176,9 @@ export function showFillProgress(before: HTMLElement, onCancel: () => void): Fil
     const sentence = running
       ? summary.active
         ? `Filling ${summary.active.label}.`
-        : ""
+        : state.step && state.step.state !== "filling"
+          ? stepSentence(state.step)
+          : ""
       : state.phase === "cancelled"
         ? `Cancelled. ${summary.filled} of ${summary.total} fields filled. Nothing was submitted.`
         : state.phase === "done"
