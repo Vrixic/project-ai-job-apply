@@ -686,6 +686,27 @@ describe("adapter registry gate", () => {
     });
     expect(mapped.map((entry) => entry.fieldKey)).toEqual([null, null, "contact.phone", null]);
   });
+  it("does not take Workday's own wording of the phone code for the number", () => {
+    // Seen on a real Workday My Information page on 2026-12-11: the code question made the number
+    // ambiguous, so the phone number was never filled.
+    const field = (ref: string, label: string, type = "text") => ({
+      ref,
+      label,
+      name: ref,
+      type,
+      required: true,
+      options: [],
+    });
+    const mapped = mapFormFields({
+      challengePresent: false,
+      fields: [
+        field("f0", "Phone Device Type", "select"),
+        field("f1", "Country / Territory Phone Code", "unknown"),
+        field("f2", "Phone Number"),
+      ],
+    } as never);
+    expect(mapped.map((entry) => entry.fieldKey)).toEqual([null, null, "contact.phone"]);
+  });
 
   it("declares the provider adapters; only reviewed variants are listed (ADR-053)", () => {
     for (const [provider, variants] of [

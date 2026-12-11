@@ -226,3 +226,13 @@ fill Workday. This changes decision 8 for that one build only.
    Rebuilding without the id turns Workday off again.
 5. **Next.** What the owner's test shows about the real pages is used to correct the adapter and to
    make the sanitized fixtures D4-012 asks for. A later record for those fixtures replaces this one.
+
+## Amendment: a step is read and filled again when the page changes under the fill (2026-12-11)
+
+The owner's first real run stopped on My Information after one field. Decision 4 says a step is
+filled at most once per run. That still holds for a step the candidate comes back to. Within the one
+time a step is handled, the run now goes on to the next field when one field cannot be filled, and
+reads the step again when the page changed under the fill (an answer showed more questions, or the
+page drew a section anew), for as long as each pass fills a question it had not filled before. A box
+that already holds text is never written over. A step whose fill stopped part-way is not moved on
+from, and the panel names the field where it stopped by its key, never a value.

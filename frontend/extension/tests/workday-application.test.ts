@@ -425,6 +425,18 @@ describe("Workday fill", () => {
     expect(doc.querySelectorAll('input[type="radio"]:checked')).toHaveLength(0);
     inspected.dispose();
   });
+  it("goes on to the next field when one cannot be filled, and says where it stopped", async () => {
+    const doc = mount(1, MY_INFORMATION);
+    // A box the candidate could not type in either.
+    doc.getElementById("name--legalName--lastName")?.setAttribute("readonly", "");
+    const inspected = inspectWorkdayApplication(doc, URL);
+    const result = await workdayProvider.fill(inspected, PACKET, authority());
+    expect(value("name--legalName--firstName")).toBe("Pat");
+    expect(value("name--legalName--lastName")).toBe("");
+    expect(value("phoneNumber--phoneNumber")).toBe("+1 555 010 0000");
+    expect(result.notes).toEqual(["halt:control:identity.legal_name.last"]);
+    inspected.dispose();
+  });
   it("does nothing without the owner's evidence for Workday", async () => {
     const doc = mount(1, MY_INFORMATION);
     const inspected = inspectWorkdayApplication(doc, URL);
@@ -601,6 +613,64 @@ describe("Workday stepped run", () => {
     expect(steps.some((event) => event.state === "filling" && event.name === "My Experience")).toBe(
       true,
     );
+  });
+
+  it("reads the page again and fills the rest when the page redraws under the fill", async () => {
+    const app = application([
+      { active: 1, html: INFORMATION_ANSWERABLE },
+      { active: 5, html: REVIEW },
+    ]);
+    // As a real page may: once the first name has a value, the page draws the next box anew.
+    document.getElementById("name--legalName--firstName")?.addEventListener("input", () => {
+      const last = document.getElementById("name--legalName--lastName");
+      last?.replaceWith(last.cloneNode(true));
+    });
+    const hash = await formHash();
+    const left: Record<string, string> = {};
+    const { result, notes } = run({
+      formHash: hash,
+      advanceWaitMs: 500,
+      onProgress: (event) => {
+        if (event.kind !== "step" || event.state !== "moving") return;
+        left.first = value("name--legalName--firstName");
+        left.last = value("name--legalName--lastName");
+        left.phone = value("phoneNumber--phoneNumber");
+      },
+    });
+    expect(await result).toEqual({ kind: "challenge_required" });
+    expect(left).toEqual({ first: "Pat", last: "Candidate", phone: "+1 555 010 0000" });
+    expect(app.pressed).toEqual(["next:1"]);
+    expect(notes).toEqual(["steps:1", "review"]);
+  });
+
+  it("does not leave a page whose fill stopped part-way, and names where", async () => {
+    const app = application([
+      { active: 1, html: INFORMATION_ANSWERABLE },
+      { active: 5, html: REVIEW },
+    ]);
+    // A box the run cannot use: it fills the rest, and does not press the page's button.
+    const last = document.getElementById("name--legalName--lastName") as HTMLInputElement;
+    last.setAttribute("readonly", "");
+    const events: { kind: string; state?: string; detail?: string }[] = [];
+    const { result, notes } = run({
+      formHash: await formHash(),
+      advanceWaitMs: 100,
+      onProgress: (event) => events.push(event),
+    });
+    await until(() => events.some((event) => event.state === "waiting"));
+    expect(value("phoneNumber--phoneNumber")).toBe("+1 555 010 0000");
+    expect(events.find((event) => event.state === "waiting")).toMatchObject({
+      detail: "halt:control:identity.legal_name.last",
+    });
+    await new Promise((resolve) => setTimeout(resolve, 40));
+    expect(app.pressed).toEqual([]);
+    window.history.replaceState(null, "", POSTING);
+    expect(await result).toEqual({ kind: "challenge_required" });
+    expect(notes).toEqual([
+      "steps:1",
+      "waits:my_information:1",
+      "halt:control:identity.legal_name.last",
+    ]);
   });
 
   it("stops on a page with a required question it cannot answer and carries on after the candidate", async () => {
