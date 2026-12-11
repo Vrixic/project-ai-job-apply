@@ -291,6 +291,8 @@ D3.1-003 is complete: the Profile section, answer and import-draft contracts are
 
 2026-12-11 (D4-013): accepting a shared Workday job was refused with HTTP 400. The API contract listed the two reviewer-check reasons (ADR-064) but still required `independently_verified` on every acceptance, so the admin console and the Gateway both refused them. The contract now allows all three acceptance reasons; who may use which stays enforced by the Trust service. Needs a Gateway release.
 
+2026-12-11 (D4-013): development sitting: the share route was switched on with Workday, the owner shared three Workday postings and accepted them in the admin console after the contract fix (#977) was released to the Gateway, and the route, the extra reviewer role and the self-check were switched off again. Found: a contributed page can only be accepted within 24 hours of the share, and the Gateway does not log why a Trust decision is refused. Not checked: that the three jobs show in job search.
+
 ## D5 — Personalized outreach and application notifications
 
 [Phase 5 tasks](phase-5-outreach-and-notifications.md).
