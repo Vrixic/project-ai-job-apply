@@ -6,7 +6,7 @@ import type { TemporaryMaterialReference } from "@ai-job-apply/domain";
 import postgres from "postgres";
 import { v7 as uuidv7 } from "uuid";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
-import type { ConfirmationEvidence } from "./attempt.js";
+import { type ConfirmationEvidence, SUBMIT_RUN_HOLD_MS } from "./attempt.js";
 import { MAX_APPROVAL_AGE_MS } from "./packet.js";
 import {
   createFixtureApplication,
@@ -1111,6 +1111,154 @@ describeWithDatabase("PostgresApplicationStore", () => {
     });
     expect(second.kind).toBe("started");
     if (second.kind === "started") expect(second.attempt.sequence).toBe(2);
+  });
+
+  it("settles an in-flight attempt on the candidate's answer and refuses the page run afterwards", async () => {
+    const attested = {
+      kind: "user_attested_submitted",
+      evidence: { ...evidence, kind: "user_attested" },
+    } as const;
+    const notSubmitted = {
+      kind: "user_attested_not_submitted",
+      acknowledgesDuplicateRisk: true,
+    } as const;
+
+    // Dispatched, no report: "I submitted it" is recorded at once, exactly once.
+    const sent = await approved();
+    const sentStart = await started(sent);
+    await store.dispatchAttempt({
+      current: bindings,
+      ownerUserId: sent.ownerUserId,
+      applicationId: sent.applicationId,
+      attemptId: sentStart.attempt.id,
+    });
+    // Provider evidence cannot take an attempt from its run.
+    await expect(
+      store.reconcile({
+        ownerUserId: sent.ownerUserId,
+        applicationId: sent.applicationId,
+        attemptId: sentStart.attempt.id,
+        idempotencyKey: key("inflight-provider"),
+        reconciliation: { kind: "provider_confirmation", evidence },
+      }),
+    ).rejects.toMatchObject({ code: "RECONCILIATION_REFUSED" });
+    const applied = await store.reconcile({
+      ownerUserId: sent.ownerUserId,
+      applicationId: sent.applicationId,
+      attemptId: sentStart.attempt.id,
+      idempotencyKey: key("inflight-submitted"),
+      reconciliation: attested,
+    });
+    expect(applied.view.application.status).toBe("applied");
+    expect(applied.view.attempts.find((a) => a.id === sentStart.attempt.id)).toMatchObject({
+      status: "confirmed",
+      evidence: { kind: "user_attested" },
+    });
+    // The run's late result, whatever it says, changes nothing.
+    for (const result of [
+      { kind: "confirmed", evidence },
+      { kind: "unrecognized_response" },
+    ] as const) {
+      await expect(
+        store.recordResult({
+          ownerUserId: sent.ownerUserId,
+          applicationId: sent.applicationId,
+          attemptId: sentStart.attempt.id,
+          idempotencyKey: key("late-result"),
+          result,
+        }),
+      ).rejects.toMatchObject({ code: "ILLEGAL_ATTEMPT_TRANSITION" });
+    }
+    const sentKinds = (await store.getHistory(sent.ownerUserId, sent.applicationId)).entries.map(
+      (entry) => entry.kind,
+    );
+    expect(sentKinds.filter((kind) => kind === "submission_confirmed")).toHaveLength(1);
+    expect(sentKinds).toContain("submission_ambiguous");
+
+    // Dispatched, no report: "not submitted" is refused while a submitting run could still click,
+    // and the refusal leaves the attempt with its run.
+    const held = await approved();
+    const heldStart = await started(held);
+    await store.dispatchAttempt({
+      current: bindings,
+      ownerUserId: held.ownerUserId,
+      applicationId: held.applicationId,
+      attemptId: heldStart.attempt.id,
+    });
+    await expect(
+      store.reconcile({
+        ownerUserId: held.ownerUserId,
+        applicationId: held.applicationId,
+        attemptId: heldStart.attempt.id,
+        idempotencyKey: key("inflight-early"),
+        reconciliation: notSubmitted,
+      }),
+    ).rejects.toMatchObject({ code: "RUN_MAY_BE_LIVE" });
+    expect(
+      (await store.getApplication(held.ownerUserId, held.applicationId)).application.status,
+    ).toBe("submitting");
+    now = new Date(now.getTime() + SUBMIT_RUN_HOLD_MS);
+    const released = await store.reconcile({
+      ownerUserId: held.ownerUserId,
+      applicationId: held.applicationId,
+      attemptId: heldStart.attempt.id,
+      idempotencyKey: key("inflight-released"),
+      reconciliation: notSubmitted,
+    });
+    expect(released.view.application.status).toBe("approved");
+    expect(released.view.attempts.find((a) => a.id === heldStart.attempt.id)?.status).toBe(
+      "reconciled_not_submitted",
+    );
+    // A confirmation the run reports after that is refused, never recorded over the answer.
+    await expect(
+      store.recordResult({
+        ownerUserId: held.ownerUserId,
+        applicationId: held.applicationId,
+        attemptId: heldStart.attempt.id,
+        idempotencyKey: key("late-confirmed"),
+        result: { kind: "confirmed", evidence },
+      }),
+    ).rejects.toMatchObject({ code: "ILLEGAL_ATTEMPT_TRANSITION" });
+    expect(
+      (await store.getApplication(held.ownerUserId, held.applicationId)).application.status,
+    ).toBe("approved");
+
+    // Started, never dispatched: the candidate's answer takes it at once, and the run can no
+    // longer dispatch, so it can never reach the employer's submit button.
+    const unsent = await approved();
+    const unsentStart = await started(unsent);
+    const abandoned = await store.reconcile({
+      ownerUserId: unsent.ownerUserId,
+      applicationId: unsent.applicationId,
+      attemptId: unsentStart.attempt.id,
+      idempotencyKey: key("inflight-unsent"),
+      reconciliation: notSubmitted,
+    });
+    expect(abandoned.view.application.status).toBe("approved");
+    await expect(
+      store.dispatchAttempt({
+        current: bindings,
+        ownerUserId: unsent.ownerUserId,
+        applicationId: unsent.applicationId,
+        attemptId: unsentStart.attempt.id,
+      }),
+    ).rejects.toMatchObject({ code: "ILLEGAL_ATTEMPT_TRANSITION" });
+
+    // Another owner cannot answer for the attempt.
+    const other = await approved();
+    const otherStart = await started(other);
+    await expect(
+      store.reconcile({
+        ownerUserId: sent.ownerUserId,
+        applicationId: other.applicationId,
+        attemptId: otherStart.attempt.id,
+        idempotencyKey: key("inflight-foreign"),
+        reconciliation: attested,
+      }),
+    ).rejects.toThrow();
+    expect(
+      (await store.getApplication(other.ownerUserId, other.applicationId)).application.status,
+    ).toBe("submitting");
   });
 
   it("confirms an ambiguous attempt from provider evidence and ends at applied", async () => {

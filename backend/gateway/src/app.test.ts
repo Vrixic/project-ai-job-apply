@@ -4662,6 +4662,7 @@ describe("Applications routes", () => {
         "application_approval_refused",
       ],
       [new AttemptRefusedError("AMBIGUOUS_UNRECONCILED"), 409, "application_attempt_refused"],
+      [new AttemptRefusedError("RUN_MAY_BE_LIVE"), 409, "application_attempt_run_live"],
       [new ApplicationsUnavailableError(), 503, "applications_unavailable"],
       [new RestrictedPacketStoreUnavailableError(), 503, "applications_unavailable"],
     ] as const) {

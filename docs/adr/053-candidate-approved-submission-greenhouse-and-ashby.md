@@ -239,3 +239,41 @@ Other rules:
 
 Checked with a synthetic fixture of that structure (`tests/lever-application.test.ts`). A fill on a
 real Lever page in the owner's installed extension is still to be done.
+
+## Amendment: the candidate answers for a run that has not reported back (2026-12-11)
+
+Owner direction, 2026-12-11: "it should always ask for user to record submission if it is not known
+how far it got". Until now an attempt whose page run had not reported (`started` or `dispatched`,
+application `submitting`) could only be answered for after the 15-minute sweep made it ambiguous,
+and the job page showed "has not reported back" with a Check again button. This replaces the last
+point of the 2026-11-06 amendment and narrows the write-ahead rule: the candidate's own answer may
+now settle an in-flight attempt.
+
+- The job page asks at once, with the existing Record submission question ("Did you submit the
+  application on the employer's site?") and its two answers. The text says the fill may still be
+  running or waiting for the candidate on the employer's page.
+- The answer goes to the existing reconciliation route. For a `started` or `dispatched` attempt the
+  platform first takes the attempt from its run, in the same transaction and under the application
+  lock (`dispatched` becomes ambiguous, `started` becomes taken over), then records the answer as
+  it does today. No new state, route or database change.
+- The run cannot act after that. Its dispatch and its result both require the application to be
+  `submitting` with the attempt still in flight, so they are refused; every field write and the
+  submit click are preceded by a freshness check that reads the same state, so the page run stops.
+  A late result never replaces the candidate's answer, and one attempt still yields at most one
+  confirmed submission.
+- "I submitted it" is accepted at once. "It was not submitted" on a dispatched attempt is refused
+  for 75 seconds after dispatch (`RUN_MAY_BE_LIVE`, problem code `application_attempt_run_live`):
+  the only run that presses submit holds a 60-second lease that starts before dispatch, so after
+  that no ApplyDash click can follow a "not submitted" record. A never-dispatched attempt has no
+  such wait, because a taken-over attempt can no longer be dispatched. Longer runs (fill only,
+  stepped) submit nothing.
+- Only the candidate's own attestation takes an attempt from its run. Provider evidence on an
+  in-flight attempt is refused, as before.
+- The 15-minute sweep stays, for a candidate who never answers.
+
+Risk kept: the candidate can still submit by hand on the employer's page after answering "not
+submitted". That was already true of every reconciliation, and the answer still requires
+acknowledging the duplicate risk.
+
+Checked by unit tests of the rule and a PostgreSQL test of the store (late result and late dispatch
+refused, one confirmation in history, another owner refused). Not yet tried on the deployed app.

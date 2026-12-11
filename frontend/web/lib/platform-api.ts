@@ -174,6 +174,10 @@ const declaredProblems = new Map<string, Readonly<DeclaredProblem>>([
     { code: "application_attempt_refused", title: "Attempt refused" },
   ],
   [
+    "409:application_attempt_run_live",
+    { code: "application_attempt_run_live", title: "Fill may still be running" },
+  ],
+  [
     "503:application_integrity_failure",
     { code: "application_integrity_failure", title: "Application unavailable" },
   ],

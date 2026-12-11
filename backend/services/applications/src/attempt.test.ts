@@ -9,7 +9,9 @@ import {
   planAttemptStart,
   reconcileAttempt,
   recoverStaleAttempt,
+  SUBMIT_RUN_HOLD_MS,
   submissionScopeKey,
+  takeOverInFlightAttempt,
 } from "./attempt.js";
 import { APPLICATION_ID, HASH_A, HASH_B, HASH_C, NOW, PACKET_ID, USER_ID } from "./test-support.js";
 
@@ -227,6 +229,51 @@ describe("reconciliation", () => {
         NOW,
       ).status,
     ).toBe("reconciled_not_submitted");
+  });
+
+  it("lets only the candidate take an in-flight attempt from its page run", () => {
+    const dispatchedAt = new Date(NOW.getTime() - 10_000);
+    const submitted = { kind: "user_attested_submitted", evidence } as const;
+    const notSubmitted = {
+      kind: "user_attested_not_submitted",
+      acknowledgesDuplicateRisk: true,
+    } as const;
+    const running = attempt({ status: "dispatched", dispatchedAt });
+    // "Submitted" is taken at once.
+    expect(takeOverInFlightAttempt(running, submitted, NOW)).toBe("ambiguous");
+    // "Not submitted" waits until no submitting run could still click.
+    expect(() => takeOverInFlightAttempt(running, notSubmitted, NOW)).toThrow(
+      expect.objectContaining({ code: "RUN_MAY_BE_LIVE" }),
+    );
+    expect(() =>
+      takeOverInFlightAttempt(
+        running,
+        notSubmitted,
+        new Date(dispatchedAt.getTime() + SUBMIT_RUN_HOLD_MS - 1),
+      ),
+    ).toThrow(expect.objectContaining({ code: "RUN_MAY_BE_LIVE" }));
+    expect(
+      takeOverInFlightAttempt(
+        running,
+        notSubmitted,
+        new Date(dispatchedAt.getTime() + SUBMIT_RUN_HOLD_MS),
+      ),
+    ).toBe("ambiguous");
+    // A dispatched attempt with no dispatch time is never released as not submitted.
+    expect(() => takeOverInFlightAttempt({ status: "dispatched" }, notSubmitted, NOW)).toThrow(
+      expect.objectContaining({ code: "RUN_MAY_BE_LIVE" }),
+    );
+    // Nothing was dispatched for a started attempt, so either answer is taken at once.
+    expect(takeOverInFlightAttempt(attempt({ status: "started" }), notSubmitted, NOW)).toBe(
+      "taken_over",
+    );
+    // Provider evidence and settled attempts have no such path.
+    expect(() =>
+      takeOverInFlightAttempt(running, { kind: "provider_confirmation", evidence }, NOW),
+    ).toThrow(expect.objectContaining({ code: "RECONCILIATION_REFUSED" }));
+    expect(() => takeOverInFlightAttempt(attempt({ status: "confirmed" }), submitted, NOW)).toThrow(
+      expect.objectContaining({ code: "ILLEGAL_ATTEMPT_TRANSITION" }),
+    );
   });
 
   it("only reconciles ambiguous or taken-over attempts", () => {

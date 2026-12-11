@@ -650,15 +650,16 @@ describe("ApplicationsWorkspace: cover letter", () => {
 });
 
 describe("ApplicationsWorkspace: an interrupted fill", () => {
-  it("says what happened instead of showing an empty section, and checks again on request", async () => {
+  it("asks at once whether the candidate submitted, and records the answer for the open attempt", async () => {
     const bff = new FakeBff();
     const build = bff as unknown as {
       base(status: Application["status"], extras?: Record<string, unknown>): Application;
     };
+    const attemptId = "00000000-0000-7000-8000-000000000012";
     bff.app = build.base("submitting", {
       attempts: [
         {
-          id: "00000000-0000-7000-8000-000000000012",
+          id: attemptId,
           sequence: 1,
           status: "dispatched",
           adapterId: "greenhouse-application-v1",
@@ -669,30 +670,22 @@ describe("ApplicationsWorkspace: an interrupted fill", () => {
       ],
     });
     await mount(bff);
-    expect(container.textContent).toContain("Apply to this job");
     expect(container.textContent).toContain("has not reported back");
-    expect(container.textContent).toContain("ApplyDash submitted nothing");
+    // No wait for the platform's sweep: the question is already open.
+    expect(container.textContent).not.toContain("15 minutes");
+    expect(button("Check again")).toBeUndefined();
     expect(button("Apply")).toBeUndefined();
-    const before = bff.calls.length;
-    await click("Check again");
-    expect(bff.calls.length).toBeGreaterThan(before);
-    // Once the platform has resolved the attempt, the usual choice comes back.
-    bff.app = build.base("reconciliation_required", {
-      attempts: [
-        {
-          id: "00000000-0000-7000-8000-000000000012",
-          sequence: 1,
-          status: "ambiguous",
-          adapterId: "greenhouse-application-v1",
-          adapterVersion: "1.0.0",
-          startedAt: new Date().toISOString(),
-          dispatchedAt: new Date().toISOString(),
-          resolvedAt: new Date().toISOString(),
-        },
-      ],
-    });
-    await click("Check again");
-    expect(container.textContent).not.toContain("has not reported back");
+    expect(container.textContent).toContain(
+      "Did you submit the application on the employer's site?",
+    );
+    await click("I submitted it");
+    // The answer goes to the attempt the page run left open, and no second attempt is started.
+    const posts = bff.calls.filter((call) => call.method === "POST");
+    expect(posts.some((call) => call.url.endsWith(`/attempts/${attemptId}/reconciliation`))).toBe(
+      true,
+    );
+    expect(posts.some((call) => call.url.endsWith("/manual-submissions"))).toBe(false);
+    expect(bff.app?.status).toBe("applied");
   });
 });
 

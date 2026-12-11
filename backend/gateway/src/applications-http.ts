@@ -206,6 +206,14 @@ export function projectApplicationsFailure(exception: unknown): ApplicationsFail
     );
   }
   if (exception instanceof AttemptRefusedError) {
+    // The candidate said "not submitted" while the page run could still press submit.
+    if (exception.code === "RUN_MAY_BE_LIVE") {
+      return conflict(
+        "application_attempt_run_live",
+        "Fill may still be running",
+        "The fill on the employer page may still be running; answer again in about a minute",
+      );
+    }
     return conflict(
       "application_attempt_refused",
       "Attempt refused",

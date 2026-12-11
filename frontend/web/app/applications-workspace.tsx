@@ -862,8 +862,10 @@ function JobApplicationWorkspace({
       if (!result.ok && observation) await refresh(current.id);
       current = await settle(result, current.id);
     }
-    const attempt = current.attempts.find(
-      (candidate) => candidate.status === "ambiguous" || candidate.status === "taken_over",
+    // An attempt whose page run has not reported back is answered for as well: the platform takes
+    // it from the run when it records the answer.
+    const attempt = current.attempts.find((candidate) =>
+      ["ambiguous", "taken_over", "started", "dispatched"].includes(candidate.status),
     );
     if (!attempt) {
       setNotice("That action is not available in the current state.");
@@ -905,12 +907,20 @@ function JobApplicationWorkspace({
     application?.status === "submitting" ||
     application?.status === "takeover" ||
     application?.status === "reconciliation_required";
+  // A page run started and has not reported back, so how far it got is not known. The candidate is
+  // asked at once whether they submitted, instead of waiting for the platform's sweep.
+  const runUnreported =
+    application?.status === "submitting" &&
+    application.attempts.some(
+      (attempt) => attempt.status === "started" || attempt.status === "dispatched",
+    );
   // The candidate is on the employer's page with an attempt open and only the outcome is missing.
   const awaitingOutcome =
-    (application?.status === "takeover" || application?.status === "reconciliation_required") &&
-    application.attempts.some(
-      (attempt) => attempt.status === "ambiguous" || attempt.status === "taken_over",
-    );
+    runUnreported ||
+    ((application?.status === "takeover" || application?.status === "reconciliation_required") &&
+      application.attempts.some(
+        (attempt) => attempt.status === "ambiguous" || attempt.status === "taken_over",
+      ));
 
   // Once the submission is logged this step keeps one word and nothing else, unless the caller
   // shows the submitted state itself.
@@ -1039,9 +1049,8 @@ function JobApplicationWorkspace({
           {application && inFlight && !awaitingOutcome ? (
             <section aria-label="Apply" className="apply-action">
               <p role="status">
-                A fill on the employer's page started and has not reported back, so it is not known
-                how far it got. ApplyDash submitted nothing. The platform clears this on its own
-                within about 15 minutes of when it started; then you can say what happened or start
+                This application is between steps and cannot be recorded yet. The platform clears
+                this on its own within about 15 minutes; then you can say what happened or start
                 over.
               </p>
               <button type="button" onClick={() => void refresh(application.id)}>
@@ -1061,7 +1070,8 @@ function JobApplicationWorkspace({
               applyUrl={applyUrl}
               handoff={handoff}
               promptOutcome={
-                appliedPacketHash !== undefined && appliedPacketHash === packet?.packetHash
+                runUnreported ||
+                (appliedPacketHash !== undefined && appliedPacketHash === packet?.packetHash)
               }
               {...(fetchImplementation ? { fetchImplementation } : {})}
               onRecordSubmission={({ outcome, observation }) =>

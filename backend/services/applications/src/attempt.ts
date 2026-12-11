@@ -70,7 +70,8 @@ export class AttemptRefusedError extends Error {
     | "ALREADY_DISPATCHED"
     | "ILLEGAL_ATTEMPT_TRANSITION"
     | "EVIDENCE_INVALID"
-    | "RECONCILIATION_REFUSED";
+    | "RECONCILIATION_REFUSED"
+    | "RUN_MAY_BE_LIVE";
 
   constructor(code: AttemptRefusedError["code"]) {
     super(`Attempt refused: ${code}`);
@@ -199,6 +200,48 @@ export function recoverStaleAttempt(
     }
   }
   return attempt;
+}
+
+/**
+ * How long after dispatch a page run could still press the employer's submit button. The only run
+ * that submits holds a 60-second lease from before its dispatch (ADR-053); the rest is margin for a
+ * click already on its way. Longer runs fill only and never submit.
+ */
+export const SUBMIT_RUN_HOLD_MS = 75_000;
+
+/**
+ * The candidate answers for an attempt whose page run has not reported back (owner direction
+ * 2026-12-11, ADR-053 amendment). The run loses the attempt at that moment: the attempt leaves
+ * `started`/`dispatched` in the same transaction, so the run's later dispatch, freshness check or
+ * result is refused. Only the candidate's own attestation may do this. "Submitted" is taken at
+ * once. "Not submitted" is refused while a submitting run could still click, so the record can
+ * never say not submitted for an application ApplyDash then submits.
+ */
+export function takeOverInFlightAttempt(
+  attempt: Pick<ApplicationAttempt, "status" | "dispatchedAt">,
+  reconciliation: ReconciliationEvidence,
+  now: Date,
+): Extract<AttemptStatus, "ambiguous" | "taken_over"> {
+  if (attempt.status !== "started" && attempt.status !== "dispatched") {
+    throw new AttemptRefusedError("ILLEGAL_ATTEMPT_TRANSITION");
+  }
+  if (
+    reconciliation.kind !== "user_attested_submitted" &&
+    reconciliation.kind !== "user_attested_not_submitted"
+  ) {
+    throw new AttemptRefusedError("RECONCILIATION_REFUSED");
+  }
+  // Nothing was dispatched, and nothing can be once the attempt is taken over.
+  if (attempt.status === "started") return "taken_over";
+  const since = attempt.dispatchedAt?.getTime() ?? Number.NaN;
+  const elapsed = now.getTime() - since;
+  if (
+    reconciliation.kind === "user_attested_not_submitted" &&
+    !(Number.isFinite(elapsed) && elapsed >= SUBMIT_RUN_HOLD_MS)
+  ) {
+    throw new AttemptRefusedError("RUN_MAY_BE_LIVE");
+  }
+  return "ambiguous";
 }
 
 export type ReconciliationEvidence =

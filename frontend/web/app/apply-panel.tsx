@@ -182,6 +182,12 @@ export function ApplyPanel({
         <p role="alert">
           We could not confirm whether this was submitted. Do not submit again until you record it.
         </p>
+      ) : application.status === "submitting" ? (
+        <p role="status">
+          A fill on the employer's page started and has not reported back, so it is not known how
+          far it got. It may still be filling, or waiting for you there. Finish on the employer's
+          page, then record whether you submitted the application.
+        </p>
       ) : !starting ? null : handoff.phase === "unavailable" ? (
         <p role="status">The extension did not answer. Finish on the employer's page by hand.</p>
       ) : handoff.phase !== "none" && href && workdayPosting(href) ? (
