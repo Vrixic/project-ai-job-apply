@@ -1342,7 +1342,7 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** @description Candidate reconciliation of an ambiguous or taken-over attempt. Reporting not-submitted requires acknowledging duplicate-submission risk. */
+        /** @description Candidate reconciliation of an ambiguous or taken-over attempt, or of an attempt whose page run has not reported back; that attempt is taken from its run first, so the run's later dispatch or result is refused. Reporting not-submitted requires acknowledging duplicate-submission risk, and is refused with 409 application_attempt_run_live while a submitting run could still act. */
         post: operations["reconcileApplicationAttempt"];
         delete?: never;
         options?: never;

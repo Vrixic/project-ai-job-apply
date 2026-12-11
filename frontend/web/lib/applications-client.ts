@@ -35,6 +35,8 @@ const COPY: Readonly<Record<string, string>> = {
   application_approval_refused: "That approval was not accepted. Review the highlighted answers.",
   application_state_conflict: "That action is not available in the current state.",
   application_attempt_refused: "That submission step is not allowed right now.",
+  application_attempt_run_live:
+    "The fill may still be running on the employer's page. Wait about a minute, then answer again.",
   invalid_application_packet: "One of your answers is not valid. Check it and try again.",
   applications_unavailable: "Applications are temporarily unavailable. Try again shortly.",
   application_integrity_failure: "This application cannot be shown safely. Try again later.",

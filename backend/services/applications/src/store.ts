@@ -23,6 +23,7 @@ import {
   reconcileAttempt,
   recoverStaleAttempt,
   submissionScopeKey,
+  takeOverInFlightAttempt,
 } from "./attempt.js";
 import { canonicalHash } from "./canonical.js";
 import { type CurrentAction, deriveCurrentAction } from "./current-action.js";
@@ -1146,14 +1147,33 @@ export class PostgresApplicationStore {
       "reconcile",
       requestHash,
       async (tx, app, now) => {
-        const row = await this.lockAttempt(tx, app.id, command.attemptId);
+        let row = await this.lockAttempt(tx, app.id, command.attemptId);
+        let current = app;
+        if (row.status === "started" || row.status === "dispatched") {
+          // The page run has not reported back and the candidate answers for it. The attempt is
+          // taken from the run first, under the application lock: from here its dispatch and its
+          // result are refused, so the two can never both settle it.
+          if (app.status !== "submitting") {
+            throw new AttemptRefusedError("ILLEGAL_ATTEMPT_TRANSITION");
+          }
+          const interim = takeOverInFlightAttempt(toAttempt(row), command.reconciliation, now);
+          current = await this.settleAttempt(tx, app, row, interim, undefined, now);
+          row = await this.lockAttempt(tx, app.id, command.attemptId);
+        }
         const resolved = reconcileAttempt(toAttempt(row), command.reconciliation, now);
         const evidence =
           command.reconciliation.kind === "provider_confirmation" ||
           command.reconciliation.kind === "user_attested_submitted"
             ? command.reconciliation.evidence
             : undefined;
-        return this.settleAttempt(tx, app, row, resolved.status as SettledStatus, evidence, now);
+        return this.settleAttempt(
+          tx,
+          current,
+          row,
+          resolved.status as SettledStatus,
+          evidence,
+          now,
+        );
       },
     );
   }
