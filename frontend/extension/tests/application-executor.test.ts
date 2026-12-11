@@ -217,7 +217,8 @@ function setup(
       );
       expect(application.approval).toBeUndefined();
       if (mode === "lost-command") throw Error("Lost page command acknowledgement");
-      if (mode === "worker-loss") {
+      // The selection the run was started on is cleared under it while the page is working.
+      if (mode === "selection-cleared") {
         controller.abort();
         return new Promise(() => {});
       }
@@ -381,16 +382,41 @@ it.each([
   expect(fixture.listeners.size).toBe(0);
 });
 
-it.each(["lost-result", "wrong-terminal-time", "worker-loss"])(
+it.each(["lost-result", "wrong-terminal-time"])(
   "leaves %s unknown without retrying a result or command",
   async (mode) => {
     const fixture = setup(mode);
     expect(await fixture.run()).toMatchObject({ ok: false, outcome: "unknown" });
     expect(fixture.commands).toHaveLength(1);
-    expect(fixture.results.length).toBe(mode === "worker-loss" ? 0 : 1);
+    expect(fixture.results.length).toBe(1);
     expect(fixture.listeners.size).toBe(0);
   },
 );
+
+it("reports a dispatched attempt once when its selection is cleared mid-run, and tells the page to stop", async () => {
+  const fixture = setup("selection-cleared");
+  expect(await fixture.run()).toMatchObject({
+    ok: true,
+    outcome: "review_required",
+    result: "unrecognized_response",
+  });
+  // One command reached the page, it is never sent again, and the attempt is reported exactly once.
+  expect(fixture.commands).toHaveLength(1);
+  expect(fixture.posts.filter((path) => path.endsWith("/dispatch"))).toHaveLength(1);
+  expect(fixture.results).toEqual([{ kind: "unrecognized_response" }]);
+  expect(fixture.posts.filter((path) => path.endsWith("/result"))).toHaveLength(1);
+  expect(fixture.listeners.size).toBe(0);
+});
+
+it("sends nothing for a cleared selection once another account is signed in", async () => {
+  const fixture = setup("selection-cleared");
+  // The same account until the page has the command, another one when the run is reported.
+  const run = fixture.run({
+    identityFor: () => (fixture.commands.length > 0 ? "another-owner" : "synthetic-owner"),
+  });
+  expect(await run).toMatchObject({ ok: false, outcome: "unknown" });
+  expect(fixture.results).toEqual([]);
+});
 
 it("still reports a dispatched attempt whose run ran out of budget, so the application is not stranded", async () => {
   vi.useFakeTimers();

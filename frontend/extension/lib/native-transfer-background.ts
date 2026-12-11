@@ -39,6 +39,8 @@ const PROPOSAL_MS = 30 * 60_000;
 
 /** How long the panel waits for the website to arm the extension before it stops saying so. */
 const PREPARING_MS = 90_000;
+/** How often a run in progress touches the extension API so Chrome keeps its worker. */
+const RUN_HEARTBEAT_MS = 20_000;
 
 /** Composition is installed only in the separate execution build. No provider or token transport. */
 export function installNativeTransferBackground(options: {
@@ -830,6 +832,14 @@ export function installNativeTransferBackground(options: {
       let unspent = false;
       const cancel = new AbortController();
       running = cancel;
+      // Chrome stops an idle extension worker after about 30 seconds, and a run can wait much
+      // longer than that for the candidate on a stepped page. A stopped worker forgets the run, so
+      // neither its result nor its recovery report would ever be sent. A harmless extension call
+      // every 20 seconds counts as activity and keeps the worker until the run has reported, with
+      // or without the panel open.
+      const awake = setInterval(() => {
+        void Promise.resolve(chrome.runtime.getPlatformInfo?.()).catch(() => undefined);
+      }, RUN_HEARTBEAT_MS);
       try {
         const result = await executeApprovedApplication({
           cancel: cancel.signal,
@@ -872,6 +882,7 @@ export function installNativeTransferBackground(options: {
         }
         return result;
       } finally {
+        clearInterval(awake);
         if (running === cancel) running = undefined;
         if (unspent) owned.release();
         else owned.dispose();
