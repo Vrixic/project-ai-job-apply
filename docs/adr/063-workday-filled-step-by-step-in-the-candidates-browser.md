@@ -236,3 +236,21 @@ reads the step again when the page changed under the fill (an answer showed more
 page drew a section anew), for as long as each pass fills a question it had not filled before. A box
 that already holds text is never written over. A step whose fill stopped part-way is not moved on
 from, and the panel names the field where it stopped by its key, never a value.
+
+## Amendment: the owner's standing answers for three Workday questions (2026-12-11)
+
+The owner's third real run filled My Information and then waited on three questions no saved answer
+covers. The owner's direction, for the owner-authorized development build that is the only build
+that fills Workday: answer "previously worked for this employer" No; answer "How Did You Hear About
+Us?" Other, and write applydash.ai in the box the page then shows; set the phone country code from
+the address country. Each is set only where the page holds no answer, each is named to the candidate
+in the panel for checking, and the candidate still reads every page on Review and submits. The
+phone code needs a saved address country; without one it is left.
+
+These are the owner's answers about themself, not facts the product may assume for other
+candidates. Before Workday is opened to anyone else, the first two must come from the candidate's
+own saved answers (a profile change under ADR-062), or be left to the candidate.
+
+The run now also operates Workday's search-and-pick widget for these questions: it picks a row only
+when exactly one row is the wanted answer. The widget's element names were read from Workday's
+public page script, not from an observed application.

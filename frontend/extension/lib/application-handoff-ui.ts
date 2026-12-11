@@ -47,6 +47,15 @@ const PAGE_NAMES: Readonly<Record<string, string>> = {
 const SWITCHED_OFF =
   "Autofill is switched off for this employer site in this build of the extension, so nothing can be filled here. Fill in the page yourself. (A Workday site needs the owner's authorization record in the build.)";
 
+/** Answers the fill gave from the owner's standing instruction, for the candidate to check. */
+const ASSUMED: Record<string, string> = {
+  "workday.previous_worker":
+    "Autofill answered No to having worked for this employer before: change it on the page if that is wrong.",
+  "workday.source":
+    "Autofill answered Other (applydash.ai) to how you heard about the job: change it if you prefer.",
+  "workday.phone_code": "Autofill set the phone country code from your address country: check it.",
+};
+
 /** What the fill left to the candidate, in words. The codes carry no page text and no value. */
 function fillNotes(notes: unknown): string {
   if (!Array.isArray(notes)) return "";
@@ -78,6 +87,7 @@ function fillNotes(notes: unknown): string {
         `Autofill stopped part-way on a page (at ${note.slice(5)}): check the fields it did not fill.`,
       );
     else if (kind === "step_left") parts.push("One page could not be read and was left to you.");
+    else if (kind === "assumed" && ASSUMED[rest]) parts.push(ASSUMED[rest]);
     else if (kind === "other" && NOTE_FIELDS[rest])
       parts.push(
         `${NOTE_FIELDS[rest]} was not in the board's list, so Other was chosen: check it.`,
