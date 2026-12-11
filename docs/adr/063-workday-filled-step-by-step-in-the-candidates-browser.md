@@ -202,3 +202,27 @@ decisions 3 and 4 that left every Next press to the candidate. Submit stays the 
 Not observed: the button names, the error markers and the Review step come from Workday's public
 page script and from general knowledge of the product, not from a signed-in application. The
 regression tests use synthetic pages. A real Workday run is the owner's to do.
+
+## Amendment: the owner turns Workday on for their own development build before fixtures exist (2026-12-11)
+
+Authorization record id: `d4-012-owner-dev-test-2026-12-11`.
+
+On 2026-12-11 the owner, told that no Workday application has been captured and that every Workday
+fixture is synthetic, directed that the record be created so their installed development build can
+fill Workday. This changes decision 8 for that one build only.
+
+1. **What the record authorizes.** The owner's own unpacked development build
+   (handoff plus execution, built on the owner's machine) may act on Workday candidate sites, on the
+   owner's own Workday accounts, for testing. The build carries this record id as
+   `EXTENSION_WORKDAY_FIXTURE_AUTHORIZATION_ID`.
+2. **What it is not.** It is not provider fixture evidence: no Workday application page has been
+   captured or sanitized, and D4-012 stays open. It does not cover a store release, a build given to
+   anyone else, or any other candidate. Legal and security approval (D4-011, LR-D4-01) is unchanged.
+3. **Why it is acceptable for this build.** The run never submits and never presses the button on
+   the last step (amendment above); it stops and hands over when a page does not match what it
+   expects; the candidate signs in themselves; and the person at the keyboard is the owner, watching
+   the page. The owner's test is also the first observation of the real pages.
+4. **It ends by itself.** The build's evidence expires 90 days after it is built (decision 8).
+   Rebuilding without the id turns Workday off again.
+5. **Next.** What the owner's test shows about the real pages is used to correct the adapter and to
+   make the sanitized fixtures D4-012 asks for. A later record for those fixtures replaces this one.

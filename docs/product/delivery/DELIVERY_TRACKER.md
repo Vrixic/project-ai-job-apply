@@ -285,6 +285,8 @@ D3.1-003 is complete: the Profile section, answer and import-draft contracts are
 
 2026-12-11 (D4-002): by owner direction the Workday run now moves page to page and stops on Review without submitting (ADR-063 amendment); proven on synthetic pages only. The owner's Workday fill stopped at `selection-or-resume:selected` because the installed build has no Workday authorization record (D4-012), so Workday is off in it; that case now says so at selection.
 
+2026-12-11 (D4-012): the owner authorized their own development build to fill Workday for testing before fixtures exist (record `d4-012-owner-dev-test-2026-12-11`, ADR-063 amendment). Not provider evidence; D4-012 stays open.
+
 ## D5 — Personalized outreach and application notifications
 
 [Phase 5 tasks](phase-5-outreach-and-notifications.md).

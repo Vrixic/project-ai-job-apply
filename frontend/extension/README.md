@@ -414,6 +414,8 @@ Workday is off unless the build both names it and carries the owner's authorizat
 
 Without the second setting the build's Workday evidence is marked synthetic and the registry refuses
 every page action: selecting a Workday page then stops with `provider-off` and the panel says that
-autofill is switched off for the site. The step pages after sign-in were not observed when this was written: the names
+autofill is switched off for the site. The owner's own development build uses the record
+`d4-012-owner-dev-test-2026-12-11` (ADR-063 amendment 2026-12-11: testing on the owner's accounts
+only, not fixture evidence). The step pages after sign-in were not observed when this was written: the names
 come from Workday's public page script, and `tests/workday-application.test.ts` uses synthetic pages.
 A fill on a real Workday application has not been done.
