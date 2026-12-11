@@ -35,7 +35,7 @@ const SYNONYMS: readonly Synonym[] = [
     patterns: [
       /^(?:mobile\s+|phone\s+|telephone\s+)?(?:phone|mobile|telephone)(?:\s+number)?$/u,
       // The parts around a number (its device type, country code or extension) are not the number.
-      /^(?!.*\b(?:type|extension|country(?:\s+phone)?\s+code)\b).*\b(?:phone|mobile|telephone)\b/u,
+      /^(?!.*\b(?:type|extension|code)\b).*\b(?:phone|mobile|telephone)\b/u,
     ],
   },
   {

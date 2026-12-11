@@ -20,6 +20,8 @@ const STEP_POLL_MS = 400;
 const UPLOAD_WAIT_MS = 15_000;
 /** How long the page may take to show the next step, or say why not, after the press. */
 const ADVANCE_WAIT_MS = 15_000;
+/** How many times one step is read and filled while the page keeps changing under the fill. */
+const FILL_PASSES = 20;
 
 /**
  * One approved attempt on an application that is several steps in one document (ADR-063).
@@ -132,9 +134,12 @@ export async function executeSteppedApplication(options: {
   };
   type Step = NonNullable<ReturnType<NonNullable<typeof steps>["current"]>>;
   const code = (step: Step) => (/^[a-z_]{1,40}$/u.test(step.code ?? "") ? step.code : "other");
+  /** Where the fill of the step on screen stopped, if it did: `halt:<where>:<field key>`. */
+  let stepHalt = "";
   const showStep = (step: Step, state: FillStepState, open = 0) =>
     progress({
       kind: "step",
+      ...(state === "waiting" && stepHalt ? { detail: stepHalt.slice(0, 80) } : {}),
       name: (step.name ?? "").slice(0, 200),
       index: step.index !== undefined && step.index >= 0 ? Math.min(step.index + 1, 50) : 0,
       total: step.total !== undefined && step.total > 0 ? Math.min(step.total, 50) : 0,
@@ -206,72 +211,114 @@ export async function executeSteppedApplication(options: {
 
   /**
    * Reads, proves and fills the step on screen. Throws when the step cannot be read. Answers
-   * whether every approved file the step asked for was attached and shown by the page.
+   * whether the step was filled through, with every approved file it asked for attached and shown.
+   *
+   * A page may change under the fill: an answer shows further questions, or the page draws a
+   * section again. The fill then stops where it is, and the step is read and filled again, for as
+   * long as each pass still writes something. A box that already holds text is never written
+   * over, so a second pass only fills what is still empty.
    */
   const fillStep = async (step: Step): Promise<boolean> => {
-    await fresh();
-    const inspection = provider.inspect(document, options.employerUrl);
     let attachedAll = true;
-    try {
-      const plan = buildFillPlan(inspection.form, options.packet, {
-        resume: options.files.some(
-          (file) => file.kind !== "cover_letter" && !attached.has("documents.resume"),
-        ),
-        coverLetter: options.files.some(
-          (file) => file.kind === "cover_letter" && !attached.has("documents.cover_letter"),
-        ),
-      });
-      progress({
-        kind: "plan",
-        items: progressItems(plan, inspection.form.fields, (ref) => {
-          try {
-            return provider.controlsSatisfied(inspection.resolve(ref), true);
-          } catch {
-            return false;
-          }
-        }),
-      });
-      showStep(step, "filling");
-      const filled = await provider.fill(inspection, options.packet, {
-        registry: options.registry,
-        variantId: profile.variantId,
-        deadline,
-        maximumMs: STEPPED_BUDGET_MS,
-        signal: controller.signal,
-        revalidateApproval: fresh,
-        onField: (fieldKey, ref) => {
-          detail = fieldKey;
-          progress({ kind: "field", ref });
-        },
-        onFilled: (ref) => progress({ kind: "filled", ref }),
-        reveal: (control) => revealControl(control, options.paceMs ?? 0, stopped),
-      });
-      for (const ref of [...filled.filled, ...(filled.selected ?? [])])
-        progress({ kind: "filled", ref });
-      for (const note of filled.notes ?? []) notes.push(note);
-      const seen = new Set<string>();
-      for (const action of plan.actions) {
-        if (action.kind !== "attach_artifact" || seen.has(action.fieldKey)) continue;
-        seen.add(action.fieldKey);
-        detail = action.fieldKey;
-        progress({ kind: "field", ref: action.ref });
-        const checks = notes.length;
-        try {
-          await attach(inspection, action.ref, action.fieldKey);
-        } catch {
-          current();
-          // The upload control was not usable: the file stays with the candidate to attach.
-          if (!attached.has(action.fieldKey)) notes.push(`check:${action.fieldKey}`);
-        }
-        if (notes.length > checks) {
-          attachedAll = false;
-          progress({ kind: "left", ref: action.ref });
-        } else progress({ kind: "filled", ref: action.ref });
+    let halt = "";
+    stepHalt = "";
+    // The questions written so far, by the page's own field name: a pass that writes nothing new
+    // is the last one, so a box the page keeps emptying is not written again and again.
+    const written = new Set<string>();
+    for (let pass = 0; pass < FILL_PASSES; pass++) {
+      await fresh();
+      let inspection: ApplicationInspection;
+      try {
+        inspection = provider.inspect(document, options.employerUrl);
+      } catch (error) {
+        // The first read decides whether the step is one the run fills at all.
+        if (pass === 0) throw error;
+        halt ||= "halt:reread:none";
+        break;
       }
-    } finally {
-      inspection.dispose();
+      try {
+        const plan = buildFillPlan(inspection.form, options.packet, {
+          resume: options.files.some(
+            (file) => file.kind !== "cover_letter" && !attached.has("documents.resume"),
+          ),
+          coverLetter: options.files.some(
+            (file) => file.kind === "cover_letter" && !attached.has("documents.cover_letter"),
+          ),
+        });
+        progress({
+          kind: "plan",
+          items: progressItems(plan, inspection.form.fields, (ref) => {
+            try {
+              return provider.controlsSatisfied(inspection.resolve(ref), true);
+            } catch {
+              return false;
+            }
+          }),
+        });
+        showStep(step, "filling");
+        const filled = await provider.fill(inspection, options.packet, {
+          registry: options.registry,
+          variantId: profile.variantId,
+          deadline,
+          maximumMs: STEPPED_BUDGET_MS,
+          signal: controller.signal,
+          revalidateApproval: fresh,
+          onField: (fieldKey, ref) => {
+            detail = fieldKey;
+            progress({ kind: "field", ref });
+          },
+          onFilled: (ref) => progress({ kind: "filled", ref }),
+          reveal: (control) => revealControl(control, options.paceMs ?? 0, stopped),
+        });
+        for (const ref of [...filled.filled, ...(filled.selected ?? [])])
+          progress({ kind: "filled", ref });
+        halt = "";
+        for (const note of filled.notes ?? []) {
+          if (note.startsWith("halt:")) halt ||= note;
+          else notes.push(note);
+        }
+        current();
+        let wrote = 0;
+        for (const ref of [...filled.filled, ...(filled.selected ?? [])]) {
+          const name = inspection.form.fields.find((field) => field.ref === ref)?.name ?? ref;
+          if (!written.has(name)) wrote++;
+          written.add(name);
+        }
+        if (
+          halt &&
+          wrote > 0 &&
+          pass < FILL_PASSES - 1 &&
+          steps?.current(document)?.key === step.key
+        )
+          continue;
+        const seen = new Set<string>();
+        for (const action of plan.actions) {
+          if (action.kind !== "attach_artifact" || seen.has(action.fieldKey)) continue;
+          seen.add(action.fieldKey);
+          detail = action.fieldKey;
+          progress({ kind: "field", ref: action.ref });
+          const checks = notes.length;
+          try {
+            await attach(inspection, action.ref, action.fieldKey);
+          } catch {
+            current();
+            // The upload control was not usable: the file stays with the candidate to attach.
+            if (!attached.has(action.fieldKey)) notes.push(`check:${action.fieldKey}`);
+          }
+          if (notes.length > checks) {
+            attachedAll = false;
+            progress({ kind: "left", ref: action.ref });
+          } else progress({ kind: "filled", ref: action.ref });
+        }
+        break;
+      } finally {
+        inspection.dispose();
+      }
     }
-    return attachedAll;
+    // Where the fill stopped, as a fixed word and a field key: never a value.
+    if (halt) notes.push(halt);
+    stepHalt = halt;
+    return attachedAll && !halt;
   };
 
   /**

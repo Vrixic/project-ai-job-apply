@@ -46,6 +46,8 @@ export interface FillProgressStep {
   state: FillStepState;
   /** Required questions on the page that still have no answer, when the run stopped for them. */
   open: number;
+  /** Where the fill of the page stopped, as a fixed code and a field key. Never a value. */
+  detail?: string;
 }
 
 export type FillProgressEvent =
@@ -217,7 +219,9 @@ export function parseFillProgressMessage(value: unknown): FillProgressEvent | un
   if (event.kind === "step") {
     const whole = (value: unknown, maximum: number): value is number =>
       typeof value === "number" && Number.isSafeInteger(value) && value >= 0 && value <= maximum;
-    return onlyKeys(event, ["kind", "name", "index", "total", "state", "open"]) &&
+    return onlyKeys(event, ["kind", "name", "index", "total", "state", "open", "detail"]) &&
+      (event.detail === undefined ||
+        (typeof event.detail === "string" && /^[a-z0-9_.:-]{1,80}$/u.test(event.detail))) &&
       typeof event.name === "string" &&
       event.name.length <= 200 &&
       whole(event.index, MAXIMUM_STEPS) &&
@@ -231,6 +235,7 @@ export function parseFillProgressMessage(value: unknown): FillProgressEvent | un
           total: event.total,
           state: event.state as FillStepState,
           open: event.open,
+          ...(typeof event.detail === "string" ? { detail: event.detail } : {}),
         }
       : undefined;
   }

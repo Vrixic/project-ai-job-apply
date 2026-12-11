@@ -73,6 +73,10 @@ function fillNotes(notes: unknown): string {
       );
     else if (kind === "skipped" && page)
       parts.push(`${page} was not filled by ApplyDash: go back and check it before you submit.`);
+    else if (kind === "halt")
+      parts.push(
+        `Autofill stopped part-way on a page (at ${note.slice(5)}): check the fields it did not fill.`,
+      );
     else if (kind === "step_left") parts.push("One page could not be read and was left to you.");
     else if (kind === "other" && NOTE_FIELDS[rest])
       parts.push(

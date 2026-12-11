@@ -77,10 +77,20 @@ export async function fillWorkdayFields(
 ): Promise<{
   filled: readonly string[];
   selected: readonly string[];
+  /** `halt:<where>:<field key>` for the first field that could not be filled. Never a value. */
+  notes: readonly string[];
   reviewRequired: boolean;
 }> {
   const filled: string[] = [];
   const selected: string[] = [];
+  const notes: string[] = [];
+  // Where the field being filled is, for a note when it stops: a fixed word, never page content.
+  let where = "start";
+  let key = "";
+  const halted = () => {
+    if (notes.length === 0)
+      notes.push(`halt:${where}:${key.replace(/[^a-z0-9_.-]/gu, "").slice(0, 50) || "none"}`);
+  };
   const deadline = authority.deadline;
   const current = () =>
     !authority.signal.aborted &&
@@ -89,7 +99,7 @@ export async function fillWorkdayFields(
     deadline <= Date.now() + (authority.maximumMs ?? RUN_BUDGET_MS) &&
     authority.registry.status(workdayAdapterId, authority.variantId, new Date()).mode ===
       "autofill";
-  if (!current()) return { filled, selected, reviewRequired: true };
+  if (!current()) return { filled, selected, notes, reviewRequired: true };
   const values = new Map(packet.map((entry) => [entry.fieldKey, entry]));
   const plan = buildFillPlan(inspection.form, structuredClone(packet), {
     resume: false,
@@ -112,83 +122,115 @@ export async function fillWorkdayFields(
   };
   /** Proves the approval again and returns the question's live controls, brought into view. */
   const prepare = async (ref: string, fieldKey: string) => {
+    key = fieldKey;
+    where = "proof";
     authority.onField?.(fieldKey, ref);
     await Promise.race([authority.revalidateApproval(), stopped]);
     if (!current()) throw unavailable();
+    where = "read";
     const controls = inspection.resolve(ref);
     const field = inspection.form.fields.find((candidate) => candidate.ref === ref);
     const view = controls[0]?.ownerDocument.defaultView as View | null;
     if (!field || !view || controls.length === 0) throw unavailable();
     if (authority.reveal && controls[0]) {
+      where = "reveal";
       await Promise.race([authority.reveal(controls[0]), stopped]);
       if (!current()) throw unavailable();
       inspection.resolve(ref);
     }
+    where = "control";
     return { controls, field, view };
+  };
+  /**
+   * One field failed. The run goes on to the next field when the step is still the one that was
+   * read; when it is not (the page changed under the fill), it stops and says so, and the caller
+   * reads the step again. A stopped run never goes on.
+   */
+  const goOn = (ref: string): boolean => {
+    halted();
+    if (!current()) return false;
+    try {
+      inspection.resolve(ref);
+      return true;
+    } catch {
+      return false;
+    }
   };
   try {
     for (const action of plan.actions) {
       if (action.kind !== "fill" && action.kind !== "select") continue;
-      const { controls, field, view } = await prepare(action.ref, action.fieldKey);
-      let matchesApproved: () => boolean;
-      let eventTarget: Element | undefined;
-      if (action.kind === "select") {
-        // Only a radio group lists its options in the page; a dropdown is handled below.
-        const option = action.option;
-        chooseRadio(controls, field.options, option, view);
-        matchesApproved = () => workdaySelectionWritten(controls, option);
-      } else {
-        const control = controls[0];
-        if (controls.length !== 1 || !control) throw unavailable();
-        requireActionable(control, view);
-        if (
-          !(control instanceof view.HTMLTextAreaElement || control instanceof view.HTMLInputElement)
-        )
-          throw unavailable();
-        if (control instanceof view.HTMLInputElement && control.type === "checkbox") {
-          const value = action.value;
-          if (typeof value !== "boolean") throw unavailable();
-          if (control.checked !== value) {
-            requireActionable(control, view, true);
-            control.click();
-          }
-          matchesApproved = () => control.checked === value;
+      try {
+        const { controls, field, view } = await prepare(action.ref, action.fieldKey);
+        let matchesApproved: () => boolean;
+        let eventTarget: Element | undefined;
+        if (action.kind === "select") {
+          // Only a radio group lists its options in the page; a dropdown is handled below.
+          const option = action.option;
+          chooseRadio(controls, field.options, option, view);
+          matchesApproved = () => workdaySelectionWritten(controls, option);
         } else {
-          if (field.type === "file") throw unavailable();
-          // Never over what the candidate, or Workday from their own account, already entered.
-          if (control.value.trim() !== "") continue;
-          const text = String(action.value);
-          const prototype =
-            control instanceof view.HTMLTextAreaElement
-              ? view.HTMLTextAreaElement.prototype
-              : view.HTMLInputElement.prototype;
-          // The native setter, so a framework that tracks the value sees a real change.
-          Object.getOwnPropertyDescriptor(prototype, "value")?.set?.call(control, text);
-          matchesApproved = () => control.value === text;
-          eventTarget = control;
+          const control = controls[0];
+          if (controls.length !== 1 || !control) throw unavailable();
+          requireActionable(control, view);
+          if (
+            !(
+              control instanceof view.HTMLTextAreaElement ||
+              control instanceof view.HTMLInputElement
+            )
+          )
+            throw unavailable();
+          if (control instanceof view.HTMLInputElement && control.type === "checkbox") {
+            const value = action.value;
+            // A box that only says "I have one" is not where an approved text goes.
+            if (typeof value !== "boolean") continue;
+            if (control.checked !== value) {
+              requireActionable(control, view, true);
+              control.click();
+            }
+            matchesApproved = () => control.checked === value;
+          } else {
+            if (field.type === "file") throw unavailable();
+            // Never over what the candidate, or Workday from their own account, already entered.
+            if (control.value.trim() !== "") continue;
+            const text = String(action.value);
+            const prototype =
+              control instanceof view.HTMLTextAreaElement
+                ? view.HTMLTextAreaElement.prototype
+                : view.HTMLInputElement.prototype;
+            // The native setter, so a framework that tracks the value sees a real change.
+            Object.getOwnPropertyDescriptor(prototype, "value")?.set?.call(control, text);
+            matchesApproved = () => control.value === text;
+            eventTarget = control;
+          }
         }
-      }
-      filled.push(action.ref);
-      if (action.kind === "select") selected.push(action.ref);
-      const requireWritten = () => {
-        if (!matchesApproved()) throw unavailable();
-      };
-      requireWritten();
-      if (eventTarget) {
-        for (const event of ["input", "change"]) {
-          if (!current()) throw unavailable();
-          inspection.resolve(action.ref);
-          requireWritten();
-          eventTarget.dispatchEvent(new view.Event(event, { bubbles: true }));
+        filled.push(action.ref);
+        if (action.kind === "select") selected.push(action.ref);
+        const requireWritten = () => {
+          if (!matchesApproved()) throw unavailable();
+        };
+        where = "write";
+        requireWritten();
+        if (eventTarget) {
+          where = "event";
+          for (const event of ["input", "change"]) {
+            if (!current()) throw unavailable();
+            inspection.resolve(action.ref);
+            requireWritten();
+            eventTarget.dispatchEvent(new view.Event(event, { bubbles: true }));
+          }
+          // The page validates a field when focus leaves it.
+          eventTarget.dispatchEvent(new view.FocusEvent("blur"));
+          eventTarget.dispatchEvent(new view.FocusEvent("focusout", { bubbles: true }));
         }
-        // The page validates a field when focus leaves it.
-        eventTarget.dispatchEvent(new view.FocusEvent("blur"));
-        eventTarget.dispatchEvent(new view.FocusEvent("focusout", { bubbles: true }));
+        where = "after";
+        inspection.resolve(action.ref);
+        if (!current()) throw unavailable();
+        requireWritten();
+        authority.onFilled?.(action.ref);
+      } catch (error) {
+        if (authority.throwOnFailure) throw error;
+        if (!goOn(action.ref)) return { filled, selected, notes, reviewRequired: true };
       }
-      inspection.resolve(action.ref);
-      if (!current()) throw unavailable();
-      requireWritten();
-      authority.onFilled?.(action.ref);
     }
     // Dropdowns: the planner cannot match an option it was not shown, so it hands these back with
     // the answer's key. Each is opened and set only on one exact option, else left as it was found.
@@ -197,29 +239,39 @@ export async function fillWorkdayFields(
       if (!action.fieldKey || action.fieldKey.startsWith("job.salary")) continue;
       const wanted = wantedText(values.get(action.fieldKey));
       if (!wanted) continue;
-      const { controls, view } = await prepare(action.ref, action.fieldKey);
-      const control = controls[0];
-      if (controls.length !== 1 || !isDropdown(control) || !workdayDropdownEmpty(control)) continue;
-      requireActionable(control, view, true);
-      const chosen = await selectWorkdayOption(control, view, wanted, hooks);
-      if (!current()) throw unavailable();
-      // Choosing may show further questions; then the step is no longer the one that was read.
-      inspection.resolve(action.ref);
-      if (chosen !== undefined) {
-        selected.push(action.ref);
-        authority.onFilled?.(action.ref);
+      try {
+        const { controls, view } = await prepare(action.ref, action.fieldKey);
+        const control = controls[0];
+        if (controls.length !== 1 || !isDropdown(control) || !workdayDropdownEmpty(control))
+          continue;
+        requireActionable(control, view, true);
+        where = "dropdown";
+        const chosen = await selectWorkdayOption(control, view, wanted, hooks);
+        if (!current()) throw unavailable();
+        // Choosing may show further questions; then the step is no longer the one that was read.
+        where = "after";
+        inspection.resolve(action.ref);
+        if (chosen !== undefined) {
+          selected.push(action.ref);
+          authority.onFilled?.(action.ref);
+        }
+      } catch (error) {
+        if (authority.throwOnFailure) throw error;
+        if (!goOn(action.ref)) return { filled, selected, notes, reviewRequired: true };
       }
     }
     return {
       filled,
       selected,
+      notes,
       reviewRequired:
         plan.requiresTakeover || plan.actions.some((action) => action.kind === "require_user"),
     };
   } catch {
     if (authority.throwOnFailure) throw unavailable();
+    halted();
     // Partial effects require review. Never replay or restore a previous value automatically.
-    return { filled, selected, reviewRequired: true };
+    return { filled, selected, notes, reviewRequired: true };
   } finally {
     clearTimeout(timer);
     authority.signal.removeEventListener("abort", abort);
