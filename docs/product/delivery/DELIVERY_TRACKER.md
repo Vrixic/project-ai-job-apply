@@ -289,6 +289,8 @@ D3.1-003 is complete: the Profile section, answer and import-draft contracts are
 
 2026-12-11 (D4-002): first real Workday run by the owner (Workday's own careers site): the run started, read My Information and filled the first name, then stopped with the rest unfilled. Fixed without having seen the page's markup: one field that cannot be filled no longer stops the page; a page that changes under the fill is read and filled again; the phone number is no longer made ambiguous by "Country / Territory Phone Code"; the panel names the field where a fill stopped. Which of these was the cause on the live page is not known.
 
+2026-12-11 (D4-013): accepting a shared Workday job was refused with HTTP 400. The API contract listed the two reviewer-check reasons (ADR-064) but still required `independently_verified` on every acceptance, so the admin console and the Gateway both refused them. The contract now allows all three acceptance reasons; who may use which stays enforced by the Trust service. Needs a Gateway release.
+
 ## D5 — Personalized outreach and application notifications
 
 [Phase 5 tasks](phase-5-outreach-and-notifications.md).
