@@ -70,6 +70,29 @@ describe("Phase 2 Trust API contracts", () => {
         evidenceDigestSha256: DIGEST,
       }),
     ).toBe(true);
+    // A person's check of a contributed page (ADR-064) is an acceptance too. Until 2026-12-11 the
+    // contract refused both reasons, so no shared Workday job could be accepted.
+    for (const reasonCode of [
+      "reviewer_checked_public_page",
+      "reviewer_self_checked_public_page",
+    ]) {
+      expect(
+        decide({
+          expectedVersion: 1,
+          outcome: "accepted",
+          reasonCode,
+          evidenceDigestSha256: DIGEST,
+        }),
+      ).toBe(true);
+      expect(
+        decide({
+          expectedVersion: 1,
+          outcome: "rejected",
+          reasonCode,
+          evidenceDigestSha256: DIGEST,
+        }),
+      ).toBe(false);
+    }
     expect(
       decide({
         expectedVersion: 1,

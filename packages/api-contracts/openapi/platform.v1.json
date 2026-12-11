@@ -11027,7 +11027,11 @@
             "then": {
               "properties": {
                 "reasonCode": {
-                  "const": "independently_verified"
+                  "enum": [
+                    "independently_verified",
+                    "reviewer_checked_public_page",
+                    "reviewer_self_checked_public_page"
+                  ]
                 }
               }
             }
