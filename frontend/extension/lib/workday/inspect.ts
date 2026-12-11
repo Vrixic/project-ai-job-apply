@@ -31,22 +31,26 @@ const CHALLENGE_FRAME =
 const refused = () => new Error("WorkdayInspectionUnavailable");
 
 /**
- * What the extension does on each step. A step that is not listed is left to the candidate, and so
- * is everything on the steps that ask sensitive questions.
+ * What the extension does on each step, and the short code a note names it by. A step that is not
+ * listed is never filled, and neither is anything on the steps that ask sensitive questions.
  */
-const STEP_PAGES: Readonly<Record<string, "fill" | "candidate" | "end">> = {
-  signInContent: "candidate",
-  applyFlowAutoFillPage: "fill",
-  applyFlowMyInfoPage: "fill",
-  applyFlowMyExpPage: "fill",
-  applyFlowPrimaryQuestionsPage: "fill",
-  applyFlowSecondaryQuestionsPage: "fill",
-  applyFlowSupplementaryQuestionsPage: "fill",
-  applyFlowMyAvailabilityPage: "candidate",
-  applyFlowVoluntaryDisclosuresPage: "candidate",
-  applyFlowSelfIdentifyPage: "candidate",
-  applyFlowReviewPage: "end",
+const STEP_PAGES: Readonly<Record<string, { kind: "fill" | "candidate" | "end"; code: string }>> = {
+  signInContent: { kind: "candidate", code: "sign_in" },
+  applyFlowAutoFillPage: { kind: "fill", code: "autofill" },
+  applyFlowMyInfoPage: { kind: "fill", code: "my_information" },
+  applyFlowMyExpPage: { kind: "fill", code: "my_experience" },
+  applyFlowPrimaryQuestionsPage: { kind: "fill", code: "application_questions" },
+  applyFlowSecondaryQuestionsPage: { kind: "fill", code: "application_questions" },
+  applyFlowSupplementaryQuestionsPage: { kind: "fill", code: "application_questions" },
+  applyFlowMyAvailabilityPage: { kind: "candidate", code: "my_availability" },
+  applyFlowVoluntaryDisclosuresPage: { kind: "candidate", code: "voluntary_disclosures" },
+  applyFlowSelfIdentifyPage: { kind: "candidate", code: "self_identify" },
+  applyFlowReviewPage: { kind: "end", code: "review" },
 };
+/** A step container this adapter was not written for: never filled (ADR-063 amendment 2026-12-11). */
+const OTHER_STEP = '[data-automation-id^="applyFlow"][data-automation-id$="Page"]';
+const SIGN_IN_STEP = "signInContent";
+const MAX_STEP_NAME = 80;
 
 /** Sections the candidate's attached resume and Workday itself fill; never created or edited. */
 const REPEATING = /(?:^|[^a-z])(?:workExperience|education|language|certification|website|skill)/iu;
@@ -105,11 +109,22 @@ export interface WorkdayStep {
   key: string;
   kind: "fill" | "candidate" | "end";
   root: Element;
+  /** The step container's own name, e.g. `applyFlowMyInfoPage`. */
+  id: string;
+  /** A fixed short name for notes (`my_information`, `other`). Never page text. */
+  code: string;
+  /** The employer's own name for the step, from the progress bar; empty when it shows none. */
+  name: string;
+  /** The step's place in the progress bar, from 0, or -1 when the bar does not mark one. */
+  index: number;
+  /** How many steps the progress bar lists. */
+  total: number;
 }
 
 /**
- * The step on screen, or undefined while the page shows none it knows (loading, or a step this
- * adapter was not written for). Exactly one shell and exactly one known step must be present.
+ * The step on screen, or undefined while the page shows none (loading). Exactly one shell and
+ * exactly one step must be present. A step this adapter was not written for is reported as the
+ * candidate's: it is never filled.
  */
 export function workdayStep(document: Document): WorkdayStep | undefined {
   const shells = document.querySelectorAll(workdayShellSelector);
@@ -120,19 +135,94 @@ export function workdayStep(document: Document): WorkdayStep | undefined {
     for (const root of Array.from(shell.querySelectorAll(`[data-automation-id="${id}"]`)))
       found.push({ id, root });
   }
+  if (found.length === 0) {
+    for (const root of Array.from(shell.querySelectorAll(OTHER_STEP))) {
+      if (root.parentElement?.closest(OTHER_STEP) !== shell) continue;
+      found.push({ id: root.getAttribute("data-automation-id") ?? "", root });
+    }
+  }
   const step = found[0];
-  if (found.length !== 1 || !step) return undefined;
+  if (found.length !== 1 || !step?.id) return undefined;
   const bar = Array.from(
     shell.querySelectorAll('[data-automation-id="progressBar"] > li[data-automation-id]'),
   );
-  const active = bar.findIndex(
+  const marked = bar.filter(
     (item) => item.getAttribute("data-automation-id") === "progressBarActiveStep",
   );
+  const active = marked.length === 1 && marked[0] ? bar.indexOf(marked[0]) : -1;
+  const labels = active < 0 ? [] : Array.from(bar[active]?.querySelectorAll("label") ?? []);
+  const name = (labels[labels.length - 1]?.textContent ?? "").replace(/\s+/gu, " ").trim();
+  const page = STEP_PAGES[step.id];
   return {
     key: `${step.id}#${active}`,
-    kind: STEP_PAGES[step.id] ?? "candidate",
+    kind: page?.kind ?? "candidate",
     root: step.root,
+    id: step.id,
+    code: page?.code ?? "other",
+    name: name.length > MAX_STEP_NAME ? "" : name,
+    index: active,
+    total: bar.length,
   };
+}
+
+/** The footer button that moves to the next step. On the last step the same button submits. */
+const NEXT_BUTTON =
+  'button[data-automation-id="pageFooterNextButton"], button[data-automation-id="bottom-navigation-next-button"]';
+/**
+ * The only wordings of that button the extension presses. Anything else (Submit, another language,
+ * a tenant's own wording) is left to the candidate.
+ */
+const NEXT_WORDING = /^(?:save and continue|continue|next)$/iu;
+
+/**
+ * The button that moves from the step on screen to the next one, or undefined when pressing it
+ * could be anything else (ADR-063 amendment 2026-12-11). Every condition must hold, and each fails
+ * closed, because Workday uses the same button to submit on its last step:
+ *
+ * - the step is one this page shows alone, and is neither sign-in nor Review;
+ * - nothing only the candidate may answer is on the page (password, one-time code, CAPTCHA);
+ * - the progress bar marks exactly one step, and it is not the last one;
+ * - there is exactly one such button, enabled, and it reads "Save and Continue", "Continue" or
+ *   "Next".
+ *
+ * The button names were read from Workday's public page script, not from an observed application.
+ */
+export function workdayNextControl(document: Document): HTMLButtonElement | undefined {
+  const view = document.defaultView;
+  const step = workdayStep(document);
+  if (!view || !step || step.kind === "end" || step.id === SIGN_IN_STEP) return undefined;
+  if (step.index < 0 || step.total < 2 || step.index >= step.total - 1) return undefined;
+  if (workdayChallengePresent(document)) return undefined;
+  const buttons = document.querySelectorAll(NEXT_BUTTON);
+  const button = buttons[0];
+  if (
+    buttons.length !== 1 ||
+    !(button instanceof view.HTMLButtonElement) ||
+    button.disabled ||
+    button.getAttribute("aria-disabled") === "true" ||
+    !NEXT_WORDING.test((button.textContent ?? "").replace(/\s+/gu, " ").trim())
+  )
+    return undefined;
+  return button;
+}
+
+/**
+ * Whether the page says it did not accept the step: an error message it shows, or a control it
+ * marks invalid. Read after the Next button was pressed; never reads a value.
+ */
+export function workdayStepRefused(document: Document): boolean {
+  const view = document.defaultView;
+  const shell = document.querySelector(workdayShellSelector);
+  if (!view || !shell) return false;
+  return Array.from(
+    shell.querySelectorAll(
+      '[data-automation-id="errorMessage"], [data-automation-id="errorBanner"], [data-automation-id="inputAlert"], [role="alert"], [aria-invalid="true"]',
+    ),
+  ).some(
+    (node) =>
+      shown(node, view) &&
+      (node.getAttribute("aria-invalid") === "true" || (node.textContent ?? "").trim() !== ""),
+  );
 }
 
 /**

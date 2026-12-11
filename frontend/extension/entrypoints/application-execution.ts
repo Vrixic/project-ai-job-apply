@@ -491,19 +491,20 @@ if (!Object.hasOwn(globalThis, installed)) {
               throw Error("ApplicationExecutionUnavailable");
           },
         };
+        const onProgress = (event: FillProgressEvent) => {
+          if (event.kind === "plan") progressOpen = true;
+          if (progressOpen) sendProgress(event);
+        };
         // An application of several steps is followed by one run that never submits (ADR-063).
         const result = provider.steps
-          ? await executeSteppedApplication(shared)
+          ? await executeSteppedApplication({ ...shared, onProgress })
           : await executeApplication({
               ...shared,
               documentId: message.documentId,
               packetHash: message.packetHash,
               attemptId: message.attemptId,
               ...(message.fillOnly ? { fillOnly: true } : {}),
-              onProgress: (event) => {
-                if (event.kind === "plan") progressOpen = true;
-                if (progressOpen) sendProgress(event);
-              },
+              onProgress,
             });
         progressEnd =
           result.kind === "confirmed" || result.kind === "challenge_required" ? "done" : "stopped";

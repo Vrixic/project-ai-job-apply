@@ -28,9 +28,31 @@ export interface FillProgressItem {
   status: FillItemStatus;
 }
 
+/**
+ * Where a run of several pages is (ADR-063): the page on screen and what the run is doing on it.
+ * - `filling`: the run is filling the page.
+ * - `moving`: the run pressed the page's own button to go to the next page.
+ * - `waiting`: the page needs the candidate; the run carries on when they move to the next page.
+ * - `review`: the last page. The run is over and the candidate submits.
+ */
+export type FillStepState = "filling" | "moving" | "waiting" | "review";
+
+export interface FillProgressStep {
+  /** The employer's own name for the page; empty when the page shows none. */
+  name: string;
+  /** The page's number, from 1, and how many pages there are; 0 when the page does not say. */
+  index: number;
+  total: number;
+  state: FillStepState;
+  /** Required questions on the page that still have no answer, when the run stopped for them. */
+  open: number;
+}
+
 export type FillProgressEvent =
   /** The fields this run is about, in page order, with where each starts. */
   | { kind: "plan"; items: FillProgressItem[] }
+  /** The page a run of several pages is on. */
+  | ({ kind: "step" } & FillProgressStep)
   /** The run starts filling this field. */
   | { kind: "field"; ref: string }
   /** The run has written this field and checked it. */
@@ -47,6 +69,8 @@ export type FillPhase = "idle" | "filling" | FillEndOutcome;
 export interface FillProgressState {
   phase: FillPhase;
   items: readonly FillProgressItem[];
+  /** Only a run of several pages has one. */
+  step?: FillProgressStep;
 }
 
 export const INITIAL_FILL_PROGRESS: FillProgressState = Object.freeze({ phase: "idle", items: [] });
@@ -54,6 +78,8 @@ export const INITIAL_FILL_PROGRESS: FillProgressState = Object.freeze({ phase: "
 const REF = /^f[0-9]{1,4}$/u;
 const STATUSES: readonly FillItemStatus[] = ["waiting", "filling", "filled", "left"];
 const OUTCOMES: readonly FillEndOutcome[] = ["done", "stopped", "cancelled"];
+const STEP_STATES: readonly FillStepState[] = ["filling", "moving", "waiting", "review"];
+const MAXIMUM_STEPS = 50;
 
 const setStatus = (
   items: readonly FillProgressItem[],
@@ -81,7 +107,7 @@ export function applyFillProgress(
       // Nothing is being filled before the run says so.
       items.push({ ...item, status: item.status === "filling" ? "waiting" : item.status });
     }
-    return { phase: "filling", items };
+    return { phase: "filling", items, ...(state.step ? { step: state.step } : {}) };
   }
   if (state.phase !== "filling") return state;
   if (event.kind === "end") {
@@ -89,12 +115,17 @@ export function applyFillProgress(
     return {
       phase: event.outcome,
       items: setStatus(state.items, (item) => (item.status === "filled" ? "filled" : "left")),
+      ...(state.step ? { step: state.step } : {}),
     };
+  }
+  if (event.kind === "step") {
+    const { kind: _kind, ...step } = event;
+    return { ...state, step };
   }
   if (!state.items.some((item) => item.ref === event.ref)) return state;
   if (event.kind === "field")
     return {
-      phase: state.phase,
+      ...state,
       items: setStatus(state.items, (item) =>
         item.ref === event.ref
           ? item.status === "filled"
@@ -107,7 +138,7 @@ export function applyFillProgress(
       ),
     };
   return {
-    phase: state.phase,
+    ...state,
     items: setStatus(state.items, (item) =>
       item.ref !== event.ref || item.status === "filled" ? item.status : event.kind,
     ),
@@ -182,6 +213,26 @@ export function parseFillProgressMessage(value: unknown): FillProgressEvent | un
       });
     }
     return { kind: "plan", items };
+  }
+  if (event.kind === "step") {
+    const whole = (value: unknown, maximum: number): value is number =>
+      typeof value === "number" && Number.isSafeInteger(value) && value >= 0 && value <= maximum;
+    return onlyKeys(event, ["kind", "name", "index", "total", "state", "open"]) &&
+      typeof event.name === "string" &&
+      event.name.length <= 200 &&
+      whole(event.index, MAXIMUM_STEPS) &&
+      whole(event.total, MAXIMUM_STEPS) &&
+      whole(event.open, 999) &&
+      STEP_STATES.includes(event.state as FillStepState)
+      ? {
+          kind: "step",
+          name: event.name ? questionLabel(event.name) : "",
+          index: event.index,
+          total: event.total,
+          state: event.state as FillStepState,
+          open: event.open,
+        }
+      : undefined;
   }
   if (event.kind === "field" || event.kind === "filled" || event.kind === "left")
     return onlyKeys(event, ["kind", "ref"]) && typeof event.ref === "string" && REF.test(event.ref)

@@ -219,6 +219,8 @@ and extension.
 
 2026-12-11 (owner confirmation, D3.2-006 and D3.2-018): the extension fill works on the live page after #971, and the panel shows what the autofill is doing (D3.2-018 complete). The submit and the confirmed-submission history were not part of this confirmation.
 
+2026-12-11 (D3.2-018, extension): the live fill panel now also names the page of a run of several pages (Workday): page name, number, and whether it is filling, moving on, waiting for the candidate, or stopped on Review. Synthetic pages only.
+
 ## Risks and blockers
 
 | ID | Risk | Status |

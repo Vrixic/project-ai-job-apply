@@ -129,16 +129,39 @@ export interface ApplicationProvider {
   attachmentAccepted?(root: Element, fileName: string): boolean;
   /**
    * An application that is several steps in one document (ADR-063). One run follows the steps: it
-   * fills the step on screen and waits for the candidate to move on. Such a provider always has
-   * `candidateSubmits`, and `inspect` and `root` describe the step on screen.
+   * fills the step on screen and moves to the next one, up to the provider's last step, which it
+   * never touches. Such a provider always has `candidateSubmits`, and `inspect` and `root` describe
+   * the step on screen.
    */
   readonly steps?: {
     /**
      * The step on screen: a key that names it within the application, and whether the extension
-     * fills it ("fill"), leaves it to the candidate ("candidate"), or the run is over ("end").
-     * Undefined while the page shows no step the provider knows.
+     * fills it ("fill"), never fills it ("candidate"), or the run is over ("end"). Undefined while
+     * the page shows no step.
      */
-    current(document: Document): { key: string; kind: "fill" | "candidate" | "end" } | undefined;
+    current(document: Document):
+      | {
+          key: string;
+          kind: "fill" | "candidate" | "end";
+          /** A fixed short name for notes, lowercase letters and underscores. Never page text. */
+          code?: string;
+          /** The employer's own name for the step, shown to the candidate as text only. */
+          name?: string;
+          /** The step's place among the application's steps, from 0, and how many there are. */
+          index?: number;
+          total?: number;
+        }
+      | undefined;
+    /**
+     * What stands between the step on screen and the next one (ADR-063 amendment 2026-12-11).
+     * `open` counts the required questions that visibly have no answer. `control` is the one
+     * control that moves on, present only where pressing it can never submit. Undefined: a step
+     * the run never moves on from (sign-in, the last step). Absent: the candidate moves between
+     * steps.
+     */
+    advance?(document: Document): { open: number; control?: HTMLElement } | undefined;
+    /** Whether the page shows that it did not accept the step, after `control` was pressed. */
+    advanceRefused?(document: Document): boolean;
     /** Whether `currentUrl` is still a page of the application at `employerUrl`. */
     sameApplication(employerUrl: string, currentUrl: string): boolean;
     /**

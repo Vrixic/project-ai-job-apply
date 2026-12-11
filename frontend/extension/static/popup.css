@@ -619,6 +619,11 @@ textarea {
   padding: 12px;
 }
 
+.fill-progress-step {
+  font-size: 13px;
+  margin: 0;
+}
+
 .fill-progress-header {
   align-items: center;
   display: flex;

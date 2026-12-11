@@ -3,6 +3,7 @@ import { buildFillPlan, type PacketValue } from "@ai-job-apply/ats-sdk/plan";
 import type { AdapterRegistry } from "@ai-job-apply/ats-sdk/registry";
 import { isActionable } from "./actionable";
 import { STEPPED_BUDGET_MS } from "./execution-budget";
+import { type FillProgressEvent, type FillStepState, progressItems } from "./fill-progress";
 import type { TransferredNativeFile } from "./native-material-transfer";
 import type {
   ApplicationInspection,
@@ -17,16 +18,24 @@ const unavailable = () => Error("ApplicationExecutionUnavailable");
 const END_MARGIN_MS = 20_000;
 const STEP_POLL_MS = 400;
 const UPLOAD_WAIT_MS = 15_000;
+/** How long the page may take to show the next step, or say why not, after the press. */
+const ADVANCE_WAIT_MS = 15_000;
 
 /**
  * One approved attempt on an application that is several steps in one document (ADR-063).
  *
- * The run fills the step on screen and then waits for the candidate to move on. It never presses a
- * control that moves between steps or submits. Every step is read afresh and the approval, job,
- * packet and materials are proved again before it is filled. A step is filled at most once, so a
- * correction the candidate makes is never written over. The run ends at the provider's last step,
- * when the page leaves the application, or shortly before its lease ends, and always leaves the
- * application to the candidate: the result is never "confirmed".
+ * The run fills the step on screen and then moves to the next one with the page's own button, up
+ * to the provider's last step (Review), where it stops (ADR-063 amendment 2026-12-11). It never
+ * submits: the provider names the button only where pressing it cannot submit, and the last step
+ * is never touched. Every step is read afresh and the approval, job, packet and materials are
+ * proved again before it is filled and again before the press. A step is filled, and moved on
+ * from, at most once, so a correction the candidate makes is never written over.
+ *
+ * A step that needs the candidate (a required question with no answer, an upload the page did not
+ * show, a step the page refused to leave, or a step whose button cannot be proved safe) is not
+ * moved on from: the run waits there, and carries on when the candidate moves to the next step.
+ * The run ends at the last step, when the page leaves the application, or shortly before its lease
+ * ends, and always leaves the application to the candidate: the result is never "confirmed".
  */
 export async function executeSteppedApplication(options: {
   provider: ApplicationProvider;
@@ -49,8 +58,12 @@ export async function executeSteppedApplication(options: {
   paceMs?: number;
   /** Short codes for the candidate about what the fill left to them. Never any value. */
   onNotes?(notes: readonly string[]): void;
+  /** Live progress for the candidate: page and field labels and states only, never any value. */
+  onProgress?(event: FillProgressEvent): void;
   /** How often the run looks for another step. Tests shorten it. */
   pollMs?: number;
+  /** How long the page may take to show the next step after the press. Tests shorten it. */
+  advanceWaitMs?: number;
 }): Promise<ApplicationSubmissionResultRequest> {
   const { document, provider } = options;
   const steps = provider.steps;
@@ -104,8 +117,30 @@ export async function executeSteppedApplication(options: {
     file.kind === "cover_letter" ? "documents.cover_letter" : "documents.resume";
   let claimed = false;
   let filledSteps = 0;
-  let needs = 0;
+  /** Why the run is waiting on the step on screen, as one note. Cleared when the step changes. */
+  let pending = "";
+  /** The steps the run stopped on, so one shown again still names why. */
+  const stops = new Map<string, string>();
+  let reachedEnd = false;
   const notes: string[] = [];
+  const progress = (event: FillProgressEvent) => {
+    try {
+      options.onProgress?.(event);
+    } catch {
+      /* Progress is shown to the candidate only; it never decides the run. */
+    }
+  };
+  type Step = NonNullable<ReturnType<NonNullable<typeof steps>["current"]>>;
+  const code = (step: Step) => (/^[a-z_]{1,40}$/u.test(step.code ?? "") ? step.code : "other");
+  const showStep = (step: Step, state: FillStepState, open = 0) =>
+    progress({
+      kind: "step",
+      name: (step.name ?? "").slice(0, 200),
+      index: step.index !== undefined && step.index >= 0 ? Math.min(step.index + 1, 50) : 0,
+      total: step.total !== undefined && step.total > 0 ? Math.min(step.total, 50) : 0,
+      state,
+      open: Math.min(Math.max(open, 0), 999),
+    });
   const done = new Set<string>();
   const attached = new Set<string>();
 
@@ -169,10 +204,14 @@ export async function executeSteppedApplication(options: {
     if (!taken()) notes.push(`check:${fieldKey}`);
   };
 
-  /** Reads, proves and fills the step on screen. Throws when the step cannot be read. */
-  const fillStep = async () => {
+  /**
+   * Reads, proves and fills the step on screen. Throws when the step cannot be read. Answers
+   * whether every approved file the step asked for was attached and shown by the page.
+   */
+  const fillStep = async (step: Step): Promise<boolean> => {
     await fresh();
     const inspection = provider.inspect(document, options.employerUrl);
+    let attachedAll = true;
     try {
       const plan = buildFillPlan(inspection.form, options.packet, {
         resume: options.files.some(
@@ -182,6 +221,17 @@ export async function executeSteppedApplication(options: {
           (file) => file.kind === "cover_letter" && !attached.has("documents.cover_letter"),
         ),
       });
+      progress({
+        kind: "plan",
+        items: progressItems(plan, inspection.form.fields, (ref) => {
+          try {
+            return provider.controlsSatisfied(inspection.resolve(ref), true);
+          } catch {
+            return false;
+          }
+        }),
+      });
+      showStep(step, "filling");
       const filled = await provider.fill(inspection, options.packet, {
         registry: options.registry,
         variantId: profile.variantId,
@@ -189,17 +239,23 @@ export async function executeSteppedApplication(options: {
         maximumMs: STEPPED_BUDGET_MS,
         signal: controller.signal,
         revalidateApproval: fresh,
-        onField: (fieldKey) => {
+        onField: (fieldKey, ref) => {
           detail = fieldKey;
+          progress({ kind: "field", ref });
         },
+        onFilled: (ref) => progress({ kind: "filled", ref }),
         reveal: (control) => revealControl(control, options.paceMs ?? 0, stopped),
       });
+      for (const ref of [...filled.filled, ...(filled.selected ?? [])])
+        progress({ kind: "filled", ref });
       for (const note of filled.notes ?? []) notes.push(note);
       const seen = new Set<string>();
       for (const action of plan.actions) {
         if (action.kind !== "attach_artifact" || seen.has(action.fieldKey)) continue;
         seen.add(action.fieldKey);
         detail = action.fieldKey;
+        progress({ kind: "field", ref: action.ref });
+        const checks = notes.length;
         try {
           await attach(inspection, action.ref, action.fieldKey);
         } catch {
@@ -207,24 +263,72 @@ export async function executeSteppedApplication(options: {
           // The upload control was not usable: the file stays with the candidate to attach.
           if (!attached.has(action.fieldKey)) notes.push(`check:${action.fieldKey}`);
         }
-      }
-      // What this step still needs from the candidate. Validity and emptiness only, never a value.
-      const selectedRefs = new Set(filled.selected ?? []);
-      try {
-        needs += plan.unresolvedRequired.filter(
-          (ref) =>
-            !selectedRefs.has(ref) && !provider.controlsSatisfied(inspection.resolve(ref), true),
-        ).length;
-      } catch {
-        // The step changed under the fill (an answer showed further questions): count none.
+        if (notes.length > checks) {
+          attachedAll = false;
+          progress({ kind: "left", ref: action.ref });
+        } else progress({ kind: "filled", ref: action.ref });
       }
     } finally {
       inspection.dispose();
     }
+    return attachedAll;
+  };
+
+  /**
+   * Moves from the step on screen to the next one, once, when nothing on it needs the candidate.
+   * Otherwise it says why in `pending` and leaves the step exactly as it is. The provider names
+   * the button only where pressing it cannot submit; a step it gives none for is never left.
+   * Answers whether the page showed another step after the press.
+   */
+  const advance = async (step: Step, handled: boolean): Promise<boolean> => {
+    const read = steps?.advance?.(document);
+    // A step the run never moves on from (sign-in), or a provider whose candidate moves on.
+    if (!view || !read) return false;
+    const wait = (note: string, open = 0) => {
+      pending = note;
+      showStep(step, "waiting", open);
+      return false;
+    };
+    if (read.open > 0) return wait(`waits:${code(step)}:${Math.min(read.open, 999)}`, read.open);
+    if (!handled || !read.control) return wait(`manual:${code(step)}`);
+    mark(`advance-${done.size}`);
+    await revealControl(read.control, options.paceMs ?? 0, stopped);
+    await fresh();
+    // Everything is read again after the proof: the same step, the same button, nothing open.
+    const again = steps?.advance?.(document);
+    if (
+      steps?.current(document)?.key !== step.key ||
+      !again?.control ||
+      again.control !== read.control ||
+      again.open > 0 ||
+      !isActionable(again.control, view, { hitTest: true })
+    )
+      return wait(`manual:${code(step)}`);
+    showStep(step, "moving");
+    again.control.click();
+    const until = Math.min(
+      deadline - END_MARGIN_MS,
+      Date.now() + (options.advanceWaitMs ?? ADVANCE_WAIT_MS),
+    );
+    while (Date.now() < until) {
+      await sleep(Math.min(options.pollMs ?? 100, 100));
+      current();
+      const now = steps?.current(document);
+      // Another step: the main loop takes it from here.
+      if (now && now.key !== step.key) return true;
+      if (now && steps?.advanceRefused?.(document) === true) return wait(`blocked:${code(step)}`);
+    }
+    // Still the same step and no message, or no step at all yet: the candidate looks.
+    if (steps?.current(document)?.key === step.key) wait(`blocked:${code(step)}`);
+    return false;
   };
 
   const takeover = (): ApplicationSubmissionResultRequest => {
-    const summary = [`steps:${filledSteps}`, ...(needs > 0 ? [`needs:${needs}`] : []), ...notes];
+    const summary = [
+      `steps:${filledSteps}`,
+      ...(reachedEnd ? ["review"] : pending ? [pending] : []),
+      ...notes,
+    ];
     options.onNotes?.([...new Set(summary)].slice(0, 20));
     return { kind: "challenge_required" };
   };
@@ -261,22 +365,60 @@ export async function executeSteppedApplication(options: {
     await fresh();
     if (!options.claim()) throw unavailable();
     claimed = true;
+    let onScreen = "";
     while (Date.now() < deadline - END_MARGIN_MS) {
       const step = steps.current(document);
-      if (step?.kind === "end") break;
-      if (step?.kind === "fill" && !done.has(step.key)) {
-        // Spent before the first effect: this step is never filled a second time.
-        done.add(step.key);
-        mark(`step-${done.size}`);
-        try {
-          await fillStep();
-          filledSteps++;
-        } catch {
-          // Past the first step a step that cannot be read or proved is left to the candidate.
-          if (filledSteps === 0) throw unavailable();
-          current();
-          notes.push("step_left");
+      if (step?.kind === "end") {
+        // The last step is never read, filled or pressed: the candidate reviews and submits.
+        reachedEnd = true;
+        progress({ kind: "plan", items: [] });
+        showStep(step, "review");
+        break;
+      }
+      if (step && step.key !== onScreen) {
+        // Whatever the run waited for on the step before is behind the candidate now. A step the
+        // run stopped on earlier, shown again, is still theirs: its question count is read again.
+        onScreen = step.key;
+        pending = stops.get(step.key) ?? "";
+        if (pending.startsWith("waits:")) {
+          const open = steps.advance?.(document)?.open ?? 0;
+          pending =
+            open > 0 ? `waits:${code(step)}:${Math.min(open, 999)}` : `manual:${code(step)}`;
         }
+        if (pending) showStep(step, "waiting", steps.advance?.(document)?.open ?? 0);
+      }
+      if (step && !done.has(step.key)) {
+        // Spent before the first effect: this step is never filled, or moved on from, twice.
+        done.add(step.key);
+        let handled = true;
+        if (step.kind === "fill") {
+          mark(`step-${done.size}`);
+          try {
+            handled = await fillStep(step);
+            filledSteps++;
+          } catch {
+            // Past the first step a step that cannot be read or proved is left to the candidate.
+            if (filledSteps === 0) throw unavailable();
+            current();
+            notes.push("step_left");
+            handled = false;
+          }
+        } else {
+          // A step the extension never fills (sensitive questions, or one it was not written
+          // for): it is moved on from only when the page shows nothing required left open.
+          progress({ kind: "plan", items: [] });
+          showStep(step, "waiting");
+        }
+        try {
+          // A step the run left without filling it is named, so the candidate goes back to it.
+          if ((await advance(step, handled)) && step.kind !== "fill")
+            notes.push(`skipped:${code(step)}`);
+        } catch {
+          current();
+          pending = `manual:${code(step)}`;
+          showStep(step, "waiting");
+        }
+        if (pending) stops.set(step.key, pending);
       }
       mark("wait");
       await sleep(Math.min(options.pollMs ?? STEP_POLL_MS, Math.max(1, deadline - Date.now())));

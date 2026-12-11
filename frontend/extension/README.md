@@ -397,10 +397,13 @@ fixtures and accountable live-effect approval. See [ADR-049](../../docs/adr/049-
 
 `lib/workday/` fills Workday-hosted applications (`<tenant>.wd<n>.myworkdayjobs.com`,
 `<posting>/apply/applyManually` and the two other apply modes) step by step. The candidate signs in
-and presses Next and Submit; the extension never presses a Workday button that moves between steps.
-One run (`lib/stepped-run.ts`, up to ten minutes) fills the step on screen, waits for the next one,
-proves the approval again and fills that. Voluntary Disclosures, Self Identify and Review are never
-filled. A dropdown is set only when exactly one of its options is the approved answer; search
+and presses Submit. One run (`lib/stepped-run.ts`, up to ten minutes) fills the step on screen,
+presses the step's own Next button, proves the approval again and fills the next step, until the
+page shows Review, where it stops (ADR-063 amendment 2026-12-11). It never presses the button on the
+last step, where the same button submits, and presses only a button that reads "Save and Continue",
+"Continue" or "Next". A step with a required question it cannot answer, or one Workday does not
+accept, is not left: the run waits there and the panel names the page. Voluntary Disclosures, Self
+Identify and Review are never filled. A dropdown is set only when exactly one of its options is the approved answer; search
 widgets, date parts and repeating sections stay with the candidate.
 
 Workday is off unless the build both names it and carries the owner's authorization record:
@@ -410,6 +413,7 @@ Workday is off unless the build both names it and carries the owner's authorizat
   sanitized Workday application (D4-012).
 
 Without the second setting the build's Workday evidence is marked synthetic and the registry refuses
-every page action. The step pages after sign-in were not observed when this was written: the names
+every page action: selecting a Workday page then stops with `provider-off` and the panel says that
+autofill is switched off for the site. The step pages after sign-in were not observed when this was written: the names
 come from Workday's public page script, and `tests/workday-application.test.ts` uses synthetic pages.
 A fill on a real Workday application has not been done.

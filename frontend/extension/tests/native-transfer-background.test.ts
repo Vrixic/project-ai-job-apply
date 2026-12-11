@@ -220,8 +220,13 @@ it("uses protected owner/job/material reads and binds the exact current top-fram
 
 it("keeps production registry dark even when the separate transport is installed", async () => {
   const f = setup(true);
-  await f.composition.select(LINK);
+  // The selection itself is refused and says why, so a fill is not left waiting for a resume the
+  // extension would refuse anyway; and the transfer stays refused.
+  await expect(f.composition.select(LINK)).rejects.toMatchObject({ stage: "provider-off" });
   await expect(f.message(f.begin)).resolves.toEqual({ error: "NativeMaterialTransferUnavailable" });
+  await expect(f.composition.apply(LINK, true)).rejects.toMatchObject({
+    stage: "selection-or-resume:none",
+  });
 });
 
 it("accepts matching owner metadata returned in PostgreSQL JSONB key order", async () => {

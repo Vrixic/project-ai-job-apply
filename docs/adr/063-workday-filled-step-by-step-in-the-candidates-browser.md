@@ -156,3 +156,49 @@ an ingestion source, and an ingestion source alone already puts the employer's j
 6. **Not built: contributing or privately saving a Workday job from its page.** Both would still
    need a registered source for the same employer to be published, so they add nothing until
    sources exist. The map of what they would touch is in the D4 phase document.
+
+## Amendment: the run moves between steps and stops on Review (2026-12-11)
+
+The owner's direction on 2026-12-11: "workaday job fill has many pages the autofill needs to
+progress, all the way up to the review page and then stop there". This replaces the part of
+decisions 3 and 4 that left every Next press to the candidate. Submit stays the candidate's.
+
+1. **The run presses Next, never Submit.** After it has filled a step, the run presses the step's
+   own button to go to the next step, and repeats until the page shows Review. It reads nothing on
+   Review, presses nothing there, and ends. Workday uses one footer button for both moving on and
+   submitting, so the adapter names the button only when all of this holds, and each condition
+   fails closed: the step on screen is one step, and is neither sign-in nor Review; no password,
+   one-time code or shown CAPTCHA is on the page; the progress bar marks exactly one step and it is
+   not the last one; there is exactly one such button, enabled, and it reads "Save and Continue",
+   "Continue" or "Next". Any other wording, including "Submit" and other languages, is left to the
+   candidate.
+2. **Proof before the press.** The approval, job, packet and materials are proved again before the
+   press, and the step, the button and the open questions are read again after that proof. A step
+   is moved on from at most once per run.
+3. **Where the run stops and hands over.** The run does not press, and waits on the step, when: a
+   required question it can read has no answer; an approved file was not attached or the page did
+   not show it; the step could not be read; or the button cannot be proved (item 1). When it does
+   press and the page shows an error, marks a control invalid, or does not move within fifteen
+   seconds, it also waits there. It never presses a second time. The panel names the page and what
+   is open. When the candidate moves to the next step themselves, the run carries on from there.
+   A required widget the adapter cannot read (a search box, date parts, a repeating section) is not
+   counted as open: Workday's own validation decides when the button is pressed.
+4. **Sensitive steps are still never filled** (decision 6 stands). Voluntary Disclosures, Self
+   Identify, My Availability and any step the adapter was not written for are not read into a plan
+   and nothing on them is written. The run moves on from such a step only when no required
+   question it can read is open, and then tells the candidate that the page was not filled so they
+   go back to it from Review.
+5. **Sign-in is untouched** (decision 2 stands). The run never moves on from the sign-in step and
+   never starts on it.
+6. **Progress.** The panel shows the page name, its number, and whether the run is filling, moving
+   on, waiting for the candidate, or has stopped on Review, with that page's field list.
+7. **A switched-off provider is refused at selection.** A build whose registry does not allow page
+   actions for the site on screen (decision 8: Workday without the owner's authorization record)
+   now refuses the selection with the stage `provider-off` and says so. Before, the page was
+   selected, the resume transfer was then refused, and a fill ended twenty seconds later at
+   `selection-or-resume:selected` with no reason. Decision 8 itself is unchanged: this build
+   setting is still the owner's to supply.
+
+Not observed: the button names, the error markers and the Review step come from Workday's public
+page script and from general knowledge of the product, not from a signed-in application. The
+regression tests use synthetic pages. A real Workday run is the owner's to do.

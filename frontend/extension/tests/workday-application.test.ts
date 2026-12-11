@@ -10,8 +10,10 @@ import {
   inspectWorkdayApplication,
   workdayApplicationIdentity,
   workdayChallengePresent,
+  workdayNextControl,
   workdaySameApplication,
   workdayStep,
+  workdayStepRefused,
 } from "../lib/workday/inspect";
 import { workdayExecutionProfile, workdayVariantId } from "../lib/workday/profiles";
 import { workdayProvider } from "../lib/workday/provider";
@@ -24,7 +26,9 @@ const URL = `${POSTING}/apply/applyManually`;
 // public Workday posting read without signing in on 2026-12-01; the step containers, the field
 // wrapper, the dropdown and the upload control follow the names and shapes in that site's public
 // page script (ADR-063). No step after sign-in was observed.
-const shell = (active: number, step: string) => `
+// The last step's button is the same footer button, reading "Submit": the reason the adapter never
+// presses it there.
+const shell = (active: number, step: string, next = "Save and Continue") => `
 <main><div data-automation-id="applyFlowPage">
   <div><button type="button" data-automation-id="backToJobPosting" role="link">Back to Job Posting</button>
     <h2 data-automation-id="jobTitleHeading">Platform Engineer</h2></div>
@@ -44,7 +48,7 @@ const shell = (active: number, step: string) => `
   ${step}
   <div data-automation-id="pageFooter">
     <button type="button" data-automation-id="pageFooterBackButton">Back</button>
-    <button type="button" data-automation-id="pageFooterNextButton">Save and Continue</button>
+    <button type="button" data-automation-id="pageFooterNextButton">${next}</button>
   </div>
 </div></main>`;
 
@@ -93,6 +97,24 @@ const DISCLOSURES = `<div data-automation-id="applyFlowVoluntaryDisclosuresPage"
 
 const REVIEW = `<div data-automation-id="applyFlowReviewPage"><h3>Review</h3></div>`;
 
+// Pages on which nothing the extension can read is left open once it has filled them.
+const INFORMATION_ANSWERABLE = `<div data-automation-id="applyFlowMyInfoPage">
+  ${field("source--source", "How Did You Hear About Us?", '<div data-automation-id="multiselectInputContainer"><input type="text" id="source--source"></div>', true)}
+  ${field("name--legalName--firstName", "First Name", '<input type="text" id="name--legalName--firstName" required>', true)}
+  ${field("name--legalName--lastName", "Last Name", '<input type="text" id="name--legalName--lastName" required>', true)}
+  ${field("phoneNumber--phoneNumber", "Phone Number", '<input type="text" id="phoneNumber--phoneNumber" required>', true)}
+</div>`;
+const QUESTION_ANSWERABLE = `<div data-automation-id="applyFlowPrimaryQuestionsPage">
+  ${field("q1", "Will you now or in the future require sponsorship for employment visa status?", dropdown("q1"), true)}
+</div>`;
+const DISCLOSURES_OPTIONAL = `<div data-automation-id="applyFlowVoluntaryDisclosuresPage">
+  ${field("gender", "Gender", dropdown("gender"))}
+</div>`;
+// A step container this adapter was not written for.
+const TENANT_STEP = `<div data-automation-id="applyFlowTenantAgreementPage">
+  ${field("agreement", "Agreement", '<input type="text" id="agreement">')}
+</div>`;
+
 /** Makes the synthetic dropdowns behave as the page script describes: options exist only while open. */
 function wireDropdowns(doc: Document, options: Record<string, string[]>) {
   for (const button of Array.from(
@@ -137,9 +159,9 @@ const CHOICES = {
   gender: ["Female", "Male"],
 };
 
-const mount = (active: number, step: string) => {
+const mount = (active: number, step: string, next?: string) => {
   window.history.replaceState(null, "", URL);
-  document.body.innerHTML = shell(active, step);
+  document.body.innerHTML = shell(active, step, next);
   wireDropdowns(document, CHOICES);
   return document;
 };
@@ -237,6 +259,98 @@ describe("Workday steps", () => {
   it("never reads a step that asks sensitive questions, or the review", () => {
     expect(() => inspectWorkdayApplication(mount(4, DISCLOSURES), URL)).toThrow();
     expect(() => inspectWorkdayApplication(mount(5, REVIEW), URL)).toThrow();
+  });
+});
+
+describe("Workday next button", () => {
+  const NEXT = '[data-automation-id="pageFooterNextButton"]';
+  it("is named on a step that is not the last one", () => {
+    for (const [active, page] of [
+      [1, MY_INFORMATION],
+      [3, QUESTIONS],
+      [4, DISCLOSURES],
+      [2, TENANT_STEP],
+    ] as const) {
+      const doc = mount(active, page);
+      expect(workdayNextControl(doc)).toBe(doc.querySelector(NEXT));
+    }
+    expect(workdayNextControl(mount(1, MY_INFORMATION, "Next"))).toBeDefined();
+    expect(workdayNextControl(mount(1, MY_INFORMATION, " Continue "))).toBeDefined();
+  });
+  it("is never named where pressing it could submit or is not the candidate's to skip", () => {
+    // Review, where the same button submits; and the sign-in step.
+    expect(workdayNextControl(mount(5, REVIEW, "Submit"))).toBeUndefined();
+    expect(workdayNextControl(mount(5, REVIEW))).toBeUndefined();
+    expect(workdayNextControl(mount(0, SIGN_IN))).toBeUndefined();
+    // The last step of the progress bar, whatever the step is and whatever the button says.
+    expect(workdayNextControl(mount(5, QUESTIONS))).toBeUndefined();
+    expect(workdayNextControl(mount(5, TENANT_STEP))).toBeUndefined();
+    // A button that says anything but the known words for moving on.
+    for (const wording of [
+      "Submit",
+      "Submit Application",
+      "Weiter",
+      "Save and Continue to Submit",
+      "",
+    ])
+      expect(workdayNextControl(mount(3, QUESTIONS, wording))).toBeUndefined();
+    // No step marked in the progress bar, or two.
+    mount(3, QUESTIONS);
+    document
+      .querySelector('[data-automation-id="progressBarActiveStep"]')
+      ?.setAttribute("data-automation-id", "progressBarInactiveStep");
+    expect(workdayNextControl(document)).toBeUndefined();
+    mount(3, QUESTIONS);
+    document
+      .querySelector('[data-automation-id="progressBarInactiveStep"]')
+      ?.setAttribute("data-automation-id", "progressBarActiveStep");
+    expect(workdayNextControl(document)).toBeUndefined();
+    // Two such buttons, a disabled one, a password prompt on the page.
+    mount(3, QUESTIONS);
+    document
+      .querySelector(NEXT)
+      ?.insertAdjacentHTML("afterend", document.querySelector(NEXT)?.outerHTML ?? "");
+    expect(workdayNextControl(document)).toBeUndefined();
+    mount(3, QUESTIONS);
+    document.querySelector(NEXT)?.setAttribute("disabled", "");
+    expect(workdayNextControl(document)).toBeUndefined();
+    mount(3, QUESTIONS);
+    document.querySelector(NEXT)?.setAttribute("aria-disabled", "true");
+    expect(workdayNextControl(document)).toBeUndefined();
+    mount(3, QUESTIONS);
+    document.body.insertAdjacentHTML("beforeend", '<input type="password">');
+    expect(workdayNextControl(document)).toBeUndefined();
+    // No step on screen.
+    expect(workdayNextControl(mount(3, "<div>Loading</div>"))).toBeUndefined();
+  });
+  it("says how many required questions it can read have no answer, and never offers Review", () => {
+    expect(workdayProvider.steps?.advance?.(mount(1, MY_INFORMATION))).toMatchObject({ open: 5 });
+    // A search widget it cannot read is not counted: Workday says whether it is answered.
+    expect(workdayProvider.steps?.advance?.(mount(1, INFORMATION_ANSWERABLE))).toMatchObject({
+      open: 3,
+    });
+    expect(workdayProvider.steps?.advance?.(mount(4, DISCLOSURES))).toMatchObject({ open: 1 });
+    expect(workdayProvider.steps?.advance?.(mount(4, DISCLOSURES_OPTIONAL))?.open).toBe(0);
+    expect(workdayProvider.steps?.advance?.(mount(5, REVIEW, "Submit"))).toBeUndefined();
+    expect(workdayProvider.steps?.advance?.(mount(0, SIGN_IN))).toBeUndefined();
+    // On the last step there is a count but no button to press.
+    expect(workdayProvider.steps?.advance?.(mount(5, DISCLOSURES_OPTIONAL))).toEqual({ open: 0 });
+  });
+  it("reads a step it was not written for as the candidate's, and a refusal the page shows", () => {
+    expect(workdayStep(mount(2, TENANT_STEP))).toMatchObject({
+      kind: "candidate",
+      code: "other",
+      name: "My Experience",
+      index: 2,
+      total: 6,
+    });
+    expect(() => inspectWorkdayApplication(document, URL)).toThrow();
+    mount(3, QUESTIONS);
+    expect(workdayStepRefused(document)).toBe(false);
+    document
+      .querySelector('[data-automation-id="applyFlowPrimaryQuestionsPage"]')
+      ?.insertAdjacentHTML("afterbegin", '<div data-automation-id="errorMessage">Error</div>');
+    expect(workdayStepRefused(document)).toBe(true);
   });
 });
 
@@ -412,53 +526,196 @@ describe("Workday stepped run", () => {
     expect(done()).toBe(true);
   };
 
-  it("fills each step once as the candidate moves on, attaches the resume, and never presses Next", async () => {
-    const uploads = fakeUploads();
-    const pressed = vi.fn();
-    const watch = () => {
-      for (const button of Array.from(
-        document.querySelectorAll('[data-automation-id^="pageFooter"] button'),
-      ))
-        button.addEventListener("click", pressed);
+  const NEXT = '[data-automation-id="pageFooterNextButton"]';
+  /**
+   * A synthetic application: pressing the footer button shows the next page, unless the page
+   * refuses, in which case it shows an error as the real page would. Review's button reads Submit.
+   */
+  const application = (
+    pages: readonly { active: number; html: string; refuses?: () => boolean }[],
+    onShow?: () => void,
+  ) => {
+    const pressed: string[] = [];
+    const show = (at: number) => {
+      const page = pages[at];
+      if (!page) return;
+      const last = page.active === 5;
+      mount(page.active, page.html, last ? "Submit" : "Save and Continue");
+      onShow?.();
+      document.querySelector(NEXT)?.addEventListener("click", () => {
+        pressed.push(last ? "submit" : `next:${page.active}`);
+        if (last) return;
+        if (page.refuses?.()) {
+          if (!document.querySelector('[data-automation-id="errorMessage"]'))
+            document
+              .querySelector('[data-automation-id="pageFooter"]')
+              ?.insertAdjacentHTML(
+                "beforebegin",
+                '<div data-automation-id="errorMessage">Errors found</div>',
+              );
+          return;
+        }
+        show(at + 1);
+      });
     };
-    mount(1, MY_INFORMATION);
-    watch();
-    const { result, notes } = run({ formHash: await formHash() });
-    await until(() => value("phoneNumber--phoneNumber") !== "");
-    expect(value("name--legalName--firstName")).toBe("Pat");
+    show(0);
+    return { pressed, show };
+  };
 
-    // The candidate presses Next: the page shows the next step.
-    mount(2, MY_EXPERIENCE);
-    uploads.wire();
-    watch();
-    await until(() => uploads.taken.length === 1);
+  it("fills each page, moves on by itself, and stops on Review without submitting", async () => {
+    const uploads = fakeUploads();
+    const events: { kind: string; state?: string; index?: number; name?: string }[] = [];
+    const app = application(
+      [
+        { active: 1, html: INFORMATION_ANSWERABLE },
+        { active: 2, html: MY_EXPERIENCE },
+        { active: 3, html: QUESTION_ANSWERABLE },
+        { active: 4, html: DISCLOSURES_OPTIONAL },
+        { active: 5, html: REVIEW },
+      ],
+      uploads.wire,
+    );
+    const filledOnPage: Record<string, string | null | undefined> = {};
+    const { result, notes } = run({
+      formHash: await formHash(),
+      advanceWaitMs: 500,
+      onProgress: (event) => {
+        events.push(event);
+        // What each page held at the moment the run left it.
+        if (event.kind !== "step" || event.state !== "moving") return;
+        if (event.index === 2) filledOnPage.first = value("name--legalName--firstName");
+        if (event.index === 4) filledOnPage.q1 = shownChoice("q1");
+        if (event.index === 5) filledOnPage.gender = shownChoice("gender");
+      },
+    });
+    expect(await result).toEqual({ kind: "challenge_required" });
+    // Every page but Review was moved on from once, in order, and Review's button was never pressed.
+    expect(app.pressed).toEqual(["next:1", "next:2", "next:3", "next:4"]);
+    expect(workdayStep(document)).toMatchObject({ kind: "end" });
+    expect(filledOnPage).toEqual({ first: "Pat", q1: "No", gender: "Select One" });
     expect(uploads.taken).toEqual(["Pat-Candidate-Resume.pdf"]);
-    expect(value("workExperience-1--jobTitle")).toBe("");
+    // Three pages filled; the sensitive page was passed unfilled and is named for the candidate.
+    expect(notes).toEqual(["steps:3", "review", "skipped:voluntary_disclosures"]);
+    const steps = events.filter((event) => event.kind === "step");
+    expect(steps.at(-1)).toMatchObject({ state: "review", index: 6, name: "Review" });
+    expect(steps.some((event) => event.state === "filling" && event.name === "My Experience")).toBe(
+      true,
+    );
+  });
 
-    mount(3, QUESTIONS);
-    watch();
-    await until(() => shownChoice("q1") === "No");
-
-    // Sensitive questions: nothing is filled, whatever the packet holds.
-    mount(4, DISCLOSURES);
-    watch();
+  it("stops on a page with a required question it cannot answer and carries on after the candidate", async () => {
+    const uploads = fakeUploads();
+    const events: { kind: string; state?: string; open?: number }[] = [];
+    const app = application(
+      [
+        { active: 1, html: MY_INFORMATION },
+        { active: 2, html: MY_EXPERIENCE },
+        { active: 3, html: QUESTIONS },
+        { active: 5, html: REVIEW },
+      ],
+      uploads.wire,
+    );
+    const { result, notes } = run({
+      formHash: await formHash(),
+      advanceWaitMs: 500,
+      onProgress: (event) => events.push(event),
+    });
+    // My Information: the radio question and one dropdown have no approved answer.
+    await until(() => events.some((event) => event.state === "waiting"));
+    expect(events.find((event) => event.state === "waiting")).toMatchObject({ open: 2 });
+    expect(value("phoneNumber--phoneNumber")).toBe("+1 555 010 0000");
     await new Promise((resolve) => setTimeout(resolve, 60));
-    expect(shownChoice("gender")).toBe("Select One");
-    expect((document.getElementById("terms") as HTMLInputElement).checked).toBe(false);
+    expect(app.pressed).toEqual([]);
 
-    // Back on a step already filled, with the candidate's correction: not written over.
-    mount(1, MY_INFORMATION);
+    // The candidate answers and presses the button: the run takes the next pages by itself and
+    // stops again on Application Questions (one dropdown without an exact option, one essay).
+    (document.getElementById("pw-no") as HTMLInputElement).checked = true;
+    document.getElementById("phoneNumber--phoneDeviceType")?.setAttribute("value", "mobile");
+    (document.querySelector(NEXT) as HTMLButtonElement).click();
+    await until(() => shownChoice("q1") === "No");
+    await until(() => events.filter((event) => event.state === "waiting").length === 2);
+    expect(app.pressed).toEqual(["next:1", "next:2"]);
+    expect(uploads.taken).toHaveLength(1);
+
+    // Back on a page already filled, with the candidate's correction: not written over, not left.
+    app.show(0);
     (document.getElementById("name--legalName--firstName") as HTMLInputElement).value = "";
     await new Promise((resolve) => setTimeout(resolve, 60));
     expect(value("name--legalName--firstName")).toBe("");
+    expect(app.pressed).toEqual(["next:1", "next:2"]);
 
-    mount(5, REVIEW);
-    watch();
+    // The run ends while it waits on Application Questions: the note names the page and what the
+    // page shows open now (the synthetic page comes back empty, so all three; nothing is refilled).
+    app.show(2);
+    await new Promise((resolve) => setTimeout(resolve, 30));
+    expect(shownChoice("q1")).toBe("Select One");
+    window.history.replaceState(null, "", POSTING);
     expect(await result).toEqual({ kind: "challenge_required" });
-    expect(notes).toEqual(expect.arrayContaining(["steps:3"]));
-    expect(notes.some((note) => note.startsWith("needs:"))).toBe(true);
-    expect(uploads.taken).toHaveLength(1);
-    expect(pressed).not.toHaveBeenCalled();
+    expect(notes).toEqual(["steps:3", "waits:application_questions:3"]);
+    expect(app.pressed).not.toContain("submit");
+  });
+
+  it("stops on a page Workday does not accept, and on a sensitive page that needs the candidate", async () => {
+    // The search widget is required and unreadable: the run presses, and the page refuses.
+    let answered = false;
+    const app = application([
+      { active: 1, html: INFORMATION_ANSWERABLE, refuses: () => !answered },
+      { active: 4, html: DISCLOSURES },
+      { active: 5, html: REVIEW },
+    ]);
+    const { result, notes } = run({ formHash: await formHash(), advanceWaitMs: 500 });
+    await until(() => workdayStepRefused(document));
+    await new Promise((resolve) => setTimeout(resolve, 60));
+    // Pressed once, never again on the same page.
+    expect(app.pressed).toEqual(["next:1"]);
+
+    // The candidate fixes it and moves on to Voluntary Disclosures, which has a required box.
+    answered = true;
+    (document.querySelector(NEXT) as HTMLButtonElement).click();
+    await new Promise((resolve) => setTimeout(resolve, 80));
+    expect(workdayStep(document)).toMatchObject({ code: "voluntary_disclosures" });
+    // Nothing on it is filled, whatever the packet holds, and it is not left.
+    expect(shownChoice("gender")).toBe("Select One");
+    expect((document.getElementById("terms") as HTMLInputElement).checked).toBe(false);
+    expect(app.pressed).toEqual(["next:1", "next:1"]);
+
+    window.history.replaceState(null, "", POSTING);
+    expect(await result).toEqual({ kind: "challenge_required" });
+    expect(notes).toEqual(["steps:1", "waits:voluntary_disclosures:1"]);
+  });
+
+  it("names the page it could not leave when the run ends there", async () => {
+    const app = application([
+      { active: 1, html: INFORMATION_ANSWERABLE, refuses: () => true },
+      { active: 5, html: REVIEW },
+    ]);
+    const { result, notes } = run({ formHash: await formHash(), advanceWaitMs: 500 });
+    await until(() => workdayStepRefused(document));
+    await new Promise((resolve) => setTimeout(resolve, 30));
+    window.history.replaceState(null, "", POSTING);
+    expect(await result).toEqual({ kind: "challenge_required" });
+    expect(notes).toEqual(["steps:1", "blocked:my_information"]);
+    expect(app.pressed).toEqual(["next:1"]);
+  });
+
+  it("never presses a button it cannot prove moves on, even when nothing is left open", async () => {
+    // The page before Review in another language, and a tenant whose last page is not Review.
+    for (const [wording, active] of [
+      ["Weiter", 3],
+      ["Save and Continue", 5],
+      ["Submit", 3],
+    ] as const) {
+      mount(active, QUESTION_ANSWERABLE, wording);
+      const pressed = vi.fn();
+      document.querySelector(NEXT)?.addEventListener("click", pressed);
+      const { result, notes } = run({ formHash: await formHash(), advanceWaitMs: 100 });
+      await until(() => shownChoice("q1") === "No");
+      await new Promise((resolve) => setTimeout(resolve, 80));
+      window.history.replaceState(null, "", POSTING);
+      expect(await result).toEqual({ kind: "challenge_required" });
+      expect(pressed).not.toHaveBeenCalled();
+      expect(notes).toEqual(["steps:1", "manual:application_questions"]);
+    }
   });
 
   it("refuses to start on a form other than the one that was read, before any effect", async () => {
