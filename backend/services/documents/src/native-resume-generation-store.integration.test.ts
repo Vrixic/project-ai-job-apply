@@ -2963,6 +2963,115 @@ describe.runIf(requested)("native resume generation ledger with real PostgreSQL"
     await s.recordRetirement(receipt);
     expect(await state()).toBe("retired");
   });
+  it("stops a resume with no ready material three minutes after launch, and decides the race with ready once", async () => {
+    const { s, r } = await bound(),
+      ref = reference(r);
+    const registry = new PostgresNativeApplicationDisposalStore(sql, () => true);
+    const owner = input.identity.ownerUserId,
+      application = input.identity.applicationId,
+      generation = input.identity.generationId;
+    // Synthetic ageing only: the guard trigger forbids rewriting launch metadata.
+    const launchedSecondsAgo = (seconds: number) =>
+      sql.begin(async (tx) => {
+        await tx`SET LOCAL session_replication_role = replica`;
+        await tx`UPDATE documents.native_resume_generations
+          SET created_at=clock_timestamp() - make_interval(secs => ${seconds + 5}),
+          launch_claimed_at=clock_timestamp() - make_interval(secs => ${seconds}),
+          bound_at=clock_timestamp() - make_interval(secs => ${seconds})
+          WHERE id=${generation}`;
+      });
+    const row = async () =>
+      (
+        await sql<
+          Array<{ state: string; ready: boolean; sealed: boolean }>
+        >`SELECT g.state,g.ready_at IS NOT NULL AS ready,h.sealed_at IS NOT NULL AS sealed
+        FROM documents.native_resume_generations g JOIN documents.native_material_admission h
+          ON h.user_id=g.user_id AND h.application_id=g.application_id WHERE g.id=${generation}`
+      )[0];
+    // Inside the limit nothing is listed or sealed.
+    await launchedSecondsAgo(170);
+    expect(await registry.overdueResumeGenerations()).toEqual([]);
+    expect(await registry.sealOverdueResume(owner, application, generation)).toBeNull();
+    expect(await row()).toEqual({ state: "bound", ready: false, sealed: false });
+    // Over the limit: listed, and the lock seals the epoch. The task can no longer become ready.
+    await launchedSecondsAgo(185);
+    expect(await registry.overdueResumeGenerations()).toMatchObject([
+      { generationId: generation, allocationId: r.allocationId, taskArn: task },
+    ]);
+    const plan = await registry.sealOverdueResume(owner, application, generation);
+    expect(plan).toMatchObject({ epochId: r.epochId, intents: [{ state: "bound" }] });
+    expect(await s.claimOriginalCompletion(scope(r), ref)).toBe("unavailable");
+    await expect(s.publishReady(scope(r), ref)).rejects.toThrow();
+    expect(await row()).toEqual({ state: "bound", ready: false, sealed: true });
+    // A lost stop: the same plan comes back, so the next sweep observes and records the stop.
+    expect(await registry.sealOverdueResume(owner, application, generation)).toEqual(plan);
+    const retire = vi.fn(async (allocation) => {
+      const [at] =
+        await sql`SELECT floor(extract(epoch FROM clock_timestamp())*1000)::bigint AS now`;
+      return {
+        schemaVersion: 1 as const,
+        kind: "native_task_stopped" as const,
+        allocationId: allocation.allocationId,
+        generationId: allocation.generationId,
+        ownerUserId: allocation.ownerUserId,
+        applicationId: allocation.applicationId,
+        taskArn: allocation.taskArn,
+        clusterArn: allocation.clusterArn,
+        taskDefinitionArn: allocation.taskDefinitionArn,
+        stoppedAtEpochMs: Number(at?.now),
+        observedAtEpochMs: Number(at?.now),
+      };
+    });
+    const sweep = createNativeMaterialDisposal({
+      registry,
+      enabled: () => true,
+      deployments: [input.deployment],
+      testRetire: retire,
+    });
+    retire.mockRejectedValueOnce(Error("stop not observed"));
+    expect(await sweep.stopOverdueResumes()).toBe(0);
+    expect((await row())?.state).toBe("bound");
+    expect(await sweep.stopOverdueResumes()).toBe(1);
+    expect((await row())?.state).toBe("retired");
+    // Settled exactly once: nothing is listed or stopped again.
+    expect(await sweep.stopOverdueResumes()).toBe(0);
+    expect(retire).toHaveBeenCalledTimes(2);
+    expect(await registry.confirmApplicationDisposed(owner, application, r.epochId)).toBe(true);
+  });
+  it("never stops a resume that became ready, however old its launch", async () => {
+    const { s, r } = await bound(),
+      ref = reference(r);
+    const registry = new PostgresNativeApplicationDisposalStore(sql, () => true);
+    expect(await s.claimOriginalCompletion(scope(r), ref)).toBe("claimed");
+    await s.publishReady(scope(r), ref);
+    await sql.begin(async (tx) => {
+      await tx`SET LOCAL session_replication_role = replica`;
+      await tx`UPDATE documents.native_resume_generations
+        SET created_at=clock_timestamp() - interval '10 minutes',
+        launch_claimed_at=clock_timestamp() - interval '10 minutes',
+        bound_at=clock_timestamp() - interval '10 minutes'
+        WHERE id=${input.identity.generationId}`;
+    });
+    const retire = vi.fn();
+    const sweep = createNativeMaterialDisposal({
+      registry,
+      enabled: () => true,
+      deployments: [input.deployment],
+      testRetire: retire,
+    });
+    expect(await registry.overdueResumeGenerations()).toEqual([]);
+    expect(
+      await registry.sealOverdueResume(
+        input.identity.ownerUserId,
+        input.identity.applicationId,
+        input.identity.generationId,
+      ),
+    ).toBeNull();
+    expect(await sweep.stopOverdueResumes()).toBe(0);
+    expect(retire).not.toHaveBeenCalled();
+    // Still readable: the 30-minute lifetime of a ready resume is untouched.
+    expect(await s.readAllocation(ref)).toBe(r.allocationId);
+  });
   it("withdrawal after insertion rolls back the generation and its application fence", async () => {
     let checks = 0;
     const s = new PostgresNativeResumeGenerationStore(sql, ports, () => ++checks < 3);

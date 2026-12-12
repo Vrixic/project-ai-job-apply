@@ -235,3 +235,67 @@ it("records a cover-letter task that stopped without its stop event, and leaves 
     }).retireStopped(),
   ).toBe(0);
 });
+
+it("stops a resume task that is over the generation limit, and never one that became ready", async () => {
+  const f = setup();
+  const deployment = {
+    clusterArn: allocation.clusterArn,
+    taskDefinitionArn: allocation.taskDefinitionArn,
+    containerName: allocation.containerName,
+  };
+  const ready = {
+    ...allocation,
+    applicationId: "019d04cf-1f80-7000-8000-000000000203",
+    generationId: "019d04cf-1f80-7000-8000-000000000204",
+  };
+  const foreign = {
+    ...allocation,
+    applicationId: "019d04cf-1f80-7000-8000-000000000303",
+    taskDefinitionArn: `${allocation.taskDefinitionArn}9`,
+  };
+  const registry = {
+    ...f.registry,
+    overdueResumeGenerations: vi.fn(async () => [allocation, ready, foreign]),
+    // The lock found the second one ready: no plan, so no stop.
+    sealOverdueResume: vi.fn(async (_owner: string, application: string) =>
+      application === allocation.applicationId ? { epochId, intents: [intent()] } : null,
+    ),
+  };
+  const client = createNativeMaterialDisposal({
+    registry,
+    enabled: () => true,
+    deployments: [deployment],
+    testRetire: f.retire,
+  });
+  // A stop that is not observed yet records nothing; the next sweep tries again and settles once.
+  f.retire.mockRejectedValueOnce(Error("not stopped yet"));
+  expect(await client.stopOverdueResumes()).toBe(0);
+  expect(registry.recordRetirement).not.toHaveBeenCalled();
+  expect(await client.stopOverdueResumes()).toBe(1);
+  expect(f.retire).toHaveBeenCalledTimes(2);
+  expect(f.retire).toHaveBeenLastCalledWith(allocation);
+  expect(registry.recordRetirement).toHaveBeenCalledExactlyOnceWith(receipt);
+  // A task of a deployment this release does not retain is not even sealed.
+  expect(registry.sealOverdueResume).not.toHaveBeenCalledWith(
+    foreign.ownerUserId,
+    foreign.applicationId,
+    foreign.generationId,
+  );
+  expect(registry.sealApplication).not.toHaveBeenCalled();
+  // A plan that names another task is refused before any stop.
+  registry.sealOverdueResume.mockResolvedValueOnce({
+    epochId,
+    intents: [{ ...intent(), allocation: { ...allocation, taskArn: `${allocation.taskArn}0` } }],
+  });
+  registry.overdueResumeGenerations.mockResolvedValueOnce([allocation]);
+  expect(await client.stopOverdueResumes()).toBe(0);
+  expect(f.retire).toHaveBeenCalledTimes(2);
+  // Without the release's deployment list nothing is stopped.
+  expect(
+    await createNativeMaterialDisposal({
+      registry,
+      enabled: () => true,
+      testRetire: f.retire,
+    }).stopOverdueResumes(),
+  ).toBe(0);
+});

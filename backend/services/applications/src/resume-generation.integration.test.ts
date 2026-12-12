@@ -186,12 +186,12 @@ describeWithDatabase("generated-resume status and the uploaded-resume option (Po
     const context = await application();
     await packet(context, context.view.application.revision, "generate");
     const earlier = now;
-    now = new Date(earlier.getTime() + 9 * 60_000);
+    now = new Date(earlier.getTime() + 2 * 60_000);
     expect(
       (await store.getApplication(context.ownerUserId, context.applicationId)).resumeGeneration
         ?.state,
     ).toBe("preparing");
-    now = new Date(earlier.getTime() + 11 * 60_000);
+    now = new Date(earlier.getTime() + 4 * 60_000);
     expect(
       (await store.getApplication(context.ownerUserId, context.applicationId)).resumeGeneration,
     ).toMatchObject({ state: "failed", errorCode: "generation_timed_out" });

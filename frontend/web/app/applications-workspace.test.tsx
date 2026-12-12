@@ -520,7 +520,7 @@ describe("ApplicationsWorkspace: generate, then apply", () => {
 
   it.each([
     ["failed", "failed", "could not generate your resume this time", true],
-    ["timed_out", "timed_out", "took longer than expected", true],
+    ["timed_out", "timed_out", "not ready within 3 minutes", true],
     ["no_resume", "no_resume", "could not find an uploaded resume", false],
   ] as const)(
     "shows a clear %s failure instead of 'still preparing'",
@@ -582,7 +582,7 @@ describe("ApplicationsWorkspace: generate, then apply", () => {
     await click("Generate resume");
     await advance(13 * 60_000);
     expect(container.querySelector('[role="alert"]')?.textContent).toContain(
-      "took longer than expected",
+      "not ready within 3 minutes",
     );
   });
 

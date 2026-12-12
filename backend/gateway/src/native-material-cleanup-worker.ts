@@ -7,6 +7,7 @@ type Runtime = Pick<
   "runOwnerCleanup" | "close"
 > & {
   retireStopped?: () => Promise<number>;
+  stopOverdueResumes?: () => Promise<number>;
 };
 /** Private numeric Lambda invocation with identifier-free scheduled input. Invocation authority
  * is IAM, not payload fields. One queue lease per invocation; crashes recover after lease expiry. */
@@ -63,6 +64,15 @@ export function createNativeMaterialCleanupWorker(
         try {
           const retired = (await runtime.retireStopped?.()) ?? 0;
           if (retired > 0) console.error({ event: "native_stopped_task_recorded", count: retired });
+        } catch {
+          // The next minute retries.
+        }
+        // A resume task with no ready resume three minutes after launch is broken: stop it and
+        // record the stop, so the application is free again (ADR-059 decision 49). Best effort too.
+        try {
+          const stopped = (await runtime.stopOverdueResumes?.()) ?? 0;
+          if (stopped > 0)
+            console.error({ event: "native_resume_overdue_stopped", count: stopped });
         } catch {
           // The next minute retries.
         }

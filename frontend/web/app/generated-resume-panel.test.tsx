@@ -220,7 +220,7 @@ describe("GeneratedResumePanel", () => {
 
   it.each([
     ["generation_failed", "could not generate your resume this time", true],
-    ["generation_timed_out", "took longer than expected", true],
+    ["generation_timed_out", "not ready within 3 minutes", true],
     ["no_resume", "could not find an uploaded resume", false],
   ] as const)("shows a clear %s failure with the right recovery", async (code, copy, retry) => {
     const handlers = await render({ kind: "failed", code });

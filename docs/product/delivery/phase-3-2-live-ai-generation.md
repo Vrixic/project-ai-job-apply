@@ -223,6 +223,8 @@ and extension.
 
 2026-12-11 (D3.2-006, extension): a dispatched fill now reports its end even when the selection it ran on was cleared (the website withdrew the resume or its tab changed, the page was selected again, Clear), and the background worker is kept awake while a run is in progress (ADR-053 amendment). Before, each of these ended the run with no result, which is what the owner's 18:05 UTC run showed. Which cause it was is not known. Extension tests pass; not yet seen on a real page.
 
+2026-12-12 (D3.2-003, owner decision): a resume request that has no resume after 3 minutes is reported failed and can be tried again (was 10 minutes), and a resume task with no ready resume 3 minutes after launch is stopped and settled by the cleanup worker, so the application is free again. A ready resume keeps its 30 minutes ([ADR-059](../../adr/059-live-generation-through-amazon-bedrock.md) decisions 49 to 52). Unit and PostgreSQL tests pass; not tested live.
+
 2026-12-11 (D3.2-018, extension): the live fill panel now also names the page of a run of several pages (Workday): page name, number, and whether it is filling, moving on, waiting for the candidate, or stopped on Review. Synthetic pages only.
 
 ## Risks and blockers

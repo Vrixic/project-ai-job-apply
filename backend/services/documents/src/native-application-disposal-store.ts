@@ -12,6 +12,9 @@ import type {
 
 const uuid = /^[a-f0-9]{8}-[a-f0-9]{4}-7[a-f0-9]{3}-[89ab][a-f0-9]{3}-[a-f0-9]{12}$/u;
 const unavailable = () => Error("NativeApplicationDisposalUnavailable");
+/** A resume generation has this long from its launch claim to a ready resume (ADR-059 decision 49).
+ * It never limits a resume that became ready: that one keeps its 30 minutes. */
+export const NATIVE_RESUME_GENERATION_LIMIT_SECONDS = 180;
 
 /** Both Documents-owned material kinds share one sealed application epoch. No generation,
  * body access, task discovery or inferred retirement. Caller must prove application ownership.
@@ -99,6 +102,50 @@ export class PostgresNativeApplicationDisposalStore {
       containerName: row.container_name,
     }));
   }
+  /** Resume tasks launched over the limit ago that have no ready resume, newest first. The cleanup
+   * worker stops these (ADR-059 decision 49). Identifiers only; an application with an unsettled
+   * cover letter is left to the existing rules. */
+  async overdueResumeGenerations(limit = 5): Promise<NativeTaskAllocation[]> {
+    if (!this.enabled() || !Number.isSafeInteger(limit) || limit < 1 || limit > 5)
+      throw unavailable();
+    const rows = await this.sql<
+      Array<{
+        allocation_id: string;
+        generation_id: string;
+        user_id: string;
+        application_id: string;
+        task_arn: string;
+        cluster_arn: string;
+        task_definition_arn: string;
+        container_name: string;
+      }>
+    >`SELECT allocation_id,id AS generation_id,user_id,application_id,task_arn,cluster_arn,task_definition_arn,container_name
+      FROM documents.native_resume_generations g
+      WHERE state='bound' AND task_arn IS NOT NULL AND ready_at IS NULL
+        AND launch_claimed_at <= clock_timestamp() - ${NATIVE_RESUME_GENERATION_LIMIT_SECONDS} * interval '1 second'
+        AND NOT EXISTS (SELECT 1 FROM documents.native_material_allocations a
+          WHERE a.user_id=g.user_id AND a.application_id=g.application_id AND a.state NOT IN ('retired','abandoned'))
+      ORDER BY launch_claimed_at DESC LIMIT ${limit}`;
+    if (!this.enabled()) throw unavailable();
+    return rows.map((row) => ({
+      allocationId: row.allocation_id,
+      generationId: row.generation_id,
+      ownerUserId: row.user_id,
+      applicationId: row.application_id,
+      taskArn: row.task_arn,
+      clusterArn: row.cluster_arn,
+      taskDefinitionArn: row.task_definition_arn,
+      containerName: row.container_name,
+    }));
+  }
+  /** Decides the race with "ready" once, under the application's admission lock: either the resume
+   * is already ready (null, and the task is never stopped) or the epoch is sealed here, after which
+   * the task can no longer publish a ready resume. Repeating it for a sealed epoch returns the same
+   * plan, so a stop that was not observed is tried again. */
+  async sealOverdueResume(owner: string, application: string, generationId: string) {
+    if (!uuid.test(generationId)) throw unavailable();
+    return this.seal(owner, application, undefined, generationId);
+  }
   async sealApplicationThrough(owner: string, application: string, throughMicros: string) {
     if (!/^\d{16,17}$/u.test(throughMicros)) throw unavailable();
     return this.seal(owner, application, throughMicros);
@@ -115,11 +162,24 @@ export class PostgresNativeApplicationDisposalStore {
     owner: string,
     application: string,
     throughMicros?: string,
+    overdueGenerationId?: string,
   ): Promise<{ epochId: string; intents: NativeMaterialIntent[] } | null> {
     this.check(owner, application);
     try {
       return await this.sql.begin(async (tx) => {
         await tx`SELECT pg_advisory_xact_lock(hashtextextended(${`native-material:${owner}:${application}`},0))`;
+        if (overdueGenerationId !== undefined) {
+          // publishReady takes the same lock, so "still not ready" read here holds until the seal.
+          const [due] = await tx`
+            SELECT id FROM documents.native_resume_generations g
+            WHERE id=${overdueGenerationId} AND user_id=${owner} AND application_id=${application}
+              AND state='bound' AND task_arn IS NOT NULL AND ready_at IS NULL
+              AND launch_claimed_at <= clock_timestamp() - ${NATIVE_RESUME_GENERATION_LIMIT_SECONDS} * interval '1 second'
+              AND NOT EXISTS (SELECT 1 FROM documents.native_material_allocations a
+                WHERE a.user_id=g.user_id AND a.application_id=g.application_id AND a.state NOT IN ('retired','abandoned'))
+            FOR UPDATE`;
+          if (!due) return null;
+        }
         // Recheck under the same admission lock: a later explicit epoch must survive old logout replay.
         if (throughMicros !== undefined) {
           const [pending] = await tx`
