@@ -303,6 +303,8 @@ D3.1-003 is complete: the Profile section, answer and import-draft contracts are
 
 2026-12-11 (D4-002): fourth real Workday run: "previously worked here" was answered No; the two search-and-pick questions were still left. They are now recognized by the question's id with or without its section, or by its usual wording, and the list is opened by the box, its frame or its list icon. Still not seen working on the live page.
 
+2026-12-11 (D4-002): Workday refused the phone number with its country code in it (owner's fifth run). The Workday fill now writes the number without a plainly marked code (+N and a separator, or +1 before ten digits); anything else is written as saved.
+
 ## D5 — Personalized outreach and application notifications
 
 [Phase 5 tasks](phase-5-outreach-and-notifications.md).

@@ -75,6 +75,21 @@ function wantedText(entry: PacketValue | undefined): string {
   return typeof entry.value === "string" ? entry.value.trim() : "";
 }
 
+/**
+ * The phone number as Workday's own box takes it: without the country code, which Workday asks for
+ * in a question of its own and refuses inside the number. Only a code that is plainly marked (a
+ * leading + and a separator after it, or +1 before ten digits) is taken off; anything else is
+ * written as saved.
+ */
+export function workdayPhoneNumber(saved: string): string {
+  const text = saved.trim();
+  const marked = /^\+\d{1,3}[\s.-]+(\S.*)$/u.exec(text);
+  if (marked?.[1]) return marked[1].trim();
+  const northAmerican = /^\+1(\d{10})$/u.exec(text.replace(/[\s.()-]/gu, ""));
+  if (northAmerican?.[1]) return northAmerican[1];
+  return text;
+}
+
 type HouseAnswer =
   | { kind: "radio"; key: string; option: string }
   | {
@@ -280,7 +295,10 @@ export async function fillWorkdayFields(
               authority.onFilled?.(action.ref);
               continue;
             }
-            const text = String(action.value);
+            const text =
+              action.fieldKey === "contact.phone"
+                ? workdayPhoneNumber(String(action.value))
+                : String(action.value);
             const prototype =
               control instanceof view.HTMLTextAreaElement
                 ? view.HTMLTextAreaElement.prototype

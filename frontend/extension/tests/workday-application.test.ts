@@ -6,6 +6,7 @@ import { providerForUrl } from "../lib/providers";
 import { applicationExecutionControls } from "../lib/providers/controls";
 import { applicationImplementationSha256 } from "../lib/providers/implementation";
 import { executeSteppedApplication } from "../lib/stepped-run";
+import { workdayPhoneNumber } from "../lib/workday/fill";
 import {
   inspectWorkdayApplication,
   workdayApplicationIdentity,
@@ -426,6 +427,15 @@ describe("Workday inspection", () => {
 });
 
 describe("Workday fill", () => {
+  it("writes the phone number without its country code, which Workday asks for apart", () => {
+    expect(workdayPhoneNumber("+1 555-010-0000")).toBe("555-010-0000");
+    expect(workdayPhoneNumber("+1 (555) 010-0000")).toBe("(555) 010-0000");
+    expect(workdayPhoneNumber("+15550100000")).toBe("5550100000");
+    expect(workdayPhoneNumber("+44 20 7946 0000")).toBe("20 7946 0000");
+    expect(workdayPhoneNumber("555-010-0000")).toBe("555-010-0000");
+    // A code that is not plainly marked is not guessed at.
+    expect(workdayPhoneNumber("+442079460000")).toBe("+442079460000");
+  });
   it("fills empty text boxes and sets a dropdown only on one exact option", async () => {
     const doc = mount(3, QUESTIONS);
     const next = vi.fn();
@@ -452,7 +462,7 @@ describe("Workday fill", () => {
     await workdayProvider.fill(inspected, PACKET, authority());
     expect(value("name--legalName--firstName")).toBe("Pat");
     expect(value("name--legalName--lastName")).toBe("Candidate");
-    expect(value("phoneNumber--phoneNumber")).toBe("+1 555 010 0000");
+    expect(value("phoneNumber--phoneNumber")).toBe("555 010 0000");
     // Already filled from the account, and a dropdown that already has a choice.
     expect(value("emailAddress--emailAddress")).toBe("kept@example.invalid");
     expect(shownChoice("country--country")).toBe("United States of America");
@@ -566,7 +576,7 @@ describe("Workday fill", () => {
     const result = await workdayProvider.fill(inspected, PACKET, authority());
     expect(value("name--legalName--firstName")).toBe("Pat");
     expect(value("name--legalName--lastName")).toBe("");
-    expect(value("phoneNumber--phoneNumber")).toBe("+1 555 010 0000");
+    expect(value("phoneNumber--phoneNumber")).toBe("555 010 0000");
     expect(result.notes).toEqual([
       "halt:control:identity.legal_name.last",
       "assumed:workday.source",
@@ -779,7 +789,7 @@ describe("Workday stepped run", () => {
       },
     });
     expect(await result).toEqual({ kind: "challenge_required" });
-    expect(left).toEqual({ first: "Pat", last: "Candidate", phone: "+1 555 010 0000" });
+    expect(left).toEqual({ first: "Pat", last: "Candidate", phone: "555 010 0000" });
     expect(app.pressed).toEqual(["next:1"]);
     expect(notes).toEqual(["steps:1", "review", "assumed:workday.source"]);
   });
@@ -799,7 +809,7 @@ describe("Workday stepped run", () => {
       onProgress: (event) => events.push(event),
     });
     await until(() => events.some((event) => event.state === "waiting"));
-    expect(value("phoneNumber--phoneNumber")).toBe("+1 555 010 0000");
+    expect(value("phoneNumber--phoneNumber")).toBe("555 010 0000");
     expect(events.find((event) => event.state === "waiting")).toMatchObject({
       detail: "halt:control:identity.legal_name.last",
     });
@@ -835,7 +845,7 @@ describe("Workday stepped run", () => {
     // My Information: one dropdown has no approved answer (the radio gets the standing No).
     await until(() => events.some((event) => event.state === "waiting"));
     expect(events.find((event) => event.state === "waiting")).toMatchObject({ open: 1 });
-    expect(value("phoneNumber--phoneNumber")).toBe("+1 555 010 0000");
+    expect(value("phoneNumber--phoneNumber")).toBe("555 010 0000");
     await new Promise((resolve) => setTimeout(resolve, 60));
     expect(app.pressed).toEqual([]);
 
