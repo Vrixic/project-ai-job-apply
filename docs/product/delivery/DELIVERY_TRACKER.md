@@ -301,6 +301,8 @@ D3.1-003 is complete: the Profile section, answer and import-draft contracts are
 
 2026-12-11 (D4-002): third real Workday run filled My Information and waited on three questions. By the owner's direction (ADR-063 amendment) the owner-authorized build now answers "previously worked here" No, "How did you hear" Other with applydash.ai, and sets the phone country code from the address country, each only where the page holds nothing and each named in the panel. Not yet tried on the live page. Before Workday opens to other candidates these must come from saved answers.
 
+2026-12-11 (D4-002): fourth real Workday run: "previously worked here" was answered No; the two search-and-pick questions were still left. They are now recognized by the question's id with or without its section, or by its usual wording, and the list is opened by the box, its frame or its list icon. Still not seen working on the live page.
+
 ## D5 — Personalized outreach and application notifications
 
 [Phase 5 tasks](phase-5-outreach-and-notifications.md).

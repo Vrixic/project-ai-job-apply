@@ -83,9 +83,25 @@ export async function pickWorkdayPrompt(
   if (workdayPromptAnswered(entry) || !hooks.current()) return false;
   if (!input) return leave("input");
   const match = () => rows(entry).filter((row) => wanted(normalizePrompt(row.textContent)));
+  // The box opens the list on a click; on some pages its frame or its list icon does.
+  const press = (target: Element) => {
+    for (const type of ["mousedown", "mouseup"])
+      target.dispatchEvent(new view.MouseEvent(type, { bubbles: true, cancelable: true }));
+    (target as HTMLElement).click();
+  };
   input.focus();
-  input.click();
-  await until(() => rows(entry).length > 0, 1_500);
+  for (const target of [
+    input,
+    entry.querySelector('[data-automation-id="multiselectInputContainer"]'),
+    entry.querySelector(
+      '[data-automation-id="promptIcon"], [data-automation-id="promptSearchButton"]',
+    ),
+  ]) {
+    if (!target) continue;
+    press(target);
+    if (await until(() => rows(entry).length > 0, 1_200)) break;
+    if (!hooks.current()) break;
+  }
   if (match().length !== 1 && search) {
     // The list did not offer it by itself: search for it, as the candidate would.
     Object.getOwnPropertyDescriptor(view.HTMLInputElement.prototype, "value")?.set?.call(
@@ -103,7 +119,7 @@ export async function pickWorkdayPrompt(
     const found = match();
     const row = found[0];
     if (found.length !== 1 || !row) return leave("match");
-    (row as HTMLElement).click();
+    press(row);
     if (await until(() => workdayPromptAnswered(entry), 1_500)) {
       // A list that stays open after a pick is closed, so it does not cover the page.
       if (rows(entry).length > 0) key("Escape", "keydown");
