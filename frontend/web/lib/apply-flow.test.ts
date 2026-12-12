@@ -238,6 +238,6 @@ describe("copy and timing helpers", () => {
     );
     expect(new Set(copies).size).toBe(3);
     expect(copies[0]).toContain("uploaded resume");
-    expect(copies[2]).toContain("longer than expected");
+    expect(copies[2]).toContain("not ready within 3 minutes");
   });
 });

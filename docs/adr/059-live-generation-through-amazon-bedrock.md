@@ -538,3 +538,41 @@ Either withholds the whole draft, and a second call often repeated it, so about 
     records still marked running, asks ECS about each one that belongs to a retained deployment, and
     records those ECS positively reports STOPPED. It never stops a task; a running, missing or unknown
     task is left alone, and a failed check never fails the drain.
+
+## Amendment 2026-12-12: a resume generation has three minutes
+
+Owner decision, in the owner's words: "as of not it waits for 10 minutes for resume generation to try again,
+cut that to 3, if any task of a resume goes above three that should be eliminated cleanly as it should not go
+above that ever, if it does, it means something has messed up."
+
+49. **Three minutes, not ten, before the candidate may ask again.** The application view reports a resume
+    request as failed (`generation_timed_out`) when it has no resume and no recorded end 3 minutes after the
+    request (`RESUME_GENERATION_TIMEOUT_MS`, was 10 minutes). The message says the attempt failed and can be
+    tried again now. The web app stops polling at 4 minutes (was 12). Measured on development, a normal
+    generation is viewable about 2.5 minutes after the click.
+50. **A resume task with no ready resume 3 minutes after its launch is stopped.** Each minute the cleanup
+    worker (the one function that may already stop native tasks; no new permission) lists resume
+    generations that are `bound`, not ready, and whose launch was claimed more than 3 minutes ago. For each
+    it seals the application's epoch under the admission lock, sends StopTask, and records the observed stop
+    as the usual retirement. The generation is then `retired`, the epoch is sealed and settled, and the next
+    resume or cover letter request is admitted. The durable workflow has ended by then (its wait for a
+    ready task gives up after about 2 minutes) and no DNS record exists, because one is created only for a
+    ready task.
+51. **One outcome when ready and the limit meet.** The task publishes "ready" under the same admission lock.
+    Either "ready" is recorded first, and the sweep finds it and does nothing, or the seal is recorded first,
+    and the ledger and its trigger refuse "ready" for a sealed epoch, so the task is stopped without ever
+    having served a resume. A ready resume is never stopped by this rule and keeps its 30 minutes
+    (ADR-038, decision 46).
+52. **Authority and backstops.** The task's own boot limit (50 seconds from process start to a completed
+    resume, after which it exits) stays the first line; the observer and the stop event record that exit as
+    before. The cleanup worker's sweep is the authority for a task that outlives 3 minutes anyway (stuck
+    before its process starts, or hung). A stop that is not observed in the same run is tried again the next
+    minute from the same sealed plan; a task that had already stopped is only recorded. Decisions 19 and 35
+    still cover a task ECS has forgotten.
+
+Limits known at decision time: a launch that was claimed but never returned a task (lost RunTask reply) has
+no task to stop and is not settled by this rule. A resume that became ready but whose attachment to the
+packet failed keeps its task until the 30-minute expiry. An application with an unsettled cover letter is
+left to the existing rules. Settlement takes up to about two minutes after the limit (one sweep to stop, one
+to observe). Covered by `native-material-disposal.test.ts` and
+`native-resume-generation-store.integration.test.ts`.

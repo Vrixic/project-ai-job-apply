@@ -26,6 +26,15 @@ export function createNativeMaterialDisposal(options: {
       intents: import("./native-material-registry.js").NativeMaterialIntent[];
     } | null>;
     boundLetterAllocations?: () => Promise<NativeTaskAllocation[]>;
+    overdueResumeGenerations?: () => Promise<NativeTaskAllocation[]>;
+    sealOverdueResume?: (
+      owner: string,
+      application: string,
+      generationId: string,
+    ) => Promise<{
+      epochId: string;
+      intents: import("./native-material-registry.js").NativeMaterialIntent[];
+    } | null>;
   };
   enabled?: () => boolean;
   /** Original deployments retained by the caller's release; when supplied, no other task is stopped. */
@@ -145,8 +154,65 @@ export function createNativeMaterialDisposal(options: {
     }
     return retired;
   };
+  /** Stops resume tasks that have no ready resume three minutes after launch and records the stop
+   * (ADR-059 decision 49). The registry's seal decides the race with "ready": a resume that became
+   * ready is never stopped. A stop that could not be observed is tried again the next minute, and a
+   * task that already stopped by itself is only recorded. Never fails the caller. */
+  const stopOverdueResumes = async (): Promise<number> => {
+    permitted();
+    const registry = options.registry;
+    if (!deployments || !registry.overdueResumeGenerations || !registry.sealOverdueResume) return 0;
+    let stopped = 0;
+    for (const allocation of await registry.overdueResumeGenerations()) {
+      const key = `${allocation.ownerUserId}:${allocation.applicationId}`;
+      if (active.has(key)) continue;
+      active.add(key);
+      try {
+        if (
+          !deployments.some(
+            (deployment) =>
+              deployment.clusterArn === allocation.clusterArn &&
+              deployment.taskDefinitionArn === allocation.taskDefinitionArn &&
+              deployment.containerName === allocation.containerName,
+          )
+        )
+          continue;
+        const plan = await registry.sealOverdueResume(
+          allocation.ownerUserId,
+          allocation.applicationId,
+          allocation.generationId,
+        );
+        // Null: it became ready, or was settled, between the listing and the lock. Leave it alone.
+        if (!plan || !enabled()) continue;
+        const intent = plan.intents[0];
+        if (
+          plan.intents.length !== 1 ||
+          !intent ||
+          intent.state !== "bound" ||
+          intent.epochId !== plan.epochId ||
+          !intent.allocation ||
+          (Object.keys(allocation) as Array<keyof NativeTaskAllocation>).some(
+            (name) => intent.allocation?.[name] !== allocation[name],
+          )
+        )
+          continue;
+        const receipt = testRetire
+          ? await testRetire(allocation)
+          : await createNativeTaskRetirement({ allocation, enabled }).retire(allocation);
+        if (!enabled()) continue;
+        await registry.recordRetirement(receipt);
+        stopped++;
+      } catch {
+        // Not yet observed stopped, or already recorded by its own stop event. The next minute retries.
+      } finally {
+        active.delete(key);
+      }
+    }
+    return stopped;
+  };
   return Object.freeze({
     retireStopped,
+    stopOverdueResumes,
     discardApplication: (owner: string, application: string) => discard(owner, application),
     discardApplicationThrough: (owner: string, application: string, throughMicros: string) =>
       discard(owner, application, throughMicros),

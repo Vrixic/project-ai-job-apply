@@ -7,8 +7,8 @@ type Packet = NonNullable<Application["currentPacket"]>;
 export const GENERATED_RESUME_LIFETIME_MINUTES = 30;
 /** A cold start of the private generation workspace typically takes this long. */
 export const GENERATION_TYPICAL_DURATION = "1 to 2 minutes";
-/** The UI stops polling after this long and offers a retry; the server reports a timeout sooner. */
-export const GENERATION_POLL_LIMIT_MS = 12 * 60_000;
+/** The UI stops polling after this long and offers a retry; the server reports a timeout at 3 minutes. */
+export const GENERATION_POLL_LIMIT_MS = 4 * 60_000;
 
 export type GenerationView =
   | { kind: "idle" }
@@ -129,6 +129,6 @@ export function generationFailureCopy(
   if (code === "cover_letter_active")
     return "This application's cover letter is still open, so a resume cannot be generated yet. Try again after the cover letter expires, or generate the resume before the cover letter next time.";
   if (code === "generation_timed_out")
-    return "Generating your resume took longer than expected, so we stopped waiting. Nothing was lost; try again.";
+    return "Your resume was not ready within 3 minutes, so this attempt failed. Nothing was changed; you can try again now.";
   return "We could not generate your resume this time. Nothing was changed; try again.";
 }

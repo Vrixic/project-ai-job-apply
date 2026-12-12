@@ -2,11 +2,13 @@ import type { ApplicationResumeGeneration } from "@ai-job-apply/api-contracts";
 import type { TemporaryMaterialReference } from "@ai-job-apply/domain";
 
 /**
- * Generation is bounded by a Fargate cold start (about one to two minutes). A request still without
- * a resume or a positive terminal observation after this long is reported as timed out; the
- * original durable execution is never presumed stopped by this projection.
+ * A request still without a resume or a positive terminal observation after this long is reported
+ * as failed (timed out), and the candidate may ask again. Owner decision 2026-12-12 (ADR-059
+ * decision 49): 3 minutes, was 10. A normal generation takes about one to two and a half minutes.
+ * This projection stops nothing itself; the cleanup worker stops a task that has no ready resume
+ * three minutes after its launch.
  */
-export const RESUME_GENERATION_TIMEOUT_MS = 10 * 60_000;
+export const RESUME_GENERATION_TIMEOUT_MS = 3 * 60_000;
 
 /** Metadata of the newest resume-generation request for one application. No content or identifiers. */
 export interface ResumeGenerationRequestRow {
