@@ -155,7 +155,7 @@ function wireDropdowns(doc: Document, options: Record<string, string[]>) {
 /** The rows each search-and-pick widget lists, by its question's name. Synthetic. */
 const PROMPTS: Record<string, string[]> = {
   "source--source": ["Job Board", "Other"],
-  "phoneNumber--countryPhoneCode": ["Canada (+1)", "United States of America (+1)"],
+  countryPhoneCode: ["Canada (+1)", "United States of America (+1)"],
 };
 /** A search-and-pick widget: its box opens a list; a row becomes a pick shown beside the box. */
 document.addEventListener("click", (event) => {
@@ -523,7 +523,7 @@ describe("Workday fill", () => {
         <div data-automation-id="formField-candidateIsPreviousWorker"><fieldset><legend>Worked here before?</legend><div>
           <input type="radio" name="candidateIsPreviousWorker" id="pw-yes" ${checked}><label for="pw-yes">Yes</label>
           <input type="radio" name="candidateIsPreviousWorker" id="pw-no"><label for="pw-no">No</label></div></fieldset></div>
-        ${field("phoneNumber--countryPhoneCode", "Country Phone Code", '<div data-automation-id="multiselectInputContainer"><input type="text" id="phone-code"></div>', true)}
+        ${field("countryPhoneCode", "Country / Territory Phone Code", '<div data-automation-id="multiselectInputContainer"><input type="text" id="phone-code"></div>', true)}
       </div>`;
     const picks = () =>
       Array.from(document.querySelectorAll('[data-automation-id="selectedItem"]')).map(

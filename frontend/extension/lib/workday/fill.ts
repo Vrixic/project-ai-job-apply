@@ -98,10 +98,14 @@ function houseAnswer(
   field: { name: string; label: string; type: string; options: readonly string[] },
   values: ReadonlyMap<string, PacketValue>,
 ): HouseAnswer | undefined {
-  const name = field.name.toLowerCase();
+  // A question is named by its own id on the page, with or without its section before it
+  // ("source" or "source--source"); the two widgets are also known by their usual wording.
+  const name = field.name.toLowerCase().split("--").pop() ?? "";
+  const label = field.label.toLowerCase().replace(/[\s*?:]+$/u, "");
   if (name === "candidateispreviousworker" && field.type === "radio")
     return { kind: "radio", key: "workday.previous_worker", option: "No" };
-  if (name === "source--source")
+  if (field.type !== "unknown") return undefined;
+  if (name === "source" || label === "how did you hear about us")
     return {
       kind: "prompt",
       key: "workday.source",
@@ -109,7 +113,7 @@ function houseAnswer(
       search: "Other",
       detail: HEARD_THROUGH,
     };
-  if (name === "phonenumber--countryphonecode") {
+  if (name === "countryphonecode" || /\bphone code$/u.test(label)) {
     const country = wantedText(values.get("contact.address.country"));
     const { search, forms } = workdayCountryForms(country);
     if (forms.length === 0) return undefined;
@@ -368,7 +372,6 @@ export async function fillWorkdayFields(
           if (!workdaySelectionWritten(controls, house.option)) throw unavailable();
         } else {
           if (workdayPromptAnswered(entry)) continue;
-          requireActionable(entry, view);
           where = "house-prompt";
           const picked = await pickWorkdayPrompt(
             entry,
