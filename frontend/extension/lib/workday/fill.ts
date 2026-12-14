@@ -127,9 +127,16 @@ function houseAnswer(
     return {
       kind: "prompt",
       key: "workday.source",
-      // Other, with this product named in the box it shows; where the list has no Other, the one
-      // row that names Workday (its own site first).
+      // Workday then Job Alert; else Other, with this product named in the box it shows; else the
+      // one row that names Workday (its own site first).
       choices: [
+        {
+          // The owner's first answer: the Workday group, then Job Alert inside it.
+          note: "workday.source_job_alert",
+          wanted: (row) => row === "workday",
+          inside: [(row) => row === "job alert"],
+          search: "Workday",
+        },
         {
           note: "workday.source",
           wanted: (row) => row === "other",
@@ -399,8 +406,11 @@ export async function fillWorkdayFields(
     }
     // The owner's standing answers (ADR-063 amendment 2026-12-11) for three questions no saved
     // answer covers. Each is set only where the page holds nothing yet, and is named in a note.
-    for (const field of inspection.form.fields) {
-      const house = houseAnswer(field, values);
+    // The radio first: a list left open by a search-and-pick question must not keep it from its answer.
+    const houseFields = inspection.form.fields
+      .map((field) => ({ field, house: houseAnswer(field, values) }))
+      .sort((a, b) => Number(a.house?.kind !== "radio") - Number(b.house?.kind !== "radio"));
+    for (const { field, house } of houseFields) {
       if (!house) continue;
       try {
         const { controls, view } = await prepare(field.ref, house.key);

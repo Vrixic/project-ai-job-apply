@@ -47,9 +47,13 @@ function rows(entry: Element): Element[] {
   return found.filter((row) => row.closest(PICKED) === null);
 }
 
-/** One acceptable answer: the rows it accepts, and what to type to find them. */
+/**
+ * One acceptable answer: the rows it accepts, and what to type to find them. `inside` names the rows
+ * of each further list the first row opens, in order (a group such as Workday, then Job Alert).
+ */
 export interface PromptChoice {
   wanted: (text: string) => boolean;
+  inside?: readonly ((text: string) => boolean)[];
   search: string;
 }
 
@@ -80,6 +84,14 @@ export async function pickWorkdayPrompt(
     );
   const leave = async (why: PromptLeft) => {
     onLeft?.(hooks.current() ? why : "stopped");
+    // What the run typed to search is taken out again, so the box is left as it was found.
+    if (input && input.value !== "") {
+      Object.getOwnPropertyDescriptor(view.HTMLInputElement.prototype, "value")?.set?.call(
+        input,
+        "",
+      );
+      input.dispatchEvent(new view.Event("input", { bubbles: true }));
+    }
     if (rows(entry).length > 0) {
       key("Escape", "keydown");
       await until(() => rows(entry).length === 0, 500).catch(() => false);
@@ -130,8 +142,12 @@ export async function pickWorkdayPrompt(
   chosen = Math.max(0, found());
   if (!hooks.current()) return leave("stopped");
   if (rows(entry).length === 0) return leave("open");
-  for (let level = 0; level < 2; level++) {
-    const found = match();
+  const steps = [choices[chosen]?.wanted, ...(choices[chosen]?.inside ?? [])];
+  // One more level than named: a row may open a group with the same name inside it.
+  for (let level = 0; level <= steps.length; level++) {
+    const step = steps[Math.min(level, steps.length - 1)];
+    const found =
+      level === 0 ? match() : rows(entry).filter((row) => step?.(normalizePrompt(row.textContent)));
     const row = found[0];
     if (found.length !== 1 || !row) return leave("match");
     press(row);

@@ -307,6 +307,8 @@ D3.1-003 is complete: the Profile section, answer and import-draft contracts are
 
 2026-12-14 (D4-002): by the owner's direction, "How Did You Hear About Us?" falls back to the one row that names Workday when the list has no Other. Not yet tried on the live page.
 
+2026-12-14 (D4-002): the owner's live screenshot showed "How did you hear" is a nested list (Workday, then rows such as Job Alert). By the owner's direction it now picks Workday, then Job Alert; "previously worked here" No is answered first; a search the run typed is cleared when it leaves the question. Not yet tried on the live page.
+
 ## D5 — Personalized outreach and application notifications
 
 [Phase 5 tasks](phase-5-outreach-and-notifications.md).

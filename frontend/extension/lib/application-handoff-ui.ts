@@ -53,6 +53,8 @@ const ASSUMED: Record<string, string> = {
     "Autofill answered No to having worked for this employer before: change it on the page if that is wrong.",
   "workday.source":
     "Autofill answered Other (applydash.ai) to how you heard about the job: change it if you prefer.",
+  "workday.source_job_alert":
+    "Autofill answered Workday, Job Alert to how you heard about the job: change it if you prefer.",
   "workday.source_workday":
     "The list had no Other, so Autofill answered Workday to how you heard about the job: change it if you prefer.",
   "workday.phone_code": "Autofill set the phone country code from your address country: check it.",

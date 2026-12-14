@@ -158,6 +158,10 @@ const PROMPTS: Record<string, string[]> = {
   "source--source": ["Job Board", "Other"],
   countryPhoneCode: ["Canada (+1)", "United States of America (+1)"],
 };
+/** Rows that open a further list instead of being picked. Synthetic. */
+const GROUPS: Record<string, string[] | undefined> = {
+  Workday: ["I'm a Current Active Contractor", "I was referred by someone at Workday", "Job Alert"],
+};
 /** A search-and-pick widget: its box opens a list; a row becomes a pick shown beside the box. */
 document.addEventListener("click", (event) => {
   const target = event.target as Element;
@@ -173,6 +177,25 @@ document.addEventListener("click", (event) => {
     row.setAttribute("data-automation-id", "promptOption");
     row.textContent = label;
     row.addEventListener("click", () => {
+      const inside = GROUPS[label];
+      if (inside) {
+        // A group: its rows take the list's place, under a header that goes back.
+        list.replaceChildren();
+        for (const child of inside) {
+          const item = document.createElement("div");
+          item.setAttribute("data-automation-id", "promptOption");
+          item.textContent = child;
+          item.addEventListener("click", () => {
+            const pick = document.createElement("div");
+            pick.setAttribute("data-automation-id", "selectedItem");
+            pick.textContent = child;
+            target.parentElement?.append(pick);
+            list.remove();
+          });
+          list.append(item);
+        }
+        return;
+      }
       const pick = document.createElement("div");
       pick.setAttribute("data-automation-id", "selectedItem");
       pick.textContent = label;
@@ -427,6 +450,34 @@ describe("Workday inspection", () => {
 });
 
 describe("Workday fill", () => {
+  it("answers how the candidate heard with Workday, then Job Alert, before Other", async () => {
+    const before = PROMPTS["source--source"];
+    PROMPTS["source--source"] = ["Job Board", "Other", "Workday"];
+    try {
+      const page = `<div data-automation-id="applyFlowMyInfoPage">
+        ${field("source--source", "How Did You Hear About Us?", '<div data-automation-id="multiselectInputContainer"><input type="text" id="source--source"></div>', true)}
+        <div data-automation-id="formField-candidateIsPreviousWorker"><fieldset><legend>Worked here before?</legend><div>
+          <input type="radio" name="candidateIsPreviousWorker" id="pw-yes"><label for="pw-yes">Yes</label>
+          <input type="radio" name="candidateIsPreviousWorker" id="pw-no"><label for="pw-no">No</label></div></fieldset></div>
+      </div>`;
+      const inspected = inspectWorkdayApplication(mount(1, page), URL);
+      const result = await workdayProvider.fill(inspected, [], authority());
+      inspected.dispose();
+      expect(
+        Array.from(document.querySelectorAll('[data-automation-id="selectedItem"]')).map(
+          (pick) => pick.textContent,
+        ),
+      ).toEqual(["Job Alert"]);
+      expect((document.getElementById("pw-no") as HTMLInputElement).checked).toBe(true);
+      // The radio is answered first.
+      expect(result.notes).toEqual([
+        "assumed:workday.previous_worker",
+        "assumed:workday.source_job_alert",
+      ]);
+    } finally {
+      PROMPTS["source--source"] = before ?? [];
+    }
+  });
   it("answers how the candidate heard with the Workday row when the list has no Other", async () => {
     const before = PROMPTS["source--source"];
     PROMPTS["source--source"] = ["Job Board", "Workday Careers Website", "Referral"];
@@ -486,9 +537,11 @@ describe("Workday fill", () => {
     // Already filled from the account, and a dropdown that already has a choice.
     expect(value("emailAddress--emailAddress")).toBe("kept@example.invalid");
     expect(shownChoice("country--country")).toBe("United States of America");
-    // Nothing approved answers these: untouched.
+    // Nothing approved answers this: untouched. The radio takes the owner's standing No.
     expect(shownChoice("phoneNumber--phoneDeviceType")).toBe("Select One");
-    expect(doc.querySelectorAll('input[type="radio"]:checked')).toHaveLength(0);
+    expect(
+      Array.from(doc.querySelectorAll('input[type="radio"]:checked')).map((radio) => radio.id),
+    ).toEqual(["pw-no"]);
     inspected.dispose();
   });
   it("shows an answer the page already holds as done, and says why a dropdown was left", async () => {
@@ -599,6 +652,7 @@ describe("Workday fill", () => {
     expect(value("phoneNumber--phoneNumber")).toBe("555 010 0000");
     expect(result.notes).toEqual([
       "halt:control:identity.legal_name.last",
+      "assumed:workday.previous_worker",
       "assumed:workday.source",
     ]);
     inspected.dispose();
@@ -896,8 +950,8 @@ describe("Workday stepped run", () => {
     expect(notes).toEqual([
       "steps:3",
       "waits:application_questions:3",
-      "assumed:workday.source",
       "assumed:workday.previous_worker",
+      "assumed:workday.source",
       // The dropdown with no exact option says at which point it was left.
       "halt:dropdown-match:authorization.us_authorized",
     ]);
@@ -996,7 +1050,12 @@ describe("Workday stepped run", () => {
         if (!valid) throw new Error("revoked");
       },
     });
-    await until(() => (document.getElementById("pw-no") as HTMLInputElement).checked);
+    // The last thing the fill of this page does: the detail for the search-and-pick answer.
+    await until(
+      () =>
+        (document.getElementById("source-other") as HTMLInputElement | null)?.value ===
+        "applydash.ai",
+    );
     valid = false;
     mount(3, QUESTIONS);
     await new Promise((resolve) => setTimeout(resolve, 80));
@@ -1009,7 +1068,12 @@ describe("Workday stepped run", () => {
   it("ends when the page leaves the application", async () => {
     mount(1, MY_INFORMATION);
     const { result } = run({ formHash: await formHash() });
-    await until(() => (document.getElementById("pw-no") as HTMLInputElement).checked);
+    // The last thing the fill of this page does: the detail for the search-and-pick answer.
+    await until(
+      () =>
+        (document.getElementById("source-other") as HTMLInputElement | null)?.value ===
+        "applydash.ai",
+    );
     window.history.replaceState(null, "", POSTING);
     expect(await result).toEqual({ kind: "challenge_required" });
   });
