@@ -55,11 +55,18 @@ export function canApply(groups: ReviewGroups, acknowledged: ReadonlySet<string>
   );
 }
 
+/** "1 answer still needs your input." or "16 answers still need your input." */
+export function needsInputCopy(count: number): string {
+  return count === 1
+    ? "1 answer still needs your input."
+    : `${count} answers still need your input.`;
+}
+
 /** Why Apply is not available yet, in fixed value-free copy. */
 export function applyBlockers(groups: ReviewGroups, acknowledged: ReadonlySet<string>): string[] {
   const blockers: string[] = [];
   if (groups.needsInput.length > 0) {
-    blockers.push(`${groups.needsInput.length} answer(s) still need your input.`);
+    blockers.push(needsInputCopy(groups.needsInput.length));
   }
   if (unconfirmableFields(groups).length > 0) {
     blockers.push(
@@ -70,7 +77,11 @@ export function applyBlockers(groups: ReviewGroups, acknowledged: ReadonlySet<st
     (field) => !acknowledged.has(field.fieldKey),
   );
   if (unacknowledged.length > 0) {
-    blockers.push(`${unacknowledged.length} answer(s) still need your check.`);
+    blockers.push(
+      unacknowledged.length === 1
+        ? "1 answer still needs your check."
+        : `${unacknowledged.length} answers still need your check.`,
+    );
   }
   return blockers;
 }

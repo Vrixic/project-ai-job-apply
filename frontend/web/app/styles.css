@@ -2072,3 +2072,52 @@ aside {
   background: #e6f3ec;
   color: #0d1a14;
 }
+
+.apply-flow .link-action {
+  padding: 0;
+  border: 0;
+  background: none;
+  color: #1f6b45;
+  font: inherit;
+  font-weight: 600;
+  text-decoration: underline;
+  cursor: pointer;
+}
+
+.apply-flow .open-questions {
+  display: grid;
+  gap: 8px;
+  padding: 12px 14px;
+  border: 1px solid #cedbd3;
+  border-radius: 10px;
+  background: #f6faf7;
+}
+
+.apply-flow .open-questions fieldset {
+  display: grid;
+  gap: 12px;
+  margin: 0;
+  padding: 0;
+  border: 0;
+}
+
+.apply-flow .open-questions ol {
+  display: grid;
+  gap: 10px;
+  margin: 0;
+  padding-left: 1.4em;
+}
+
+.apply-flow .open-questions li {
+  display: grid;
+  gap: 4px;
+}
+
+.apply-flow .open-questions input,
+.apply-flow .open-questions select {
+  max-width: 28rem;
+}
+
+.apply-flow .open-questions button[type="submit"] {
+  justify-self: start;
+}

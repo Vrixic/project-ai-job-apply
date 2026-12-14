@@ -319,6 +319,8 @@ D3.1-003 is complete: the Profile section, answer and import-draft contracts are
 
 2026-12-14 (D4-002): Workday My Experience is filled from the approved packet: prepared applications carry the saved work history and education (`history.*` fields), the review screen lists them, and the run adds a Work Experience or Education panel per entry, leaving any section that already holds something (ADR-063 amendment). Needs a release to AWS development before it works live.
 
+2026-12-14 (D4-002): the Apply card lists each open question by its words with an answer box, a button that moves focus to the first one, and one save for all; Apply turns on without a reload once none is left. Web only.
+
 ## D5 — Personalized outreach and application notifications
 
 [Phase 5 tasks](phase-5-outreach-and-notifications.md).
