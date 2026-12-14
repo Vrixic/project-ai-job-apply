@@ -6,6 +6,7 @@ import { selectWorkdayOption, workdayDropdownEmpty, workdayDropdownShows } from 
 import { workdayDropdownSelector, workdayOptionLabel } from "./inspect";
 import {
   phoneCodeCountry,
+  type PromptChoice,
   pickWorkdayPrompt,
   workdayCountryForms,
   workdayPromptAnswered,
@@ -95,10 +96,12 @@ type HouseAnswer =
   | {
       kind: "prompt";
       key: string;
-      wanted: (row: string) => boolean;
-      search: string;
-      /** Text for a box the page shows after the pick. */
-      detail?: string;
+      /** The acceptable answers in order, each with the note it leaves. */
+      choices: readonly (PromptChoice & {
+        note: string;
+        /** Text for a box the page shows after the pick. */
+        detail?: string;
+      })[];
     };
 
 /** Where the candidate heard of the job: through this product. */
@@ -124,9 +127,27 @@ function houseAnswer(
     return {
       kind: "prompt",
       key: "workday.source",
-      wanted: (row) => row === "other",
-      search: "Other",
-      detail: HEARD_THROUGH,
+      // Other, with this product named in the box it shows; where the list has no Other, the one
+      // row that names Workday (its own site first).
+      choices: [
+        {
+          note: "workday.source",
+          wanted: (row) => row === "other",
+          search: "Other",
+          detail: HEARD_THROUGH,
+        },
+        { note: "workday.source_workday", wanted: (row) => row === "workday", search: "Workday" },
+        {
+          note: "workday.source_workday",
+          wanted: (row) => /\bworkday\b/u.test(row) && /\b(?:website|site|careers?)\b/u.test(row),
+          search: "Workday",
+        },
+        {
+          note: "workday.source_workday",
+          wanted: (row) => /\bworkday\b/u.test(row),
+          search: "Workday",
+        },
+      ],
     };
   if (name === "countryphonecode" || /\bphone code$/u.test(label)) {
     const country = wantedText(values.get("contact.address.country"));
@@ -135,8 +156,13 @@ function houseAnswer(
     return {
       kind: "prompt",
       key: "workday.phone_code",
-      wanted: (row) => forms.includes(phoneCodeCountry(row)),
-      search,
+      choices: [
+        {
+          note: "workday.phone_code",
+          wanted: (row) => forms.includes(phoneCodeCountry(row)),
+          search,
+        },
+      ],
     };
   }
   return undefined;
@@ -378,6 +404,7 @@ export async function fillWorkdayFields(
       if (!house) continue;
       try {
         const { controls, view } = await prepare(field.ref, house.key);
+        let note = house.key;
         const entry = controls[0];
         if (!entry) continue;
         if (house.kind === "radio") {
@@ -391,29 +418,24 @@ export async function fillWorkdayFields(
         } else {
           if (workdayPromptAnswered(entry)) continue;
           where = "house-prompt";
-          const picked = await pickWorkdayPrompt(
-            entry,
-            view,
-            house.wanted,
-            house.search,
-            hooks,
-            (why) => {
-              where = `prompt-${why}`;
-              halted();
-              authority.onLeft?.(field.ref);
-            },
-          );
+          const picked = await pickWorkdayPrompt(entry, view, house.choices, hooks, (why) => {
+            where = `prompt-${why}`;
+            halted();
+            authority.onLeft?.(field.ref);
+          });
           if (!current()) throw unavailable();
-          if (!picked) continue;
-          if (house.detail) {
+          const choice = house.choices[picked];
+          if (!choice) continue;
+          if (choice.detail) {
             // Choosing may show one more box for the detail; it is answered when it is empty.
             await hooks.wait(600);
             if (!current()) throw unavailable();
-            writeFollowUp(entry, view, house.detail);
+            writeFollowUp(entry, view, choice.detail);
           }
+          note = choice.note;
         }
         selected.push(field.ref);
-        notes.push(`assumed:${house.key}`);
+        notes.push(`assumed:${note}`);
         authority.onFilled?.(field.ref);
       } catch (error) {
         if (authority.throwOnFailure) throw error;

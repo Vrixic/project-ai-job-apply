@@ -305,6 +305,8 @@ D3.1-003 is complete: the Profile section, answer and import-draft contracts are
 
 2026-12-11 (D4-002): Workday refused the phone number with its country code in it (owner's fifth run). The Workday fill now writes the number without a plainly marked code (+N and a separator, or +1 before ten digits); anything else is written as saved.
 
+2026-12-14 (D4-002): by the owner's direction, "How Did You Hear About Us?" falls back to the one row that names Workday when the list has no Other. Not yet tried on the live page.
+
 ## D5 — Personalized outreach and application notifications
 
 [Phase 5 tasks](phase-5-outreach-and-notifications.md).
