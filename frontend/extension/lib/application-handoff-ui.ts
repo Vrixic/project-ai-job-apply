@@ -274,6 +274,12 @@ export function mountApplicationHandoff() {
                 ? "Filling in your application. Watch the employer page; nothing is submitted."
                 : "Filling in and submitting your application. Watch the employer page.";
             response = await sendRun(message);
+            // Selected again and still lost: said apart, so it is not read as the first loss.
+            if (
+              typeof response?.stage === "string" &&
+              response.stage.startsWith("selection-or-resume")
+            )
+              response = { ...response, stage: `reconnected>${response.stage}` };
           } else if (typeof again?.stage === "string" && again.stage)
             response = { ...response, stage: `reconnect>${again.stage}` };
         }
@@ -429,7 +435,10 @@ export function mountApplicationHandoff() {
           return;
         }
         // The extension lost the page it had selected and found no single employer tab to take.
-        if (response.stage === "reconnect>employer-tab") {
+        if (
+          response.stage === "reconnect>employer-tab" ||
+          response.stage === "reconnect>employer-tabs-0"
+        ) {
           status.textContent =
             "ApplyDash lost track of the employer page and could not find it again: open the employer's application tab in this window, then press the button again. Nothing was filled or submitted.";
           return;

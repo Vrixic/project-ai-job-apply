@@ -528,37 +528,48 @@ export function installNativeTransferBackground(options: {
       });
       try {
         const work = async () => {
-          let tabs = await chrome.tabs.query({ active: true, currentWindow: true });
-          if (tabs.length !== 1 || tabs[0]?.id === undefined) throw unavailable();
+          const front = await chrome.tabs.query({ active: true, currentWindow: true });
+          if (front.length !== 1 || front[0]?.id === undefined) throw unavailable();
           // Selected again by the panel after the extension lost the page: the candidate may be
-          // looking at another tab (ApplyDash itself) by now. The one employer application tab of
-          // this window is taken and brought to the front; the approval check below still has to
-          // match it to this application. Two or none: nothing is guessed.
-          if (reconnect && !(tabs[0].url && providerForUrl(tabs[0].url))) {
-            const employer = (await chrome.tabs.query({ currentWindow: true })).filter(
+          // looking at another tab (ApplyDash itself) by now. The employer application tabs of
+          // this window are tried in turn, and the approval check has to match one of them to this
+          // application; that one is brought to the front. None: nothing is guessed, and the stage
+          // says how many tabs there were.
+          let tabs = front;
+          if (reconnect && !(front[0].url && providerForUrl(front[0].url))) {
+            tabs = (await chrome.tabs.query({ currentWindow: true })).filter(
               (tab) => tab.id !== undefined && !tab.incognito && tab.url && providerForUrl(tab.url),
             );
-            const only = employer[0];
-            if (employer.length !== 1 || only?.id === undefined) throw unavailable();
-            await chrome.tabs.update(only.id, { active: true });
-            tabs = [only];
+            stage = `employer-tabs-${Math.min(tabs.length, 9)}`;
+            if (tabs.length === 0) throw unavailable();
           }
-          const tab = tabs[0];
-          if (tab?.id === undefined) throw unavailable();
-          // A provider this build may not act on (its kill switch is off, or it has no accepted
-          // evidence) is refused here and named, before anything is read. Without this the page
-          // was selected, the resume was then refused, and a fill ended twenty seconds later at
-          // "selection-or-resume:selected" with no reason given.
-          const provider = tab.url ? providerForUrl(tab.url) : undefined;
-          if (
-            provider &&
-            options.registry.status(provider.adapterId, provider.variantId, new Date()).mode !==
-              "autofill"
-          ) {
-            stage = "provider-off";
-            throw unavailable();
+          let selected: Awaited<ReturnType<typeof protectedSelection>> | undefined;
+          for (const tab of tabs.slice(0, 5)) {
+            if (tab.id === undefined) continue;
+            // A provider this build may not act on (its kill switch is off, or it has no accepted
+            // evidence) is refused here and named, before anything is read. Without this the page
+            // was selected, the resume was then refused, and a fill ended twenty seconds later at
+            // "selection-or-resume:selected" with no reason given.
+            const provider = tab.url ? providerForUrl(tab.url) : undefined;
+            if (
+              provider &&
+              options.registry.status(provider.adapterId, provider.variantId, new Date()).mode !==
+                "autofill"
+            ) {
+              stage = "provider-off";
+              throw unavailable();
+            }
+            try {
+              selected = await protectedSelection(reviewLink, tab.id, controller.signal);
+            } catch (error) {
+              // The one tab in front, as before: its own stage says where it failed.
+              if (tabs === front || controller.signal.aborted) throw error;
+              continue;
+            }
+            if (tab !== front[0]) await chrome.tabs.update(tab.id, { active: true });
+            break;
           }
-          const selected = await protectedSelection(reviewLink, tab.id, controller.signal);
+          if (!selected) throw unavailable();
           stage = "transfer";
           if (fence !== generation || controller.signal.aborted) throw unavailable();
           transfer.select(selected);
