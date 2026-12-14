@@ -309,6 +309,8 @@ D3.1-003 is complete: the Profile section, answer and import-draft contracts are
 
 2026-12-14 (D4-002): the owner's live screenshot showed "How did you hear" is a nested list (Workday, then rows such as Job Alert). By the owner's direction it now picks Workday, then Job Alert; "previously worked here" No is answered first; a search the run typed is cleared when it leaves the question. Not yet tried on the live page.
 
+2026-12-14 (D4-002): the owner's run moved past My Information for the first time. The panel kept showing page one's questions (phone code spinning) on My Experience. Now each page's questions leave the panel when the page changes, and a standing question the page already answered shows as done. Why My Experience waited for the candidate is not known yet.
+
 ## D5 — Personalized outreach and application notifications
 
 [Phase 5 tasks](phase-5-outreach-and-notifications.md).

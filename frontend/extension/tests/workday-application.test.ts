@@ -450,6 +450,22 @@ describe("Workday inspection", () => {
 });
 
 describe("Workday fill", () => {
+  it("shows a standing question the page already answered as done, and leaves it as it is", async () => {
+    const page = `<div data-automation-id="applyFlowMyInfoPage">
+      ${field("countryPhoneCode", "Country / Territory Phone Code", '<div data-automation-id="multiselectInputContainer"><input type="text" id="phone-code"><div data-automation-id="selectedItem">Kept (+1)</div></div>', true)}
+    </div>`;
+    const inspected = inspectWorkdayApplication(mount(1, page), URL);
+    const done: string[] = [];
+    const result = await workdayProvider.fill(
+      inspected,
+      [{ fieldKey: "contact.address.country", value: "US", needsUserAction: false }],
+      { ...authority(), onFilled: (ref) => done.push(ref) },
+    );
+    inspected.dispose();
+    expect(done).toHaveLength(1);
+    expect(result.notes).toEqual([]);
+    expect(document.querySelectorAll('[data-automation-id="selectedItem"]')).toHaveLength(1);
+  });
   it("answers how the candidate heard with Workday, then Job Alert, before Other", async () => {
     const before = PROMPTS["source--source"];
     PROMPTS["source--source"] = ["Job Board", "Other", "Workday"];
@@ -835,6 +851,16 @@ describe("Workday stepped run", () => {
     ]);
     const steps = events.filter((event) => event.kind === "step");
     expect(steps.at(-1)).toMatchObject({ state: "review", index: 6, name: "Review" });
+    // The questions of each page leave the panel before the next page is shown.
+    const firstOnPage2 = events.findIndex(
+      (event) =>
+        event.kind === "step" && event.name === "My Experience" && event.state !== "moving",
+    );
+    const leftPage1 = events.findIndex(
+      (event) =>
+        event.kind === "step" && event.name === "My Information" && event.state === "moving",
+    );
+    expect(events.slice(leftPage1 + 1, firstOnPage2)[0]).toMatchObject({ kind: "plan", items: [] });
     expect(steps.some((event) => event.state === "filling" && event.name === "My Experience")).toBe(
       true,
     );
