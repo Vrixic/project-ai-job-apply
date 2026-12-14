@@ -311,6 +311,8 @@ D3.1-003 is complete: the Profile section, answer and import-draft contracts are
 
 2026-12-14 (D4-002): the owner's run moved past My Information for the first time. The panel kept showing page one's questions (phone code spinning) on My Experience. Now each page's questions leave the panel when the page changes, and a standing question the page already answered shows as done. Why My Experience waited for the candidate is not known yet.
 
+2026-12-14 (D4-002): the owner's next press ended at reconnect>employer-tab: the extension had lost the selected page and the tab in front was not the employer page. The panel's automatic reselect now takes the one employer application tab of the window and brings it to the front (still checked against the approval; two or none are refused), and says plainly what to do when there is none.
+
 ## D5 — Personalized outreach and application notifications
 
 [Phase 5 tasks](phase-5-outreach-and-notifications.md).

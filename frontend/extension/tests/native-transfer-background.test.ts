@@ -43,6 +43,7 @@ function setup(dark = false, session = new Map<string, unknown>()) {
     tabs: {
       get: vi.fn(async () => ({ id: 7, url: EMPLOYER, incognito: false })),
       query: vi.fn(async () => [{ id: 7, url: EMPLOYER, incognito: false }]),
+      update: vi.fn(async (_tab: number, _change: { active: boolean }) => undefined),
       // The page script's answer to a request to draft the open questions.
       sendMessage: vi.fn(async (_tab: number, message: { schema?: string; nonce?: string }) =>
         message.schema === "application-execution-draft.v1"
@@ -216,6 +217,31 @@ it("uses protected owner/job/material reads and binds the exact current top-fram
   });
   expect(inventory.selection.documentId).toBe(DOCUMENT);
   inventory.dispose();
+});
+
+it("selected again after losing the page, takes the one employer tab of the window", async () => {
+  const f = setup();
+  const review = { id: 3, url: `${WEB}/applications/review`, incognito: false };
+  const employer = { id: 7, url: EMPLOYER, incognito: false };
+  (f.browser.tabs.get as ReturnType<typeof vi.fn>).mockImplementation(async (id: number) =>
+    id === 3 ? review : { ...employer, id },
+  );
+  const query = f.browser.tabs.query as ReturnType<typeof vi.fn>;
+  query.mockImplementation(async (filter: { active?: boolean }) =>
+    filter.active ? [review] : [review, employer],
+  );
+  // A select the candidate pressed on another tab is refused: only the panel's own reselect looks.
+  await expect(f.composition.select(LINK)).rejects.toThrow("NativeMaterialTransferUnavailable");
+  await expect(f.composition.select(LINK, true)).resolves.toMatchObject({ ok: true });
+  expect(f.browser.tabs.update).toHaveBeenCalledWith(7, { active: true });
+  // Two employer tabs: nothing is guessed.
+  query.mockImplementation(async (filter: { active?: boolean }) =>
+    filter.active ? [review] : [review, employer, { ...employer, id: 8 }],
+  );
+  f.composition.clear();
+  await expect(f.composition.select(LINK, true)).rejects.toThrow(
+    "NativeMaterialTransferUnavailable",
+  );
 });
 
 it("keeps production registry dark even when the separate transport is installed", async () => {
