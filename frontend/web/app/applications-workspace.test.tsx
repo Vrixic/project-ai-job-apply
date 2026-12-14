@@ -101,7 +101,7 @@ class FakeBff {
         reasons: ["restricted_answer", "never_infer"],
         requiresReview: true,
       });
-    if (this.needsInput)
+    if (this.needsInput && !userEntries.some((entry) => entry.fieldKey === "questions.why_company"))
       fields.push({
         fieldKey: "questions.why_company",
         value: null,
@@ -822,10 +822,40 @@ describe("ApplicationsWorkspace: Apply", () => {
     expect(container.textContent).not.toContain("Check these answers");
     expect(container.querySelector('input[type="checkbox"]')).toBeNull();
     expect(button("Apply")?.disabled).toBe(true);
-    expect(container.textContent).toContain("1 answer(s) still need your input.");
+    expect(container.textContent).toContain("1 answer still needs your input.");
     expect(container.textContent).not.toContain("still need your check");
     expect(openedTab.location.replace).not.toHaveBeenCalled();
     expect(openedTab.close).toHaveBeenCalled();
+  });
+
+  it("lists each open question in the Apply card, jumps to it, and enables Apply once it is saved", async () => {
+    const bff = new FakeBff();
+    bff.needsInput = true;
+    await mount(bff);
+    await click("Apply");
+    expect(button("Apply")?.disabled).toBe(true);
+    const card = container.querySelector('section[aria-label="Apply"]');
+    expect(card?.textContent).toContain("1 open question");
+    // The question is shown by its words, with its own labelled answer control.
+    const input = card?.querySelector<HTMLInputElement>("li input");
+    expect(input).toBeTruthy();
+    expect(card?.querySelector(`label[for="${input?.id}"]`)?.textContent).toBe("Why this company?");
+    await click("Answer the open question");
+    expect(document.activeElement).toBe(input);
+    await act(async () => {
+      const setter = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")?.set;
+      setter?.call(input, "The mission");
+      input?.dispatchEvent(new Event("input", { bubbles: true }));
+    });
+    await click("Save answer");
+    expect(bff.packetRequests().at(-1)).toMatchObject({
+      userEntries: expect.arrayContaining([
+        { fieldKey: "questions.why_company", value: "The mission" },
+      ]),
+    });
+    expect(container.textContent).not.toContain("open question");
+    expect(container.textContent).not.toContain("still needs your input");
+    expect(button("Apply")?.disabled).toBe(false);
   });
 
   it("sends the candidate's own saved answers as confirmed, without asking again", async () => {

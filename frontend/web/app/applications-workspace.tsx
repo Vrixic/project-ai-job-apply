@@ -54,12 +54,14 @@ import {
   applyBlockers,
   canApply,
   explicitReviewFields,
+  needsInputCopy,
   reviewGroups,
 } from "./application-review-state";
 import { ApplyPanel, type ExtensionHandoffState, safeApplyUrl } from "./apply-panel";
 import { useCandidateName } from "./candidate-name-context";
 import { CoverLetterSection, GeneratedResumePanel, useTicker } from "./generated-resume-panel";
 import type { ManualFormObservation } from "./manual-form-confirmation";
+import { OpenQuestions, openQuestionInputId } from "./open-questions";
 import {
   type SavedApplicationAnswerSelection,
   SavedApplicationAnswers,
@@ -221,6 +223,23 @@ function JobApplicationWorkspace({
     groups ? explicitReviewFields(groups).map((f) => f.fieldKey) : [],
   );
   const blockers = groups ? applyBlockers(groups, autoAcknowledged) : [];
+  // The answers only the candidate can give, listed in the Apply card where they are counted.
+  const openQuestionsId = useId();
+  const openQuestions =
+    groups &&
+    (application?.status === "review_required" || application?.status === "approved") &&
+    application.packetAvailability !== "withheld"
+      ? groups.needsInput
+      : [];
+  // When the last open question is saved its form goes away, so focus moves on to Apply.
+  const applyButton = useRef<HTMLButtonElement>(null);
+  const hadOpenQuestions = useRef(false);
+  useEffect(() => {
+    const open = openQuestions.length > 0;
+    if (hadOpenQuestions.current && !open && document.activeElement === document.body)
+      applyButton.current?.focus();
+    hadOpenQuestions.current = open;
+  }, [openQuestions.length]);
   const href = safeApplyUrl(applyUrl);
 
   const acceptApplication = useCallback((next: Application) => {
@@ -877,17 +896,22 @@ function JobApplicationWorkspace({
       await ensureEditable(settled).catch(() => undefined);
   }
 
+  /** Saves the candidate's answers together in one packet update. */
+  async function provideEntries(current: Application, values: Entries) {
+    const next = { ...entries, ...values };
+    setEntries(next);
+    const editable = await ensureEditable(current);
+    const source = packetResumeSource(editable.currentPacket);
+    await prepare(editable, {
+      resume: source === "uploaded" || source === "none" ? "uploaded" : "generate",
+      answers: next,
+    });
+  }
+
   const actions: ApplicationReviewActions | undefined = application
     ? {
         async onProvideEntry({ fieldKey, value }) {
-          const next = { ...entries, [fieldKey]: value };
-          setEntries(next);
-          const current = await ensureEditable(application);
-          const source = packetResumeSource(current.currentPacket);
-          await prepare(current, {
-            resume: source === "uploaded" || source === "none" ? "uploaded" : "generate",
-            answers: next,
-          });
+          await provideEntries(application, { [fieldKey]: value });
         },
       }
     : undefined;
@@ -1029,13 +1053,44 @@ function JobApplicationWorkspace({
                   </p>
                 ) : null}
                 {blockers.length > 0 ? (
-                  <ul aria-label="Why you cannot apply yet">
+                  <ul aria-label="Why you cannot apply yet" aria-live="polite">
                     {blockers.map((blocker) => (
-                      <li key={blocker}>{blocker}</li>
+                      <li key={blocker}>
+                        {blocker}
+                        {openQuestions.length > 0 &&
+                        blocker === needsInputCopy(openQuestions.length) ? (
+                          <>
+                            {" "}
+                            <button
+                              type="button"
+                              className="link-action"
+                              onClick={() =>
+                                document
+                                  .getElementById(openQuestionInputId(openQuestionsId, 0))
+                                  ?.focus()
+                              }
+                            >
+                              {openQuestions.length === 1
+                                ? "Answer the open question"
+                                : `Answer the ${openQuestions.length} open questions`}
+                            </button>
+                          </>
+                        ) : null}
+                      </li>
                     ))}
                   </ul>
                 ) : null}
+                {application && openQuestions.length > 0 ? (
+                  <OpenQuestions
+                    key={`${application.id}:${packet?.packetHash ?? ""}`}
+                    fields={openQuestions}
+                    idPrefix={openQuestionsId}
+                    disabled={busy || Boolean(preparation)}
+                    onSave={(values) => run(() => provideEntries(application, values))}
+                  />
+                ) : null}
                 <button
+                  ref={applyButton}
                   type="button"
                   className="primary-action"
                   disabled={applyDisabled}

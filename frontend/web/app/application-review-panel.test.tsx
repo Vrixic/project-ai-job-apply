@@ -143,8 +143,8 @@ describe("review state for Apply", () => {
     ]);
     expect(canApply(groups, new Set())).toBe(false);
     expect(applyBlockers(groups, new Set())).toEqual([
-      "1 answer(s) still need your input.",
-      "1 answer(s) still need your check.",
+      "1 answer still needs your input.",
+      "1 answer still needs your check.",
     ]);
     const filled = reviewGroups(application([resumeField, sensitiveField]));
     expect(canApply(filled, new Set(["authorization.work_in_country"]))).toBe(true);
