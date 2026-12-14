@@ -2,7 +2,7 @@ import { CAPTURE_FIELDS, type CaptureField } from "./job-capture";
 import type { JobIntentKind } from "./pending-queue";
 
 export type ExtensionMessage =
-  | { action: "application_native_select"; reviewLink: string }
+  | { action: "application_native_select"; reviewLink: string; reconnect?: true }
   | {
       action: "application_native_apply";
       reviewLink: string;
@@ -72,6 +72,13 @@ export function parseExtensionMessage(value: unknown): ExtensionMessage | undefi
       ...(record.skipDraftOffer === true ? { skipDraftOffer: true as const } : {}),
       ...(record.skipChoices === true ? { skipChoices: true as const } : {}),
     };
+  // A select the panel sends again by itself, after the extension lost the page it had selected.
+  if (record.action === "application_native_select" && record.reconnect === true)
+    return Object.keys(record).length === 3 &&
+      typeof record.reviewLink === "string" &&
+      record.reviewLink.length <= 1024
+      ? { action: record.action, reviewLink: record.reviewLink, reconnect: true }
+      : undefined;
   if (
     record.action === "application_handoff_read" ||
     record.action === "application_native_select" ||

@@ -1058,7 +1058,7 @@ chrome.runtime.onMessage.addListener((rawMessage, sender, sendResponse) => {
       await storageBoundaryStartup;
       if (message.action === "application_native_select") {
         if (!nativeTransfer) throw Error("NativeMaterialTransferUnavailable");
-        return await nativeTransfer.select(message.reviewLink);
+        return await nativeTransfer.select(message.reviewLink, message.reconnect === true);
       }
       if (message.action === "application_native_apply") {
         if (!nativeTransfer) throw Error("ApplicationExecutionUnavailable");

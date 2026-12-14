@@ -266,6 +266,7 @@ export function mountApplicationHandoff() {
           const again = await chrome.runtime.sendMessage({
             action: "application_native_select",
             reviewLink: input.value,
+            reconnect: true,
           });
           if (again?.ok) {
             status.textContent =
@@ -425,6 +426,12 @@ export function mountApplicationHandoff() {
         // The page was selected again for this press and the build may not act on it.
         if (typeof response.stage === "string" && response.stage.endsWith("provider-off")) {
           status.textContent = `${SWITCHED_OFF} Nothing was filled or submitted.`;
+          return;
+        }
+        // The extension lost the page it had selected and found no single employer tab to take.
+        if (response.stage === "reconnect>employer-tab") {
+          status.textContent =
+            "ApplyDash lost track of the employer page and could not find it again: open the employer's application tab in this window, then press the button again. Nothing was filled or submitted.";
           return;
         }
         const where =

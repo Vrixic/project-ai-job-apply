@@ -507,7 +507,7 @@ export function installNativeTransferBackground(options: {
   return {
     clear,
     /** Explicit trusted extension action while the exact employer tab is active. */
-    async select(reviewLink: string) {
+    async select(reviewLink: string, reconnect = false) {
       // The same page selected again (the popup selects it each time it opens) keeps its resume.
       const link = parseHandoffLink(reviewLink, options.webOrigin);
       const open = await chrome.tabs.query({ active: true, currentWindow: true });
@@ -528,13 +528,28 @@ export function installNativeTransferBackground(options: {
       });
       try {
         const work = async () => {
-          const tabs = await chrome.tabs.query({ active: true, currentWindow: true });
+          let tabs = await chrome.tabs.query({ active: true, currentWindow: true });
           if (tabs.length !== 1 || tabs[0]?.id === undefined) throw unavailable();
+          // Selected again by the panel after the extension lost the page: the candidate may be
+          // looking at another tab (ApplyDash itself) by now. The one employer application tab of
+          // this window is taken and brought to the front; the approval check below still has to
+          // match it to this application. Two or none: nothing is guessed.
+          if (reconnect && !(tabs[0].url && providerForUrl(tabs[0].url))) {
+            const employer = (await chrome.tabs.query({ currentWindow: true })).filter(
+              (tab) => tab.id !== undefined && !tab.incognito && tab.url && providerForUrl(tab.url),
+            );
+            const only = employer[0];
+            if (employer.length !== 1 || only?.id === undefined) throw unavailable();
+            await chrome.tabs.update(only.id, { active: true });
+            tabs = [only];
+          }
+          const tab = tabs[0];
+          if (tab?.id === undefined) throw unavailable();
           // A provider this build may not act on (its kill switch is off, or it has no accepted
           // evidence) is refused here and named, before anything is read. Without this the page
           // was selected, the resume was then refused, and a fill ended twenty seconds later at
           // "selection-or-resume:selected" with no reason given.
-          const provider = tabs[0].url ? providerForUrl(tabs[0].url) : undefined;
+          const provider = tab.url ? providerForUrl(tab.url) : undefined;
           if (
             provider &&
             options.registry.status(provider.adapterId, provider.variantId, new Date()).mode !==
@@ -543,7 +558,7 @@ export function installNativeTransferBackground(options: {
             stage = "provider-off";
             throw unavailable();
           }
-          const selected = await protectedSelection(reviewLink, tabs[0].id, controller.signal);
+          const selected = await protectedSelection(reviewLink, tab.id, controller.signal);
           stage = "transfer";
           if (fence !== generation || controller.signal.aborted) throw unavailable();
           transfer.select(selected);

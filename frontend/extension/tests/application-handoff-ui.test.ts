@@ -563,6 +563,7 @@ describe("manual handoff UI", () => {
         expect(send).toHaveBeenCalledWith({
           action: "application_native_select",
           reviewLink: LINK,
+          reconnect: true,
         });
         expect(applyCalls()).toHaveLength(2);
         expect(applyCalls()[1]?.[0]).toEqual(applyCalls()[0]?.[0]);
@@ -571,7 +572,7 @@ describe("manual handoff UI", () => {
       },
     );
 
-    it("tries once and says where it stopped when the page cannot be selected again", async () => {
+    it("tries once and says plainly that the employer tab was not found again", async () => {
       send.mockImplementation(async (message) =>
         message.action === "application_native_apply"
           ? lost
@@ -584,7 +585,7 @@ describe("manual handoff UI", () => {
       await flush();
       expect(applyCalls()).toHaveLength(1);
       expect(control("[data-handoff-status]").textContent).toContain(
-        "(stopped at: reconnect>employer-tab)",
+        "open the employer's application tab in this window",
       );
     });
 
