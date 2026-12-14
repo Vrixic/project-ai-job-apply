@@ -258,3 +258,8 @@ public page script, not from an observed application.
 Addition (2026-12-14, owner's direction): where the "How Did You Hear About Us?" list has no
 Other, the run picks the one row that names Workday (its own site first), with no box to fill.
 It is named in the panel like the others.
+
+Addition (2026-12-14, owner's direction after seeing the live list): "How Did You Hear About Us?"
+is answered by opening the Workday group and picking Job Alert inside it. Other (with
+applydash.ai) and a single Workday row stay as later choices for a list without that group. The
+"previously worked here" No is answered before the search-and-pick questions.
