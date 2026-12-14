@@ -264,6 +264,9 @@ describe("Workday identity", () => {
     `${POSTING}/apply/useMyLastApplication`,
     "https://synthetic.wd5.myworkdayjobs.com/Careers/job/Platform-Engineer_JR-0000001/apply/applyManually",
     `${URL}?source=x`,
+    // An application under way, as Workday shows it after its first page.
+    `${POSTING}/apply`,
+    `${POSTING}/apply?Job_Application_ID=x`,
   ])("recognizes %s", (url) => {
     expect(workdayApplicationIdentity(url)).toEqual({
       tenant: "synthetic",
@@ -273,9 +276,9 @@ describe("Workday identity", () => {
     expect(workdaySameApplication(URL, url)).toBe(true);
   });
   it.each([
-    // The posting and the page that offers the ways to apply are not the form.
+    // The posting is not the form.
     POSTING,
-    `${POSTING}/apply`,
+    `${POSTING}/apply/applyManually/more`,
     `${POSTING}/apply/somethingElse`,
     "http://synthetic.wd5.myworkdayjobs.com/en-US/Careers/job/Remote/Platform-Engineer_JR-0000001/apply/applyManually",
     "https://synthetic.wd5.myworkdayjobs.com.evil.invalid/en-US/Careers/job/Remote/Platform-Engineer_JR-0000001/apply/applyManually",

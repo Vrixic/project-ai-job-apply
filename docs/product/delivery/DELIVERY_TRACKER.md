@@ -315,6 +315,8 @@ D3.1-003 is complete: the Profile section, answer and import-draft contracts are
 
 2026-12-14 (D4-002): the next press still ended at selection-or-resume:none. Most likely the reselect found more than one employer tab (an empty stage hid it). The reselect now tries each employer application tab of the window against the approval and fronts the one that matches; the stage names the tab count when none does, and a run that loses the page again after a reselect is labelled reconnected>. Cause not confirmed.
 
+2026-12-14 (D4-002): root cause of the lost Workday page: after its first page Workday shows the application at `/apply` alone, which the extension did not accept, so it dropped the selection mid-run and could not find the tab again. `/apply` alone is now an application address (ADR-063 amendment).
+
 ## D5 — Personalized outreach and application notifications
 
 [Phase 5 tasks](phase-5-outreach-and-notifications.md).
