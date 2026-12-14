@@ -254,3 +254,7 @@ own saved answers (a profile change under ADR-062), or be left to the candidate.
 The run now also operates Workday's search-and-pick widget for these questions: it picks a row only
 when exactly one row is the wanted answer. The widget's element names were read from Workday's
 public page script, not from an observed application.
+
+Addition (2026-12-14, owner's direction): where the "How Did You Hear About Us?" list has no
+Other, the run picks the one row that names Workday (its own site first), with no box to fill.
+It is named in the panel like the others.

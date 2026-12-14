@@ -47,19 +47,25 @@ function rows(entry: Element): Element[] {
   return found.filter((row) => row.closest(PICKED) === null);
 }
 
+/** One acceptable answer: the rows it accepts, and what to type to find them. */
+export interface PromptChoice {
+  wanted: (text: string) => boolean;
+  search: string;
+}
+
 /**
- * Opens the widget and picks the one row `wanted` accepts, typing `search` when the list does not
- * show such a row by itself. A row that opens a further list is followed once. Returns whether the
- * widget then shows a pick.
+ * Opens the widget and picks a row: the first choice, in order, that exactly one row is the answer
+ * to, typing its search when the list does not show such a row by itself. A row that opens a
+ * further list is followed once. Returns the index of the choice picked, or -1 when the widget was
+ * left.
  */
 export async function pickWorkdayPrompt(
   entry: Element,
   view: View,
-  wanted: (text: string) => boolean,
-  search: string,
+  choices: readonly PromptChoice[],
   hooks: PromptHooks,
   onLeft?: (why: PromptLeft) => void,
-): Promise<boolean> {
+): Promise<number> {
   const until = async (done: () => boolean, ms: number) => {
     const end = Date.now() + ms;
     while (!done() && Date.now() < end && hooks.current()) await hooks.wait(50);
@@ -78,11 +84,14 @@ export async function pickWorkdayPrompt(
       key("Escape", "keydown");
       await until(() => rows(entry).length === 0, 500).catch(() => false);
     }
-    return false;
+    return -1;
   };
-  if (workdayPromptAnswered(entry) || !hooks.current()) return false;
+  if (workdayPromptAnswered(entry) || !hooks.current()) return -1;
   if (!input) return leave("input");
-  const match = () => rows(entry).filter((row) => wanted(normalizePrompt(row.textContent)));
+  let chosen = 0;
+  const matchOf = (choice: PromptChoice | undefined) =>
+    choice ? rows(entry).filter((row) => choice.wanted(normalizePrompt(row.textContent))) : [];
+  const match = () => matchOf(choices[chosen]);
   // The box opens the list on a click; on some pages its frame or its list icon does.
   const press = (target: Element) => {
     for (const type of ["mousedown", "mouseup"])
@@ -102,17 +111,23 @@ export async function pickWorkdayPrompt(
     if (await until(() => rows(entry).length > 0, 1_200)) break;
     if (!hooks.current()) break;
   }
-  if (match().length !== 1 && search) {
+  const typed = new Set<string>();
+  const found = () => choices.findIndex((choice) => matchOf(choice).length === 1);
+  for (const choice of choices) {
+    if (found() >= 0 || !hooks.current()) break;
+    if (!choice.search || typed.has(choice.search)) continue;
     // The list did not offer it by itself: search for it, as the candidate would.
+    typed.add(choice.search);
     Object.getOwnPropertyDescriptor(view.HTMLInputElement.prototype, "value")?.set?.call(
       input,
-      search,
+      choice.search,
     );
     input.dispatchEvent(new view.Event("input", { bubbles: true }));
     key("Enter", "keydown");
     key("Enter", "keyup");
-    await until(() => match().length > 0, 4_000);
+    await until(() => matchOf(choice).length > 0, 3_000);
   }
+  chosen = Math.max(0, found());
   if (!hooks.current()) return leave("stopped");
   if (rows(entry).length === 0) return leave("open");
   for (let level = 0; level < 2; level++) {
@@ -123,7 +138,7 @@ export async function pickWorkdayPrompt(
     if (await until(() => workdayPromptAnswered(entry), 1_500)) {
       // A list that stays open after a pick is closed, so it does not cover the page.
       if (rows(entry).length > 0) key("Escape", "keydown");
-      return true;
+      return chosen;
     }
     // The row may have opened a further list (a group with the same name inside it).
     if (!(await until(() => rows(entry).length > 0 && !rows(entry).includes(row), 1_500))) break;

@@ -427,6 +427,26 @@ describe("Workday inspection", () => {
 });
 
 describe("Workday fill", () => {
+  it("answers how the candidate heard with the Workday row when the list has no Other", async () => {
+    const before = PROMPTS["source--source"];
+    PROMPTS["source--source"] = ["Job Board", "Workday Careers Website", "Referral"];
+    try {
+      const page = `<div data-automation-id="applyFlowMyInfoPage">
+        ${field("source--source", "How Did You Hear About Us?", '<div data-automation-id="multiselectInputContainer"><input type="text" id="source--source"></div>', true)}
+      </div>`;
+      const inspected = inspectWorkdayApplication(mount(1, page), URL);
+      const result = await workdayProvider.fill(inspected, [], authority());
+      inspected.dispose();
+      expect(
+        Array.from(document.querySelectorAll('[data-automation-id="selectedItem"]')).map(
+          (pick) => pick.textContent,
+        ),
+      ).toEqual(["Workday Careers Website"]);
+      expect(result.notes).toEqual(["assumed:workday.source_workday"]);
+    } finally {
+      PROMPTS["source--source"] = before ?? [];
+    }
+  });
   it("writes the phone number without its country code, which Workday asks for apart", () => {
     expect(workdayPhoneNumber("+1 555-010-0000")).toBe("555-010-0000");
     expect(workdayPhoneNumber("+1 (555) 010-0000")).toBe("(555) 010-0000");
