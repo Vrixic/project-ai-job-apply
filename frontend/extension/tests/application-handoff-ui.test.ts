@@ -619,7 +619,7 @@ describe("manual handoff UI", () => {
         send.mock.calls.filter(([message]) => message.action === "application_native_select"),
       ).toHaveLength(1);
       expect(control("[data-handoff-status]").textContent).toContain(
-        "(stopped at: selection-or-resume:none)",
+        "(stopped at: reconnected>selection-or-resume:none)",
       );
     });
   });

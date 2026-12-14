@@ -234,14 +234,25 @@ it("selected again after losing the page, takes the one employer tab of the wind
   await expect(f.composition.select(LINK)).rejects.toThrow("NativeMaterialTransferUnavailable");
   await expect(f.composition.select(LINK, true)).resolves.toMatchObject({ ok: true });
   expect(f.browser.tabs.update).toHaveBeenCalledWith(7, { active: true });
-  // Two employer tabs: nothing is guessed.
+  // Two employer tabs: the one the approval matches is taken, whichever comes first.
+  const other = { id: 9, url: "https://boards.greenhouse.io/synthetic/jobs/999", incognito: false };
+  (f.browser.tabs.get as ReturnType<typeof vi.fn>).mockImplementation(async (id: number) =>
+    id === 3 ? review : id === 9 ? other : { ...employer, id },
+  );
   query.mockImplementation(async (filter: { active?: boolean }) =>
-    filter.active ? [review] : [review, employer, { ...employer, id: 8 }],
+    filter.active ? [review] : [review, other, employer],
   );
   f.composition.clear();
-  await expect(f.composition.select(LINK, true)).rejects.toThrow(
-    "NativeMaterialTransferUnavailable",
+  await expect(f.composition.select(LINK, true)).resolves.toMatchObject({ ok: true });
+  expect(f.browser.tabs.update).toHaveBeenLastCalledWith(7, { active: true });
+  // None: nothing is guessed, and the stage says so.
+  query.mockImplementation(async (filter: { active?: boolean }) =>
+    filter.active ? [review] : [review],
   );
+  f.composition.clear();
+  await expect(f.composition.select(LINK, true)).rejects.toMatchObject({
+    stage: "employer-tabs-0",
+  });
 });
 
 it("keeps production registry dark even when the separate transport is installed", async () => {

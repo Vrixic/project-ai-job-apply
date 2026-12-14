@@ -313,6 +313,8 @@ D3.1-003 is complete: the Profile section, answer and import-draft contracts are
 
 2026-12-14 (D4-002): the owner's next press ended at reconnect>employer-tab: the extension had lost the selected page and the tab in front was not the employer page. The panel's automatic reselect now takes the one employer application tab of the window and brings it to the front (still checked against the approval; two or none are refused), and says plainly what to do when there is none.
 
+2026-12-14 (D4-002): the next press still ended at selection-or-resume:none. Most likely the reselect found more than one employer tab (an empty stage hid it). The reselect now tries each employer application tab of the window against the approval and fronts the one that matches; the stage names the tab count when none does, and a run that loses the page again after a reselect is labelled reconnected>. Cause not confirmed.
+
 ## D5 — Personalized outreach and application notifications
 
 [Phase 5 tasks](phase-5-outreach-and-notifications.md).
