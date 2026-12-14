@@ -426,6 +426,8 @@ export async function executeSteppedApplication(options: {
       if (step && step.key !== onScreen) {
         // Whatever the run waited for on the step before is behind the candidate now. A step the
         // run stopped on earlier, shown again, is still theirs: its question count is read again.
+        // The questions of the step before leave the panel with it, before anything else is shown.
+        if (onScreen) progress({ kind: "plan", items: [] });
         onScreen = step.key;
         pending = stops.get(step.key) ?? "";
         if (pending.startsWith("waits:")) {

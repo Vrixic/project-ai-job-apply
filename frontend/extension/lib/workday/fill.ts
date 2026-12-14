@@ -420,13 +420,19 @@ export async function fillWorkdayFields(
         if (house.kind === "radio") {
           if (
             controls.some((control) => control instanceof view.HTMLInputElement && control.checked)
-          )
+          ) {
+            // Answered already: shown as done, never changed.
+            authority.onFilled?.(field.ref);
             continue;
+          }
           where = "house-radio";
           chooseRadio(controls, field.options, house.option, view);
           if (!workdaySelectionWritten(controls, house.option)) throw unavailable();
         } else {
-          if (workdayPromptAnswered(entry)) continue;
+          if (workdayPromptAnswered(entry)) {
+            authority.onFilled?.(field.ref);
+            continue;
+          }
           where = "house-prompt";
           const picked = await pickWorkdayPrompt(entry, view, house.choices, hooks, (why) => {
             where = `prompt-${why}`;
