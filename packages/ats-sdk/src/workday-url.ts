@@ -2,7 +2,7 @@
  * Workday candidate-site addresses (ADR-063). Every employer has its own subdomain of
  * `myworkdayjobs.com`. A posting's path is an optional language, the site, `job`, up to two
  * location segments and the posting's own segment (its title and requisition id); its
- * application pages add `/apply/<mode>`.
+ * application pages add `/apply/<mode>`, or `/apply` alone once an application is under way.
  */
 const HOST = /^[a-z0-9][a-z0-9-]{0,62}(?:\.wd\d{1,3})?\.myworkdayjobs\.com$/u;
 const LOCALE = /^[a-z]{2}(?:-[A-Za-z]{2,4})?$/u;
@@ -51,11 +51,14 @@ export function workdayPosting(value: string): WorkdayPosting | undefined {
     let mode: string | undefined;
     const apply = segments.indexOf("apply");
     if (apply >= 0) {
-      mode = segments[apply + 1];
+      // Once an application is under way, Workday shows its pages at `/apply` alone (seen on the
+      // owner's run, 2026-12-14). The page that offers the ways to apply has the same address;
+      // it has no form step, so the extension reads and fills nothing there.
+      mode = segments.length === apply + 1 ? "apply" : segments[apply + 1];
       if (
-        segments.length !== apply + 2 ||
+        segments.length > apply + 2 ||
         !mode ||
-        !(WORKDAY_APPLY_MODES as readonly string[]).includes(mode)
+        !(mode === "apply" || (WORKDAY_APPLY_MODES as readonly string[]).includes(mode))
       )
         return undefined;
       segments.length = apply;

@@ -263,3 +263,11 @@ Addition (2026-12-14, owner's direction after seeing the live list): "How Did Yo
 is answered by opening the Workday group and picking Job Alert inside it. Other (with
 applydash.ai) and a single Workday row stay as later choices for a list without that group. The
 "previously worked here" No is answered before the search-and-pick questions.
+
+## Amendment: `/apply` alone is an application address (2026-12-14)
+
+The owner's run showed that once an application is under way Workday shows its pages at
+`/job/<posting>/apply` with no way of applying after it. The extension took that for a page that is
+not the form, so it dropped the selected page mid-run and could not find it again. That address is
+now an application page of the posting. The page that offers the ways to apply has the same address;
+it has no form step, so nothing is read or filled there.

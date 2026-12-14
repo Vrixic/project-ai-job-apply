@@ -145,6 +145,8 @@ describe("employerPageForSource for Workday (ADR-063)", () => {
       `${source}/apply/applyManually`,
       `${source}/apply/autofillWithResume?source=x`,
       `${host}/Careers/job/Platform-Engineer_JR-1/apply/useMyLastApplication`,
+      // An application under way, as Workday shows it after its first page.
+      `${source}/apply`,
       `${host}/en-US/Careers/job/Platform-Engineer_JR-1`,
     ])
       expect(employerPageForSource(source, page)).toBe(page.split("?")[0]);
@@ -161,8 +163,8 @@ describe("employerPageForSource for Workday (ADR-063)", () => {
       `${host}/en-US/Careers/job/Remote/Platform-Engineer_JR-2/apply/applyManually`,
       `${host}/en-US/Interns/job/Remote/Platform-Engineer_JR-1/apply/applyManually`,
       "https://other.wd5.myworkdayjobs.com/en-US/Careers/job/Remote/Platform-Engineer_JR-1/apply/applyManually",
-      `${source}/apply`,
       `${source}/apply/somethingElse`,
+      `${source}/apply/applyManually/more`,
       `${host}/en-US/Careers`,
     ])
       expect(employerPageForSource(source, page)).toBeUndefined();
