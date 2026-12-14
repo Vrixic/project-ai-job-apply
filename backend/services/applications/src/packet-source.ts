@@ -189,9 +189,79 @@ export function workModeFields(preference: WorkModePreference): ProposedField[] 
 
 const uuidShape = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/u;
 
+/** One saved job of the candidate's Profile work history, in their display order. */
+export interface WorkHistoryEntry {
+  id: string;
+  company: string;
+  title: string;
+  location?: string;
+  startDate?: string;
+  endDate?: string;
+}
+
+/** One saved school of the candidate's Profile education, in their display order. */
+export interface EducationHistoryEntry {
+  id: string;
+  school: string;
+  degree?: string;
+  fieldOfStudy?: string;
+  startDate?: string;
+  endDate?: string;
+}
+
+/** How many saved jobs and schools a packet carries; the taxonomy has a key for each. */
+export const HISTORY_LIMITS = { work: 10, education: 5 } as const;
+
+/**
+ * The candidate's saved work history and education as packet fields (ADR-063 amendment
+ * 2026-12-14), one field per detail: `history.work.<n>.<detail>` and
+ * `history.education.<n>.<detail>`, numbered from 1 in the candidate's own order. Each cites the
+ * saved entry it came from; an empty detail is left out, never guessed.
+ */
+export function historyFields(history: {
+  work: readonly WorkHistoryEntry[];
+  education: readonly EducationHistoryEntry[];
+}): ProposedField[] {
+  const fields: ProposedField[] = [];
+  const add = (fieldKey: string, value: string | undefined, entryId: string) => {
+    const text = value?.trim();
+    if (!text || text.length > MAXIMUM_TEXT_CHARACTERS) return;
+    fields.push({
+      fieldKey,
+      value: text,
+      origin: "confirmed_fact",
+      sourceFactIds: [entryId],
+      sourceConfirmed: true,
+      confidence: 1,
+    });
+  };
+  history.work.slice(0, HISTORY_LIMITS.work).forEach((entry, index) => {
+    const key = `history.work.${index + 1}`;
+    add(`${key}.title`, entry.title, entry.id);
+    add(`${key}.company`, entry.company, entry.id);
+    add(`${key}.location`, entry.location, entry.id);
+    add(`${key}.start_date`, entry.startDate, entry.id);
+    add(`${key}.end_date`, entry.endDate, entry.id);
+  });
+  history.education.slice(0, HISTORY_LIMITS.education).forEach((entry, index) => {
+    const key = `history.education.${index + 1}`;
+    add(`${key}.school`, entry.school, entry.id);
+    add(`${key}.degree`, entry.degree, entry.id);
+    add(`${key}.field`, entry.fieldOfStudy, entry.id);
+    add(`${key}.start_date`, entry.startDate, entry.id);
+    add(`${key}.end_date`, entry.endDate, entry.id);
+  });
+  return fields;
+}
+
 export interface FactBackedPacketSourceDependencies {
   /** The owner's current Profile facts, read through the Profile owner API. */
   facts(ownerUserId: string): Promise<readonly GraphFact[]>;
+  /** The owner's saved work history and education, in their display order. */
+  history?(ownerUserId: string): Promise<{
+    work: readonly WorkHistoryEntry[];
+    education: readonly EducationHistoryEntry[];
+  } | null>;
   /** The work modes saved on the owner's Job preferences page, with the record they came from. */
   workModes?(ownerUserId: string): Promise<WorkModePreference | null>;
   /** SHA-256 of the public job facts the packet is prepared against. */
@@ -294,6 +364,18 @@ export class FactBackedPacketSource implements PacketPreparationSource {
     for (const field of workMode
       ? [...workModeFields(workMode), ...preferenceAnswerFields(workMode)]
       : []) {
+      if (!entered.has(field.fieldKey)) fields.push(field);
+    }
+    // Saved work history and education, for forms that ask for each job and school. A failed
+    // read only means the candidate enters them on the employer's page.
+    let history: Awaited<ReturnType<NonNullable<FactBackedPacketSourceDependencies["history"]>>> =
+      null;
+    try {
+      history = (await this.dependencies.history?.(input.ownerUserId)) ?? null;
+    } catch {
+      history = null;
+    }
+    for (const field of history ? historyFields(history) : []) {
       if (!entered.has(field.fieldKey)) fields.push(field);
     }
     for (const selection of selections) {

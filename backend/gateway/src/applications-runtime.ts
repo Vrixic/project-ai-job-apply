@@ -14,6 +14,7 @@ import {
   type ApplicationTemporaryMaterials,
   type ArtifactHashes,
   type CurrentBindings,
+  type EducationHistoryEntry,
   FactBackedPacketSource,
   type FieldDefinition,
   jobRevisionHash,
@@ -27,6 +28,7 @@ import {
   type UploadedResumeSource,
   type VaultCurrentReference,
   type VaultReader,
+  type WorkHistoryEntry,
 } from "@ai-job-apply/applications-service";
 import {
   RESUME_TAILORING_REQUEST_KIND,
@@ -38,6 +40,69 @@ import type { JobCatalogReader } from "@ai-job-apply/jobs-service";
 import type postgres from "postgres";
 import type { ResumeTailoringClient } from "./resume-tailoring-client.js";
 
+const text = (value: unknown): string | undefined =>
+  typeof value === "string" && value.trim() ? value : undefined;
+
+/**
+ * The candidate's saved work history and education from their Profile entries, in their own
+ * order, for packets (ADR-063 amendment 2026-12-14). Entries without a company and title, or a
+ * school, are skipped.
+ */
+export async function profileHistory(
+  listEntries: (
+    userId: string,
+    section: "workExperience" | "education",
+  ) => Promise<readonly unknown[]>,
+  userId: string,
+): Promise<{ work: WorkHistoryEntry[]; education: EducationHistoryEntry[] }> {
+  const [work, education] = await Promise.all([
+    listEntries(userId, "workExperience"),
+    listEntries(userId, "education"),
+  ]);
+  const record = (value: unknown) => (value ?? {}) as Record<string, unknown>;
+  const optional = (key: string, value: unknown) => {
+    const found = text(value);
+    return found ? { [key]: found } : {};
+  };
+  return {
+    work: work.flatMap((raw) => {
+      const entry = record(raw);
+      const id = text(entry.id);
+      const company = text(entry.company);
+      const title = text(entry.title);
+      return id && company && title
+        ? [
+            {
+              id,
+              company,
+              title,
+              ...optional("location", entry.location),
+              ...optional("startDate", entry.startDate),
+              ...optional("endDate", entry.endDate),
+            },
+          ]
+        : [];
+    }),
+    education: education.flatMap((raw) => {
+      const entry = record(raw);
+      const id = text(entry.id);
+      const school = text(entry.school);
+      return id && school
+        ? [
+            {
+              id,
+              school,
+              ...optional("degree", entry.degree),
+              ...optional("fieldOfStudy", entry.fieldOfStudy),
+              ...optional("startDate", entry.startDate),
+              ...optional("endDate", entry.endDate),
+            },
+          ]
+        : [];
+    }),
+  };
+}
+
 /** The owner APIs the Applications runtime reads through. It never touches another owner's tables. */
 export interface ApplicationsRuntimeOptions {
   client: postgres.Sql;
@@ -47,6 +112,11 @@ export interface ApplicationsRuntimeOptions {
   /** The candidate's saved Profile records as grounding evidence (ADR-052). */
   profile: {
     listGroundingFacts(userId: string): Promise<readonly GraphFact[]>;
+    /** The saved work history and education, in the candidate's order (ADR-063, 2026-12-14). */
+    listHistory?(userId: string): Promise<{
+      work: readonly WorkHistoryEntry[];
+      education: readonly EducationHistoryEntry[];
+    }>;
     /** The saved Job preferences, for work-location answers (ADR-060). */
     getPreferences?(userId: string): Promise<{
       id: string;
@@ -366,6 +436,12 @@ export function createApplicationsRuntime(options: ApplicationsRuntimeOptions): 
       ? { vault: options.restrictedAnswers }
       : {}),
     facts: async (ownerUserId) => [...(await options.profile.listGroundingFacts(ownerUserId))],
+    ...(options.profile.listHistory
+      ? {
+          history: async (ownerUserId: string) =>
+            (await options.profile.listHistory?.(ownerUserId)) ?? null,
+        }
+      : {}),
     ...(options.profile.getPreferences
       ? {
           workModes: async (ownerUserId: string) => {

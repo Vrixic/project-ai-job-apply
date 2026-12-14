@@ -1,6 +1,7 @@
 import type { ApplicationProvider } from "../providers/types";
 import { workdayDropdownEmpty } from "./dropdown";
 import { fillWorkdayFields, workdayAdapterId, workdaySelectionWritten } from "./fill";
+import { fillWorkdayHistory } from "./history";
 import {
   describeWorkdayEntry,
   inspectWorkdayApplication,
@@ -150,6 +151,12 @@ export const workdayProvider: ApplicationProvider = {
       return control ? { open, control } : { open };
     },
     advanceRefused: workdayStepRefused,
+    async history(document, packet, hooks, onEntry) {
+      const result = await fillWorkdayHistory(stepRoot(document), packet, hooks, (entry) =>
+        onEntry({ id: `${entry.kind}:${entry.index}`, label: entry.label, status: entry.status }),
+      );
+      return { notes: result.notes };
+    },
     uploadSurface(control) {
       // The file input is never shown; the candidate uses the button or the drop zone around it.
       const zone = control.closest('[data-automation-id="file-upload-drop-zone"]');

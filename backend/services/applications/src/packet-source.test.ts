@@ -2,11 +2,14 @@ import { readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import type { GraphFact } from "@ai-job-apply/domain";
 import { describe, expect, it } from "vitest";
+import { defaultFieldDefinitions } from "./field-definitions.js";
 import type { FieldDefinition } from "./field-policy.js";
 import { assemblePacket } from "./packet.js";
 import {
   FACT_FIELD_MAP,
   FactBackedPacketSource,
+  HISTORY_LIMITS,
+  historyFields,
   jobRevisionHash,
   workModeFields,
 } from "./packet-source.js";
@@ -427,5 +430,110 @@ describe("work-mode answers from the Job preferences page (ADR-060)", () => {
     expect(failed.fields).toEqual([
       expect.objectContaining({ fieldKey: "job.onsite_willingness", origin: "user_entered" }),
     ]);
+  });
+});
+
+describe("saved work history and education (ADR-063 amendment 2026-12-14)", () => {
+  const JOB_A = "11111111-1111-4111-8111-111111111111";
+  const JOB_B = "22222222-2222-4222-8222-222222222222";
+  const SCHOOL = "33333333-3333-4333-8333-333333333333";
+  const taxonomy = defaultFieldDefinitions();
+  const history = {
+    work: [
+      { id: JOB_A, company: "Example Labs", title: "Engineer", startDate: "2021-03-01" },
+      {
+        id: JOB_B,
+        company: "Sample Co",
+        title: "Intern",
+        location: "Remote",
+        startDate: "2019-06-01",
+        endDate: "2019-09-01",
+      },
+    ],
+    education: [{ id: SCHOOL, school: "Test University", degree: "BSc", endDate: "2020-05-01" }],
+  };
+
+  it("numbers each job and school in the candidate's order, cites its entry, and guesses nothing", () => {
+    const fields = historyFields(history);
+    expect(fields.map((field) => [field.fieldKey, field.value, field.sourceFactIds[0]])).toEqual([
+      ["history.work.1.title", "Engineer", JOB_A],
+      ["history.work.1.company", "Example Labs", JOB_A],
+      ["history.work.1.start_date", "2021-03-01", JOB_A],
+      ["history.work.2.title", "Intern", JOB_B],
+      ["history.work.2.company", "Sample Co", JOB_B],
+      ["history.work.2.location", "Remote", JOB_B],
+      ["history.work.2.start_date", "2019-06-01", JOB_B],
+      ["history.work.2.end_date", "2019-09-01", JOB_B],
+      ["history.education.1.school", "Test University", SCHOOL],
+      ["history.education.1.degree", "BSc", SCHOOL],
+      ["history.education.1.end_date", "2020-05-01", SCHOOL],
+    ]);
+    expect(
+      fields.every((field) => field.origin === "confirmed_fact" && field.sourceConfirmed),
+    ).toBe(true);
+  });
+
+  it("carries no more entries than the taxonomy names, and every key is a real field", () => {
+    const many = Array.from({ length: HISTORY_LIMITS.work + 3 }, (_, index) => ({
+      id: JOB_A,
+      company: `Company ${index}`,
+      title: "Engineer",
+    }));
+    const fields = historyFields({ work: many, education: [] });
+    expect(new Set(fields.map((field) => field.fieldKey.split(".")[2])).size).toBe(
+      HISTORY_LIMITS.work,
+    );
+    for (const kind of ["work", "education"] as const)
+      for (let n = 1; n <= HISTORY_LIMITS[kind]; n++)
+        for (const detail of kind === "work"
+          ? ["title", "company", "location", "start_date", "end_date"]
+          : ["school", "degree", "field", "start_date", "end_date"])
+          expect(taxonomy.get(`history.${kind}.${n}.${detail}`)).toMatchObject({
+            sensitivity: "confidential",
+            answerPolicy: "confirmed_fact",
+          });
+  });
+
+  it("enters the packet as approved-with-the-packet answers; a failed read leaves them out", async () => {
+    const build = (read: () => Promise<typeof history | null>) =>
+      new FactBackedPacketSource({
+        facts: async () => [],
+        history: read,
+        jobRevision: async () => jobRevisionHash({ title: "Engineer" }),
+        artifacts: async () => ({ resume: HASH_C }),
+        clock: () => NOW,
+      }).prepare({
+        ownerUserId: USER_ID,
+        application,
+        userEntries: [{ fieldKey: "history.work.1.title", value: "Staff Engineer" }],
+        form: null,
+      });
+    const prepared = await build(async () => history);
+    // The candidate's own entry for the same detail wins.
+    expect(prepared.fields.filter((field) => field.fieldKey === "history.work.1.title")).toEqual([
+      expect.objectContaining({ origin: "user_entered", value: "Staff Engineer" }),
+    ]);
+    const packet = assemblePacket(
+      {
+        id: PACKET_ID,
+        userId: USER_ID,
+        applicationId: APPLICATION_ID,
+        canonicalJobId: JOB_ID,
+        version: 1,
+        jobRevision: prepared.jobRevision,
+        form: null,
+        fields: prepared.fields,
+        artifactHashes: prepared.artifactHashes,
+        createdAt: NOW,
+      },
+      taxonomy,
+    );
+    expect(
+      packet.fields.find((field) => field.fieldKey === "history.work.2.end_date"),
+    ).toMatchObject({ value: "2019-09-01", disposition: "auto", requiresReview: false });
+    const failed = await build(async () => {
+      throw new Error("profile unavailable");
+    });
+    expect(failed.fields.map((field) => field.fieldKey)).toEqual(["history.work.1.title"]);
   });
 });

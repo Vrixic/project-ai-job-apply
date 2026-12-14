@@ -400,6 +400,531 @@
       "valueType": "string",
       "sensitivity": "restricted",
       "answerPolicy": "explicit_each_time"
+    },
+    {
+      "key": "history.work.1.title",
+      "label": "Work history 1: job title",
+      "valueType": "string",
+      "sensitivity": "confidential",
+      "answerPolicy": "confirmed_fact"
+    },
+    {
+      "key": "history.work.1.company",
+      "label": "Work history 1: company",
+      "valueType": "string",
+      "sensitivity": "confidential",
+      "answerPolicy": "confirmed_fact"
+    },
+    {
+      "key": "history.work.1.location",
+      "label": "Work history 1: location",
+      "valueType": "string",
+      "sensitivity": "confidential",
+      "answerPolicy": "confirmed_fact"
+    },
+    {
+      "key": "history.work.1.start_date",
+      "label": "Work history 1: start date",
+      "valueType": "date",
+      "sensitivity": "confidential",
+      "answerPolicy": "confirmed_fact"
+    },
+    {
+      "key": "history.work.1.end_date",
+      "label": "Work history 1: end date",
+      "valueType": "date",
+      "sensitivity": "confidential",
+      "answerPolicy": "confirmed_fact"
+    },
+    {
+      "key": "history.work.2.title",
+      "label": "Work history 2: job title",
+      "valueType": "string",
+      "sensitivity": "confidential",
+      "answerPolicy": "confirmed_fact"
+    },
+    {
+      "key": "history.work.2.company",
+      "label": "Work history 2: company",
+      "valueType": "string",
+      "sensitivity": "confidential",
+      "answerPolicy": "confirmed_fact"
+    },
+    {
+      "key": "history.work.2.location",
+      "label": "Work history 2: location",
+      "valueType": "string",
+      "sensitivity": "confidential",
+      "answerPolicy": "confirmed_fact"
+    },
+    {
+      "key": "history.work.2.start_date",
+      "label": "Work history 2: start date",
+      "valueType": "date",
+      "sensitivity": "confidential",
+      "answerPolicy": "confirmed_fact"
+    },
+    {
+      "key": "history.work.2.end_date",
+      "label": "Work history 2: end date",
+      "valueType": "date",
+      "sensitivity": "confidential",
+      "answerPolicy": "confirmed_fact"
+    },
+    {
+      "key": "history.work.3.title",
+      "label": "Work history 3: job title",
+      "valueType": "string",
+      "sensitivity": "confidential",
+      "answerPolicy": "confirmed_fact"
+    },
+    {
+      "key": "history.work.3.company",
+      "label": "Work history 3: company",
+      "valueType": "string",
+      "sensitivity": "confidential",
+      "answerPolicy": "confirmed_fact"
+    },
+    {
+      "key": "history.work.3.location",
+      "label": "Work history 3: location",
+      "valueType": "string",
+      "sensitivity": "confidential",
+      "answerPolicy": "confirmed_fact"
+    },
+    {
+      "key": "history.work.3.start_date",
+      "label": "Work history 3: start date",
+      "valueType": "date",
+      "sensitivity": "confidential",
+      "answerPolicy": "confirmed_fact"
+    },
+    {
+      "key": "history.work.3.end_date",
+      "label": "Work history 3: end date",
+      "valueType": "date",
+      "sensitivity": "confidential",
+      "answerPolicy": "confirmed_fact"
+    },
+    {
+      "key": "history.work.4.title",
+      "label": "Work history 4: job title",
+      "valueType": "string",
+      "sensitivity": "confidential",
+      "answerPolicy": "confirmed_fact"
+    },
+    {
+      "key": "history.work.4.company",
+      "label": "Work history 4: company",
+      "valueType": "string",
+      "sensitivity": "confidential",
+      "answerPolicy": "confirmed_fact"
+    },
+    {
+      "key": "history.work.4.location",
+      "label": "Work history 4: location",
+      "valueType": "string",
+      "sensitivity": "confidential",
+      "answerPolicy": "confirmed_fact"
+    },
+    {
+      "key": "history.work.4.start_date",
+      "label": "Work history 4: start date",
+      "valueType": "date",
+      "sensitivity": "confidential",
+      "answerPolicy": "confirmed_fact"
+    },
+    {
+      "key": "history.work.4.end_date",
+      "label": "Work history 4: end date",
+      "valueType": "date",
+      "sensitivity": "confidential",
+      "answerPolicy": "confirmed_fact"
+    },
+    {
+      "key": "history.work.5.title",
+      "label": "Work history 5: job title",
+      "valueType": "string",
+      "sensitivity": "confidential",
+      "answerPolicy": "confirmed_fact"
+    },
+    {
+      "key": "history.work.5.company",
+      "label": "Work history 5: company",
+      "valueType": "string",
+      "sensitivity": "confidential",
+      "answerPolicy": "confirmed_fact"
+    },
+    {
+      "key": "history.work.5.location",
+      "label": "Work history 5: location",
+      "valueType": "string",
+      "sensitivity": "confidential",
+      "answerPolicy": "confirmed_fact"
+    },
+    {
+      "key": "history.work.5.start_date",
+      "label": "Work history 5: start date",
+      "valueType": "date",
+      "sensitivity": "confidential",
+      "answerPolicy": "confirmed_fact"
+    },
+    {
+      "key": "history.work.5.end_date",
+      "label": "Work history 5: end date",
+      "valueType": "date",
+      "sensitivity": "confidential",
+      "answerPolicy": "confirmed_fact"
+    },
+    {
+      "key": "history.work.6.title",
+      "label": "Work history 6: job title",
+      "valueType": "string",
+      "sensitivity": "confidential",
+      "answerPolicy": "confirmed_fact"
+    },
+    {
+      "key": "history.work.6.company",
+      "label": "Work history 6: company",
+      "valueType": "string",
+      "sensitivity": "confidential",
+      "answerPolicy": "confirmed_fact"
+    },
+    {
+      "key": "history.work.6.location",
+      "label": "Work history 6: location",
+      "valueType": "string",
+      "sensitivity": "confidential",
+      "answerPolicy": "confirmed_fact"
+    },
+    {
+      "key": "history.work.6.start_date",
+      "label": "Work history 6: start date",
+      "valueType": "date",
+      "sensitivity": "confidential",
+      "answerPolicy": "confirmed_fact"
+    },
+    {
+      "key": "history.work.6.end_date",
+      "label": "Work history 6: end date",
+      "valueType": "date",
+      "sensitivity": "confidential",
+      "answerPolicy": "confirmed_fact"
+    },
+    {
+      "key": "history.work.7.title",
+      "label": "Work history 7: job title",
+      "valueType": "string",
+      "sensitivity": "confidential",
+      "answerPolicy": "confirmed_fact"
+    },
+    {
+      "key": "history.work.7.company",
+      "label": "Work history 7: company",
+      "valueType": "string",
+      "sensitivity": "confidential",
+      "answerPolicy": "confirmed_fact"
+    },
+    {
+      "key": "history.work.7.location",
+      "label": "Work history 7: location",
+      "valueType": "string",
+      "sensitivity": "confidential",
+      "answerPolicy": "confirmed_fact"
+    },
+    {
+      "key": "history.work.7.start_date",
+      "label": "Work history 7: start date",
+      "valueType": "date",
+      "sensitivity": "confidential",
+      "answerPolicy": "confirmed_fact"
+    },
+    {
+      "key": "history.work.7.end_date",
+      "label": "Work history 7: end date",
+      "valueType": "date",
+      "sensitivity": "confidential",
+      "answerPolicy": "confirmed_fact"
+    },
+    {
+      "key": "history.work.8.title",
+      "label": "Work history 8: job title",
+      "valueType": "string",
+      "sensitivity": "confidential",
+      "answerPolicy": "confirmed_fact"
+    },
+    {
+      "key": "history.work.8.company",
+      "label": "Work history 8: company",
+      "valueType": "string",
+      "sensitivity": "confidential",
+      "answerPolicy": "confirmed_fact"
+    },
+    {
+      "key": "history.work.8.location",
+      "label": "Work history 8: location",
+      "valueType": "string",
+      "sensitivity": "confidential",
+      "answerPolicy": "confirmed_fact"
+    },
+    {
+      "key": "history.work.8.start_date",
+      "label": "Work history 8: start date",
+      "valueType": "date",
+      "sensitivity": "confidential",
+      "answerPolicy": "confirmed_fact"
+    },
+    {
+      "key": "history.work.8.end_date",
+      "label": "Work history 8: end date",
+      "valueType": "date",
+      "sensitivity": "confidential",
+      "answerPolicy": "confirmed_fact"
+    },
+    {
+      "key": "history.work.9.title",
+      "label": "Work history 9: job title",
+      "valueType": "string",
+      "sensitivity": "confidential",
+      "answerPolicy": "confirmed_fact"
+    },
+    {
+      "key": "history.work.9.company",
+      "label": "Work history 9: company",
+      "valueType": "string",
+      "sensitivity": "confidential",
+      "answerPolicy": "confirmed_fact"
+    },
+    {
+      "key": "history.work.9.location",
+      "label": "Work history 9: location",
+      "valueType": "string",
+      "sensitivity": "confidential",
+      "answerPolicy": "confirmed_fact"
+    },
+    {
+      "key": "history.work.9.start_date",
+      "label": "Work history 9: start date",
+      "valueType": "date",
+      "sensitivity": "confidential",
+      "answerPolicy": "confirmed_fact"
+    },
+    {
+      "key": "history.work.9.end_date",
+      "label": "Work history 9: end date",
+      "valueType": "date",
+      "sensitivity": "confidential",
+      "answerPolicy": "confirmed_fact"
+    },
+    {
+      "key": "history.work.10.title",
+      "label": "Work history 10: job title",
+      "valueType": "string",
+      "sensitivity": "confidential",
+      "answerPolicy": "confirmed_fact"
+    },
+    {
+      "key": "history.work.10.company",
+      "label": "Work history 10: company",
+      "valueType": "string",
+      "sensitivity": "confidential",
+      "answerPolicy": "confirmed_fact"
+    },
+    {
+      "key": "history.work.10.location",
+      "label": "Work history 10: location",
+      "valueType": "string",
+      "sensitivity": "confidential",
+      "answerPolicy": "confirmed_fact"
+    },
+    {
+      "key": "history.work.10.start_date",
+      "label": "Work history 10: start date",
+      "valueType": "date",
+      "sensitivity": "confidential",
+      "answerPolicy": "confirmed_fact"
+    },
+    {
+      "key": "history.work.10.end_date",
+      "label": "Work history 10: end date",
+      "valueType": "date",
+      "sensitivity": "confidential",
+      "answerPolicy": "confirmed_fact"
+    },
+    {
+      "key": "history.education.1.school",
+      "label": "Education 1: school",
+      "valueType": "string",
+      "sensitivity": "confidential",
+      "answerPolicy": "confirmed_fact"
+    },
+    {
+      "key": "history.education.1.degree",
+      "label": "Education 1: degree",
+      "valueType": "string",
+      "sensitivity": "confidential",
+      "answerPolicy": "confirmed_fact"
+    },
+    {
+      "key": "history.education.1.field",
+      "label": "Education 1: field of study",
+      "valueType": "string",
+      "sensitivity": "confidential",
+      "answerPolicy": "confirmed_fact"
+    },
+    {
+      "key": "history.education.1.start_date",
+      "label": "Education 1: start date",
+      "valueType": "date",
+      "sensitivity": "confidential",
+      "answerPolicy": "confirmed_fact"
+    },
+    {
+      "key": "history.education.1.end_date",
+      "label": "Education 1: end date",
+      "valueType": "date",
+      "sensitivity": "confidential",
+      "answerPolicy": "confirmed_fact"
+    },
+    {
+      "key": "history.education.2.school",
+      "label": "Education 2: school",
+      "valueType": "string",
+      "sensitivity": "confidential",
+      "answerPolicy": "confirmed_fact"
+    },
+    {
+      "key": "history.education.2.degree",
+      "label": "Education 2: degree",
+      "valueType": "string",
+      "sensitivity": "confidential",
+      "answerPolicy": "confirmed_fact"
+    },
+    {
+      "key": "history.education.2.field",
+      "label": "Education 2: field of study",
+      "valueType": "string",
+      "sensitivity": "confidential",
+      "answerPolicy": "confirmed_fact"
+    },
+    {
+      "key": "history.education.2.start_date",
+      "label": "Education 2: start date",
+      "valueType": "date",
+      "sensitivity": "confidential",
+      "answerPolicy": "confirmed_fact"
+    },
+    {
+      "key": "history.education.2.end_date",
+      "label": "Education 2: end date",
+      "valueType": "date",
+      "sensitivity": "confidential",
+      "answerPolicy": "confirmed_fact"
+    },
+    {
+      "key": "history.education.3.school",
+      "label": "Education 3: school",
+      "valueType": "string",
+      "sensitivity": "confidential",
+      "answerPolicy": "confirmed_fact"
+    },
+    {
+      "key": "history.education.3.degree",
+      "label": "Education 3: degree",
+      "valueType": "string",
+      "sensitivity": "confidential",
+      "answerPolicy": "confirmed_fact"
+    },
+    {
+      "key": "history.education.3.field",
+      "label": "Education 3: field of study",
+      "valueType": "string",
+      "sensitivity": "confidential",
+      "answerPolicy": "confirmed_fact"
+    },
+    {
+      "key": "history.education.3.start_date",
+      "label": "Education 3: start date",
+      "valueType": "date",
+      "sensitivity": "confidential",
+      "answerPolicy": "confirmed_fact"
+    },
+    {
+      "key": "history.education.3.end_date",
+      "label": "Education 3: end date",
+      "valueType": "date",
+      "sensitivity": "confidential",
+      "answerPolicy": "confirmed_fact"
+    },
+    {
+      "key": "history.education.4.school",
+      "label": "Education 4: school",
+      "valueType": "string",
+      "sensitivity": "confidential",
+      "answerPolicy": "confirmed_fact"
+    },
+    {
+      "key": "history.education.4.degree",
+      "label": "Education 4: degree",
+      "valueType": "string",
+      "sensitivity": "confidential",
+      "answerPolicy": "confirmed_fact"
+    },
+    {
+      "key": "history.education.4.field",
+      "label": "Education 4: field of study",
+      "valueType": "string",
+      "sensitivity": "confidential",
+      "answerPolicy": "confirmed_fact"
+    },
+    {
+      "key": "history.education.4.start_date",
+      "label": "Education 4: start date",
+      "valueType": "date",
+      "sensitivity": "confidential",
+      "answerPolicy": "confirmed_fact"
+    },
+    {
+      "key": "history.education.4.end_date",
+      "label": "Education 4: end date",
+      "valueType": "date",
+      "sensitivity": "confidential",
+      "answerPolicy": "confirmed_fact"
+    },
+    {
+      "key": "history.education.5.school",
+      "label": "Education 5: school",
+      "valueType": "string",
+      "sensitivity": "confidential",
+      "answerPolicy": "confirmed_fact"
+    },
+    {
+      "key": "history.education.5.degree",
+      "label": "Education 5: degree",
+      "valueType": "string",
+      "sensitivity": "confidential",
+      "answerPolicy": "confirmed_fact"
+    },
+    {
+      "key": "history.education.5.field",
+      "label": "Education 5: field of study",
+      "valueType": "string",
+      "sensitivity": "confidential",
+      "answerPolicy": "confirmed_fact"
+    },
+    {
+      "key": "history.education.5.start_date",
+      "label": "Education 5: start date",
+      "valueType": "date",
+      "sensitivity": "confidential",
+      "answerPolicy": "confirmed_fact"
+    },
+    {
+      "key": "history.education.5.end_date",
+      "label": "Education 5: end date",
+      "valueType": "date",
+      "sensitivity": "confidential",
+      "answerPolicy": "confirmed_fact"
     }
   ]
 }

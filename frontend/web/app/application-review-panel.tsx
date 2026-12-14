@@ -6,6 +6,7 @@ import { restrictedAnswerField } from "../lib/restricted-answer-fields";
 import {
   explicitReviewFields,
   formatFieldValue,
+  historyLines,
   REASON_COPY,
   reviewGroups,
 } from "./application-review-state";
@@ -147,6 +148,8 @@ function PacketReview({
   const [message, setMessage] = useState<string>();
   const groups = reviewGroups(application);
   const confirm = explicitReviewFields(groups);
+  const history = historyLines(application);
+  const showHistory = history.work.length > 0 || history.education.length > 0;
   const editable = application.status === "review_required" || application.status === "approved";
 
   async function run(action: () => Promise<void> | void, success: string) {
@@ -167,7 +170,8 @@ function PacketReview({
 
   const statusCopy = STATUS_COPY[application.status];
   const showAnswers = editable && (groups.needsInput.length > 0 || confirm.length > 0);
-  if (!statusCopy && !showAnswers && application.packetAvailability !== "withheld") return null;
+  if (!statusCopy && !showAnswers && !showHistory && application.packetAvailability !== "withheld")
+    return null;
 
   return (
     <section aria-labelledby={headingId}>
@@ -232,6 +236,48 @@ function PacketReview({
           {message}
         </p>
       </fieldset>
+      {showHistory ? <HistoryReview history={history} /> : null}
+    </section>
+  );
+}
+
+/**
+ * The work history and education this application carries, from the candidate's profile as it
+ * was when the packet was prepared. Autofill adds them to forms that ask for each job and school.
+ */
+function HistoryReview({ history }: { history: ReturnType<typeof historyLines> }) {
+  const groups = [
+    { key: "work", title: "Work history", one: "job", many: "jobs", lines: history.work },
+    {
+      key: "education",
+      title: "Education",
+      one: "school",
+      many: "schools",
+      lines: history.education,
+    },
+  ].filter((group) => group.lines.length > 0);
+  return (
+    <section aria-label="Work history and education">
+      <h4>From your profile</h4>
+      <p>
+        Autofill adds these to employer forms that ask for each job and school. Edits to your
+        profile after you approve do not change this application.
+      </p>
+      {groups.map((group) => (
+        <div key={group.key}>
+          <h5>
+            {group.title} ({group.lines.length} {group.lines.length === 1 ? group.one : group.many})
+          </h5>
+          <ol>
+            {group.lines.map((line) => (
+              <li key={line.index}>
+                <strong>{line.heading}</strong>
+                {line.details.length ? ` (${line.details.join("; ")})` : null}
+              </li>
+            ))}
+          </ol>
+        </div>
+      ))}
     </section>
   );
 }

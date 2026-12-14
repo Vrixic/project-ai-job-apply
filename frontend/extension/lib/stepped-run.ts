@@ -3,7 +3,14 @@ import { buildFillPlan, type PacketValue } from "@ai-job-apply/ats-sdk/plan";
 import type { AdapterRegistry } from "@ai-job-apply/ats-sdk/registry";
 import { isActionable } from "./actionable";
 import { STEPPED_BUDGET_MS } from "./execution-budget";
-import { type FillProgressEvent, type FillStepState, progressItems } from "./fill-progress";
+import {
+  applyFillProgress,
+  type FillProgressEvent,
+  type FillProgressState,
+  type FillStepState,
+  INITIAL_FILL_PROGRESS,
+  progressItems,
+} from "./fill-progress";
 import type { TransferredNativeFile } from "./native-material-transfer";
 import type {
   ApplicationInspection,
@@ -125,7 +132,10 @@ export async function executeSteppedApplication(options: {
   const stops = new Map<string, string>();
   let reachedEnd = false;
   const notes: string[] = [];
+  /** What the panel shows, so a later list can keep what is already on it. */
+  let shown: FillProgressState = INITIAL_FILL_PROGRESS;
   const progress = (event: FillProgressEvent) => {
+    shown = applyFillProgress(shown, event);
     try {
       options.onProgress?.(event);
     } catch {
@@ -314,6 +324,45 @@ export async function executeSteppedApplication(options: {
         break;
       } finally {
         inspection.dispose();
+      }
+    }
+    // Work history and education, last: adding a panel changes the step's questions, so nothing
+    // read before it may be used after it (ADR-063 amendment 2026-12-14).
+    if (!halt && steps?.history && steps.current(document)?.key === step.key) {
+      const refs = new Map<string, string>();
+      try {
+        const result = await steps.history(
+          document,
+          options.packet,
+          {
+            current: () => {
+              try {
+                current();
+                return true;
+              } catch {
+                return false;
+              }
+            },
+            wait: sleep,
+            revalidate: fresh,
+            reveal: (control) => revealControl(control, options.paceMs ?? 0, stopped),
+          },
+          (entry) => {
+            let ref = refs.get(entry.id);
+            if (!ref) {
+              ref = `h${refs.size}`;
+              refs.set(entry.id, ref);
+              const item = { ref, label: entry.label, required: false, status: "waiting" as const };
+              progress({ kind: "plan", items: [...shown.items, item] });
+            }
+            progress({ kind: entry.status === "filling" ? "field" : entry.status, ref });
+          },
+        );
+        notes.push(...result.notes);
+      } catch {
+        // A stopped run stops here; anything else leaves the rest of the entries to the candidate.
+        current();
+        notes.push("history:error");
       }
     }
     // Where the fill stopped, as a fixed word and a field key: never a value.

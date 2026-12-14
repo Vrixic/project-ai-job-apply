@@ -60,6 +60,34 @@ const ASSUMED: Record<string, string> = {
   "workday.phone_code": "Autofill set the phone country code from your address country: check it.",
 };
 
+const HISTORY_SECTIONS: Record<string, { name: string; one: string; many: string }> = {
+  work: { name: "Work Experience", one: "job", many: "jobs" },
+  education: { name: "Education", one: "school", many: "schools" },
+};
+
+/** A `history:<section>:<what>[:<count>]` note in words (ADR-063 amendment 2026-12-14). */
+function historyNote(note: string): string[] {
+  const [, part = "", what = "", count = ""] = note.split(":");
+  if (part === "error")
+    return ["Autofill stopped while adding your work history or education: check those sections."];
+  const section = HISTORY_SECTIONS[part];
+  if (!section) return [];
+  const n = /^[0-9]{1,3}$/u.test(count) ? Number(count) : 0;
+  if (what === "added" && n)
+    return [
+      `Autofill added ${n} ${n === 1 ? section.one : section.many} to ${section.name} from your profile: check ${n === 1 ? "it" : "them"}.`,
+    ];
+  if (what === "left" && n)
+    return [
+      `${n} ${section.name} ${n === 1 ? "entry has" : "entries have"} details Autofill could not fill (a list with no exact match for your answer, or a box it could not use): fill those yourself.`,
+    ];
+  if (what === "present")
+    return [`${section.name} already had entries on the page, so Autofill left it as it was.`];
+  if (what === "add")
+    return [`Autofill could not add another entry to ${section.name}: add the rest yourself.`];
+  return [];
+}
+
 /** What the fill left to the candidate, in words. The codes carry no page text and no value. */
 function fillNotes(notes: unknown): string {
   if (!Array.isArray(notes)) return "";
@@ -91,6 +119,7 @@ function fillNotes(notes: unknown): string {
         `Autofill stopped part-way on a page (at ${note.slice(5)}): check the fields it did not fill.`,
       );
     else if (kind === "step_left") parts.push("One page could not be read and was left to you.");
+    else if (kind === "history") parts.push(...historyNote(note));
     else if (kind === "assumed" && ASSUMED[rest]) parts.push(ASSUMED[rest]);
     else if (kind === "other" && NOTE_FIELDS[rest])
       parts.push(

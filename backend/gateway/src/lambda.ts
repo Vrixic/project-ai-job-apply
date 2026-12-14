@@ -82,7 +82,7 @@ import type {
   Handler,
 } from "aws-lambda";
 import { createGatewayApplication } from "./application.js";
-import { createApplicationsRuntime } from "./applications-runtime.js";
+import { createApplicationsRuntime, profileHistory } from "./applications-runtime.js";
 import { S3CandidateDataExportDownloadSigner } from "./candidate-data-export-download-signer.js";
 import { S3CandidateDeletionConfirmationJournal } from "./candidate-deletion-confirmation-journal.js";
 import { choiceAnswersFromEnvironment } from "./choice-answers.js";
@@ -1385,6 +1385,8 @@ async function createConfiguredApplication(
     profile: {
       listGroundingFacts: (userId) => profileSections.listGroundingFacts(userId),
       getPreferences: (userId) => store.getPreferences(userId),
+      listHistory: (userId) =>
+        profileHistory((owner, section) => profileSections.listEntries(owner, section), userId),
     },
     ...(narrativeAnswers ? { narrativeAnswers } : {}),
     ...(choiceAnswers ? { choiceAnswers } : {}),

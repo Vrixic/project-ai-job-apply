@@ -1,0 +1,227 @@
+// @vitest-environment jsdom
+import { describe, expect, it } from "vitest";
+import { fillWorkdayHistory, workdayHistoryEntries, workdayPanels } from "../lib/workday/history";
+
+// SYNTHETIC page, not provider evidence. The section, panel, Add button and date boxes follow the
+// names and shapes in Workday's public apply-flow script (ADR-063 amendment 2026-12-14): a section
+// is a group labelled "<name>-section" with its "add-button" under its panels; a panel is a group
+// labelled "<name> <n>-panel"; a month or year box is a "dateSectionMonth-input" or
+// "dateSectionYear-input" spin box. Values are synthetic.
+
+const text = (origin: string, name: string, label: string) =>
+  `<div data-automation-id="formField-${name}"><label for="${origin}--${name}">${label}</label><input type="text" id="${origin}--${name}"></div>`;
+const date = (origin: string, name: string, label: string, month = true) =>
+  `<div data-automation-id="formField-${name}"><label>${label}</label><div data-automation-id="dateInputWrapper">${
+    month ? `<input type="text" role="spinbutton" data-automation-id="dateSectionMonth-input">` : ""
+  }<input type="text" role="spinbutton" data-automation-id="dateSectionYear-input"></div></div>`;
+const degree = (origin: string) =>
+  `<div data-automation-id="formField-degree"><label>Degree</label><button type="button" id="${origin}--degree" aria-haspopup="listbox" value="">Select One</button></div>`;
+
+const panel = (kind: "work" | "education", n: number) => {
+  const name = kind === "work" ? "Work Experience" : "Education";
+  const origin = `${kind === "work" ? "workExperience" : "education"}-${n + 40}`;
+  const id = `${name} ${n}-panel`.replace(/ /g, "-");
+  const questions =
+    kind === "work"
+      ? [
+          text(origin, "jobTitle", "Job Title"),
+          text(origin, "companyName", "Company"),
+          text(origin, "location", "Location"),
+          `<div data-automation-id="formField-currentlyWorkHere"><input type="checkbox" id="${origin}--currentlyWorkHere"><label for="${origin}--currentlyWorkHere">I currently work here</label></div>`,
+          date(origin, "startDate", "From"),
+          date(origin, "endDate", "To"),
+        ]
+      : [
+          text(origin, "schoolName", "School or University"),
+          degree(origin),
+          date(origin, "firstYearAttended", "From", false),
+          date(origin, "lastYearAttended", "To (Actual or Expected)", false),
+        ];
+  return `<div role="group" aria-labelledby="${id}"><h4 id="${id}">${name} ${n}</h4><button type="button">Delete</button>${questions.join("")}</div>`;
+};
+
+const section = (kind: "work" | "education", panels: string[] = []) => {
+  const name = kind === "work" ? "Work Experience" : "Education";
+  const id = `${name}-section`.replace(/ /g, "-");
+  return `<div role="group" aria-labelledby="${id}" data-kind="${kind}"><h3 id="${id}">${name}</h3>${panels.join("")}<div><button type="button" data-automation-id="add-button">${panels.length ? "Add Another" : "Add"}</button></div></div>`;
+};
+
+/** Mounts the step and makes Add render a new panel a moment later, as the page does. */
+function mount(body: string, degrees: string[] = []) {
+  document.body.innerHTML = `<div data-automation-id="applyFlowMyExpPage">${body}</div>`;
+  const root = document.body.firstElementChild as Element;
+  for (const group of Array.from(root.querySelectorAll<HTMLElement>("[data-kind]"))) {
+    const kind = group.dataset.kind as "work" | "education";
+    const add = group.querySelector<HTMLButtonElement>('[data-automation-id="add-button"]');
+    add?.addEventListener("click", () => {
+      setTimeout(() => {
+        add.parentElement?.insertAdjacentHTML(
+          "beforebegin",
+          panel(kind, workdayPanels(group).length + 1),
+        );
+        wireDegrees(group, degrees);
+      }, 20);
+    });
+  }
+  wireDegrees(root, degrees);
+  return root;
+}
+
+function wireDegrees(scope: Element, degrees: string[]) {
+  for (const button of Array.from(
+    scope.querySelectorAll<HTMLButtonElement>('button[aria-haspopup="listbox"]'),
+  )) {
+    if (button.dataset.wired) continue;
+    button.dataset.wired = "1";
+    button.addEventListener("click", () => {
+      const list = document.createElement("ul");
+      list.id = `list-${button.id}`;
+      list.setAttribute("role", "listbox");
+      for (const label of degrees) {
+        const item = document.createElement("li");
+        item.setAttribute("role", "option");
+        item.textContent = label;
+        item.addEventListener("click", () => {
+          button.setAttribute("value", label.toLowerCase());
+          button.textContent = label;
+          button.removeAttribute("aria-expanded");
+          list.remove();
+        });
+        list.append(item);
+      }
+      list.addEventListener("keydown", () => {
+        button.removeAttribute("aria-expanded");
+        list.remove();
+      });
+      document.body.append(list);
+      button.setAttribute("aria-controls", list.id);
+      button.setAttribute("aria-expanded", "true");
+    });
+  }
+}
+
+const hooks = () => ({
+  current: () => true,
+  wait: (ms: number) => new Promise<void>((resolve) => setTimeout(resolve, ms)),
+  revalidate: async () => undefined,
+});
+
+const approved = (fieldKey: string, value: string) => ({
+  fieldKey,
+  value,
+  needsUserAction: false,
+});
+
+const PACKET = [
+  approved("history.work.1.title", "Platform Engineer"),
+  approved("history.work.1.company", "Example Labs"),
+  approved("history.work.1.start_date", "2021-03-01"),
+  approved("history.work.2.title", "Intern"),
+  approved("history.work.2.company", "Sample Co"),
+  approved("history.work.2.location", "Remote"),
+  approved("history.work.2.start_date", "2019-06-01"),
+  approved("history.work.2.end_date", "2019-09-01"),
+  approved("history.education.1.school", "Test University"),
+  approved("history.education.1.degree", "Bachelor's Degree"),
+  approved("history.education.1.start_date", "2015-09-01"),
+  approved("history.education.1.end_date", "2019-05-01"),
+  approved("contact.email", "someone@example.invalid"),
+];
+
+const box = (origin: string, name: string) =>
+  (document.getElementById(`${origin}--${name}`) as HTMLInputElement).value;
+const dateParts = (origin: string, name: string) => {
+  const entry = document
+    .getElementById(`${origin}--jobTitle`)
+    ?.closest('[role="group"]')
+    ?.querySelector(`[data-automation-id="formField-${name}"]`);
+  return Array.from(entry?.querySelectorAll("input") ?? []).map((input) => input.value);
+};
+
+describe("Workday work history and education", () => {
+  it("reads only approved history entries, in order", () => {
+    const entries = workdayHistoryEntries([
+      ...PACKET,
+      { fieldKey: "history.work.3.title", value: "Left", needsUserAction: true },
+      { fieldKey: "history.work.4.title", value: null, needsUserAction: false },
+    ]);
+    expect(entries.map((entry) => [entry.kind, entry.index, entry.details.size])).toEqual([
+      ["work", 1, 3],
+      ["work", 2, 5],
+      ["education", 1, 4],
+    ]);
+  });
+
+  it("adds a panel per job and school, fills each, and ticks the current job", async () => {
+    const root = mount(section("work") + section("education"), ["Bachelor's Degree", "Master's"]);
+    const seen: string[] = [];
+    const result = await fillWorkdayHistory(root, PACKET, hooks(), (entry) =>
+      seen.push(`${entry.label}:${entry.status}`),
+    );
+    expect(result.notes).toEqual(["history:work:added:2", "history:education:added:1"]);
+    expect(seen).toEqual([
+      "Work Experience 1:filling",
+      "Work Experience 1:filled",
+      "Work Experience 2:filling",
+      "Work Experience 2:filled",
+      "Education 1:filling",
+      "Education 1:filled",
+    ]);
+    expect(box("workExperience-41", "jobTitle")).toBe("Platform Engineer");
+    expect(box("workExperience-41", "companyName")).toBe("Example Labs");
+    expect(box("workExperience-41", "location")).toBe("");
+    expect(
+      (document.getElementById("workExperience-41--currentlyWorkHere") as HTMLInputElement).checked,
+    ).toBe(true);
+    expect(dateParts("workExperience-41", "startDate")).toEqual(["3", "2021"]);
+    expect(dateParts("workExperience-41", "endDate")).toEqual(["", ""]);
+    expect(box("workExperience-42", "location")).toBe("Remote");
+    expect(dateParts("workExperience-42", "endDate")).toEqual(["9", "2019"]);
+    expect(
+      (document.getElementById("workExperience-42--currentlyWorkHere") as HTMLInputElement).checked,
+    ).toBe(false);
+    expect(box("education-41", "schoolName")).toBe("Test University");
+    expect(document.getElementById("education-41--degree")?.textContent).toBe("Bachelor's Degree");
+    const years = Array.from(
+      document.querySelectorAll(
+        '[data-automation-id="formField-firstYearAttended"] input, [data-automation-id="formField-lastYearAttended"] input',
+      ),
+    ).map((input) => (input as HTMLInputElement).value);
+    expect(years).toEqual(["2015", "2019"]);
+  });
+
+  it("leaves a list answer with no exact option empty and says so", async () => {
+    const root = mount(section("education"), ["Bachelor of Arts", "Master's"]);
+    const result = await fillWorkdayHistory(root, PACKET, hooks());
+    expect(result.outcomes).toEqual([
+      expect.objectContaining({ kind: "education", status: "left", left: ["degree"] }),
+    ]);
+    expect(result.notes).toEqual(["history:education:added:1", "history:education:left:1"]);
+    expect(document.getElementById("education-41--degree")?.getAttribute("value")).toBe("");
+  });
+
+  it("uses an empty panel the page already shows before pressing Add", async () => {
+    const root = mount(section("work", [panel("work", 1)]));
+    const result = await fillWorkdayHistory(root, PACKET, hooks());
+    expect(result.notes).toEqual(["history:work:added:2"]);
+    expect(workdayPanels(root.querySelector("[data-kind]") as Element)).toHaveLength(2);
+    expect(box("workExperience-41", "jobTitle")).toBe("Platform Engineer");
+  });
+
+  it("leaves a section that already holds anything exactly as it is", async () => {
+    const root = mount(section("work", [panel("work", 1)]));
+    const title = document.getElementById("workExperience-41--jobTitle") as HTMLInputElement;
+    title.value = "Kept";
+    const result = await fillWorkdayHistory(root, PACKET, hooks());
+    expect(result.notes).toEqual(["history:work:present"]);
+    expect(title.value).toBe("Kept");
+    expect(workdayPanels(root.querySelector("[data-kind]") as Element)).toHaveLength(1);
+  });
+
+  it("does nothing when the run is stopped", async () => {
+    const root = mount(section("work"));
+    const result = await fillWorkdayHistory(root, PACKET, { ...hooks(), current: () => false });
+    expect(result.outcomes).toEqual([]);
+    expect(workdayPanels(root.querySelector("[data-kind]") as Element)).toHaveLength(0);
+  });
+});

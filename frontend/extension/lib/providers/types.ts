@@ -164,6 +164,26 @@ export interface ApplicationProvider {
     advance?(document: Document): { open: number; control?: HTMLElement } | undefined;
     /** Whether the page shows that it did not accept the step, after `control` was pressed. */
     advanceRefused?(document: Document): boolean;
+    /**
+     * Fills the step's repeating sections (work history, education) from the approved packet,
+     * after its own questions and uploads (ADR-063 amendment 2026-12-14). Each entry is reported
+     * as it starts and ends, by the employer's own panel name; notes never carry a value.
+     */
+    history?(
+      document: Document,
+      packet: readonly PacketValue[],
+      hooks: {
+        current(): boolean;
+        wait(ms: number): Promise<void>;
+        revalidate(): Promise<void>;
+        reveal?(control: Element): Promise<void>;
+      },
+      onEntry: (entry: {
+        id: string;
+        label: string;
+        status: "filling" | "filled" | "left";
+      }) => void,
+    ): Promise<{ notes: readonly string[] }>;
     /** Whether `currentUrl` is still a page of the application at `employerUrl`. */
     sameApplication(employerUrl: string, currentUrl: string): boolean;
     /**

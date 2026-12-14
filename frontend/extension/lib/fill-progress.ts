@@ -21,7 +21,7 @@ export const MAXIMUM_PROGRESS_ITEMS = 200;
 export type FillItemStatus = "waiting" | "filling" | "filled" | "left";
 
 export interface FillProgressItem {
-  /** The page-local handle of the field (`f0`, `f1`, ...). Not shown. */
+  /** The page-local handle of the field (`f0`, `f1`, ...; `h0`, ... for an added entry). Not shown. */
   ref: string;
   label: string;
   required: boolean;
@@ -77,7 +77,8 @@ export interface FillProgressState {
 
 export const INITIAL_FILL_PROGRESS: FillProgressState = Object.freeze({ phase: "idle", items: [] });
 
-const REF = /^f[0-9]{1,4}$/u;
+/** A question of the page (`f0`, ...) or an entry the run added to a repeating section (`h0`, ...). */
+const REF = /^(?:f[0-9]{1,4}|h[0-9]{1,2})$/u;
 const STATUSES: readonly FillItemStatus[] = ["waiting", "filling", "filled", "left"];
 const OUTCOMES: readonly FillEndOutcome[] = ["done", "stopped", "cancelled"];
 const STEP_STATES: readonly FillStepState[] = ["filling", "moving", "waiting", "review"];

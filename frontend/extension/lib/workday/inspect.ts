@@ -52,7 +52,10 @@ const OTHER_STEP = '[data-automation-id^="applyFlow"][data-automation-id$="Page"
 const SIGN_IN_STEP = "signInContent";
 const MAX_STEP_NAME = 80;
 
-/** Sections the candidate's attached resume and Workday itself fill; never created or edited. */
+/**
+ * Repeating sections, never read by the ordinary fill. Work history and education are filled
+ * apart, from the approved packet (history.ts).
+ */
 const REPEATING = /(?:^|[^a-z])(?:workExperience|education|language|certification|website|skill)/iu;
 
 type FieldType =
@@ -305,7 +308,9 @@ export function describeWorkdayEntry(entry: Element): WorkdayEntry {
   let type: FieldType = "unknown";
   let controls: Element[] = [entry];
   let options: string[] = [];
-  if (REPEATING.test(id) || widget) {
+  // A question inside a numbered panel of a repeating section (Work Experience 1, ...).
+  const panel = entry.closest('[role="group"][aria-labelledby$="-panel"]') !== null;
+  if (REPEATING.test(id) || widget || panel) {
     // Left to the candidate whatever it holds.
   } else if (radios.length > 0) {
     type = "radio";

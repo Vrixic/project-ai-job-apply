@@ -108,3 +108,69 @@ export function formatFieldValue(value: PacketField["value"]): string {
   if (Array.isArray(value)) return value.join(", ");
   return String(value);
 }
+
+export interface HistoryLine {
+  /** From 1, in the candidate's order. */
+  index: number;
+  /** The entry's main words: "Title, Company" or "School". */
+  heading: string;
+  /** The rest: location, degree and field of study, dates. Empty parts are left out. */
+  details: string[];
+}
+
+const HISTORY = /^history\.(work|education)\.([1-9][0-9]?)\.([a-z_]+)$/u;
+
+/**
+ * The saved work history and education the packet carries (ADR-063 amendment 2026-12-14), one line
+ * per job or school, in the candidate's order, for the review screen. The application uses these
+ * as they were when the packet was prepared.
+ */
+export function historyLines(application: Application): {
+  work: HistoryLine[];
+  education: HistoryLine[];
+} {
+  const entries = {
+    work: new Map<number, Map<string, string>>(),
+    education: new Map<number, Map<string, string>>(),
+  };
+  for (const field of application.currentPacket?.fields ?? []) {
+    const match = HISTORY.exec(field.fieldKey);
+    if (!match || typeof field.value !== "string" || !field.value.trim()) continue;
+    const section = entries[match[1] as "work" | "education"];
+    const index = Number(match[2]);
+    const details = section.get(index) ?? new Map<string, string>();
+    details.set(match[3] as string, field.value.trim());
+    section.set(index, details);
+  }
+  const dates = (details: Map<string, string>, current: string) => {
+    const start = details.get("start_date");
+    const end = details.get("end_date");
+    if (!start && !end) return [];
+    return [`${start ?? "?"} to ${end ?? current}`];
+  };
+  const lines = (
+    section: Map<number, Map<string, string>>,
+    line: (details: Map<string, string>) => Omit<HistoryLine, "index">,
+  ) =>
+    [...section.entries()]
+      .sort(([a], [b]) => a - b)
+      .map(([index, details]) => ({ index, ...line(details) }));
+  return {
+    work: lines(entries.work, (details) => ({
+      heading: [details.get("title"), details.get("company")].filter(Boolean).join(", "),
+      details: [
+        ...(details.get("location") ? [details.get("location") as string] : []),
+        ...dates(details, "present"),
+      ],
+    })),
+    education: lines(entries.education, (details) => ({
+      heading: details.get("school") ?? "",
+      details: [
+        ...[details.get("degree"), details.get("field")].filter((part): part is string =>
+          Boolean(part),
+        ),
+        ...dates(details, "?"),
+      ],
+    })),
+  };
+}
