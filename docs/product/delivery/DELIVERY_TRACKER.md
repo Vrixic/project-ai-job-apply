@@ -317,6 +317,8 @@ D3.1-003 is complete: the Profile section, answer and import-draft contracts are
 
 2026-12-14 (D4-002): root cause of the lost Workday page: after its first page Workday shows the application at `/apply` alone, which the extension did not accept, so it dropped the selection mid-run and could not find the tab again. `/apply` alone is now an application address (ADR-063 amendment).
 
+2026-12-14 (D4-002): Workday My Experience is filled from the approved packet: prepared applications carry the saved work history and education (`history.*` fields), the review screen lists them, and the run adds a Work Experience or Education panel per entry, leaving any section that already holds something (ADR-063 amendment). Needs a release to AWS development before it works live.
+
 ## D5 — Personalized outreach and application notifications
 
 [Phase 5 tasks](phase-5-outreach-and-notifications.md).

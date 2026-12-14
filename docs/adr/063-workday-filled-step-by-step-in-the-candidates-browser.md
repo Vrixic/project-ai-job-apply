@@ -271,3 +271,30 @@ The owner's run showed that once an application is under way Workday shows its p
 not the form, so it dropped the selected page mid-run and could not find it again. That address is
 now an application page of the posting. The page that offers the ways to apply has the same address;
 it has no form step, so nothing is read or filled there.
+
+## Amendment: work history and education are filled from the approved packet (2026-12-14)
+
+The owner asked for Workday's My Experience page to be filled from their profile. This replaces
+"repeating sections are not created or edited" for Work Experience and Education only; languages,
+certifications, websites and skills stay the candidate's.
+
+- When an application is prepared, the candidate's saved Work Experience entries (company, title,
+  location, start and end dates) and Education entries (school, degree, field of study, start and
+  end dates) are copied into its packet as `history.work.<n>.<detail>` and
+  `history.education.<n>.<detail>`, numbered from 1 in the candidate's own order, at most 10 jobs
+  and 5 schools. Each cites the saved entry it came from. Nothing is read from the resume file, a
+  detail the candidate left empty stays empty, and job bullet points are not carried. The review
+  screen lists them and the approval covers them; a later profile edit does not change a prepared
+  application.
+- On a step with a Work Experience or Education section, after the step's own questions and
+  uploads, the run gives each entry its own panel: an empty panel Workday already shows, else one
+  the section's Add button makes. It writes text and dates only into empty boxes, ticks "I currently
+  work here" for a job with no end date, and chooses a list answer (a degree, a field of study, a
+  school) only when exactly one option is the saved text. Anything else is left empty and named in
+  the panel. A section that already holds anything is left whole. Nothing is deleted or written
+  over, and the run still stops on Review without submitting.
+- Questions inside a numbered panel are never read by the step's ordinary fill, so a profile
+  answer such as the current company is never written into a panel.
+
+The section, panel, Add button and date box names were read from Workday's public apply-flow
+script, not from an observed application.

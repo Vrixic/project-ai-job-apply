@@ -1,0 +1,395 @@
+import type { PacketValue } from "@ai-job-apply/ats-sdk/plan";
+import { isActionable } from "../actionable";
+import { selectWorkdayOption, workdayDropdownEmpty } from "./dropdown";
+import { workdayDropdownSelector } from "./inspect";
+import { normalizePrompt, pickWorkdayPrompt, workdayPromptAnswered } from "./prompt";
+
+/**
+ * Workday's My Experience sections (ADR-063 amendment 2026-12-14): Work Experience and Education,
+ * each a group of numbered panels with an Add button under them. The run fills them from the
+ * candidate's approved work history and education, `history.work.<n>.<detail>` and
+ * `history.education.<n>.<detail>`, one panel per saved entry in the candidate's order.
+ *
+ * A section that already holds anything (the candidate's own entries, or Workday's from the
+ * resume) is left as it is. Nothing is deleted or written over. A list answer (a degree, a field
+ * of study) is chosen only when exactly one option is the saved text; anything else is left empty
+ * and named. The element names were read from Workday's public page script.
+ */
+
+type View = Window & typeof globalThis;
+
+export type HistoryKind = "work" | "education";
+
+export interface HistoryEntry {
+  kind: HistoryKind;
+  /** From 1, in the candidate's order. */
+  index: number;
+  details: ReadonlyMap<string, string>;
+}
+
+const KEY = /^history\.(work|education)\.([1-9][0-9]?)\.([a-z_]{1,20})$/u;
+
+/** The approved entries of the packet, in order. A value that needs the candidate never travels. */
+export function workdayHistoryEntries(packet: readonly PacketValue[]): HistoryEntry[] {
+  const found = new Map<
+    string,
+    { kind: HistoryKind; index: number; details: Map<string, string> }
+  >();
+  for (const field of packet) {
+    const match = KEY.exec(field.fieldKey);
+    if (!match || field.needsUserAction || typeof field.value !== "string") continue;
+    const value = field.value.trim();
+    if (!value) continue;
+    const kind = match[1] as HistoryKind;
+    const index = Number(match[2]);
+    const id = `${kind}:${index}`;
+    const entry = found.get(id) ?? { kind, index, details: new Map() };
+    entry.details.set(match[3] as string, value);
+    found.set(id, entry);
+  }
+  return [...found.values()].sort((a, b) =>
+    a.kind === b.kind ? a.index - b.index : a.kind === "work" ? -1 : 1,
+  );
+}
+
+const PANEL = '[role="group"][aria-labelledby$="-panel"]';
+
+const SECTION_NAMES: Record<HistoryKind, RegExp> = {
+  work: /^(?:work experience|work history|employment history|employment|experience)$/u,
+  education: /^(?:education|education history)$/u,
+};
+
+const headingOf = (group: Element) => {
+  const id = group.getAttribute("aria-labelledby");
+  return normalizePrompt(id ? group.ownerDocument.getElementById(id)?.textContent : "");
+};
+
+/** The section of this kind in the step, and its own Add button: never one of a section inside. */
+function sectionOf(root: Element, kind: HistoryKind) {
+  const sections = Array.from(
+    root.querySelectorAll('[role="group"][aria-labelledby$="-section"]'),
+  ).filter((group) => SECTION_NAMES[kind].test(headingOf(group)));
+  const section = sections.length === 1 ? sections[0] : undefined;
+  if (!section) return undefined;
+  const add = () =>
+    Array.from(section.querySelectorAll('[data-automation-id="add-button"]')).filter(
+      (button) => button.closest('[role="group"][aria-labelledby$="-section"]') === section,
+    );
+  return { section, add };
+}
+
+/** The section's numbered panels, in page order. */
+export function workdayPanels(section: Element): Element[] {
+  return Array.from(section.querySelectorAll(PANEL)).filter(
+    (panel) => !panel.parentElement?.closest(PANEL),
+  );
+}
+
+/** Whether a panel holds anything at all. What it holds is never read. */
+function panelHolds(panel: Element): boolean {
+  const view = panel.ownerDocument.defaultView;
+  if (!view) return true;
+  for (const control of Array.from(panel.querySelectorAll("input, textarea"))) {
+    if (control instanceof view.HTMLInputElement) {
+      if (control.type === "hidden") continue;
+      if (control.type === "checkbox" || control.type === "radio") {
+        if (control.checked) return true;
+      } else if (control.value.trim() !== "") return true;
+    } else if (control instanceof view.HTMLTextAreaElement && control.value.trim() !== "")
+      return true;
+  }
+  if (workdayPromptAnswered(panel)) return true;
+  return Array.from(panel.querySelectorAll(workdayDropdownSelector)).some(
+    (control) => !workdayDropdownEmpty(control),
+  );
+}
+
+/** A panel's question by Workday's own property name: `formField-<origin>--<name>` or `formField-<name>`. */
+function questionOf(panel: Element, names: readonly string[]): Element | undefined {
+  const found = Array.from(panel.querySelectorAll('[data-automation-id^="formField-"]')).filter(
+    (entry) => {
+      const id = (entry.getAttribute("data-automation-id") ?? "").slice("formField-".length);
+      return names.includes(id.split("--").pop() ?? "");
+    },
+  );
+  return found.length === 1 ? found[0] : undefined;
+}
+
+export interface HistoryHooks {
+  /** False once the run is stopped, past its deadline or no longer approved. */
+  current(): boolean;
+  /** Resolves after the time, or rejects when the run is stopped. */
+  wait(ms: number): Promise<void>;
+  /** Proves the approval again before each entry is written. */
+  revalidate(): Promise<void>;
+  /** Brings a control into view before it is used. */
+  reveal?(control: Element): Promise<void>;
+}
+
+/** What happened to one entry: fully written, or some details left for the candidate. */
+export interface HistoryOutcome {
+  kind: HistoryKind;
+  index: number;
+  /** The employer's own name for the panel, such as "Work Experience 1". */
+  label: string;
+  status: "filled" | "left";
+  /** Details that were not written, by name. Never a value. */
+  left: readonly string[];
+}
+
+export interface HistoryResult {
+  outcomes: HistoryOutcome[];
+  /** `history:<kind>:<what>` codes for the run's notes. Never a value. */
+  notes: string[];
+}
+
+const setValue = (control: HTMLInputElement | HTMLTextAreaElement, view: View, text: string) => {
+  const prototype =
+    control instanceof view.HTMLTextAreaElement
+      ? view.HTMLTextAreaElement.prototype
+      : view.HTMLInputElement.prototype;
+  control.focus();
+  Object.getOwnPropertyDescriptor(prototype, "value")?.set?.call(control, text);
+  for (const event of ["input", "change"])
+    control.dispatchEvent(new view.Event(event, { bubbles: true }));
+  control.dispatchEvent(new view.FocusEvent("blur"));
+  control.dispatchEvent(new view.FocusEvent("focusout", { bubbles: true }));
+};
+
+/** Writes a text answer into an empty box. Answers whether the box now holds exactly it. */
+function writeText(entry: Element, view: View, text: string): boolean {
+  const boxes = Array.from(entry.querySelectorAll("input, textarea")).filter(
+    (control): control is HTMLInputElement | HTMLTextAreaElement =>
+      control instanceof view.HTMLTextAreaElement ||
+      (control instanceof view.HTMLInputElement &&
+        ["text", "search"].includes(control.type) &&
+        control.getAttribute("data-uxi-widget-type") !== "selectinput"),
+  );
+  const box = boxes[0];
+  if (boxes.length !== 1 || !box || box.value.trim() !== "" || !isActionable(box, view))
+    return false;
+  setValue(box, view, text);
+  return box.value === text;
+}
+
+const DATE = /^(\d{4})-(\d{2})-(\d{2})$/u;
+
+/**
+ * Writes a saved date into Workday's date boxes (month, day, year; whichever the question shows).
+ * Answers whether every box shown now holds its part.
+ */
+function writeDate(entry: Element, view: View, date: string): boolean {
+  const parts = DATE.exec(date);
+  if (!parts) return false;
+  const wanted: Record<string, string> = {
+    dateSectionMonth: String(Number(parts[2])),
+    dateSectionDay: String(Number(parts[3])),
+    dateSectionYear: parts[1] as string,
+  };
+  const boxes = Object.keys(wanted).flatMap((name) => {
+    const box = entry.querySelector(`[data-automation-id="${name}-input"]`);
+    return box instanceof view.HTMLInputElement ? [{ name, box }] : [];
+  });
+  if (boxes.length === 0 || boxes.some(({ box }) => box.value.trim() !== "")) return false;
+  for (const { name, box } of boxes) {
+    if (!isActionable(box, view)) return false;
+    setValue(box, view, wanted[name] as string);
+  }
+  return boxes.every(({ name, box }) => Number.parseInt(box.value, 10) === Number(wanted[name]));
+}
+
+/** A list answer: a dropdown or a search-and-pick box, chosen only on exactly one equal option. */
+async function writeChoice(
+  entry: Element,
+  view: View,
+  text: string,
+  hooks: HistoryHooks,
+): Promise<boolean> {
+  const dropdowns = Array.from(entry.querySelectorAll(workdayDropdownSelector));
+  const dropdown = dropdowns[0];
+  if (dropdowns.length === 1 && dropdown instanceof view.HTMLButtonElement) {
+    if (!workdayDropdownEmpty(dropdown) || !isActionable(dropdown, view)) return false;
+    return (await selectWorkdayOption(dropdown, view, text, hooks)) !== undefined;
+  }
+  if (entry.querySelector('[data-uxi-widget-type="selectinput"]')) {
+    const wanted = normalizePrompt(text);
+    const picked = await pickWorkdayPrompt(
+      entry,
+      view,
+      [{ wanted: (row) => row === wanted, search: text }],
+      hooks,
+    );
+    return picked === 0;
+  }
+  return writeText(entry, view, text);
+}
+
+type Detail = {
+  /** The packet's name for it. */
+  key: string;
+  /** Workday's property names for the question. */
+  names: readonly string[];
+  write: "text" | "date" | "choice";
+};
+
+const DETAILS: Record<HistoryKind, readonly Detail[]> = {
+  work: [
+    { key: "title", names: ["jobTitle"], write: "text" },
+    { key: "company", names: ["companyName"], write: "text" },
+    { key: "location", names: ["location"], write: "text" },
+    { key: "start_date", names: ["startDate"], write: "date" },
+    { key: "end_date", names: ["endDate"], write: "date" },
+  ],
+  education: [
+    { key: "school", names: ["school", "schoolName"], write: "choice" },
+    { key: "degree", names: ["degree"], write: "choice" },
+    { key: "field", names: ["fieldOfStudy"], write: "choice" },
+    { key: "start_date", names: ["firstYearAttended", "startDate"], write: "date" },
+    { key: "end_date", names: ["lastYearAttended", "endDate"], write: "date" },
+  ],
+};
+
+/** Ticks "I currently work here" for a job with no end date; never unticks it. */
+function markCurrent(panel: Element, view: View): boolean {
+  const entry = questionOf(panel, ["currentlyWorkHere"]);
+  const box = entry?.querySelector('input[type="checkbox"]');
+  if (!(box instanceof view.HTMLInputElement) || !isActionable(box, view)) return false;
+  if (!box.checked) box.click();
+  return box.checked;
+}
+
+async function fillPanel(
+  panel: Element,
+  entry: HistoryEntry,
+  view: View,
+  hooks: HistoryHooks,
+): Promise<string[]> {
+  const left: string[] = [];
+  const current = entry.kind === "work" && !entry.details.has("end_date");
+  for (const detail of DETAILS[entry.kind]) {
+    if (!hooks.current()) throw new Error("WorkdayHistoryStopped");
+    const value = entry.details.get(detail.key);
+    if (!value) continue;
+    // The end date's boxes go away once "I currently work here" is ticked, so it comes first.
+    if (detail.key === "end_date" && current) continue;
+    const question = questionOf(panel, detail.names);
+    if (!question) {
+      left.push(detail.key);
+      continue;
+    }
+    if (hooks.reveal) await hooks.reveal(question);
+    let written = false;
+    try {
+      if (detail.write === "text") written = writeText(question, view, value);
+      // A question that asks for the year alone shows only the year box.
+      else if (detail.write === "date") written = writeDate(question, view, value);
+      else written = await writeChoice(question, view, value, hooks);
+    } catch {
+      if (!hooks.current()) throw new Error("WorkdayHistoryStopped");
+      written = false;
+    }
+    if (!written) left.push(detail.key);
+  }
+  if (current && entry.details.has("start_date") && !markCurrent(panel, view)) left.push("current");
+  return left;
+}
+
+/**
+ * Fills the Work Experience and Education sections of the step on screen from the approved
+ * entries. Each entry gets its own panel: an empty one Workday already shows, else one the Add
+ * button makes. A section that already holds anything is left whole.
+ */
+export async function fillWorkdayHistory(
+  root: Element,
+  packet: readonly PacketValue[],
+  hooks: HistoryHooks,
+  /** Told when an entry starts and when it is done. */
+  onEntry?: (entry: {
+    kind: HistoryKind;
+    index: number;
+    label: string;
+    status: "filling" | "filled" | "left";
+  }) => void,
+): Promise<HistoryResult> {
+  const view = root.ownerDocument.defaultView as View | null;
+  const result: HistoryResult = { outcomes: [], notes: [] };
+  if (!view) return result;
+  const entries = workdayHistoryEntries(packet);
+  for (const kind of ["work", "education"] as const) {
+    const wanted = entries.filter((entry) => entry.kind === kind);
+    if (wanted.length === 0) continue;
+    const found = sectionOf(root, kind);
+    if (!found) continue;
+    const { section, add } = found;
+    const panels = workdayPanels(section);
+    if (panels.some(panelHolds)) {
+      result.notes.push(`history:${kind}:present`);
+      continue;
+    }
+    let added = 0;
+    let leftCount = 0;
+    for (const [position, entry] of wanted.entries()) {
+      if (!hooks.current()) return result;
+      await hooks.revalidate();
+      if (!hooks.current()) return result;
+      let panel = workdayPanels(section)[position];
+      if (!panel) {
+        const buttons = add();
+        const button = buttons[0];
+        if (
+          buttons.length !== 1 ||
+          !(button instanceof view.HTMLElement) ||
+          !isActionable(button, view)
+        ) {
+          result.notes.push(`history:${kind}:add`);
+          break;
+        }
+        const before = workdayPanels(section).length;
+        if (hooks.reveal) await hooks.reveal(button);
+        button.click();
+        const end = Date.now() + 3_000;
+        while (workdayPanels(section).length <= before && Date.now() < end && hooks.current())
+          await hooks.wait(50);
+        panel = workdayPanels(section)[position];
+        if (!panel || panelHolds(panel)) {
+          result.notes.push(`history:${kind}:add`);
+          break;
+        }
+      }
+      const label = panelLabel(panel, kind, position + 1);
+      onEntry?.({ kind, index: entry.index, label, status: "filling" });
+      // Workday renders a new panel's questions a moment after the panel itself.
+      const ready = Date.now() + 2_000;
+      while (
+        !panel.querySelector('[data-automation-id^="formField-"]') &&
+        Date.now() < ready &&
+        hooks.current()
+      )
+        await hooks.wait(50);
+      const left = await fillPanel(panel, entry, view, hooks);
+      added++;
+      if (left.length) leftCount++;
+      const outcome: HistoryOutcome = {
+        kind,
+        index: entry.index,
+        label,
+        status: left.length ? "left" : "filled",
+        left,
+      };
+      result.outcomes.push(outcome);
+      onEntry?.(outcome);
+    }
+    if (added) result.notes.push(`history:${kind}:added:${added}`);
+    if (leftCount) result.notes.push(`history:${kind}:left:${leftCount}`);
+  }
+  return result;
+}
+
+/** The panel's own heading as the page shows it ("Work Experience 1"), else a plain fallback. */
+function panelLabel(panel: Element, kind: HistoryKind, number: number) {
+  const id = panel.getAttribute("aria-labelledby");
+  const text = (id ? panel.ownerDocument.getElementById(id)?.textContent : "")
+    ?.replace(/\s+/gu, " ")
+    .trim();
+  return text || `${kind === "work" ? "Work Experience" : "Education"} ${number}`;
+}

@@ -173,6 +173,32 @@ describe("review state for Apply", () => {
 });
 
 describe("ApplicationReviewPanel", () => {
+  it("lists the work history and education the application carries, in order", async () => {
+    const saved = (fieldKey: string, value: string): Field => ({ ...autoField, fieldKey, value });
+    await render(
+      application([
+        resumeField,
+        saved("history.work.2.title", "Intern"),
+        saved("history.work.2.company", "Sample Co"),
+        saved("history.work.1.title", "Engineer"),
+        saved("history.work.1.company", "Example Labs"),
+        saved("history.work.1.start_date", "2021-03-01"),
+        saved("history.education.1.school", "Test University"),
+        saved("history.education.1.degree", "BSc"),
+      ]),
+    );
+    const section = container.querySelector('[aria-label="Work history and education"]');
+    expect(section?.querySelector("h5")?.textContent).toBe("Work history (2 jobs)");
+    expect(
+      Array.from(section?.querySelectorAll("li") ?? []).map((item) => item.textContent),
+    ).toEqual([
+      "Engineer, Example Labs (2021-03-01 to present)",
+      "Intern, Sample Co",
+      "Test University (BSc)",
+    ]);
+    expect(section?.textContent).toContain("Education (1 school)");
+  });
+
   it("shows nothing when there is nothing left to decide", async () => {
     await render(application([resumeField, autoField]));
     expect(container.textContent).toBe("");
