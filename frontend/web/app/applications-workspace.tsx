@@ -69,7 +69,7 @@ import {
 import { useApplicationBasics } from "./use-application-basics";
 import { useMaterialExpiry } from "./use-material-expiry";
 
-type Entries = Readonly<Record<string, string | boolean>>;
+type Entries = Readonly<Record<string, string | number | boolean>>;
 const coverLetterUiEnabled = process.env.NEXT_PUBLIC_COVER_LETTER_PREPARATION_UI === "enabled";
 const savedAnswersUiEnabled =
   process.env.NEXT_PUBLIC_APPLICATION_SAVED_ANSWER_SELECTION_UI === "enabled";
@@ -529,9 +529,11 @@ function JobApplicationWorkspace({
         .filter(
           (field) =>
             field.origin === "user_entered" &&
-            (typeof field.value === "string" || typeof field.value === "boolean"),
+            (typeof field.value === "string" ||
+              typeof field.value === "number" ||
+              typeof field.value === "boolean"),
         )
-        .map((field) => [field.fieldKey, field.value as string | boolean]),
+        .map((field) => [field.fieldKey, field.value as string | number | boolean]),
     );
     // Reconstruct only exact selection metadata; values remain owned by the protected vault read.
     const selections: PrepareApplicationPacketRequest["vaultSelections"] =

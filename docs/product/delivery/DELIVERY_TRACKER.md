@@ -321,6 +321,8 @@ D3.1-003 is complete: the Profile section, answer and import-draft contracts are
 
 2026-12-14 (D4-002): the Apply card lists each open question by its words with an answer box, a button that moves focus to the first one, and one save for all; Apply turns on without a reload once none is left. Web only.
 
+2026-12-16 (D4-002): open questions that take a number or a date now have a number or date box and are saved with that type; before, the server refused the text and the question never cleared. Web only. Found: saving answers on a generated resume starts a new resume and drops the cover letter; needs a server change.
+
 ## D5 — Personalized outreach and application notifications
 
 [Phase 5 tasks](phase-5-outreach-and-notifications.md).
