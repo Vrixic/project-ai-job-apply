@@ -6,7 +6,7 @@ import { providerForUrl } from "../lib/providers";
 import { applicationExecutionControls } from "../lib/providers/controls";
 import { applicationImplementationSha256 } from "../lib/providers/implementation";
 import { executeSteppedApplication } from "../lib/stepped-run";
-import { workdayPhoneNumber } from "../lib/workday/fill";
+import { workdayLinkedInUrl, workdayPhoneNumber } from "../lib/workday/fill";
 import {
   inspectWorkdayApplication,
   workdayApplicationIdentity,
@@ -490,6 +490,24 @@ describe("Workday inspection", () => {
     expect(inspected.resolve("f3")).toHaveLength(1);
     mount(3, QUESTIONS);
     expect(() => inspected.resolve("f3")).toThrow();
+  });
+});
+
+describe("Workday LinkedIn address", () => {
+  it("writes a LinkedIn address in the full form Workday's box accepts", () => {
+    expect(workdayLinkedInUrl("linkedin.com/in/synthetic")).toBe(
+      "https://www.linkedin.com/in/synthetic",
+    );
+    expect(workdayLinkedInUrl("https://linkedin.com/in/synthetic/")).toBe(
+      "https://www.linkedin.com/in/synthetic/",
+    );
+    expect(workdayLinkedInUrl("http://uk.linkedin.com/in/synthetic")).toBe(
+      "https://www.linkedin.com/in/synthetic",
+    );
+    expect(workdayLinkedInUrl("https://www.linkedin.com/in/synthetic")).toBe(
+      "https://www.linkedin.com/in/synthetic",
+    );
+    expect(workdayLinkedInUrl("example.invalid/profile")).toBe("example.invalid/profile");
   });
 });
 

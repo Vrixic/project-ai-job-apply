@@ -337,6 +337,8 @@ D3.1-003 is complete: the Profile section, answer and import-draft contracts are
 
 2026-12-16 (D4-002): Workday My Experience is read again: the Resume/CV upload's empty question name made the whole step unreadable and skipped work history (owner's structure dump). Synthetic tests only; not yet tried live.
 
+2026-12-16 (D4-002): Workday dates are typed key by key into its spin boxes and checked after the page settles (the year was dropped); LinkedIn is written as https://www.linkedin.com/... Synthetic tests only; not yet tried live.
+
 ## D5 — Personalized outreach and application notifications
 
 [Phase 5 tasks](phase-5-outreach-and-notifications.md).

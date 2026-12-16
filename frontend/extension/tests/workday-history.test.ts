@@ -173,10 +173,10 @@ describe("Workday work history and education", () => {
     expect(
       (document.getElementById("workExperience-41--currentlyWorkHere") as HTMLInputElement).checked,
     ).toBe(true);
-    expect(dateParts("workExperience-41", "startDate")).toEqual(["3", "2021"]);
+    expect(dateParts("workExperience-41", "startDate")).toEqual(["03", "2021"]);
     expect(dateParts("workExperience-41", "endDate")).toEqual(["", ""]);
     expect(box("workExperience-42", "location")).toBe("Remote");
-    expect(dateParts("workExperience-42", "endDate")).toEqual(["9", "2019"]);
+    expect(dateParts("workExperience-42", "endDate")).toEqual(["09", "2019"]);
     expect(
       (document.getElementById("workExperience-42--currentlyWorkHere") as HTMLInputElement).checked,
     ).toBe(false);
@@ -220,6 +220,48 @@ describe("Workday work history and education", () => {
     expect(result.notes).toEqual(["history:work:present", "history:education:section"]);
     expect(title.value).toBe("Kept");
     expect(workdayPanels(root.querySelector("[data-kind]") as Element)).toHaveLength(1);
+  });
+
+  // As the owner's structure dump showed on 2026-12-16: each date part is a spin box that takes
+  // typed keys itself and keeps its count in aria-valuenow; writing its value directly is lost.
+  const spinBoxes = (scope: Element, takesKeys: boolean) => {
+    for (const box of Array.from(
+      scope.querySelectorAll<HTMLInputElement>('input[role="spinbutton"]'),
+    )) {
+      let typed = "";
+      box.setAttribute("aria-valuenow", "");
+      box.addEventListener("keydown", (event) => {
+        if (!takesKeys || !/^[0-9]$/u.test(event.key)) return;
+        event.preventDefault();
+        typed += event.key;
+        box.setAttribute("aria-valuenow", String(Number(typed)));
+        box.value = typed;
+      });
+      // The page draws its own count again, whatever a script wrote into the box.
+      box.addEventListener("input", () => {
+        box.value = typed;
+      });
+    }
+  };
+
+  it("types each date part into Workday's spin boxes and checks the count they keep", async () => {
+    const root = mount(section("work", [panel("work", 1)]));
+    spinBoxes(root, true);
+    const result = await fillWorkdayHistory(root, PACKET.slice(0, 3), hooks());
+    expect(result.outcomes).toEqual([
+      expect.objectContaining({ kind: "work", status: "filled", left: [] }),
+    ]);
+    const months = root.querySelectorAll('[data-automation-id="dateSectionMonth-input"]');
+    expect(months[0]?.getAttribute("aria-valuenow")).toBe("3");
+  });
+
+  it("names a date the page did not take instead of showing it as filled", async () => {
+    const root = mount(section("work", [panel("work", 1)]));
+    spinBoxes(root, false);
+    const result = await fillWorkdayHistory(root, PACKET.slice(0, 3), hooks());
+    expect(result.outcomes).toEqual([
+      expect.objectContaining({ kind: "work", status: "left", left: ["start_date"] }),
+    ]);
   });
 
   it("does nothing when the run is stopped", async () => {
