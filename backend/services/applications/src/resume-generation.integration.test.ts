@@ -115,6 +115,36 @@ describeWithDatabase("generated-resume status and the uploaded-resume option (Po
     expect(result.view.currentPacket?.temporaryMaterials).toBeUndefined();
   });
 
+  it("requests no new generation for a packet that already carries a live generated resume", async () => {
+    const context = await application();
+    const material = {
+      schemaVersion: 1 as const,
+      kind: "tailored_resume" as const,
+      generationId: uuidv7(),
+      ownerUserId: context.ownerUserId,
+      applicationId: context.applicationId,
+      version: 1,
+      contentSha256: HASH_C,
+      completedAtMs: now.getTime() - 60_000,
+      expiresAtMs: now.getTime() + 1_740_000,
+    };
+    const result = await store.createPacket({
+      ownerUserId: context.ownerUserId,
+      applicationId: context.applicationId,
+      expectedRevision: context.view.application.revision,
+      idempotencyKey: key("kept"),
+      packet: {
+        jobRevision: HASH_A,
+        form: null,
+        fields: [proposal()],
+        artifactHashes: { resume: HASH_C },
+        temporaryMaterials: [material],
+      },
+    });
+    expect(await outbox(context.applicationId)).toHaveLength(0);
+    expect(result.view.resumeGeneration?.state).toBe("ready");
+  });
+
   it("does not let an old generation request describe a later uploaded packet", async () => {
     const context = await application();
     const first = await packet(context, context.view.application.revision, "generate");

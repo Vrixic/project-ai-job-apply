@@ -323,6 +323,8 @@ D3.1-003 is complete: the Profile section, answer and import-draft contracts are
 
 2026-12-16 (D4-002): open questions that take a number or a date now have a number or date box and are saved with that type; before, the server refused the text and the question never cleared. Web only. Found: saving answers on a generated resume starts a new resume and drops the cover letter; needs a server change.
 
+2026-12-16 (D4-002): saving answers on a generated resume keeps the live resume and cover letter: no new resume is generated, the preview the candidate saw still counts for Apply, and the letter stays. Applies to the Apply card, saved answers and the review panel. Needs a Gateway release.
+
 ## D5 — Personalized outreach and application notifications
 
 [Phase 5 tasks](phase-5-outreach-and-notifications.md).

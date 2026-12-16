@@ -934,7 +934,7 @@ export class ApplicationsService implements ApplicationsApi {
   ): Promise<Application> {
     const snapshot = structuredClone(request);
     const current = await this.dependencies.store.getApplication(ownerUserId, applicationId);
-    const preparation = await this.dependencies.packets.prepare({
+    const prepared = await this.dependencies.packets.prepare({
       ownerUserId,
       application: current.application,
       userEntries: snapshot.userEntries ?? [],
@@ -942,6 +942,18 @@ export class ApplicationsService implements ApplicationsApi {
       ...(snapshot.vaultSelections ? { vaultSelections: snapshot.vaultSelections } : {}),
       ...(snapshot.resume ? { resume: snapshot.resume } : {}),
     });
+    // Saving answers on a generated resume keeps that resume and its cover letter while they are
+    // live, so the candidate neither waits for nor re-checks a new resume, nor loses the letter.
+    // The store asks for no new generation for a packet that already carries a live resume.
+    const now = this.clock();
+    const preparation =
+      snapshot.resume === "uploaded"
+        ? prepared
+        : keepCoverLetter(
+            keepGeneratedResume(prepared, current.currentPacket, now),
+            current.currentPacket,
+            now,
+          );
     const result = await this.dependencies.store.createPacket({
       ownerUserId,
       applicationId,
@@ -1333,6 +1345,49 @@ function keepGeneratedResume(
         sourceFactIds: [],
         sourceConfirmed: true,
         confidence: 1,
+      },
+    ],
+  };
+}
+
+/**
+ * A packet rebuilt for new answers keeps the cover letter the current packet carries, while its
+ * temporary material (if it has one) is still live. The letter is bound to the application, not to
+ * the answers, and approval still checks it against Documents. An expired letter is never carried.
+ */
+function keepCoverLetter(
+  prepared: PacketPreparation,
+  current: ApplicationPacket | null | undefined,
+  now: Date,
+): PacketPreparation {
+  const hash = current?.artifactHashes.coverLetter;
+  const field = current?.fields.find((entry) => entry.fieldKey === "documents.cover_letter");
+  if (!hash || !field || field.value !== hash || field.origin !== "generated") return prepared;
+  const materials = (current?.temporaryMaterials ?? []).filter(
+    (item) => item.kind === "cover_letter",
+  );
+  if (
+    materials.length > 1 ||
+    materials.some((item) => item.contentSha256 !== hash) ||
+    temporaryMaterialReasons(materials, materials, now).length
+  )
+    return prepared;
+  const others = (prepared.temporaryMaterials ?? []).filter((item) => item.kind !== "cover_letter");
+  return {
+    ...prepared,
+    artifactHashes: { ...prepared.artifactHashes, coverLetter: hash },
+    ...(others.length || materials.length
+      ? { temporaryMaterials: [...others, ...materials.map((item) => ({ ...item }))] }
+      : {}),
+    fields: [
+      ...prepared.fields.filter((entry) => entry.fieldKey !== "documents.cover_letter"),
+      {
+        fieldKey: "documents.cover_letter",
+        value: hash,
+        origin: "generated",
+        sourceFactIds: [...field.sourceFactIds],
+        sourceConfirmed: !field.reasons.includes("unconfirmed_source"),
+        confidence: field.confidence,
       },
     ],
   };
