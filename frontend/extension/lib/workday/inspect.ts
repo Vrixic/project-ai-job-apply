@@ -343,9 +343,27 @@ export function describeWorkdayEntry(entry: Element): WorkdayEntry {
       (control) =>
         control.hasAttribute("required") || control.getAttribute("aria-required") === "true",
     );
-  const name = clean(id || controls[0]?.getAttribute("id") || controls[0]?.getAttribute("name"));
+  // Workday leaves the property name of some questions empty (`formField-`, the Resume/CV upload
+  // on My Experience): the control's own names stand in for it.
+  const control = controls[0];
+  const name = clean(
+    id ||
+      control?.getAttribute("id") ||
+      control?.getAttribute("name") ||
+      control?.getAttribute("data-automation-id"),
+  );
   if (!name) throw refused();
-  return { field: { label, name, type, required, options }, controls };
+  // An upload's own label can be generic ("Upload a file (5MB max)"): the heading of the section
+  // around it ("Resume/CV") says what it takes.
+  let named = label;
+  if (type === "file") {
+    const section = entry.closest('[role="group"][aria-labelledby$="-section"]');
+    const headingId = section?.getAttribute("aria-labelledby");
+    const sectionName = headingId ? textOf(entry.ownerDocument.getElementById(headingId)) : "";
+    if (sectionName && sectionName !== label)
+      named = clean(label ? `${sectionName}: ${label}` : sectionName);
+  }
+  return { field: { label: named, name, type, required, options }, controls };
 }
 
 /** The words that name an upload control: the nearest heading, legend or label above it. */

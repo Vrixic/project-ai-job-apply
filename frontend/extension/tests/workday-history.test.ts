@@ -196,14 +196,18 @@ describe("Workday work history and education", () => {
     expect(result.outcomes).toEqual([
       expect.objectContaining({ kind: "education", status: "left", left: ["degree"] }),
     ]);
-    expect(result.notes).toEqual(["history:education:added:1", "history:education:left:1"]);
+    expect(result.notes).toEqual([
+      "history:work:section",
+      "history:education:added:1",
+      "history:education:left:1",
+    ]);
     expect(document.getElementById("education-41--degree")?.getAttribute("value")).toBe("");
   });
 
   it("uses an empty panel the page already shows before pressing Add", async () => {
     const root = mount(section("work", [panel("work", 1)]));
     const result = await fillWorkdayHistory(root, PACKET, hooks());
-    expect(result.notes).toEqual(["history:work:added:2"]);
+    expect(result.notes).toEqual(["history:work:added:2", "history:education:section"]);
     expect(workdayPanels(root.querySelector("[data-kind]") as Element)).toHaveLength(2);
     expect(box("workExperience-41", "jobTitle")).toBe("Platform Engineer");
   });
@@ -213,7 +217,7 @@ describe("Workday work history and education", () => {
     const title = document.getElementById("workExperience-41--jobTitle") as HTMLInputElement;
     title.value = "Kept";
     const result = await fillWorkdayHistory(root, PACKET, hooks());
-    expect(result.notes).toEqual(["history:work:present"]);
+    expect(result.notes).toEqual(["history:work:present", "history:education:section"]);
     expect(title.value).toBe("Kept");
     expect(workdayPanels(root.querySelector("[data-kind]") as Element)).toHaveLength(1);
   });

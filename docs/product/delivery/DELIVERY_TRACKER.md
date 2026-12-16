@@ -335,6 +335,8 @@ D3.1-003 is complete: the Profile section, answer and import-draft contracts are
 
 2026-12-16 (D4-002): a resume is generated only when the candidate clicks Generate; saving answers or the #1001 refill on a packet whose generated resume has expired uses the uploaded resume instead of starting a new generation. Not yet tried live.
 
+2026-12-16 (D4-002): Workday My Experience is read again: the Resume/CV upload's empty question name made the whole step unreadable and skipped work history (owner's structure dump). Synthetic tests only; not yet tried live.
+
 ## D5 — Personalized outreach and application notifications
 
 [Phase 5 tasks](phase-5-outreach-and-notifications.md).
