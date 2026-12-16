@@ -273,6 +273,24 @@ interface AttemptRow {
   evidence_provider_reference: string | null;
 }
 
+/**
+ * A packet asks for a one-off generated resume unless it binds the candidate's uploaded resume or
+ * already carries a generated one: answers saved on a live resume keep it, so no new task runs.
+ */
+export function requestsResumeGeneration(
+  command: {
+    resume?: "generate" | "uploaded";
+    packet: { temporaryMaterials?: readonly { kind: string }[] | undefined };
+  },
+  nativeResumePreparationEnabled: boolean,
+): boolean {
+  return (
+    nativeResumePreparationEnabled &&
+    command.resume !== "uploaded" &&
+    !command.packet.temporaryMaterials?.some((item) => item.kind === "tailored_resume")
+  );
+}
+
 function toApplication(row: ApplicationRow): ApplicationRecord {
   return {
     id: row.id,
@@ -780,7 +798,12 @@ export class PostgresApplicationStore {
       return this.commandResult(command, "create_packet", requestHash, async (tx, app, now) => {
         if (prior) throw new RestrictedPacketStoreUnavailableError();
         const updated = await this.writePacket(tx, app, now, command.packet, prepared);
-        if (command.resume !== "uploaded" && this.options.nativeResumePreparationEnabled?.()) {
+        if (
+          requestsResumeGeneration(
+            command,
+            this.options.nativeResumePreparationEnabled?.() === true,
+          )
+        ) {
           await tx`
             INSERT INTO applications.outbox
               (id, application_id, owner_user_id, application_revision, event_type, subject,
