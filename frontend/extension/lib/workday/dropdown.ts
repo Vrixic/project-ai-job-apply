@@ -10,6 +10,7 @@
 
 type View = Window & typeof globalThis;
 
+export const normalizeOption = (text: string | null | undefined) => normalize(text);
 const normalize = (text: string | null | undefined) =>
   (text ?? "")
     .normalize("NFKD")
@@ -136,6 +137,11 @@ export async function selectWorkdayOption(
   hooks: DropdownHooks,
   /** Told why when the dropdown is left as it was found. */
   onLeft?: (why: DropdownLeft) => void,
+  /**
+   * A second, wider test of an option's normalized text, used only when no option is the wanted
+   * text itself. The option is still chosen only when exactly one passes.
+   */
+  near?: (option: string) => boolean,
 ): Promise<string | undefined> {
   const until = async (done: () => boolean, ms: number) => {
     const end = Date.now() + ms;
@@ -160,9 +166,11 @@ export async function selectWorkdayOption(
   if (!(await until(() => optionsOf(control).length > 0, 1_500)))
     return giveUp(hooks.current() ? "options" : "stopped");
   const forms = workdayAnswerForms(wanted);
-  const matches = optionsOf(control).filter((option) =>
+  let matches = optionsOf(control).filter((option) =>
     forms.includes(normalize(option.textContent)),
   );
+  if (matches.length === 0 && near)
+    matches = optionsOf(control).filter((option) => near(normalize(option.textContent)));
   const option = matches[0];
   if (!hooks.current()) return giveUp("stopped");
   if (matches.length !== 1 || !option) return giveUp("match");

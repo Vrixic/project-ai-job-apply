@@ -1,8 +1,13 @@
 import type { PacketValue } from "@ai-job-apply/ats-sdk/plan";
 import { isActionable } from "../actionable";
-import { selectWorkdayOption, workdayDropdownEmpty } from "./dropdown";
+import { normalizeOption, selectWorkdayOption, workdayDropdownEmpty } from "./dropdown";
 import { workdayDropdownSelector } from "./inspect";
-import { normalizePrompt, pickWorkdayPrompt, workdayPromptAnswered } from "./prompt";
+import {
+  normalizePrompt,
+  type PromptChoice,
+  pickWorkdayPrompt,
+  workdayPromptAnswered,
+} from "./prompt";
 
 /**
  * Workday's My Experience sections (ADR-063 amendment 2026-12-14): Work Experience and Education,
@@ -261,28 +266,75 @@ async function writeDate(
   );
 }
 
+/** A name without its punctuation, "the" and "&": "The University of X" is "university of x". */
+const looseName = (text: string) =>
+  normalizeOption(text)
+    .replace(/&/gu, " and ")
+    .replace(/[^\p{L}\p{N} ]+/gu, " ")
+    .replace(/\bthe\b/gu, " ")
+    .replace(/\s+/gu, " ")
+    .trim();
+
+/** A saved degree's level, read from its usual names and abbreviations. */
+const DEGREE_LEVELS: readonly { saved: RegExp; option: RegExp }[] = [
+  {
+    saved: /\b(?:ph\.? ?d|doctor(?:ate)?|doctoral|d\.?phil|ed\.?d)\b/u,
+    option: /^(?:doctorate|doctoral degree|doctorate degree|ph\.? ?d\.?)$/u,
+  },
+  {
+    saved: /\b(?:master'?s?|m\.?s\.?c?|m\.?a\.?|m\.?eng|m\.?b\.?a|m\.?tech)(?:\b|$)/u,
+    option: /^(?:a )?master'?s?(?: degree)?$/u,
+  },
+  {
+    saved: /\b(?:bachelor'?s?|b\.?s\.?c?|b\.?a\.?|b\.?eng|b\.?tech|b\.?e\.?)(?:\b|$)/u,
+    option: /^(?:a )?bachelor'?s?(?: degree)?$/u,
+  },
+  {
+    saved: /\b(?:associate'?s?|a\.?a\.?s?\.?)(?:\b|$)/u,
+    option: /^(?:an )?associate'?s?(?: degree)?$/u,
+  },
+];
+
+/**
+ * Wider tests for a list answer when no option is the saved text itself; an option is still
+ * chosen only when exactly one passes. A school matches on its name without punctuation; a degree
+ * only an option that names its level and nothing more ("Bachelor of Science" is "Bachelor's
+ * Degree", never "Bachelor of Arts"), never across levels.
+ */
+export const NEAR: Record<string, (saved: string) => ((option: string) => boolean) | undefined> = {
+  school: (saved) => {
+    const name = looseName(saved);
+    return name ? (option) => looseName(option) === name : undefined;
+  },
+  degree: (saved) => {
+    const text = normalizeOption(saved);
+    const levels = DEGREE_LEVELS.filter((level) => level.saved.test(text));
+    const level = levels.length === 1 ? levels[0] : undefined;
+    return level ? (option) => level.option.test(option) : undefined;
+  },
+};
+
 /** A list answer: a dropdown or a search-and-pick box, chosen only on exactly one equal option. */
 async function writeChoice(
   entry: Element,
   view: View,
   text: string,
   hooks: HistoryHooks,
+  near?: (option: string) => boolean,
 ): Promise<boolean> {
   const dropdowns = Array.from(entry.querySelectorAll(workdayDropdownSelector));
   const dropdown = dropdowns[0];
   if (dropdowns.length === 1 && dropdown instanceof view.HTMLButtonElement) {
     if (!workdayDropdownEmpty(dropdown) || !isActionable(dropdown, view)) return false;
-    return (await selectWorkdayOption(dropdown, view, text, hooks)) !== undefined;
+    return (await selectWorkdayOption(dropdown, view, text, hooks, undefined, near)) !== undefined;
   }
   if (entry.querySelector('[data-uxi-widget-type="selectinput"]')) {
     const wanted = normalizePrompt(text);
-    const picked = await pickWorkdayPrompt(
-      entry,
-      view,
-      [{ wanted: (row) => row === wanted, search: text }],
-      hooks,
-    );
-    return picked === 0;
+    // The search box shows what it found for the saved text: the saved text itself, else one row
+    // that passes the wider test.
+    const choices: PromptChoice[] = [{ wanted: (row) => row === wanted, search: text }];
+    if (near) choices.push({ wanted: (row) => near(normalizeOption(row)), search: text });
+    return (await pickWorkdayPrompt(entry, view, choices, hooks)) >= 0;
   }
   return writeText(entry, view, text);
 }
@@ -302,6 +354,7 @@ const DETAILS: Record<HistoryKind, readonly Detail[]> = {
     { key: "location", names: ["location"], write: "text" },
     { key: "start_date", names: ["startDate"], write: "date" },
     { key: "end_date", names: ["endDate"], write: "date" },
+    { key: "description", names: ["roleDescription", "description"], write: "text" },
   ],
   education: [
     { key: "school", names: ["school", "schoolName"], write: "choice" },
@@ -346,7 +399,7 @@ async function fillPanel(
       if (detail.write === "text") written = writeText(question, view, value);
       // A question that asks for the year alone shows only the year box.
       else if (detail.write === "date") written = await writeDate(question, view, value, hooks);
-      else written = await writeChoice(question, view, value, hooks);
+      else written = await writeChoice(question, view, value, hooks, NEAR[detail.key]?.(value));
     } catch {
       if (!hooks.current()) throw new Error("WorkdayHistoryStopped");
       written = false;

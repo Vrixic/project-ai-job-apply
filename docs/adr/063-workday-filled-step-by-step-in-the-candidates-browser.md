@@ -318,3 +318,8 @@ step and skipped work history and education.
   once the page has settled. Otherwise it is named for the candidate.
 - A LinkedIn address is written as `https://www.linkedin.com/<same path>`, the form Workday's
   LinkedIn box accepts; anything else is written as saved.
+- A job's saved bullet points travel as `history.work.<n>.description` (one "- " line each,
+  whole bullets up to 4,000 characters) and are written into the panel's empty Role Description.
+- A degree with no option equal to its saved text takes the one option that names only its level
+  ("Bachelor of Science" is "Bachelor's Degree", never "Bachelor of Arts"). A school with none
+  takes the one option equal to it without punctuation, "the" or "&". Anything else stays empty.

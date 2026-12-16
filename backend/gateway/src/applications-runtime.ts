@@ -17,6 +17,7 @@ import {
   type EducationHistoryEntry,
   FactBackedPacketSource,
   type FieldDefinition,
+  HISTORY_DESCRIPTION_CHARACTERS,
   jobRevisionHash,
   type LiveBindingsSource,
   type MetricSink,
@@ -48,6 +49,26 @@ const text = (value: unknown): string | undefined =>
  * order, for packets (ADR-063 amendment 2026-12-14). Entries without a company and title, or a
  * school, are skipped.
  */
+/**
+ * A saved job's bullet points as one role description, one "- " line each, in the saved order.
+ * Only whole bullet points are taken, up to the packet's limit.
+ */
+export function roleDescription(bullets: unknown): string | undefined {
+  if (!Array.isArray(bullets)) return undefined;
+  const lines: string[] = [];
+  let length = 0;
+  for (const bullet of bullets) {
+    const found = text(bullet);
+    if (!found) continue;
+    const line = `- ${found}`;
+    const next = length + (lines.length ? 1 : 0) + line.length;
+    if (next > HISTORY_DESCRIPTION_CHARACTERS) break;
+    lines.push(line);
+    length = next;
+  }
+  return lines.length ? lines.join("\n") : undefined;
+}
+
 export async function profileHistory(
   listEntries: (
     userId: string,
@@ -79,6 +100,7 @@ export async function profileHistory(
               ...optional("location", entry.location),
               ...optional("startDate", entry.startDate),
               ...optional("endDate", entry.endDate),
+              ...optional("description", roleDescription(entry.bullets)),
             },
           ]
         : [];

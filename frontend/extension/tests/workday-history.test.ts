@@ -1,6 +1,11 @@
 // @vitest-environment jsdom
 import { describe, expect, it } from "vitest";
-import { fillWorkdayHistory, workdayHistoryEntries, workdayPanels } from "../lib/workday/history";
+import {
+  fillWorkdayHistory,
+  NEAR,
+  workdayHistoryEntries,
+  workdayPanels,
+} from "../lib/workday/history";
 
 // SYNTHETIC page, not provider evidence. The section, panel, Add button and date boxes follow the
 // names and shapes in Workday's public apply-flow script (ADR-063 amendment 2026-12-14): a section
@@ -30,6 +35,7 @@ const panel = (kind: "work" | "education", n: number) => {
           `<div data-automation-id="formField-currentlyWorkHere"><input type="checkbox" id="${origin}--currentlyWorkHere"><label for="${origin}--currentlyWorkHere">I currently work here</label></div>`,
           date(origin, "startDate", "From"),
           date(origin, "endDate", "To"),
+          `<div data-automation-id="formField-roleDescription"><label for="${origin}--roleDescription">Role Description</label><textarea id="${origin}--roleDescription"></textarea></div>`,
         ]
       : [
           text(origin, "schoolName", "School or University"),
@@ -262,6 +268,47 @@ describe("Workday work history and education", () => {
     expect(result.outcomes).toEqual([
       expect.objectContaining({ kind: "work", status: "left", left: ["start_date"] }),
     ]);
+  });
+
+  it("writes a job's role description into its empty box", async () => {
+    const root = mount(section("work", [panel("work", 1)]));
+    const description = "- Built a synthetic thing\n- Ran a synthetic team";
+    const result = await fillWorkdayHistory(
+      root,
+      [...PACKET.slice(0, 3), approved("history.work.1.description", description)],
+      hooks(),
+    );
+    expect(result.outcomes).toEqual([expect.objectContaining({ status: "filled", left: [] })]);
+    expect(box("workExperience-41", "roleDescription")).toBe(description);
+  });
+
+  it("chooses the one plain degree level for a saved degree, never a different degree", async () => {
+    const root = mount(section("education", [panel("education", 1)]), [
+      "Associate's Degree",
+      "Bachelor's Degree",
+      "Master's Degree",
+    ]);
+    const result = await fillWorkdayHistory(
+      root,
+      [
+        approved("history.education.1.school", "Test University"),
+        approved("history.education.1.degree", "Bachelor of Science"),
+      ],
+      hooks(),
+    );
+    expect(result.outcomes).toEqual([expect.objectContaining({ status: "filled", left: [] })]);
+    expect(document.getElementById("education-41--degree")?.textContent).toBe("Bachelor's Degree");
+    const degree = NEAR.degree?.("B.S. Computer Science");
+    expect(
+      ["bachelor's degree", "bachelor of arts", "master's degree"].filter((o) => degree?.(o)),
+    ).toEqual(["bachelor's degree"]);
+    expect(NEAR.degree?.("Certificate")).toBeUndefined();
+  });
+
+  it("matches a school by its name without punctuation, 'the' or '&'", () => {
+    const school = NEAR.school?.("The University of Example & Test");
+    expect(school?.("university of example and test")).toBe(true);
+    expect(school?.("university of example")).toBe(false);
   });
 
   it("does nothing when the run is stopped", async () => {

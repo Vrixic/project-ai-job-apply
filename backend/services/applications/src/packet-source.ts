@@ -197,6 +197,8 @@ export interface WorkHistoryEntry {
   location?: string;
   startDate?: string;
   endDate?: string;
+  /** The job's saved bullet points, one per line, as a form's role description takes them. */
+  description?: string;
 }
 
 /** One saved school of the candidate's Profile education, in their display order. */
@@ -212,6 +214,9 @@ export interface EducationHistoryEntry {
 /** How many saved jobs and schools a packet carries; the taxonomy has a key for each. */
 export const HISTORY_LIMITS = { work: 10, education: 5 } as const;
 
+/** The longest role description a packet carries: whole bullet points up to this length. */
+export const HISTORY_DESCRIPTION_CHARACTERS = 4_000;
+
 /**
  * The candidate's saved work history and education as packet fields (ADR-063 amendment
  * 2026-12-14), one field per detail: `history.work.<n>.<detail>` and
@@ -223,9 +228,14 @@ export function historyFields(history: {
   education: readonly EducationHistoryEntry[];
 }): ProposedField[] {
   const fields: ProposedField[] = [];
-  const add = (fieldKey: string, value: string | undefined, entryId: string) => {
+  const add = (
+    fieldKey: string,
+    value: string | undefined,
+    entryId: string,
+    maximum: number = MAXIMUM_TEXT_CHARACTERS,
+  ) => {
     const text = value?.trim();
-    if (!text || text.length > MAXIMUM_TEXT_CHARACTERS) return;
+    if (!text || text.length > maximum) return;
     fields.push({
       fieldKey,
       value: text,
@@ -242,6 +252,7 @@ export function historyFields(history: {
     add(`${key}.location`, entry.location, entry.id);
     add(`${key}.start_date`, entry.startDate, entry.id);
     add(`${key}.end_date`, entry.endDate, entry.id);
+    add(`${key}.description`, entry.description, entry.id, HISTORY_DESCRIPTION_CHARACTERS);
   });
   history.education.slice(0, HISTORY_LIMITS.education).forEach((entry, index) => {
     const key = `history.education.${index + 1}`;
