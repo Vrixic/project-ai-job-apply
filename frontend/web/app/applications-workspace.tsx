@@ -29,6 +29,7 @@ import {
   generationView,
   packetCarries,
   packetResumeSource,
+  resumeToKeep,
 } from "../lib/apply-flow";
 import {
   discardTransferredNativeMaterials,
@@ -904,9 +905,8 @@ function JobApplicationWorkspace({
     const next = { ...entries, ...values };
     setEntries(next);
     const editable = await ensureEditable(current);
-    const source = packetResumeSource(editable.currentPacket);
     await prepare(editable, {
-      resume: source === "uploaded" || source === "none" ? "uploaded" : "generate",
+      resume: resumeToKeep(editable.currentPacket, nativeMaterials, Date.now()),
       answers: next,
     });
   }
@@ -1047,10 +1047,11 @@ function JobApplicationWorkspace({
                   onPrepare={async (selection) => {
                     await run(async () => {
                       await prepare(application, {
-                        resume:
-                          packetResumeSource(application.currentPacket) === "uploaded"
-                            ? "uploaded"
-                            : "generate",
+                        resume: resumeToKeep(
+                          application.currentPacket,
+                          nativeMaterials,
+                          Date.now(),
+                        ),
                         selected: selection,
                       });
                     });
