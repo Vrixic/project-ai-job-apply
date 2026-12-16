@@ -30,6 +30,25 @@ export function packetResumeSource(packet: Packet | undefined): "generated" | "u
   return packet.artifactHashes.resume ? "generated" : "none";
 }
 
+/** Margin before a generated resume's expiry under which a new packet no longer keeps it. */
+const KEEP_RESUME_MARGIN_MS = 2 * 60_000;
+
+/**
+ * The resume setting for a packet prepared without the Generate button (saving answers, a refill).
+ * Only Generate starts a resume generation, so this asks to keep the generated resume only while
+ * the packet still carries one that will outlive the request; otherwise the uploaded resume.
+ */
+export function resumeToKeep(
+  packet: Packet | undefined,
+  nativeMaterials: boolean,
+  nowMs: number,
+): "generate" | "uploaded" {
+  const material = packet?.temporaryMaterials?.find((item) => item.kind === "tailored_resume");
+  if (material)
+    return nowMs + KEEP_RESUME_MARGIN_MS < materialDeadline(material) ? "generate" : "uploaded";
+  return !nativeMaterials && packetResumeSource(packet) === "generated" ? "generate" : "uploaded";
+}
+
 /**
  * The honest state of the generated resume. A generated resume the packet carries is ready until
  * its fixed expiry, judged on this device's clock too so an idle page never shows an expired file
