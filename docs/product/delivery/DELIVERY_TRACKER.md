@@ -331,6 +331,8 @@ D3.1-003 is complete: the Profile section, answer and import-draft contracts are
 
 2026-12-16 (D4-002): the Apply card no longer asks saved work history or education (they come from the Profile); a packet still holding them blank is prepared again by itself, and the server leaves an unusable one out instead of asking. Not yet tried live.
 
+2026-12-16 (D4-002): #1001 released to the development Gateway from 723feef8 (verify plan 0 changes, health 200/200); the web part is live on Vercel. Not yet tried live.
+
 ## D5 — Personalized outreach and application notifications
 
 [Phase 5 tasks](phase-5-outreach-and-notifications.md).
