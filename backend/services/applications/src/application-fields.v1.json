@@ -437,6 +437,13 @@
       "answerPolicy": "confirmed_fact"
     },
     {
+      "key": "history.work.1.description",
+      "label": "Work history 1: role description",
+      "valueType": "string",
+      "sensitivity": "confidential",
+      "answerPolicy": "confirmed_fact"
+    },
+    {
       "key": "history.work.2.title",
       "label": "Work history 2: job title",
       "valueType": "string",
@@ -468,6 +475,13 @@
       "key": "history.work.2.end_date",
       "label": "Work history 2: end date",
       "valueType": "date",
+      "sensitivity": "confidential",
+      "answerPolicy": "confirmed_fact"
+    },
+    {
+      "key": "history.work.2.description",
+      "label": "Work history 2: role description",
+      "valueType": "string",
       "sensitivity": "confidential",
       "answerPolicy": "confirmed_fact"
     },
@@ -507,6 +521,13 @@
       "answerPolicy": "confirmed_fact"
     },
     {
+      "key": "history.work.3.description",
+      "label": "Work history 3: role description",
+      "valueType": "string",
+      "sensitivity": "confidential",
+      "answerPolicy": "confirmed_fact"
+    },
+    {
       "key": "history.work.4.title",
       "label": "Work history 4: job title",
       "valueType": "string",
@@ -538,6 +559,13 @@
       "key": "history.work.4.end_date",
       "label": "Work history 4: end date",
       "valueType": "date",
+      "sensitivity": "confidential",
+      "answerPolicy": "confirmed_fact"
+    },
+    {
+      "key": "history.work.4.description",
+      "label": "Work history 4: role description",
+      "valueType": "string",
       "sensitivity": "confidential",
       "answerPolicy": "confirmed_fact"
     },
@@ -577,6 +605,13 @@
       "answerPolicy": "confirmed_fact"
     },
     {
+      "key": "history.work.5.description",
+      "label": "Work history 5: role description",
+      "valueType": "string",
+      "sensitivity": "confidential",
+      "answerPolicy": "confirmed_fact"
+    },
+    {
       "key": "history.work.6.title",
       "label": "Work history 6: job title",
       "valueType": "string",
@@ -608,6 +643,13 @@
       "key": "history.work.6.end_date",
       "label": "Work history 6: end date",
       "valueType": "date",
+      "sensitivity": "confidential",
+      "answerPolicy": "confirmed_fact"
+    },
+    {
+      "key": "history.work.6.description",
+      "label": "Work history 6: role description",
+      "valueType": "string",
       "sensitivity": "confidential",
       "answerPolicy": "confirmed_fact"
     },
@@ -647,6 +689,13 @@
       "answerPolicy": "confirmed_fact"
     },
     {
+      "key": "history.work.7.description",
+      "label": "Work history 7: role description",
+      "valueType": "string",
+      "sensitivity": "confidential",
+      "answerPolicy": "confirmed_fact"
+    },
+    {
       "key": "history.work.8.title",
       "label": "Work history 8: job title",
       "valueType": "string",
@@ -678,6 +727,13 @@
       "key": "history.work.8.end_date",
       "label": "Work history 8: end date",
       "valueType": "date",
+      "sensitivity": "confidential",
+      "answerPolicy": "confirmed_fact"
+    },
+    {
+      "key": "history.work.8.description",
+      "label": "Work history 8: role description",
+      "valueType": "string",
       "sensitivity": "confidential",
       "answerPolicy": "confirmed_fact"
     },
@@ -717,6 +773,13 @@
       "answerPolicy": "confirmed_fact"
     },
     {
+      "key": "history.work.9.description",
+      "label": "Work history 9: role description",
+      "valueType": "string",
+      "sensitivity": "confidential",
+      "answerPolicy": "confirmed_fact"
+    },
+    {
       "key": "history.work.10.title",
       "label": "Work history 10: job title",
       "valueType": "string",
@@ -748,6 +811,13 @@
       "key": "history.work.10.end_date",
       "label": "Work history 10: end date",
       "valueType": "date",
+      "sensitivity": "confidential",
+      "answerPolicy": "confirmed_fact"
+    },
+    {
+      "key": "history.work.10.description",
+      "label": "Work history 10: role description",
+      "valueType": "string",
       "sensitivity": "confidential",
       "answerPolicy": "confirmed_fact"
     },

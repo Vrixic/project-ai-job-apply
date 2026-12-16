@@ -8,6 +8,7 @@ import { assemblePacket } from "./packet.js";
 import {
   FACT_FIELD_MAP,
   FactBackedPacketSource,
+  HISTORY_DESCRIPTION_CHARACTERS,
   HISTORY_LIMITS,
   historyFields,
   jobRevisionHash,
@@ -473,6 +474,28 @@ describe("saved work history and education (ADR-063 amendment 2026-12-14)", () =
     ).toBe(true);
   });
 
+  it("carries a job's role description, and leaves out one longer than the limit", () => {
+    const fields = historyFields({
+      work: [
+        { id: JOB_A, company: "Example Labs", title: "Engineer", description: "- Built a thing" },
+        {
+          id: JOB_B,
+          company: "Sample Co",
+          title: "Intern",
+          description: "x".repeat(HISTORY_DESCRIPTION_CHARACTERS + 1),
+        },
+      ],
+      education: [],
+    });
+    expect(fields.filter((field) => field.fieldKey.endsWith(".description"))).toEqual([
+      expect.objectContaining({
+        fieldKey: "history.work.1.description",
+        value: "- Built a thing",
+        sourceFactIds: [JOB_A],
+      }),
+    ]);
+  });
+
   it("carries no more entries than the taxonomy names, and every key is a real field", () => {
     const many = Array.from({ length: HISTORY_LIMITS.work + 3 }, (_, index) => ({
       id: JOB_A,
@@ -486,7 +509,7 @@ describe("saved work history and education (ADR-063 amendment 2026-12-14)", () =
     for (const kind of ["work", "education"] as const)
       for (let n = 1; n <= HISTORY_LIMITS[kind]; n++)
         for (const detail of kind === "work"
-          ? ["title", "company", "location", "start_date", "end_date"]
+          ? ["title", "company", "location", "start_date", "end_date", "description"]
           : ["school", "degree", "field", "start_date", "end_date"])
           expect(taxonomy.get(`history.${kind}.${n}.${detail}`)).toMatchObject({
             sensitivity: "confidential",

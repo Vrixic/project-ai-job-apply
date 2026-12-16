@@ -339,6 +339,8 @@ D3.1-003 is complete: the Profile section, answer and import-draft contracts are
 
 2026-12-16 (D4-002): Workday dates are typed key by key into its spin boxes and checked after the page settles (the year was dropped); LinkedIn is written as https://www.linkedin.com/... Synthetic tests only; not yet tried live.
 
+2026-12-16 (D4-002): packets carry each saved job's bullet points as history.work.<n>.description and Workday writes them into Role Description; degree picks the one plain level option, school matches without punctuation. Needs a Gateway, NativePreparation and NativeResume release; not yet tried live.
+
 ## D5 — Personalized outreach and application notifications
 
 [Phase 5 tasks](phase-5-outreach-and-notifications.md).
