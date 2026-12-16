@@ -20,6 +20,35 @@ function booleanQuestion(fieldKey: string): boolean {
 }
 
 /**
+ * The answer control for a question's value type. The server keeps an answer only when it has the
+ * field's exact type, so a number is sent as a number and a date as YYYY-MM-DD (what a date input
+ * gives). An answer of the wrong type would leave the question open with no word of why.
+ */
+function questionKind(fieldKey: string): "boolean" | "integer" | "decimal" | "date" | "text" {
+  if (booleanQuestion(fieldKey)) return "boolean";
+  const valueType = applicationFieldDefinition(fieldKey)?.valueType;
+  return valueType === "integer" || valueType === "decimal" || valueType === "date"
+    ? valueType
+    : "text";
+}
+
+/** The typed answer, or nothing while the draft is not yet a value of the question's type. */
+function answerFor(fieldKey: string, draft: string): string | number | boolean | undefined {
+  const text = draft.trim();
+  if (!text) return undefined;
+  const kind = questionKind(fieldKey);
+  if (kind === "boolean") return text === "true";
+  if (kind === "integer" || kind === "decimal") {
+    const number = Number(text);
+    if (!Number.isFinite(number) || (kind === "integer" && !Number.isInteger(number)))
+      return undefined;
+    return number;
+  }
+  if (kind === "date") return /^\d{4}-\d{2}-\d{2}$/u.test(text) ? text : undefined;
+  return text;
+}
+
+/**
  * The answers only the candidate can give, listed by question in the Apply card so each can be
  * answered where it is counted. Every answer typed here is saved together in one update; Apply
  * enables by itself once none is left.
@@ -33,10 +62,13 @@ export function OpenQuestions({
   fields: readonly PacketField[];
   idPrefix: string;
   disabled: boolean;
-  onSave(entries: Record<string, string | boolean>): Promise<void> | void;
+  onSave(entries: Record<string, string | number | boolean>): Promise<void> | void;
 }) {
   const [drafts, setDrafts] = useState<Record<string, string>>({});
-  const filled = fields.filter((field) => drafts[field.fieldKey]?.trim());
+  const answers = fields.flatMap((field) => {
+    const answer = answerFor(field.fieldKey, drafts[field.fieldKey] ?? "");
+    return answer === undefined ? [] : [[field.fieldKey, answer] as const];
+  });
   const headingId = `${idPrefix}-heading`;
   return (
     <section aria-labelledby={headingId} className="open-questions">
@@ -47,15 +79,8 @@ export function OpenQuestions({
       <form
         onSubmit={(event) => {
           event.preventDefault();
-          if (!filled.length) return;
-          void onSave(
-            Object.fromEntries(
-              filled.map((field) => {
-                const draft = (drafts[field.fieldKey] ?? "").trim();
-                return [field.fieldKey, booleanQuestion(field.fieldKey) ? draft === "true" : draft];
-              }),
-            ),
-          );
+          if (!answers.length) return;
+          void onSave(Object.fromEntries(answers));
         }}
       >
         <fieldset disabled={disabled} aria-labelledby={headingId}>
@@ -67,6 +92,7 @@ export function OpenQuestions({
               const change = (next: string) =>
                 setDrafts((current) => ({ ...current, [field.fieldKey]: next }));
               const file = applicationFieldDefinition(field.fieldKey)?.valueType === "file";
+              const kind = questionKind(field.fieldKey);
               return (
                 <li key={field.fieldKey}>
                   {file ? (
@@ -77,7 +103,7 @@ export function OpenQuestions({
                   ) : (
                     <label htmlFor={inputId}>{label}</label>
                   )}
-                  {file ? null : booleanQuestion(field.fieldKey) ? (
+                  {file ? null : kind === "boolean" ? (
                     <select id={inputId} value={value} onChange={(e) => change(e.target.value)}>
                       <option value="">Choose your answer</option>
                       <option value="true">Yes</option>
@@ -86,6 +112,15 @@ export function OpenQuestions({
                   ) : (
                     <input
                       id={inputId}
+                      {...(kind === "date"
+                        ? { type: "date" }
+                        : kind === "integer" || kind === "decimal"
+                          ? {
+                              type: "number",
+                              inputMode: kind === "integer" ? "numeric" : "decimal",
+                              step: kind === "integer" ? 1 : "any",
+                            }
+                          : {})}
                       value={value}
                       onChange={(e) => change(e.target.value)}
                       autoComplete="off"
@@ -95,8 +130,8 @@ export function OpenQuestions({
               );
             })}
           </ol>
-          <button type="submit" disabled={!filled.length}>
-            {filled.length > 1 ? `Save ${filled.length} answers` : "Save answer"}
+          <button type="submit" disabled={!answers.length}>
+            {answers.length > 1 ? `Save ${answers.length} answers` : "Save answer"}
           </button>
         </fieldset>
       </form>
