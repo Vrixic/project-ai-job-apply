@@ -241,9 +241,14 @@ export async function executeSteppedApplication(options: {
       try {
         inspection = provider.inspect(document, options.employerUrl);
       } catch (error) {
-        // The first read decides whether the step is one the run fills at all.
-        if (pass === 0) throw error;
-        halt ||= "halt:reread:none";
+        // The first read decides whether the step is one the run fills at all. Past the run's
+        // first step, a step whose questions cannot be read is left to the candidate, but its
+        // work history and education are still filled: that pass reads the page on its own.
+        if (pass === 0 && filledSteps === 0) throw error;
+        if (pass === 0) {
+          notes.push("step_left");
+          attachedAll = false;
+        } else halt ||= "halt:reread:none";
         break;
       }
       try {

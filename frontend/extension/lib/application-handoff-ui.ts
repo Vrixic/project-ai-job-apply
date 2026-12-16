@@ -83,6 +83,10 @@ function historyNote(note: string): string[] {
     ];
   if (what === "present")
     return [`${section.name} already had entries on the page, so Autofill left it as it was.`];
+  if (what === "section")
+    return [
+      `Autofill did not find the ${section.name} section on the page: add your entries yourself.`,
+    ];
   if (what === "add")
     return [`Autofill could not add another entry to ${section.name}: add the rest yourself.`];
   return [];

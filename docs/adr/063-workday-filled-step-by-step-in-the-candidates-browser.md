@@ -298,3 +298,17 @@ certifications, websites and skills stay the candidate's.
 
 The section, panel, Add button and date box names were read from Workday's public apply-flow
 script, not from an observed application.
+
+## Amendment 2026-12-16: My Experience as observed
+
+The owner's structure-only dump of a real My Experience step (no values) showed the section groups
+labelled "<name>-section" as assumed, and the Resume/CV upload inside a question whose property
+name is empty (`formField-`). That empty name made the whole step unreadable, so the run left the
+step and skipped work history and education.
+
+- A question with an empty property name is named by its control's own id, name or
+  `data-automation-id`. An upload is labelled with its section's heading ("Resume/CV: Upload a
+  file"), so it is matched to the resume.
+- Past the run's first step, a step whose questions cannot be read is still left to the
+  candidate, but its work history and education are still filled; that pass reads the page itself.
+- A Work Experience or Education section the run does not find is named in the panel.

@@ -319,7 +319,10 @@ export async function fillWorkdayHistory(
     const wanted = entries.filter((entry) => entry.kind === kind);
     if (wanted.length === 0) continue;
     const found = sectionOf(root, kind);
-    if (!found) continue;
+    if (!found) {
+      result.notes.push(`history:${kind}:section`);
+      continue;
+    }
     const { section, add } = found;
     const panels = workdayPanels(section);
     if (panels.some(panelHolds)) {

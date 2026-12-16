@@ -85,6 +85,35 @@ const MY_EXPERIENCE = `<div data-automation-id="applyFlowMyExpPage">
   </div>
 </div>`;
 
+// My Experience as the owner's structure-only dump showed it on 2026-12-16 (no values): each part a
+// group labelled by "<name>-section", the Resume/CV upload in a question whose property name is
+// empty (`formField-`), and Skills a search box. Nothing in the sections yet.
+const sectionGroup = (name: string, heading: string, body: string, add = true) =>
+  `<div role="group" aria-labelledby="${name}-section"><h3 id="${name}-section">${heading}</h3>${body}${
+    add ? '<button type="button" data-automation-id="add-button">Add</button>' : ""
+  }</div>`;
+const MY_EXPERIENCE_OBSERVED = `<div data-automation-id="applyFlowMyExpPage">
+  ${sectionGroup("Work-Experience", "Work Experience", "")}
+  ${sectionGroup("Education", "Education", "")}
+  ${sectionGroup("Certifications", "Certifications", "")}
+  ${sectionGroup("Skills", "Skills", field("skills", "Type to Add Skills", '<input type="text" data-uxi-widget-type="selectinput">'), false)}
+  ${sectionGroup(
+    "Resume/CV",
+    "Resume/CV",
+    `<div data-automation-id="formField-"><label><span>Upload a file (5MB max)<abbr aria-hidden="true">*</abbr></span></label>
+      <div data-automation-id="file-upload-drop-zone"><button type="button" data-automation-id="select-files">Select files</button>
+      <input type="file" data-automation-id="file-upload-input-ref" style="display:none"></div></div>`,
+    false,
+  )}
+  ${sectionGroup("Websites", "Websites", "")}
+  ${sectionGroup(
+    "Social-Network-URLs",
+    "Social Network URLs",
+    `${field("linkedInAccount", "LinkedIn", '<input type="text">')}${field("twitterAccount", "Twitter", '<input type="text">')}`,
+    false,
+  )}
+</div>`;
+
 const QUESTIONS = `<div data-automation-id="applyFlowPrimaryQuestionsPage">
   ${field("q1", "Will you now or in the future require sponsorship for employment visa status?", dropdown("q1"), true)}
   ${field("q2", "Are you legally authorized to work in the United States?", dropdown("q2"), true)}
@@ -441,6 +470,18 @@ describe("Workday inspection", () => {
     expect(inspected.form.fields.map((entry) => [entry.name, entry.type, entry.label])).toEqual([
       ["workExperience-1--jobTitle", "unknown", "Job Title"],
       ["file-upload-0", "file", "Resume/CV"],
+    ]);
+    inspected.dispose();
+  });
+  it("reads My Experience as Workday shows it, with the Resume/CV upload's empty property name", () => {
+    const inspected = inspectWorkdayApplication(mount(2, MY_EXPERIENCE_OBSERVED), URL);
+    expect(
+      inspected.form.fields.map((entry) => [entry.name, entry.type, entry.required, entry.label]),
+    ).toEqual([
+      ["skills", "unknown", false, "Type to Add Skills"],
+      ["file-upload-input-ref", "file", true, "Resume/CV: Upload a file (5MB max)"],
+      ["linkedInAccount", "text", false, "LinkedIn"],
+      ["twitterAccount", "text", false, "Twitter"],
     ]);
     inspected.dispose();
   });
@@ -867,6 +908,55 @@ describe("Workday stepped run", () => {
     expect(steps.some((event) => event.state === "filling" && event.name === "My Experience")).toBe(
       true,
     );
+  });
+
+  it("attaches the resume on My Experience as Workday shows it, and moves on", async () => {
+    const uploads = fakeUploads();
+    const app = application(
+      [
+        { active: 1, html: INFORMATION_ANSWERABLE },
+        { active: 2, html: MY_EXPERIENCE_OBSERVED },
+        { active: 5, html: REVIEW },
+      ],
+      uploads.wire,
+    );
+    const { result, notes } = run({ formHash: await formHash(), advanceWaitMs: 500 });
+    expect(await result).toEqual({ kind: "challenge_required" });
+    expect(app.pressed).toEqual(["next:1", "next:2"]);
+    expect(uploads.taken).toEqual(["Pat-Candidate-Resume.pdf"]);
+    expect(notes).not.toContain("step_left");
+    expect(notes.some((note) => note.startsWith("manual:"))).toBe(false);
+  });
+
+  it("still fills work history on a later page whose questions cannot be read", async () => {
+    // A label longer than the adapter reads makes the page's questions unreadable.
+    const unreadable = `<div data-automation-id="applyFlowMyExpPage">
+      ${field("long", "x".repeat(400), '<input type="text">')}
+    </div>`;
+    application([
+      { active: 1, html: INFORMATION_ANSWERABLE },
+      { active: 2, html: unreadable },
+    ]);
+    const { result, notes } = run({
+      formHash: await formHash(),
+      advanceWaitMs: 500,
+      // The run waits on the page it left until the deadline; keep that short.
+      deadline: Date.now() + 21_500,
+      packet: [
+        ...PACKET,
+        {
+          fieldKey: "history.work.1.title",
+          value: "Synthetic Engineer",
+          needsUserAction: false,
+          sourceFactIds: [],
+        } as unknown as (typeof PACKET)[number],
+      ],
+    });
+    expect(await result).toEqual({ kind: "challenge_required" });
+    expect(notes).toContain("step_left");
+    // The history pass ran: it looked for the Work Experience section and named its absence.
+    expect(notes).toContain("history:work:section");
+    expect(notes).toContain("manual:my_experience");
   });
 
   it("reads the page again and fills the rest when the page redraws under the fill", async () => {
