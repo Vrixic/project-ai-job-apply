@@ -174,28 +174,91 @@ function writeText(entry: Element, view: View, text: string): boolean {
 
 const DATE = /^(\d{4})-(\d{2})-(\d{2})$/u;
 
-/**
- * Writes a saved date into Workday's date boxes (month, day, year; whichever the question shows).
- * Answers whether every box shown now holds its part.
- */
-function writeDate(entry: Element, view: View, date: string): boolean {
-  const parts = DATE.exec(date);
-  if (!parts) return false;
-  const wanted: Record<string, string> = {
-    dateSectionMonth: String(Number(parts[2])),
-    dateSectionDay: String(Number(parts[3])),
-    dateSectionYear: parts[1] as string,
-  };
-  const boxes = Object.keys(wanted).flatMap((name) => {
+/** Presses one key on a box as a keyboard would; answers whether the page took the key itself. */
+function pressKey(box: HTMLInputElement, view: View, key: string): boolean {
+  const init = { key, code: `Digit${key}`, bubbles: true, cancelable: true };
+  const taken = !box.dispatchEvent(new view.KeyboardEvent("keydown", init));
+  box.dispatchEvent(new view.KeyboardEvent("keypress", init));
+  if (!taken) {
+    // Nothing handled the key: it goes into the box, as typing would put it there.
+    Object.getOwnPropertyDescriptor(view.HTMLInputElement.prototype, "value")?.set?.call(
+      box,
+      `${box.value}${key}`,
+    );
+    box.dispatchEvent(
+      new view.InputEvent("input", { bubbles: true, data: key, inputType: "insertText" }),
+    );
+  }
+  box.dispatchEvent(new view.KeyboardEvent("keyup", init));
+  return taken;
+}
+
+/** What a date box holds as a number: the spin box's own count when it keeps one. */
+function dateBoxNumber(box: HTMLInputElement): number {
+  const now = box.getAttribute("aria-valuenow");
+  return Number.parseInt(now !== null && now !== "" ? now : box.value, 10);
+}
+
+const DATE_BOXES = ["dateSectionMonth", "dateSectionDay", "dateSectionYear"] as const;
+
+const dateBoxes = (entry: Element, view: View) =>
+  DATE_BOXES.flatMap((name) => {
     const box = entry.querySelector(`[data-automation-id="${name}-input"]`);
     return box instanceof view.HTMLInputElement ? [{ name, box }] : [];
   });
-  if (boxes.length === 0 || boxes.some(({ box }) => box.value.trim() !== "")) return false;
-  for (const { name, box } of boxes) {
-    if (!isActionable(box, view)) return false;
-    setValue(box, view, wanted[name] as string);
+
+/** Whether a date box is empty. Its value is never read further. */
+const dateBoxEmpty = (box: HTMLInputElement) => {
+  const now = box.getAttribute("aria-valuenow");
+  return box.value.trim() === "" && (now === null || now === "" || now === "0");
+};
+
+/**
+ * Writes a saved date into Workday's date boxes (month, day, year; whichever the question shows).
+ * Each box is a spin box that takes typed keys (observed 2026-12-16), so each part is typed key by
+ * key: month and day as two digits, the year as four. Answers whether, once the page has settled,
+ * every box shown holds its part.
+ */
+async function writeDate(
+  entry: Element,
+  view: View,
+  date: string,
+  hooks: HistoryHooks,
+): Promise<boolean> {
+  const parts = DATE.exec(date);
+  if (!parts) return false;
+  const wanted: Record<string, string> = {
+    dateSectionMonth: parts[2] as string,
+    dateSectionDay: parts[3] as string,
+    dateSectionYear: parts[1] as string,
+  };
+  const boxes = dateBoxes(entry, view);
+  if (boxes.length === 0 || boxes.some(({ box }) => !dateBoxEmpty(box))) return false;
+  if (boxes.some(({ box }) => !isActionable(box, view))) return false;
+  let last: HTMLInputElement | undefined;
+  for (const { name } of boxes) {
+    // Read again: the page may draw a box anew once the one before it is complete.
+    const box = entry.querySelector(`[data-automation-id="${name}-input"]`);
+    if (!(box instanceof view.HTMLInputElement) || !box.isConnected) return false;
+    box.focus();
+    box.dispatchEvent(new view.FocusEvent("focusin", { bubbles: true }));
+    for (const key of wanted[name] as string) {
+      if (!hooks.current()) throw new Error("WorkdayHistoryStopped");
+      pressKey(box, view, key);
+    }
+    box.dispatchEvent(new view.Event("change", { bubbles: true }));
+    last = box;
+    await hooks.wait(60);
   }
-  return boxes.every(({ name, box }) => Number.parseInt(box.value, 10) === Number(wanted[name]));
+  // The page checks the date when focus leaves it.
+  last?.dispatchEvent(new view.FocusEvent("blur"));
+  last?.dispatchEvent(new view.FocusEvent("focusout", { bubbles: true }));
+  await hooks.wait(250);
+  const now = dateBoxes(entry, view);
+  return (
+    now.length === boxes.length &&
+    now.every(({ name, box }) => dateBoxNumber(box) === Number(wanted[name]))
+  );
 }
 
 /** A list answer: a dropdown or a search-and-pick box, chosen only on exactly one equal option. */
@@ -282,7 +345,7 @@ async function fillPanel(
     try {
       if (detail.write === "text") written = writeText(question, view, value);
       // A question that asks for the year alone shows only the year box.
-      else if (detail.write === "date") written = writeDate(question, view, value);
+      else if (detail.write === "date") written = await writeDate(question, view, value, hooks);
       else written = await writeChoice(question, view, value, hooks);
     } catch {
       if (!hooks.current()) throw new Error("WorkdayHistoryStopped");

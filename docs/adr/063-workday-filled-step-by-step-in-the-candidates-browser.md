@@ -312,3 +312,9 @@ step and skipped work history and education.
 - Past the run's first step, a step whose questions cannot be read is still left to the
   candidate, but its work history and education are still filled; that pass reads the page itself.
 - A Work Experience or Education section the run does not find is named in the panel.
+- Date parts are Workday spin boxes that take typed keys and keep their own count
+  (`aria-valuenow`); a value written directly was dropped (the year). Each part is typed key by
+  key, month and day as two digits, and a date counts as filled only when every box holds its part
+  once the page has settled. Otherwise it is named for the candidate.
+- A LinkedIn address is written as `https://www.linkedin.com/<same path>`, the form Workday's
+  LinkedIn box accepts; anything else is written as saved.

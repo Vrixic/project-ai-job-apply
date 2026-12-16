@@ -82,6 +82,15 @@ function wantedText(entry: PacketValue | undefined): string {
  * leading + and a separator after it, or +1 before ten digits) is taken off; anything else is
  * written as saved.
  */
+/**
+ * A saved LinkedIn address in the form Workday's LinkedIn box accepts: `https://www.linkedin.com/`
+ * and the same path. Workday refused a shorter form on 2026-12-16. Anything else is written as saved.
+ */
+export function workdayLinkedInUrl(saved: string): string {
+  const match = /^(?:https?:\/\/)?(?:[a-z]{2,3}\.)?linkedin\.com(\/\S*)?$/iu.exec(saved.trim());
+  return match ? `https://www.linkedin.com${match[1] ?? "/"}` : saved;
+}
+
 export function workdayPhoneNumber(saved: string): string {
   const text = saved.trim();
   const marked = /^\+\d{1,3}[\s.-]+(\S.*)$/u.exec(text);
@@ -331,7 +340,9 @@ export async function fillWorkdayFields(
             const text =
               action.fieldKey === "contact.phone"
                 ? workdayPhoneNumber(String(action.value))
-                : String(action.value);
+                : action.fieldKey === "links.linkedin"
+                  ? workdayLinkedInUrl(String(action.value))
+                  : String(action.value);
             const prototype =
               control instanceof view.HTMLTextAreaElement
                 ? view.HTMLTextAreaElement.prototype
