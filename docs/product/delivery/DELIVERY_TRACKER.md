@@ -327,6 +327,8 @@ D3.1-003 is complete: the Profile section, answer and import-draft contracts are
 
 2026-12-16 (D4-002): the saved-answers fix (#997) is released to AWS development (Gateway, alias 226, verify plan 0 changes, health 200/200), after #998 cleared a new semver advisory that stopped the publish. Not yet tried live.
 
+2026-12-16 (D4-002): saved work history and education showed as 16 blank open questions: the resume and cover-letter Lambdas rewrite packets with their own copy of the field list, which predated #993. Released NativePreparation and NativeResume r7 from 2f6ba5e7 (verify plan 0 changes); a taxonomy change now needs those too. Not yet tried live.
+
 ## D5 — Personalized outreach and application notifications
 
 [Phase 5 tasks](phase-5-outreach-and-notifications.md).
