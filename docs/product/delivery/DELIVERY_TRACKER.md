@@ -325,6 +325,8 @@ D3.1-003 is complete: the Profile section, answer and import-draft contracts are
 
 2026-12-16 (D4-002): saving answers on a generated resume keeps the live resume and cover letter: no new resume is generated, the preview the candidate saw still counts for Apply, and the letter stays. Applies to the Apply card, saved answers and the review panel. Needs a Gateway release.
 
+2026-12-16 (D4-002): the saved-answers fix (#997) is released to AWS development (Gateway, alias 226, verify plan 0 changes, health 200/200), after #998 cleared a new semver advisory that stopped the publish. Not yet tried live.
+
 ## D5 — Personalized outreach and application notifications
 
 [Phase 5 tasks](phase-5-outreach-and-notifications.md).
