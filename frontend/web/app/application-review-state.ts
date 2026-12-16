@@ -11,11 +11,35 @@ export interface ReviewGroups {
   automatic: PacketField[];
 }
 
+/**
+ * Saved work history and education (`history.work.<n>.*`, `history.education.<n>.*`) come from the
+ * Profile's Experience and Education sections. They are never asked as open questions here.
+ */
+export function isProfileHistoryField(fieldKey: string): boolean {
+  return fieldKey.startsWith("history.");
+}
+
+/**
+ * Whether the packet holds saved history it could not fill, as older packets did. Preparing the
+ * packet again reads it from the Profile.
+ */
+export function hasBlankProfileHistory(application: Application): boolean {
+  return (application.currentPacket?.fields ?? []).some(
+    (field) =>
+      isProfileHistoryField(field.fieldKey) &&
+      field.disposition === "user_action" &&
+      field.value === null,
+  );
+}
+
 export function reviewGroups(application: Application): ReviewGroups {
   const fields = application.currentPacket?.fields ?? [];
   return {
     needsInput: fields.filter(
-      (field) => field.disposition === "user_action" && field.value === null,
+      (field) =>
+        field.disposition === "user_action" &&
+        field.value === null &&
+        !isProfileHistoryField(field.fieldKey),
     ),
     needsReview: fields.filter((field) => field.requiresReview),
     automatic: fields.filter((field) => !field.requiresReview),

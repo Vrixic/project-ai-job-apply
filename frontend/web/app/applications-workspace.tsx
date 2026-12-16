@@ -54,6 +54,7 @@ import {
   applyBlockers,
   canApply,
   explicitReviewFields,
+  hasBlankProfileHistory,
   needsInputCopy,
   reviewGroups,
 } from "./application-review-state";
@@ -909,6 +910,24 @@ function JobApplicationWorkspace({
       answers: next,
     });
   }
+
+  // An older packet may hold saved work history and education it could not fill. Those come from
+  // the Profile, so the packet is prepared again once, keeping its answers, resume and cover letter.
+  const historyRefill = useRef<string | undefined>(undefined);
+  const refillPacketHash =
+    application?.status === "review_required" &&
+    application.packetAvailability !== "withheld" &&
+    !preparation &&
+    !busy &&
+    hasBlankProfileHistory(application)
+      ? application.currentPacket?.packetHash
+      : undefined;
+  // biome-ignore lint/correctness/useExhaustiveDependencies: runs once per packet; `application` is read at that moment.
+  useEffect(() => {
+    if (!application || !refillPacketHash || historyRefill.current === refillPacketHash) return;
+    historyRefill.current = refillPacketHash;
+    void run(() => provideEntries(application, {}));
+  }, [refillPacketHash]);
 
   const actions: ApplicationReviewActions | undefined = application
     ? {
