@@ -118,6 +118,11 @@ export function valueMatchesDefinition(definition: FieldDefinition, value: Field
   }
 }
 
+/** A `history.work.<n>.*` or `history.education.<n>.*` field, filled from the Profile's own sections. */
+export function isProfileHistoryField(fieldKey: string): boolean {
+  return fieldKey.startsWith("history.");
+}
+
 /**
  * Assembles an immutable packet. Values that fail policy are removed rather than carried, so a
  * packet can never expose an unconfirmed, unsupported, or never-inferable value as if it were
@@ -219,6 +224,9 @@ export function assemblePacket(
     }
     if (proposal.vaultReference && !usable)
       throw new PacketInvariantError("Unusable selected answer");
+    // Saved work history and education come from the Profile's own sections, where the candidate
+    // edits them. One that cannot be used is left out of the packet, never asked again here.
+    if (!usable && isProfileHistoryField(proposal.fieldKey)) continue;
     const disposition: FieldDisposition = usable ? classification.disposition : "user_action";
     entries.push({
       ...(proposal.vaultReference ? { vaultReference: { ...proposal.vaultReference } } : {}),
