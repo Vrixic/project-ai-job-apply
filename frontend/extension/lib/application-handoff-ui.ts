@@ -65,9 +65,22 @@ const HISTORY_SECTIONS: Record<string, { name: string; one: string; many: string
   education: { name: "Education", one: "school", many: "schools" },
 };
 
+const HISTORY_DETAILS: Record<string, string> = {
+  title: "Job Title",
+  company: "Company",
+  location: "Location",
+  start_date: "From",
+  end_date: "To",
+  description: "Role Description",
+  current: "I currently work here",
+  school: "School or University",
+  degree: "Degree",
+  field: "Field of Study",
+};
+
 /** A `history:<section>:<what>[:<count>]` note in words (ADR-063 amendment 2026-12-14). */
-function historyNote(note: string): string[] {
-  const [, part = "", what = "", count = ""] = note.split(":");
+export function historyNote(note: string): string[] {
+  const [, part = "", what = "", count = "", details = ""] = note.split(":");
   if (part === "error")
     return ["Autofill stopped while adding your work history or education: check those sections."];
   const section = HISTORY_SECTIONS[part];
@@ -77,10 +90,18 @@ function historyNote(note: string): string[] {
     return [
       `Autofill added ${n} ${n === 1 ? section.one : section.many} to ${section.name} from your profile: check ${n === 1 ? "it" : "them"}.`,
     ];
-  if (what === "left" && n)
-    return [
-      `${n} ${section.name} ${n === 1 ? "entry has" : "entries have"} details Autofill could not fill (a list with no exact match for your answer, or a box it could not use): fill those yourself.`,
-    ];
+  // Said entry by entry by the "missed" notes.
+  if (what === "left") return [];
+  if (what === "missed" && n) {
+    const names = details
+      .split(".")
+      .flatMap((detail) => (HISTORY_DETAILS[detail] ? [HISTORY_DETAILS[detail]] : []));
+    if (!names.length) return [];
+    const degree = details.split(".").includes("degree")
+      ? " If the Degree list names specific degrees (Bachelor of Science, Bachelor of Arts), pick yours there, or save its full name in your ApplyDash profile."
+      : "";
+    return [`${section.name} ${n}: Autofill left ${names.join(", ")} for you to fill.${degree}`];
+  }
   if (what === "present")
     return [`${section.name} already had entries on the page, so Autofill left it as it was.`];
   if (what === "section")

@@ -342,6 +342,7 @@ D3.1-003 is complete: the Profile section, answer and import-draft contracts are
 2026-12-16 (D4-002): packets carry each saved job's bullet points as history.work.<n>.description and Workday writes them into Role Description; degree picks the one plain level option, school matches without punctuation. Needs a Gateway, NativePreparation and NativeResume release; not yet tried live.
 
 2026-12-16 (D4-002): #1006 released to AWS development from 8508d357 (Gateway, NativePreparation, NativeResume; verify plan 0 changes, health 200/200). Not yet tried live.
+2026-12-16 (D4-002): Workday Degree matches its full name from an abbreviation ("B.S." is Bachelor of Science) before its level; a level alone is left to the candidate. School search waits up to 8 s. The run says which details it left for each job and school. Extension only; checked locally.
 
 ## D5 — Personalized outreach and application notifications
 

@@ -204,6 +204,7 @@ describe("Workday work history and education", () => {
     ]);
     expect(result.notes).toEqual([
       "history:work:section",
+      "history:education:missed:1:degree",
       "history:education:added:1",
       "history:education:left:1",
     ]);
@@ -298,15 +299,47 @@ describe("Workday work history and education", () => {
     );
     expect(result.outcomes).toEqual([expect.objectContaining({ status: "filled", left: [] })]);
     expect(document.getElementById("education-41--degree")?.textContent).toBe("Bachelor's Degree");
-    const degree = NEAR.degree?.("B.S. Computer Science");
+    const degree = NEAR.degree?.("B.S. Computer Science") ?? [];
     expect(
-      ["bachelor's degree", "bachelor of arts", "master's degree"].filter((o) => degree?.(o)),
+      ["bachelor's degree", "bachelor of arts", "master's degree"].filter((o) =>
+        degree.some((test) => test(o)),
+      ),
     ).toEqual(["bachelor's degree"]);
-    expect(NEAR.degree?.("Certificate")).toBeUndefined();
+    expect(NEAR.degree?.("Certificate")).toEqual([]);
+  });
+
+  it("matches a degree by its full name before its level, as Workday lists name them", () => {
+    // Option names as one employer's Workday Degree list shows them.
+    const options = [
+      "select one",
+      "master of education (ed.m)",
+      "associate of science",
+      "bachelor of arts",
+      "bachelor of engineering",
+      "bachelor of science",
+      "master of science",
+      "master of business administration",
+      "doctor of philosophy",
+    ];
+    const pick = (saved: string) => {
+      for (const test of NEAR.degree?.(saved) ?? []) {
+        const found = options.filter((option) => test(option));
+        if (found.length) return found;
+      }
+      return [];
+    };
+    expect(pick("B.S.")).toEqual(["bachelor of science"]);
+    expect(pick("BSc")).toEqual(["bachelor of science"]);
+    expect(pick("Bachelor of Science in Computer Science")).toEqual(["bachelor of science"]);
+    expect(pick("MBA")).toEqual(["master of business administration"]);
+    expect(pick("Ed.M")).toEqual(["master of education (ed.m)"]);
+    expect(pick("Ph.D.")).toEqual(["doctor of philosophy"]);
+    // A level alone names no one degree on this list, so nothing is picked.
+    expect(pick("Bachelor's Degree")).toEqual([]);
   });
 
   it("matches a school by its name without punctuation, 'the' or '&'", () => {
-    const school = NEAR.school?.("The University of Example & Test");
+    const [school] = NEAR.school?.("The University of Example & Test") ?? [];
     expect(school?.("university of example and test")).toBe(true);
     expect(school?.("university of example")).toBe(false);
   });

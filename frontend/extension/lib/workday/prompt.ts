@@ -137,7 +137,8 @@ export async function pickWorkdayPrompt(
     input.dispatchEvent(new view.Event("input", { bubbles: true }));
     key("Enter", "keydown");
     key("Enter", "keyup");
-    await until(() => matchOf(choice).length > 0, 3_000);
+    // A long list (every school) can take several seconds to answer a search.
+    await until(() => matchOf(choice).length > 0, 8_000);
   }
   chosen = Math.max(0, found());
   if (!hooks.current()) return leave("stopped");
