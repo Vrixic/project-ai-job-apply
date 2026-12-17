@@ -138,10 +138,11 @@ export async function selectWorkdayOption(
   /** Told why when the dropdown is left as it was found. */
   onLeft?: (why: DropdownLeft) => void,
   /**
-   * A second, wider test of an option's normalized text, used only when no option is the wanted
-   * text itself. The option is still chosen only when exactly one passes.
+   * Wider tests of an option's normalized text, tried in order only when no option is the wanted
+   * text itself; the first test any option passes decides. The option is still chosen only when
+   * exactly one passes it.
    */
-  near?: (option: string) => boolean,
+  near?: readonly ((option: string) => boolean)[],
 ): Promise<string | undefined> {
   const until = async (done: () => boolean, ms: number) => {
     const end = Date.now() + ms;
@@ -169,8 +170,10 @@ export async function selectWorkdayOption(
   let matches = optionsOf(control).filter((option) =>
     forms.includes(normalize(option.textContent)),
   );
-  if (matches.length === 0 && near)
-    matches = optionsOf(control).filter((option) => near(normalize(option.textContent)));
+  for (const test of near ?? []) {
+    if (matches.length > 0) break;
+    matches = optionsOf(control).filter((option) => test(normalize(option.textContent)));
+  }
   const option = matches[0];
   if (!hooks.current()) return giveUp("stopped");
   if (matches.length !== 1 || !option) return giveUp("match");

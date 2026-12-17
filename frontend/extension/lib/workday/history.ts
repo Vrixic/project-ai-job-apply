@@ -296,21 +296,59 @@ const DEGREE_LEVELS: readonly { saved: RegExp; option: RegExp }[] = [
 ];
 
 /**
- * Wider tests for a list answer when no option is the saved text itself; an option is still
- * chosen only when exactly one passes. A school matches on its name without punctuation; a degree
- * only an option that names its level and nothing more ("Bachelor of Science" is "Bachelor's
- * Degree", never "Bachelor of Arts"), never across levels.
+ * A saved degree's full name, from its usual abbreviations or with its field after "in": "B.S.",
+ * "BSc" and "Bachelor of Science in Biology" are all "bachelor of science". Each is the same
+ * degree written another way; a level alone ("Bachelor's Degree") names none of them.
  */
-export const NEAR: Record<string, (saved: string) => ((option: string) => boolean) | undefined> = {
+const DEGREE_NAMES: readonly { saved: RegExp; name: string }[] = [
+  { saved: /^(?:b\.? ?s\.? ?c?\.?|bachelor of science)$/u, name: "bachelor of science" },
+  { saved: /^(?:b\.? ?a\.?|bachelor of arts)$/u, name: "bachelor of arts" },
+  { saved: /^(?:b\.? ?eng\.?|bachelor of engineering)$/u, name: "bachelor of engineering" },
+  { saved: /^(?:b\.? ?com\.?|bachelor of commerce)$/u, name: "bachelor of commerce" },
+  { saved: /^(?:m\.? ?s\.? ?c?\.?|master of science)$/u, name: "master of science" },
+  { saved: /^(?:m\.? ?a\.?|master of arts)$/u, name: "master of arts" },
+  {
+    saved: /^(?:m\.? ?b\.? ?a\.?|master of business administration)$/u,
+    name: "master of business administration",
+  },
+  { saved: /^(?:ed\.? ?m\.?|master of education)$/u, name: "master of education" },
+  { saved: /^(?:ph\.? ?d\.?|d\.? ?phil\.?|doctor of philosophy)$/u, name: "doctor of philosophy" },
+  { saved: /^(?:ed\.? ?d\.?|doctor of education)$/u, name: "doctor of education" },
+  { saved: /^(?:j\.? ?d\.?|juris doctor)$/u, name: "juris doctor" },
+  { saved: /^(?:a\.? ?a\.?|associate of arts)$/u, name: "associate of arts" },
+  { saved: /^(?:a\.? ?s\.?|associate of science)$/u, name: "associate of science" },
+];
+
+/** An option's name without a closing abbreviation in brackets: "Master of Education (Ed.M)". */
+const optionName = (option: string) => option.replace(/\s*\([^()]*\)$/u, "").trim();
+
+/**
+ * Wider tests for a list answer when no option is the saved text itself, tried in order; an option
+ * is still chosen only when exactly one passes. A school matches on its name without punctuation. A
+ * degree matches first on its full name ("B.S." is "Bachelor of Science"), then on an option that
+ * names only its level ("Bachelor of Science" is "Bachelor's Degree", never "Bachelor of Arts"),
+ * never across levels.
+ */
+export const NEAR: Record<string, (saved: string) => ((option: string) => boolean)[]> = {
   school: (saved) => {
     const name = looseName(saved);
-    return name ? (option) => looseName(option) === name : undefined;
+    return name ? [(option) => looseName(option) === name] : [];
   },
   degree: (saved) => {
     const text = normalizeOption(saved);
+    const tests: ((option: string) => boolean)[] = [];
+    const base = text
+      .replace(
+        /,?\s+(?:in|of)\s+(?!arts\b|science\b|engineering\b|commerce\b|business\b|education\b|philosophy\b).*$/u,
+        "",
+      )
+      .trim();
+    const named = DEGREE_NAMES.find((degree) => degree.saved.test(base));
+    if (named) tests.push((option) => optionName(option) === named.name);
     const levels = DEGREE_LEVELS.filter((level) => level.saved.test(text));
     const level = levels.length === 1 ? levels[0] : undefined;
-    return level ? (option) => level.option.test(option) : undefined;
+    if (level) tests.push((option) => level.option.test(option));
+    return tests;
   },
 };
 
@@ -320,7 +358,7 @@ async function writeChoice(
   view: View,
   text: string,
   hooks: HistoryHooks,
-  near?: (option: string) => boolean,
+  near: readonly ((option: string) => boolean)[] = [],
 ): Promise<boolean> {
   const dropdowns = Array.from(entry.querySelectorAll(workdayDropdownSelector));
   const dropdown = dropdowns[0];
@@ -333,7 +371,8 @@ async function writeChoice(
     // The search box shows what it found for the saved text: the saved text itself, else one row
     // that passes the wider test.
     const choices: PromptChoice[] = [{ wanted: (row) => row === wanted, search: text }];
-    if (near) choices.push({ wanted: (row) => near(normalizeOption(row)), search: text });
+    for (const test of near)
+      choices.push({ wanted: (row) => test(normalizeOption(row)), search: text });
     return (await pickWorkdayPrompt(entry, view, choices, hooks)) >= 0;
   }
   return writeText(entry, view, text);
@@ -399,7 +438,8 @@ async function fillPanel(
       if (detail.write === "text") written = writeText(question, view, value);
       // A question that asks for the year alone shows only the year box.
       else if (detail.write === "date") written = await writeDate(question, view, value, hooks);
-      else written = await writeChoice(question, view, value, hooks, NEAR[detail.key]?.(value));
+      else
+        written = await writeChoice(question, view, value, hooks, NEAR[detail.key]?.(value) ?? []);
     } catch {
       if (!hooks.current()) throw new Error("WorkdayHistoryStopped");
       written = false;
@@ -496,6 +536,9 @@ export async function fillWorkdayHistory(
         left,
       };
       result.outcomes.push(outcome);
+      // Which of the entry's details were left, by their fixed names, never their values.
+      if (left.length)
+        result.notes.push(`history:${kind}:missed:${position + 1}:${left.join(".")}`);
       onEntry?.(outcome);
     }
     if (added) result.notes.push(`history:${kind}:added:${added}`);
