@@ -185,8 +185,10 @@ released:
 4. **Address.** The house number with the street's first word is recognized however the rest is written.
 5. **Company and city names.** A candidate whose name is also the job's company or city no longer has
    every request refused.
+6. **Spellings.** The scrubber shared with resumes (ADR-059) finds the candidate's name with accents added
+   or dropped, split at its hyphen, in lower case, run together or in a script without spaces, and phone
+   numbers in national and international formats. Resumes get this with their next image.
 
-Not closed: the name with an accent added or dropped, split at its hyphen, in lower case or run together;
-phone numbers in some national formats; another person's name without a title; the home city; an employer
-named in a sensitive question by another name than the job's. The first two are in the scrubber shared
-with resumes. The timing of requests is unchanged from the 2026-12-10 amendment.
+Not closed: another person's name without a title; the home city; a street address without a house number;
+a personal site that is not in the Profile, written without a path; an employer named in a sensitive
+question by another name than the job's. The timing of requests is unchanged from the 2026-12-10 amendment.

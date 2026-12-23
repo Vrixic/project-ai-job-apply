@@ -149,8 +149,10 @@ What it still does not prove:
   written, in both kinds of request, and saved answers such as a preferred name or a mailing address go
   with the career history. Closed in code on 2026-12-23, not released
   ([ADR-061](../adr/061-choice-answers-decided-by-jev.md), amendment 2026-12-23).
-- Residual 4 (spellings): the candidate's own name with an accent added or dropped, split at its hyphen,
-  in lower case or run together, and phone numbers in some national formats, are not recognized.
+- Residual 4 (spellings): in released code the candidate's own name with an accent added or dropped, split
+  at its hyphen, in lower case or run together, and phone numbers in some national formats, are not
+  recognized. Closed in code on 2026-12-23, not released. The home city, a street address without a house
+  number and a personal site that is not in the Profile are still not recognized.
 
 ## 5. Draft wording for the Terms of Service (for D6-016), reworded 2026-12-10
 
