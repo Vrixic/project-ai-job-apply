@@ -189,6 +189,11 @@ released:
    or dropped, split at its hyphen, in lower case, run together or in a script without spaces, and phone
    numbers in national and international formats. Resumes get this with their next image.
 
+7. **Evidence.** Just before a request is sent, the Gateway logs one line with counts only: the kind of
+   request, how many questions, how many replaced values by type and how many personal saved answers were
+   left out. It holds no text, question, answer, candidate or job. A request that fails the last check is
+   not sent and logs nothing.
+
 Not closed: another person's name without a title; the home city; a street address without a house number;
 a personal site that is not in the Profile, written without a path; an employer named in a sensitive
 question by another name than the job's. The timing of requests is unchanged from the 2026-12-10 amendment.
