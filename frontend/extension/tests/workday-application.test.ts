@@ -946,6 +946,88 @@ describe("Workday stepped run", () => {
     expect(notes.some((note) => note.startsWith("manual:"))).toBe(false);
   });
 
+  /** My Experience as an earlier run left it: files listed as Workday lists them. */
+  const listed = (names: readonly string[], options: { stuck?: boolean } = {}) => {
+    const uploads = fakeUploads();
+    const app = application(
+      [
+        { active: 1, html: INFORMATION_ANSWERABLE },
+        { active: 2, html: MY_EXPERIENCE_OBSERVED },
+        { active: 5, html: REVIEW },
+      ],
+      () => {
+        uploads.wire();
+        const input = document.querySelector('input[type="file"]');
+        if (!input) return;
+        for (const name of names) {
+          const item = document.createElement("div");
+          item.setAttribute("data-automation-id", "file-upload-item");
+          item.innerHTML = `<div data-automation-id="file-upload-item-name"></div><button type="button" data-automation-id="delete-file"></button>`;
+          (item.firstElementChild as Element).textContent = name;
+          item.querySelector("button")?.addEventListener("click", () => {
+            if (!options.stuck) item.remove();
+          });
+          input.parentElement?.append(item);
+        }
+      },
+    );
+    let left: (string | null)[] = [];
+    const files = () =>
+      Array.from(document.querySelectorAll('[data-automation-id="file-upload-item"]')).map(
+        (item) => item.textContent,
+      );
+    const onProgress = (event: { kind: string; state?: string; index?: number }) => {
+      if (event.kind === "step" && event.state === "moving" && event.index === 3) left = files();
+    };
+    return { uploads, app, files, onProgress, left: () => left };
+  };
+
+  it("replaces the copies an earlier run attached, so the page holds one resume", async () => {
+    const page = listed(["Pat-Candidate-Resume.pdf", "Pat-Candidate-Resume.pdf"]);
+    const { result, notes } = run({
+      formHash: await formHash(),
+      advanceWaitMs: 500,
+      onProgress: page.onProgress,
+    });
+    await result;
+    expect(page.uploads.taken).toEqual(["Pat-Candidate-Resume.pdf"]);
+    expect(page.left()).toEqual(["Pat-Candidate-Resume.pdf"]);
+    expect(page.app.pressed).toEqual(["next:1", "next:2"]);
+    expect(notes.some((note) => note.includes("documents.resume"))).toBe(false);
+  });
+
+  it("keeps a file that is not from ApplyDash and adds no second one", async () => {
+    const page = listed(["Own.pdf"]);
+    const { result, notes } = run({
+      formHash: await formHash(),
+      advanceWaitMs: 500,
+      onProgress: page.onProgress,
+    });
+    await result;
+    expect(page.uploads.taken).toEqual([]);
+    expect(page.left()).toEqual(["Own.pdf"]);
+    expect(notes).toContain("kept:documents.resume");
+  });
+
+  it("adds nothing and stays on the page when it cannot get to one resume", async () => {
+    for (const [names, stuck] of [
+      [["Own.pdf", "Pat-Candidate-Resume.pdf"], false],
+      [["Pat-Candidate-Resume.pdf"], true],
+    ] as const) {
+      const page = listed(names, { stuck });
+      const { result, notes } = run({
+        formHash: await formHash(),
+        advanceWaitMs: 500,
+        deadline: Date.now() + 24_000,
+      });
+      await result;
+      expect(page.uploads.taken).toEqual([]);
+      expect(page.files()).toEqual([...names]);
+      expect(page.app.pressed).toEqual(["next:1"]);
+      expect(notes).toContain("several:documents.resume");
+    }
+  }, 20_000);
+
   it("still fills work history on a later page whose questions cannot be read", async () => {
     // A label longer than the adapter reads makes the page's questions unreadable.
     const unreadable = `<div data-automation-id="applyFlowMyExpPage">

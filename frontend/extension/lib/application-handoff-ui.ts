@@ -123,6 +123,10 @@ export function historyNote(note: string): string[] {
     return [
       `${section.name} ${n}: this application carries no Role Description for this job. Add Achievements to the job under Experience in your ApplyDash profile, then prepare the application again.`,
     ];
+  if (what === "unlocated" && n)
+    return [
+      `${section.name} ${n}: this application carries no Location for this job. Add it to the job under Experience in your ApplyDash profile, then prepare the application again.`,
+    ];
   if (what === "section")
     return [
       `Autofill did not find the ${section.name} section on the page: add your entries yourself.`,
@@ -178,6 +182,18 @@ function fillNotes(notes: unknown): string {
     else if (kind === "check" && NOTE_FIELDS[rest])
       parts.push(
         `${NOTE_FIELDS[rest]}: your United States answer does not settle a question that names another country, so it is left to you.`,
+      );
+    else if (kind === "check" && UNPLACED_FILES[rest])
+      parts.push(
+        `Autofill could not confirm your ${UNPLACED_FILES[rest]} on the page: check that it is attached once.`,
+      );
+    else if (kind === "kept" && UNPLACED_FILES[rest])
+      parts.push(
+        `The page already had a file where your ${UNPLACED_FILES[rest]} goes, so Autofill kept it and did not add another. To use the ApplyDash one, delete that file on the page and run Autofill again.`,
+      );
+    else if (kind === "several" && UNPLACED_FILES[rest])
+      parts.push(
+        `The page has more than one file, or an old one Autofill could not remove, where your ${UNPLACED_FILES[rest]} goes: keep one and delete the others.`,
       );
     else if (kind === "unplaced" && UNPLACED_FILES[rest])
       parts.push(

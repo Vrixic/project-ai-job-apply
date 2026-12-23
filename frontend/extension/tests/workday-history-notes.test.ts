@@ -12,6 +12,7 @@ describe("history notes in words", () => {
     );
     expect(education).toContain("Bachelor of Science");
     expect(historyNote("history:work:undescribed:1")[0]).toContain("Achievements");
+    expect(historyNote("history:work:unlocated:1")[0]).toContain("no Location");
   });
 
   it("says nothing for an unknown detail or the old count note", () => {

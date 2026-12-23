@@ -344,3 +344,9 @@ step and skipped work history and education.
 - A search may list the saved answer twice under exactly the same name (observed for a school on
   2026-12-22). Nothing shown tells such rows apart, so the first is picked. Rows that differ in any
   way still need exactly one match.
+- An upload ends with one file. The page keeps the draft, so a second run found the first run's
+  resume and added another. Files listed under the exact name ApplyDash gives the approved file are
+  deleted with the page's own delete button and the current file is attached once. Where the list
+  holds a file of any other name, nothing is deleted or added: one such file is kept and named to
+  the candidate, and several stop the run on that page.
+- A job without a saved location is named, as one without achievements is.

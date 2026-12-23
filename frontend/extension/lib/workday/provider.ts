@@ -1,4 +1,4 @@
-import type { ApplicationProvider } from "../providers/types";
+import type { ApplicationProvider, ListedUpload } from "../providers/types";
 import { workdayDropdownEmpty } from "./dropdown";
 import { fillWorkdayFields, workdayAdapterId, workdaySelectionWritten } from "./fill";
 import { fillWorkdayHistory } from "./history";
@@ -13,6 +13,7 @@ import {
   workdaySameApplication,
   workdayStep,
   workdayStepRefused,
+  workdayUploadSelector,
 } from "./inspect";
 import { workdayExecutionProfile, workdayVariantId } from "./profiles";
 
@@ -78,6 +79,22 @@ function openQuestions(root: Element): number {
   return open;
 }
 
+/** The files Workday lists as taken, each with its name, whether it failed, and its delete button. */
+function listedUploads(root: Element): ListedUpload[] {
+  return Array.from(root.querySelectorAll('[data-automation-id="file-upload-item"]')).map(
+    (item) => {
+      const name = item.querySelector('[data-automation-id="file-upload-item-name"]') ?? item;
+      const remove = item.querySelector<HTMLElement>('[data-automation-id="delete-file"]');
+      return {
+        name: (name.textContent ?? "").trim(),
+        failed: item.querySelector('[data-automation-id="file-upload-failed"]') !== null,
+        list: item.parentElement,
+        ...(remove ? { remove } : {}),
+      };
+    },
+  );
+}
+
 /** The step on screen, which must be one the extension fills. */
 function stepRoot(document: Document): Element {
   const step = workdayStep(document);
@@ -117,9 +134,7 @@ export const workdayProvider: ApplicationProvider = {
   controlsSatisfied,
   attachmentAccepted(root, fileName) {
     // Workday lists each file it has taken beside the upload control, by name.
-    return Array.from(root.querySelectorAll('[data-automation-id="file-upload-item"]')).some(
-      (item) => (item.textContent ?? "").includes(fileName),
-    );
+    return listedUploads(root).some((upload) => !upload.failed && upload.name.includes(fileName));
   },
   steps: {
     current(document) {
@@ -165,6 +180,21 @@ export const workdayProvider: ApplicationProvider = {
         control.parentElement?.querySelector('[data-automation-id="select-files"]') ??
         undefined
       );
+    },
+    uploads(document, control) {
+      const step = workdayStep(document);
+      if (step?.kind !== "fill") return [];
+      const root = step.root;
+      if (!control) return listedUploads(root);
+      // The list stands beside the drop zone, inside the upload's own question or section.
+      const bound =
+        control.closest('[data-automation-id^="formField-"], [role="group"]') ?? undefined;
+      for (let at = control.parentElement; at && root.contains(at); at = at.parentElement) {
+        if (at.querySelectorAll(workdayUploadSelector).length > 1) break;
+        const listed = listedUploads(at);
+        if (listed.length || at === bound) return listed;
+      }
+      return [];
     },
   },
   profile: workdayExecutionProfile,

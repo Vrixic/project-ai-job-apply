@@ -159,8 +159,54 @@ export async function executeSteppedApplication(options: {
   const done = new Set<string>();
   const attached = new Set<string>();
 
-  /** Attaches one approved file to the step's upload control, once per run. */
-  const attach = async (inspection: ApplicationInspection, ref: string, fieldKey: string) => {
+  /** The name the page sees for an approved file. */
+  const nameOf = (file: TransferredNativeFile) =>
+    file.fileName ??
+    `${file.kind === "cover_letter" ? "cover_letter" : "resume"}${file.format === "pdf" ? ".pdf" : ".docx"}`;
+
+  /**
+   * Takes away the copies an earlier run attached, known by the exact name ApplyDash gives the
+   * file, so the current one is attached once and alone. An upload that also lists a file of
+   * another name is the candidate's or the employer's and is not touched.
+   */
+  const clearEarlier = async () => {
+    for (const file of options.files) {
+      if (attached.has(kindOf(file))) continue;
+      const earlier = () => {
+        const listed = steps?.uploads?.(document) ?? [];
+        return listed.filter(
+          (upload) =>
+            upload.name === nameOf(file) &&
+            listed.every((other) => other.list !== upload.list || other.name === upload.name),
+        );
+      };
+      for (let turn = 0; turn < 20; turn++) {
+        const before = earlier();
+        if (!before.length) break;
+        const shownButton = before[0]?.remove;
+        if (!view || !shownButton || !isActionable(shownButton, view)) break;
+        await revealControl(shownButton, options.paceMs ?? 0, stopped);
+        await fresh();
+        // Read again after the proof: the button must still belong to that same file.
+        const button = earlier()[0]?.remove;
+        if (!button || button !== shownButton) continue;
+        button.click();
+        const until = Math.min(deadline - END_MARGIN_MS, Date.now() + 2_000);
+        while (earlier().length >= before.length && Date.now() < until) await sleep(50);
+        if (earlier().length >= before.length) break;
+      }
+    }
+  };
+
+  /**
+   * Attaches one approved file to the step's upload control, once per run, and only where the page
+   * lists no file yet. Answers "kept" when it holds one that is not from ApplyDash.
+   */
+  const attach = async (
+    inspection: ApplicationInspection,
+    ref: string,
+    fieldKey: string,
+  ): Promise<"attached" | "kept"> => {
     const file = options.files.find((candidate) => kindOf(candidate) === fieldKey);
     const controls = inspection.resolve(ref);
     const control = controls[0];
@@ -174,6 +220,14 @@ export async function executeSteppedApplication(options: {
       control.files?.length
     )
       throw unavailable();
+    const listed = () =>
+      (steps?.uploads?.(document, control) ?? []).filter((upload) => !upload.failed);
+    const present = listed();
+    if (present.length === 1 && present[0]?.name !== nameOf(file)) return "kept";
+    if (present.length) {
+      notes.push(`several:${fieldKey}`);
+      return "kept";
+    }
     // The input itself may never be shown; the candidate uses the surface the provider names.
     const surface = steps?.uploadSurface?.(control) ?? control;
     if (!isActionable(surface, view)) throw unavailable();
@@ -192,19 +246,13 @@ export async function executeSteppedApplication(options: {
     const transfer = new view.DataTransfer();
     const copy = new Uint8Array(file.bytes);
     try {
-      transfer.items.add(
-        new view.File(
-          [copy],
-          file.fileName ?? `${file.kind === "cover_letter" ? "cover_letter" : "resume"}${suffix}`,
-          { type: file.mediaType },
-        ),
-      );
+      transfer.items.add(new view.File([copy], nameOf(file), { type: file.mediaType }));
     } finally {
       copy.fill(0);
     }
     const intended = transfer.files[0];
     if (!intended) throw unavailable();
-    if (inspection.resolve(ref)[0] !== control) throw unavailable();
+    if (inspection.resolve(ref)[0] !== control || listed().length) throw unavailable();
     // Spent before the page sees the file: it is never offered to the page a second time.
     attached.add(fieldKey);
     control.files = transfer.files;
@@ -217,6 +265,7 @@ export async function executeSteppedApplication(options: {
     while (!taken() && Date.now() < until) await sleep(100);
     // An upload the page has not shown yet is the candidate's to check, not a reason to stop.
     if (!taken()) notes.push(`check:${fieldKey}`);
+    return "attached";
   };
 
   /**
@@ -235,6 +284,8 @@ export async function executeSteppedApplication(options: {
     // The questions written so far, by the page's own field name: a pass that writes nothing new
     // is the last one, so a box the page keeps emptying is not written again and again.
     const written = new Set<string>();
+    // Before the step is read: a full upload list has no upload control until one is taken away.
+    await clearEarlier();
     for (let pass = 0; pass < FILL_PASSES; pass++) {
       await fresh();
       let inspection: ApplicationInspection;
@@ -314,8 +365,9 @@ export async function executeSteppedApplication(options: {
           detail = action.fieldKey;
           progress({ kind: "field", ref: action.ref });
           const checks = notes.length;
+          let outcome: "attached" | "kept" | undefined;
           try {
-            await attach(inspection, action.ref, action.fieldKey);
+            outcome = await attach(inspection, action.ref, action.fieldKey);
           } catch {
             current();
             // The upload control was not usable: the file stays with the candidate to attach.
@@ -324,7 +376,10 @@ export async function executeSteppedApplication(options: {
           if (notes.length > checks) {
             attachedAll = false;
             progress({ kind: "left", ref: action.ref });
-          } else progress({ kind: "filled", ref: action.ref });
+          } else {
+            progress({ kind: "filled", ref: action.ref });
+            if (outcome === "kept") notes.push(`kept:${action.fieldKey}`);
+          }
         }
         break;
       } finally {
