@@ -150,7 +150,11 @@ export interface HistoryResult {
   notes: string[];
 }
 
-const setValue = (control: HTMLInputElement | HTMLTextAreaElement, view: View, text: string) => {
+export const setValue = (
+  control: HTMLInputElement | HTMLTextAreaElement,
+  view: View,
+  text: string,
+) => {
   const prototype =
     control instanceof view.HTMLTextAreaElement
       ? view.HTMLTextAreaElement.prototype
@@ -214,6 +218,10 @@ const dateBoxes = (entry: Element, view: View) =>
     return box instanceof view.HTMLInputElement ? [{ name, box }] : [];
   });
 
+/** Whether a date question shows its boxes and one of them is empty. */
+export const dateUnanswered = (entry: Element, view: View) =>
+  dateBoxes(entry, view).some(({ box }) => dateBoxEmpty(box));
+
 /** Whether a date box is empty. Its value is never read further. */
 const dateBoxEmpty = (box: HTMLInputElement) => {
   const now = box.getAttribute("aria-valuenow");
@@ -226,7 +234,7 @@ const dateBoxEmpty = (box: HTMLInputElement) => {
  * key: month and day as two digits, the year as four. Answers whether, once the page has settled,
  * every box shown holds its part.
  */
-async function writeDate(
+export async function writeDate(
   entry: Element,
   view: View,
   date: string,

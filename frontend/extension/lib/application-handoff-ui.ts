@@ -174,6 +174,8 @@ function fillNotes(notes: unknown): string {
       parts.push(
         `AI wrote ${rest} text answer${rest === "1" ? "" : "s"} from your profile: read ${rest === "1" ? "it" : "them"} before you submit.`,
       );
+    else if (kind === "own_details")
+      parts.push("Your name or today's date was filled in where the form asked: check it.");
     else if (kind === "step_left") parts.push("One page could not be read and was left to you.");
     else if (kind === "history") parts.push(...historyNote(note));
     else if (kind === "assumed" && ASSUMED[rest]) parts.push(ASSUMED[rest]);

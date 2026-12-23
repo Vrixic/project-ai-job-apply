@@ -355,6 +355,7 @@ D3.1-003 is complete: the Profile section, answer and import-draft contracts are
 2026-12-22 (D4-002): the Application Questions page is now read as Workday draws it (its required star was missed, so Jev was never asked). Several-answer and years questions go to Jev, required text is drafted, the rest is named and the run goes on once it is answered. Extension only; checked on synthetic pages built from Workday's script, not yet on a live application.
 2026-12-22 (D4-002): questions AI leaves to the candidate are a list of buttons in the panel; pressing one scrolls the Workday page to it. First live run answered one question and left eight the profile says nothing about.
 2026-12-22 (D4-002): the panel offers to save the candidate's own answers from Workday's question pages to their Profile, once per question, and the next run uses them before asking AI. Extension only; tested on synthetic data, not yet live.
+2026-12-22 (D4-002): Workday question pages: the candidate's name and today's date are filled where asked for plainly, never a signature; an empty required date is named. Extension only; tested on synthetic pages, not yet live.
 
 ## D5 — Personalized outreach and application notifications
 

@@ -406,3 +406,14 @@ candidate gave to its dropdown and radio questions.
 - On the next run a stored answer to the same question is chosen first and listed as the candidate's
   own; AI is asked about the rest. Two stored answers that disagree are not used.
 - One question is stored once; see the duplicate rule in the ADR-052 amendment of this date.
+
+## Amendment (2026-12-22): the candidate's name and today's date
+
+Owner decision, after a live run stopped on "Please enter your name" and "Please enter today's date".
+On Application Questions the run fills both, where a required question asks for exactly that:
+
+- The name is the approved legal name. The date is today's in the candidate's own time zone.
+- A box that holds anything is left alone. A label that speaks of a signature, signing or initials,
+  of another person or of another date is not filled, and no AI is asked for a name or a date.
+- The panel says it was filled, to be checked. The run still never submits.
+- An empty required date is now counted and named like any other open question.
