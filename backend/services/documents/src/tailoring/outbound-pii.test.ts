@@ -6,7 +6,11 @@ import { verifyRenderedResume } from "../render/verify.js";
 import { buildResumeAst, flattenAst } from "../resume-ast/build.js";
 import { syntheticDocument } from "../resume-ast/test-support.js";
 import { LIVE_TAILORING_OUTPUT, renderLiveTailoringPrompt } from "./live-tailor.js";
-import { createOutboundDispatchGuard, createOutboundScrubber } from "./outbound-pii.js";
+import {
+  createOutboundDispatchGuard,
+  createOutboundScrubber,
+  createOutboundScrubberFromContactLines,
+} from "./outbound-pii.js";
 import { materializeTailoredResume } from "./tailor.js";
 
 /**
@@ -322,5 +326,45 @@ describe("scrubbing keeps text usable", () => {
     ])
       expect(scrubber.scrub(plain)).toBe(plain);
     expect(scrubber.restore("see [[LINK_99]]")).toBeUndefined();
+  });
+});
+
+describe("spellings of the candidate's own details", () => {
+  const cases: [name: string, text: string, left: RegExp][] = [
+    ["Mason Tobias Okafor", "mason okafor led it", /okafor/iu],
+    ["Mason Tobias Okafor", "Site MasonOkafor and mason_okafor.pdf launched", /okafor/iu],
+    ["Mason Tobias Okafor", "Okafor, Mason led it", /okafor|mason/iu],
+    ["Mason Tobias Okafor", "Oka\u200Bfor led it", /oka|for led/iu],
+    ["José Núñez", "Jose Nunez led it", /jose|nunez/iu],
+    ["Jose Nunez", "José Núñez led it", /jos|ez led/iu],
+    ["Anne-Marie Fox", "Anne Marie led it, then Marie left", /anne|marie/iu],
+    ["Pat O'Brien", "O’Brien and OBrien led it", /brien/iu],
+    ["山田 太郎", "山田太郎です", /山田|太郎/u],
+  ];
+  it.each(cases)("finds %s in %s", (name, text, left) => {
+    const scrubber = createOutboundScrubberFromContactLines([name]);
+    expect(scrubber.leaks(text)).toBe(true);
+    expect(scrubber.scrub(text)).not.toMatch(left);
+    expect(scrubber.leaks(scrubber.scrub(text))).toBe(false);
+  });
+
+  it("finds the candidate's number in another format, and an international number", () => {
+    const own = createOutboundScrubberFromContactLines(["Mason Okafor", "+33 6 12 34 56 78"]);
+    for (const text of [
+      "call 06.12.34.56.78",
+      "call +33 (0)6 12 34 56 78",
+      "call +49 170 1234 567",
+    ])
+      expect(own.scrub(text)).not.toMatch(/\d\d/u);
+    const us = createOutboundScrubberFromContactLines(["Mason Okafor", "+1 415 555 0134"]);
+    for (const text of ["call 555-0134", "call 4 1 5 5 5 5 0 1 3 4"])
+      expect(us.scrub(text)).not.toContain("4");
+  });
+
+  it("leaves ordinary words, dates and amounts alone", () => {
+    const scrubber = createOutboundScrubberFromContactLines(["May Price", "+1 415 555 0134"]);
+    const text =
+      "Cut the price by 20% in may 2019 - 2021, saving $1,200,000 for 10 000 users (+15 to 20 points)";
+    expect(scrubber.scrub(text)).toBe(text);
   });
 });

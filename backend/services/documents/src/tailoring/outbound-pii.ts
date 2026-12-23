@@ -26,7 +26,7 @@ const TOKEN = /\[\[[A-Z]{2,12}_\d{1,4}\]\]/gu;
 type Kind = "EMAIL" | "LINK" | "HANDLE" | "PHONE" | "ID" | "PERSON" | "NAME" | "ADDRESS" | "TEXT";
 
 const EMAIL =
-  /[\p{L}\p{N}._%+-]+\s?(?:@|\[at\]|\(at\))\s?[\p{L}\p{N}-]+(?:(?:\.|\s?\[dot\]\s?|\s?\(dot\)\s?)[\p{L}\p{N}-]+)+/giu;
+  /[\p{L}\p{N}._%+-]+\s?(?:@|\[at\]|\(at\))\s?[\p{L}\p{N}-]+(?:(?:\.|\s\.\s|\s?\[dot\]\s?|\s?\(dot\)\s?)[\p{L}\p{N}-]+)+/giu;
 const SCHEME_LINK = /(?:https?:\/\/|www\.)[^\s<>"'\])]+/giu;
 /** A bare host with a path (`github.com/someone`). The lower-case ending keeps names such as ASP.NET out. */
 const PATH_LINK =
@@ -39,7 +39,7 @@ const SSN = /(?<![\p{L}\p{N}])\d{3}-\d{2}-\d{4}(?![\p{L}\p{N}])/gu;
 const DOCUMENT_NUMBER =
   /\b(?:passport|visa|ssn|social security|national id|national insurance|driver'?s licen[cs]e|licen[cs]e|aadhaar|a-number|alien registration|uscis|ead|dob|date of birth|born)\b(?:\s*(?:no\.?|number|num\.?|id|#))?\s*[:#-]?\s*[A-Za-z0-9/.-]*\d[A-Za-z0-9/.-]*(?:[ ,]+(?:\d[A-Za-z0-9/.-]*|(?:jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov|dec)[a-z]*\.?)){0,2}/giu;
 const PHONE =
-  /(?<![\p{L}\p{N}])(?:\+?\d{1,3}[\s.-]?)?(?:\(\d{2,4}\)\s?|\d{2,4}[\s.-])\d{3,4}[\s.-]\d{3,4}(?![\p{L}\p{N}])|(?<![\p{L}\p{N}.,])\+?\d{10,15}(?![\p{L}\p{N}])/gu;
+  /(?<![\p{L}\p{N}])(?:\+?\d{1,3}[\s.-]?)?(?:\(\d{2,4}\)\s?|\d{2,4}[\s.-])\d{3,4}[\s.-]\d{3,4}(?![\p{L}\p{N}])|(?<![\p{L}\p{N}.,])\+?\d{10,15}(?![\p{L}\p{N}])|(?<![\p{L}\p{N}])\+\d{1,3}(?:[\s.-]?\(?\d{1,4}\)?){3,6}(?![\p{L}\p{N}])/gu;
 const TITLED_PERSON =
   /\b(?:Mr|Mrs|Ms|Miss|Mx|Dr|Prof)\.?\s+\p{Lu}[\p{L}'’-]+(?:\s+\p{Lu}[\p{L}'’-]+){0,2}/gu;
 
@@ -81,6 +81,36 @@ function nameForms(word: string): string[] {
   const lower = word.toLowerCase();
   return [...new Set([word, word.toUpperCase(), lower.charAt(0).toUpperCase() + lower.slice(1)])];
 }
+
+/** Every accented Latin letter by its plain letter, so a name is found with its accents added or dropped. */
+const ACCENTED = new Map<string, string>();
+for (const [from, to] of [
+  [0x00c0, 0x024f],
+  [0x1e00, 0x1eff],
+] as const)
+  for (let code = from; code <= to; code += 1) {
+    const letter = String.fromCharCode(code);
+    const plain = letter.normalize("NFD").charAt(0);
+    if (plain !== letter) ACCENTED.set(plain, (ACCENTED.get(plain) ?? "") + letter);
+  }
+
+/** A name word as a pattern: any accents, any apostrophe or none, a hyphen written as a space or not at all. */
+function namePattern(word: string): string {
+  return [...word.normalize("NFC")]
+    .map((letter) => {
+      if (/['’‘ʼ]/u.test(letter)) return "['’‘ʼ]?";
+      if (letter === "-") return "[-\\s]?";
+      const plain = letter.normalize("NFD").charAt(0);
+      const accented = ACCENTED.get(plain);
+      return accented ? `[${plain}${accented}]` : escapeRegExp(letter);
+    })
+    .join("");
+}
+
+/** Written without spaces between words, so a name has no boundary to look for. */
+const UNSPACED_SCRIPT = /[\p{Script=Han}\p{Script=Hiragana}\p{Script=Katakana}\p{Script=Thai}]/u;
+/** Characters that show nothing and would split a name in two. */
+const INVISIBLE = /\u200B|\u2060|\uFEFF|\u00AD/gu;
 
 interface KnownIdentifiers {
   /** The candidate's name as written, or undefined when the resume does not open with one. */
@@ -150,7 +180,8 @@ function knownIdentifiers(lines: readonly string[]): KnownIdentifiers {
       }
     }
   }
-  const boundary = (source: string) => `(?<![\\p{L}\\p{N}])${source}(?![\\p{L}\\p{N}])`;
+  const boundary = (source: string) =>
+    UNSPACED_SCRIPT.test(source) ? source : `(?<![\\p{L}\\p{N}])${source}(?![\\p{L}\\p{N}])`;
   const unique = [
     ...new Map(exact.map(([kind, value]) => [fold(value), [kind, value] as const])).values(),
   ].sort((left, right) => right[1].length - left[1].length);
@@ -158,6 +189,31 @@ function knownIdentifiers(lines: readonly string[]): KnownIdentifiers {
     kind,
     new RegExp(boundary(escapeRegExp(value).replace(/\s+/gu, "\\s+")), "giu"),
   ]);
+  const [first, last] = [words[0], words.at(-1)];
+  if (first && last && words.length > 1) {
+    // First and last name together in any case: run together, joined by a sign, either way round, or
+    // around a middle name. A lower-case first or last name alone stays an ordinary word.
+    const [given, family] = [namePattern(first), namePattern(last)];
+    const between = "[\\s._-]*(?:\\p{L}+\\.?[\\s._-]+)?";
+    matchers.push([
+      "NAME",
+      new RegExp(
+        `(?<![\\p{L}\\p{N}])(?:${given}${between}${family}|${family},?[\\s._-]*${given})(?![\\p{L}\\p{N}])`,
+        "giu",
+      ),
+    ]);
+  }
+  // The candidate's own number by its last seven digits, whatever groups or prefix it is written with.
+  for (const number of new Set(phones.map((phone) => phone.slice(-7))))
+    matchers.push([
+      "PHONE",
+      new RegExp(
+        `(?<![\\p{L}\\p{N}])\\+?\\(?(?:\\d[\\s().-]*){0,8}${[...number].join("[\\s().-]*")}(?!\\p{N})`,
+        "gu",
+      ),
+    ]);
+  // Each half of a hyphenated name is a name too.
+  words.push(...words.flatMap((word) => word.split("-").filter((part) => part.length >= 3)));
   if (words.length > 0)
     matchers.push([
       "NAME",
@@ -165,7 +221,7 @@ function knownIdentifiers(lines: readonly string[]): KnownIdentifiers {
         boundary(
           `(?:${[...new Set(words.flatMap(nameForms))]
             .sort((left, right) => right.length - left.length)
-            .map(escapeRegExp)
+            .map(namePattern)
             .join("|")})`,
         ),
         "gu",
@@ -229,7 +285,10 @@ export function createOutboundScrubberFromContactLines(lines: readonly string[])
   };
   const scrub = (text: string) => {
     // Text that already looks like a token is the candidate's own text: it gets a token of its own.
-    let out = text.normalize("NFKC").replace(TOKEN, (literal) => issue("TEXT", literal));
+    let out = text
+      .normalize("NFKC")
+      .replace(INVISIBLE, "")
+      .replace(TOKEN, (literal) => issue("TEXT", literal));
     for (const [kind, pattern] of all)
       out = outsideTokens(out, (segment) =>
         segment.replace(pattern, (value) => issue(kind, value)),
@@ -237,7 +296,7 @@ export function createOutboundScrubberFromContactLines(lines: readonly string[])
     return out;
   };
   const leaks = (text: string) => {
-    const plain = text.normalize("NFKC");
+    const plain = text.normalize("NFKC").replace(INVISIBLE, "");
     const open = plain.split(TOKEN).join(" ");
     for (const [, pattern] of all) {
       pattern.lastIndex = 0;

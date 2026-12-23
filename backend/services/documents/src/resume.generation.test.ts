@@ -198,6 +198,14 @@ describe("resume generation", () => {
     return { input, store, scope, binding, source, allocation: record.allocation };
   }
 
+  /**
+   * The database refuses a completion later than its own clock, and Docker Desktop's clock runs up to a second
+   * behind the host's. A larger difference still fails.
+   */
+  async function databaseClockReaches(atMs: number) {
+    await sql`SELECT pg_sleep(least(2, greatest(0, ${atMs + 1}::float8 / 1000 - extract(epoch FROM clock_timestamp())::float8)))`;
+  }
+
   async function generate(withModel: boolean) {
     const f = await bound();
     const session = createNativeResumeSession({
@@ -212,7 +220,10 @@ describe("resume generation", () => {
       },
       checkAdmission: () => f.store.checkTaskAdmission(f.scope, f.allocation, CONFIGURATION),
       completion: {
-        claimOriginalCompletion: (reference) => f.store.claimOriginalCompletion(f.scope, reference),
+        claimOriginalCompletion: async (reference) => {
+          await databaseClockReaches(reference.completedAtMs);
+          return f.store.claimOriginalCompletion(f.scope, reference);
+        },
       },
       kernel,
       enabled: () => true,

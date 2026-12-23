@@ -168,3 +168,27 @@ under the same thresholds and individual confirmation. See ADR-063.
 Decision 1 keeps a typed signature and a date of signing with the candidate. The owner decided that a
 question asking only for the candidate's name or today's date is filled on Workday's question pages.
 A field labelled as a signature stays the candidate's. See ADR-063.
+
+## Amendment (2026-12-23): the question, its options and personal saved answers are covered too
+
+A review with synthetic data found text the 2026-12-10 change did not cover. Built and unit-tested, not
+released:
+
+1. **Question and options.** They were sent as the employer wrote them and never checked, so a form that
+   greets the candidate by name or offers their phone number as a choice sent it, also with a sensitive
+   answer. They now pass the same scrubber and the same check. An option is matched back to the
+   employer's own text here. A question that still holds an identifier is left to the candidate.
+2. **Sensitive questions.** The employer's name and the job title inside the question or its options are
+   replaced with "the company" and "this role". Nothing is sent when the candidate's name is not known.
+3. **Saved answers.** One that is itself a personal detail (a name, contact detail, another person, a
+   document or account number) is left out whole, because its shape does not give it away.
+4. **Address.** The house number with the street's first word is recognized however the rest is written.
+5. **Company and city names.** A candidate whose name is also the job's company or city no longer has
+   every request refused.
+6. **Spellings.** The scrubber shared with resumes (ADR-059) finds the candidate's name with accents added
+   or dropped, split at its hyphen, in lower case, run together or in a script without spaces, and phone
+   numbers in national and international formats. Resumes get this with their next image.
+
+Not closed: another person's name without a title; the home city; a street address without a house number;
+a personal site that is not in the Profile, written without a path; an employer named in a sensitive
+question by another name than the job's. The timing of requests is unchanged from the 2026-12-10 amendment.
