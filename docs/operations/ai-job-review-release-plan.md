@@ -3,8 +3,9 @@
 Status: proposed 2026-12-23, awaiting the owner. Nothing here has been run.
 Covers [ADR-066](../adr/066-ai-review-decides-shared-jobs.md) (D7-013), development only.
 
-Based on the repository at `ca89a899` and the release record of 2026-12-23 19:18 UTC. AWS itself was
-not read, because the sign-in had expired. Step 0 confirms every "today" value below.
+Based on the repository at `ca89a899`. The running code, settings and network below were read from AWS at
+2026-12-23 22:29 UTC and match the 19:18 UTC release record. The database's migration list comes from
+that record; the migration step reads the real one before it changes anything.
 
 ## What is live today
 
@@ -19,7 +20,7 @@ not read, because the sign-in had expired. Step 0 confirms every "today" value b
 
 ## Approval 1: release the code, sharing still off
 
-0. **Confirm.** Read the live state, pin the Terraform helper to current main, and get a plan with 0
+0. **Confirm.** Pin the Terraform helper to current main, and get a plan with 0
    changes from the last live input (`resume-r8-c`). Wait until no resume or cover-letter task runs;
    repeat that check before every apply. Only one session may use Terraform.
 1. **Publish** the migration image and three packages: the export function, the Gateway and the
@@ -30,7 +31,8 @@ not read, because the sign-in had expired. Step 0 confirms every "today" value b
 3. **Back up, then migrate.** Take a database snapshot, point the one-off migration task at the new
    image, run it, and check its seven log lines. Reports start to hide shared jobs from this moment.
 4. **Release the Gateway and the shared-jobs functions** in one plan. Sharing stays off.
-5. **Verify.** A second plan shows 0 changes, health answers 200, and no alarm sounds.
+5. **Verify.** A second plan shows 0 changes, health answers 200, and no new alarm sounds. Two were already on:
+   ingestion dead letters (6 old messages) and failed preparation work (1).
 
 What changes for users: scam reports hide a shared job, a takedown hides its job, and search labels
 unconfirmed jobs.
@@ -90,15 +92,16 @@ public addresses. It can go in the same apply as approval 2.
 | Two extra alarms | about $0.20 a month |
 | Scheduled function | cents a day while sharing is on; at most about $0.30 if every run used its full 2 minutes |
 | Publishing, migration task, snapshot | cents |
-| Development environment while it is up | roughly $4 to $6 a day, the same with or without this release |
+| Development environment while it is up | roughly $5 to $6 a day, the same with or without this release |
 
 `gpt-6-luna` is $0.10 per million input tokens and $0.50 per million output tokens
 ([OpenAI pricing](https://developers.openai.com/api/docs/pricing), read 2026-12-23). A review that fails
 is tried again every 5 minutes for up to 24 hours, and a failed attempt can be billed. Our code sets no
 cap (ADR-066 decision 12), so the spending limit on the OpenAI account is the only ceiling.
 
-The daily figure is an estimate: the network measured $4.08 a day in October, plus a `db.t4g.micro`
-database. No extra NAT gateway is needed, because job ingestion already runs one.
+The daily figure is an estimate from list prices for what is running now: two NAT gateways with their
+addresses (about $2.40), eleven private endpoints (about $2.65) and a `db.t4g.micro` database (about
+$0.50). Usage charges come on top. No extra NAT gateway is needed.
 
 ## Afterwards
 
