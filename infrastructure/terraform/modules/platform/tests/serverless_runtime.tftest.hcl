@@ -717,6 +717,11 @@ run "ingestion_data_plane_deploys_dark_with_ordered_source_gate" {
   }
 
   assert {
+    condition     = aws_lambda_function.ingestion_activity[0].reserved_concurrent_executions == 5
+    error_message = "The ingestion activity must admit the hourly batch of sources together, because a throttled durable invoke fails the run."
+  }
+
+  assert {
     condition = (
       length(aws_vpc_endpoint.secretsmanager) == 1 &&
       length(aws_vpc_endpoint.sqs) == 1 &&
