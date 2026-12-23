@@ -53,12 +53,17 @@ The owner's answers to the design questions, 2026-12-23:
    ADR-038 or ADR-059 for candidate content.
 8. **Every AI decision is saved with the decision itself.** The Trust case event holds the answer,
    the concern codes, the confidence, the model and the prompt version, written in the same
-   transaction. The database refuses an AI acceptance without that record. A bad batch is found by
-   model, prompt version or time and taken down through the existing takedown path.
+   transaction. The database refuses an AI acceptance without that record. An operator with the
+   takedown role finds a bad batch by time, and optionally by model and prompt version, sees the
+   count first, and must confirm that exact count. Each job then goes through the existing takedown
+   path, at most 25 per request, with its own audit record and appeal. The range may not reach into
+   the future.
 9. **An AI rejection is not evidence against the user.** It records no adverse contributor signal,
    because sharing a public page is not abuse.
 10. **Three scam reports hide the job.** When three different accounts report a shared job as a
-    suspected scam it is hidden at once. An operator may restore it.
+    suspected scam it is hidden at once and a moderation case opens. An operator restores it by closing
+    that case with no action, and only reports made after that count again. This covers only jobs
+    that a user's share put in the catalog; reports alone never hide a job we found ourselves.
 11. **Off switch.** Everything stays off unless its switch is exactly `true`. Turning it off stops
     model calls and decisions at once; undecided shares stay in the existing review queue.
 12. **No cap on AI calls in our code.** The spending limit on the owner's OpenAI account is the only
@@ -89,6 +94,11 @@ The owner's answers to the design questions, 2026-12-23:
     installed refuse unknown fields, so the reason is sent only to one that asks with
     `X-Include-Rejection-Reason: true`.
 
+17. **A takedown hides the job.** Before, a Trust takedown removed the share and left its job in
+    search. Now every takedown, by a person or in a batch, also hides a job that a share put in the
+    catalog, and a successful appeal brings it back if its text is still current. A contributor withdrawing
+    their own share still leaves the job, as before.
+
 ## What this replaces
 
 - ADR-064 decision 4, where only a person could accept a contributed page. Its origin record,
@@ -112,7 +122,11 @@ Admin takedown and appeal tools stay.
 - Decision 13's switch needs the owner's explicit yes before it is turned on.
 - A real Lever or Ashby job is rejected when its board address looks nothing like the employer's name
   and its text never introduces the employer.
-- The "not confirmed with the employer" label shows on the signed-in job page. The public job page and
-  search results do not carry where a job came from, so they do not show it yet.
+- The "not confirmed with the employer" label shows on the signed-in job page, the public job page and
+  in search results. The saved-jobs list does not show it.
+- The web app must be released before the Gateway and public job code: it refuses unknown fields, and
+  they send the new label field. Jobs migration 0031 also comes before those two.
+- An appeal against a Workday takedown can rarely bring the job back, because its evidence is only
+  good for 24 hours.
 - An employer that lists Greenhouse jobs only on its own website is not covered: the share must come
   from a Greenhouse, Lever, Ashby or Workday page.
