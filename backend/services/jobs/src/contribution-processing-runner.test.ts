@@ -119,6 +119,20 @@ describe("ContributionProcessingRunner", () => {
     }
   });
 
+  it("asks an unresponsive provider again, then holds the share instead of losing it", async () => {
+    const queue = store();
+    vi.mocked(queue.claim).mockResolvedValueOnce([item, { ...item, attempt: 3 }]);
+    await expect(
+      runner(queue, "provider_unavailable").runBatch("worker:synthetic", now, 2),
+    ).resolves.toMatchObject({ retried: 1, parked: 1, dead: 0 });
+    expect(queue.retry).toHaveBeenCalledWith(
+      expect.objectContaining({ errorCode: "provider_pending", terminal: false }),
+    );
+    expect(queue.park).toHaveBeenCalledWith(
+      expect.objectContaining({ reason: "provider_pending" }),
+    );
+  });
+
   it("parks a disabled capability and converges after an explicit policy signal", async () => {
     const queue = store();
     vi.mocked(queue.claim)

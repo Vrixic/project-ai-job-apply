@@ -37,6 +37,7 @@ const migrationVersions = [
   "0026_moderation_case_retention",
   "0027_candidate_report_export_status",
   "0028_workday_job_contributions",
+  "0029_contribution_automatic_rejection",
 ] as const;
 const migrations = await Promise.all(
   migrationVersions.map(async (version) => {
@@ -1197,7 +1198,11 @@ try {
       (SELECT count(*)::int FROM pg_constraint
         WHERE conrelid = 'jobs.job_contribution_state_events'::regclass
           AND conname = 'job_contribution_state_events_reason_ck' AND convalidated
-          AND pg_get_constraintdef(oid, true) LIKE '%appeal_reversal%') AS "appealReasonConstraint"
+          AND pg_get_constraintdef(oid, true) LIKE '%appeal_reversal%'
+          AND pg_get_constraintdef(oid, true) LIKE '%already_in_catalog%'
+          AND pg_get_constraintdef(oid, true) LIKE '%removed_from_catalog%'
+          AND pg_get_constraintdef(oid, true) LIKE '%required_details_missing%')
+        AS "appealReasonConstraint"
   `;
   if (
     restorationShape?.reconciliationConstraints !== 2 ||

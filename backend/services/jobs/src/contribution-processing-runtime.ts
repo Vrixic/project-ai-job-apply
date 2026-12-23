@@ -21,7 +21,10 @@ import {
   ContributionProcessingRunner,
   type ContributionProcessingRunnerPolicy,
 } from "./contribution-processing-runner.js";
-import type { PostgresJobCatalog } from "./persistence/catalog.js";
+import {
+  PostgresContributionDuplicateLookup,
+  type PostgresJobCatalog,
+} from "./persistence/catalog.js";
 import {
   PostgresContributionProcessingQueueStore,
   PostgresContributionProcessingStore,
@@ -112,6 +115,7 @@ export async function runContributionProcessingRuntimeBatch(
       store: new PostgresContributionProcessingStore(configuration.client),
       consent: configuration.consent,
       independentVerifier: configuration.independentVerifier,
+      duplicates: new PostgresContributionDuplicateLookup(configuration.client),
       trust: configuration.trust,
       capability: configuration.capability,
       reconciler: new PostgresContributionPublicationReconciler(

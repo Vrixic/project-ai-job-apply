@@ -104,3 +104,6 @@ other service may modify these tables.
   (`independent_provider_fetch` for existing rows, `contributed_page` for Workday) and the origin
   cannot change. Published evidence for a contributed page is the new kind
   `reviewer_checked_contributed_page`. Adds the Workday development lease pin. No table is added.
+- `0029_contribution_automatic_rejection.sql` - Adds the state-event reasons `already_in_catalog`,
+  `removed_from_catalog` and `required_details_missing` for shares rejected by code (ADR-066). No
+  table is added. Deploy the export consumer that knows these reasons first.

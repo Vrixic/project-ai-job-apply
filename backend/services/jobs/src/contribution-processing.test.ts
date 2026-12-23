@@ -501,6 +501,7 @@ function service(
     policy: { version: "synthetic-processing-v1" },
     consent: { verifyCurrent: vi.fn(async () => ({ status: "current" as const })) },
     independentVerifier: { verify: vi.fn(async () => verified()) },
+    duplicates: { find: vi.fn(async () => "none" as const) },
     trust: { evaluate: vi.fn(async () => accepted()) },
     capability,
     reconciler: {
@@ -715,7 +716,10 @@ describe("ContributionProcessingService", () => {
           },
           reconciler,
         }).process(ids.contribution),
-      ).resolves.toBe("awaiting_independent_verification");
+      ).resolves.toBe(status === "unavailable" ? "provider_unavailable" : "rejected");
+      expect(store.value.ownerState).toBe(
+        status === "unavailable" ? "awaiting_independent_verification" : "rejected",
+      );
       expect(reconciler.publish).not.toHaveBeenCalled();
     }
 
@@ -828,7 +832,7 @@ describe("ContributionProcessingService", () => {
     expect(reconciler.publish).toHaveBeenCalledTimes(2);
   });
 
-  it("parks a probable duplicate without completing catalog publication", async () => {
+  it("rejects a probable duplicate without completing catalog publication", async () => {
     const store = new MemoryProcessingStore();
     const reconciler = {
       publish: vi.fn(async () => ({
@@ -839,14 +843,55 @@ describe("ContributionProcessingService", () => {
     };
 
     await expect(service(store, { reconciler }).process(ids.contribution)).resolves.toBe(
-      "awaiting_independent_verification",
+      "rejected",
     );
-    expect(store.value.ownerState).toBe("awaiting_independent_verification");
+    expect(store.value.ownerState).toBe("rejected");
     expect(store.transitions.at(-1)).toEqual({
-      state: "awaiting_independent_verification",
+      state: "rejected",
       reasonCode: "provider_probable_duplicate",
     });
     expect(store.outbox.some(({ eventType }) => eventType === "job.verified.v1")).toBe(false);
+  });
+
+  it("rejects a duplicate before Trust or a model is asked, and stays rejected (ADR-066)", async () => {
+    for (const [found, reasonCode] of [
+      ["live", "already_in_catalog"],
+      ["similar", "provider_probable_duplicate"],
+      ["removed", "removed_from_catalog"],
+    ] as const) {
+      const store = new MemoryProcessingStore();
+      const trust = { evaluate: vi.fn(async () => accepted()) };
+      const value = service(store, { trust, duplicates: { find: vi.fn(async () => found) } });
+      await expect(value.process(ids.contribution)).resolves.toBe("rejected");
+      expect(store.transitions.at(-1)).toEqual({ state: "rejected", reasonCode });
+      await expect(value.process(ids.contribution)).resolves.toBe("rejected");
+      expect(trust.evaluate).not.toHaveBeenCalled();
+      expect(store.preparedPublications).toHaveLength(0);
+    }
+  });
+
+  it("rejects an accepted share whose job another share published first", async () => {
+    const store = new MemoryProcessingStore();
+    const find = vi.fn().mockResolvedValueOnce("none").mockResolvedValueOnce("live");
+    await expect(service(store, { duplicates: { find } }).process(ids.contribution)).resolves.toBe(
+      "rejected",
+    );
+    expect(store.preparedPublications).toHaveLength(0);
+  });
+
+  it("never treats a failed or missing duplicate check as no duplicate", async () => {
+    for (const duplicates of [
+      { find: vi.fn(async () => Promise.reject(new Error("database down"))) },
+      { find: vi.fn(async () => undefined as never) },
+      undefined,
+    ]) {
+      const store = new MemoryProcessingStore();
+      const trust = { evaluate: vi.fn(async () => accepted()) };
+      await expect(
+        service(store, { trust, duplicates } as never).process(ids.contribution),
+      ).rejects.toBeInstanceOf(ContributionProcessingDependencyUnavailableError);
+      expect(trust.evaluate).not.toHaveBeenCalled();
+    }
   });
 
   it("removes an already-published association after withdrawal and replays terminally", async () => {

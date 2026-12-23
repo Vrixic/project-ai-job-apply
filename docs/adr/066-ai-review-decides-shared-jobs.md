@@ -27,6 +27,8 @@ The owner's answers to the design questions, 2026-12-23:
 1. **Code checks run first and the AI cannot overrule them.** Allowed site, required fields,
    duplicate, closed or expired, and, where our server can read the provider, a match with the
    official posting. A share that fails one is rejected with a reason and makes no model call.
+   A copy that has expired is not a duplicate: its job may come back. A job that was blocked or
+   closed for good may not. A provider that does not answer is asked again, then the share is held.
 2. **The AI accepts or rejects.** There is no third outcome that waits for a person. An acceptance
    needs an `accept` answer, no concern, confidence of at least 0.9, and evidence less than 24 hours
    old. Any other valid answer is a rejection. Trust applies this rule, not the model.

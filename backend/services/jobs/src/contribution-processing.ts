@@ -12,6 +12,7 @@ import {
   isDevelopmentContributionCapabilitySource,
 } from "./contribution-capability-source.js";
 import { isContributionEvidenceFresh } from "./contribution-evidence-freshness.js";
+import { findListingRejection } from "./contribution-listing-checks.js";
 import {
   type ContributionProviderProvenance,
   type NormalizedContributionProposal,
@@ -38,6 +39,9 @@ export type ContributionOwnerReasonCode =
   | "provider_observation_mismatch"
   | "provider_posting_closed"
   | "provider_probable_duplicate"
+  | "already_in_catalog"
+  | "removed_from_catalog"
+  | "required_details_missing"
   | "independent_verification_complete"
   | "trust_review_required"
   | "trust_policy_rejected"
@@ -118,7 +122,8 @@ export interface IndependentVerificationEvidence {
 export type IndependentProviderVerificationResult =
   | IndependentVerificationEvidence
   | {
-      status: "unavailable" | "mismatch" | "closed";
+      /** `incomplete`: the listing lacks a detail every catalog job needs. */
+      status: "unavailable" | "mismatch" | "closed" | "incomplete";
       contributionId: string;
       provider: ContributionProviderProvenance["provider"];
       pageVariant: ContributionProviderProvenance["pageVariant"];
@@ -133,6 +138,21 @@ export interface IndependentProviderVerificationPort {
     /** The stored contribution, for a check that records the contributed page itself. */
     contribution?: JobContributionInput;
   }): Promise<IndependentProviderVerificationResult>;
+}
+
+/**
+ * `live`: the job is already in the catalog and can be found. `similar`: a live job has the same
+ * employer, title, places and text. `removed`: it was taken out and may not return through a share.
+ */
+export type ContributionDuplicateResult = "none" | "live" | "similar" | "removed";
+
+export interface ContributionDuplicatePort {
+  find(input: {
+    /** A job this very verification already published is not its own duplicate. */
+    verificationId: string;
+    observation: CatalogObservation;
+    now: Date;
+  }): Promise<ContributionDuplicateResult>;
 }
 
 export type TrustContributionDecision =
@@ -316,6 +336,8 @@ export type ContributionProcessingOutcome =
   | "awaiting_capability_dependency"
   | "consent_invalid"
   | "awaiting_independent_verification"
+  /** The provider did not answer. Tried again on a timer, then held. */
+  | "provider_unavailable"
   | "awaiting_trust"
   | "rejected"
   | "published"
@@ -334,6 +356,11 @@ const unavailableVerifier: IndependentProviderVerificationPort = {
     pageVariant: input.proposal.provenance.pageVariant,
     canonicalSourceUrlSha256: input.proposal.provenance.canonicalSourceUrlSha256,
   }),
+};
+const unavailableDuplicates: ContributionDuplicatePort = {
+  find: async () => {
+    throw new Error("unavailable");
+  },
 };
 const unavailableTrust: ContributionTrustDecisionPort = {
   evaluate: async () => ({ status: "unavailable" }),
@@ -473,6 +500,7 @@ export interface ContributionProcessingDependencies {
   store?: ContributionProcessingStore;
   consent?: CurrentContributionConsentPort;
   independentVerifier?: IndependentProviderVerificationPort;
+  duplicates?: ContributionDuplicatePort;
   trust?: ContributionTrustDecisionPort;
   capability?: ContributionCapabilitySource;
   reconciler?: ContributionPublicationReconciler;
@@ -485,6 +513,7 @@ export class ContributionProcessingService {
   private readonly store: ContributionProcessingStore;
   private readonly consent: CurrentContributionConsentPort;
   private readonly independentVerifier: IndependentProviderVerificationPort;
+  private readonly duplicates: ContributionDuplicatePort;
   private readonly trust: ContributionTrustDecisionPort;
   private readonly capability: ContributionCapabilitySource;
   private readonly reconciler: ContributionPublicationReconciler;
@@ -495,6 +524,7 @@ export class ContributionProcessingService {
     this.store = dependencies.store ?? unavailableStore;
     this.consent = dependencies.consent ?? unavailableConsent;
     this.independentVerifier = dependencies.independentVerifier ?? unavailableVerifier;
+    this.duplicates = dependencies.duplicates ?? unavailableDuplicates;
     this.trust = dependencies.trust ?? unavailableTrust;
     this.capability = dependencies.capability ?? unavailableCapability;
     this.reconciler = dependencies.reconciler ?? unavailableReconciler;
@@ -518,6 +548,7 @@ export class ContributionProcessingService {
     const terminal = await this.reconcileTerminal(contribution);
     if (terminal) return terminal;
     if (contribution.ownerState === "published") return "published";
+    if (contribution.ownerState === "rejected") return "rejected";
 
     let capability = await this.authorizeCapability(contribution);
     if (capability === "unavailable") return "awaiting_capability_dependency";
@@ -639,21 +670,29 @@ export class ContributionProcessingService {
           await this.store.finishVerificationRefresh?.({
             contributionId,
             ...refresh,
-            outcome: result.status,
+            outcome: result.status === "incomplete" ? "mismatch" : result.status,
             occurredAt: this.occurredAt(),
           });
           // The existing case remains awaiting review. Keep retry diagnostics on the bounded
           // queue instead of reusing immutable one-time milestone events as a refresh cycle.
           return "awaiting_independent_verification";
         }
-        const reasonCode =
-          result.status === "unavailable"
-            ? "provider_temporarily_unavailable"
-            : result.status === "mismatch"
-              ? "provider_observation_mismatch"
-              : "provider_posting_closed";
-        await this.recordState(contributionId, "awaiting_independent_verification", reasonCode);
-        return "awaiting_independent_verification";
+        if (result.status === "unavailable") {
+          await this.recordState(
+            contributionId,
+            "awaiting_independent_verification",
+            "provider_temporarily_unavailable",
+          );
+          return "provider_unavailable";
+        }
+        return this.reject(
+          contributionId,
+          result.status === "mismatch"
+            ? "provider_observation_mismatch"
+            : result.status === "closed"
+              ? "provider_posting_closed"
+              : "required_details_missing",
+        );
       }
       if (!isContributionEvidenceFresh(result.verifiedAt, this.occurredAt()))
         throw new ContributionProcessingDependencyUnavailableError();
@@ -693,6 +732,11 @@ export class ContributionProcessingService {
     if (!verification) throw new ContributionProcessingDependencyUnavailableError();
 
     if (!contribution.trustDecision) {
+      // Settled by code before anyone or any model is asked (ADR-066 decision 1).
+      const reason =
+        findListingRejection(verification.providerObservation, this.occurredAt()) ??
+        (await this.duplicateReason(verification));
+      if (reason) return this.reject(contributionId, reason);
       const contributorUserId = contribution.ownerUserId;
       const trustDecision = await dependency(() =>
         this.trust.evaluate({
@@ -742,6 +786,10 @@ export class ContributionProcessingService {
     if (capability === "unavailable") return "awaiting_capability_dependency";
     if (capability === "disabled") return "capability_disabled";
 
+    // The same job may have been published by another share while this one was being decided.
+    const duplicate = await this.duplicateReason(verification);
+    if (duplicate) return this.reject(contributionId, duplicate);
+
     const command = await dependency(() =>
       this.store.preparePublication({
         contributionId,
@@ -766,12 +814,7 @@ export class ContributionProcessingService {
       ) {
         throw new ContributionProcessingDependencyUnavailableError();
       }
-      await this.recordState(
-        contributionId,
-        "awaiting_independent_verification",
-        "provider_probable_duplicate",
-      );
-      return "awaiting_independent_verification";
+      return this.reject(contributionId, "provider_probable_duplicate");
     }
     uuid(published.jobId);
     uuid(published.sourceId);
@@ -889,6 +932,39 @@ export class ContributionProcessingService {
       evaluatedAt: checkedAt.toISOString(),
       expiresAt: policy.expiresAt,
     });
+  }
+
+  private async duplicateReason(
+    verification: IndependentVerificationEvidence,
+  ): Promise<ContributionOwnerReasonCode | null> {
+    const result = await dependency(() =>
+      this.duplicates.find({
+        verificationId: verification.verificationId,
+        observation: verification.providerObservation,
+        now: this.occurredAt(),
+      }),
+    );
+    switch (result) {
+      case "none":
+        return null;
+      case "live":
+        return "already_in_catalog";
+      case "similar":
+        return "provider_probable_duplicate";
+      case "removed":
+        return "removed_from_catalog";
+      default:
+        throw new ContributionProcessingDependencyUnavailableError();
+    }
+  }
+
+  /** Final. The contributor may share the page again, which is a new contribution. */
+  private async reject(
+    contributionId: string,
+    reasonCode: ContributionOwnerReasonCode,
+  ): Promise<"rejected"> {
+    await this.recordState(contributionId, "rejected", reasonCode);
+    return "rejected";
   }
 
   private async recordState(

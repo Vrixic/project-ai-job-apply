@@ -41,6 +41,7 @@ export interface ContributionProcessingQueueStore {
       | "awaiting_consent_dependency"
       | "awaiting_independent_verification"
       | "awaiting_trust"
+      | "provider_unavailable"
     >;
   }): Promise<void>;
   retry(input: {
@@ -122,6 +123,7 @@ function retryCode(outcome: ContributionProcessingOutcome): ContributionProcessi
     case "awaiting_consent_dependency":
       return "consent_dependency";
     case "awaiting_independent_verification":
+    case "provider_unavailable":
       return "provider_pending";
     case "awaiting_trust":
       return "trust_pending";
@@ -177,15 +179,18 @@ export class ContributionProcessingRunner {
             | "awaiting_consent_dependency"
             | "awaiting_independent_verification"
             | "awaiting_trust"
+            | "provider_unavailable"
           >,
         });
         result.completed += 1;
         continue;
       }
+      // A provider that did not answer is asked again on the timer. When the attempts run out the
+      // share is held, never lost, so an operator can still release it.
+      const askAgain = outcome === "provider_unavailable" && item.attempt < this.policy.maxAttempts;
       if (
-        code === "capability_disabled" ||
-        code === "provider_pending" ||
-        code === "trust_pending"
+        !askAgain &&
+        (code === "capability_disabled" || code === "provider_pending" || code === "trust_pending")
       ) {
         await this.store.park({ item, workerId, now, reason: code });
         result.parked += 1;

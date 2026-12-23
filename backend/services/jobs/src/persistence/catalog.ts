@@ -1,6 +1,10 @@
 import { createHash, createHmac, timingSafeEqual } from "node:crypto";
 import postgres from "postgres";
 import { v7 as uuidv7 } from "uuid";
+import type {
+  ContributionDuplicatePort,
+  ContributionDuplicateResult,
+} from "../contribution-processing.js";
 import {
   type CanonicalObservation,
   canonicalizeJobUrl,
@@ -655,6 +659,52 @@ async function resolveCanonicalJobIdWithClient(
   return resolved?.id ?? jobId;
 }
 
+/** The job can be found and applied to at this time. */
+function isLive(job: { status: JobStatus; expiresAt: Date }, now: Date): boolean {
+  return ["active", "suspect_stale"].includes(job.status) && job.expiresAt > now;
+}
+
+/** Read-only: is a shared job already in the catalog? An expired copy does not count. */
+export class PostgresContributionDuplicateLookup implements ContributionDuplicatePort {
+  constructor(private readonly client: postgres.Sql) {}
+
+  async find(
+    input: Parameters<ContributionDuplicatePort["find"]>[0],
+  ): Promise<ContributionDuplicateResult> {
+    const { rawSnapshot: _unused, ...jobObservation } = input.observation;
+    const observation = canonicalizeObservation(jobObservation);
+    return this.client.begin("ISOLATION LEVEL REPEATABLE READ READ ONLY", async (transaction) => {
+      // A retry after the publication committed must finish, not reject its own job.
+      const [published] = await transaction<{ id: string }[]>`
+        SELECT id FROM jobs.source_verification_evidence WHERE id = ${input.verificationId}
+      `;
+      if (published) return "none";
+      const exact = new Set<string>();
+      for (const match of await findExactMatches(transaction, observation))
+        exact.add(await resolveCanonicalJobIdWithClient(transaction, match.jobId));
+      const jobs = await transaction<
+        { id: string; status: JobStatus; statusReason: string; expiresAt: Date }[]
+      >`
+        SELECT id, status, status_reason AS "statusReason", expires_at AS "expiresAt"
+        FROM jobs.canonical_jobs
+        WHERE id = ANY(${[...exact]}::uuid[])
+          OR dedupe_fingerprint = ${observation.fuzzyFingerprint}
+      `;
+      const same = jobs.filter((job) => exact.has(job.id));
+      if (
+        jobs.some((job) => job.status === "blocked") ||
+        // The catalog reopens a withdrawn job only when its own source had withdrawn it.
+        same.some(
+          (job) => job.status === "withdrawn" && job.statusReason !== "positive_source_withdrawal",
+        )
+      )
+        return "removed";
+      if (same.some((job) => isLive(job, input.now))) return "live";
+      return jobs.some((job) => isLive(job, input.now)) ? "similar" : "none";
+    });
+  }
+}
+
 export class PostgresJobCatalog {
   private readonly acceptedProvenance: ReadonlySet<JobProvenance>;
   private readonly activeCursorKey: JobSearchCursorKey;
@@ -692,7 +742,8 @@ export class PostgresJobCatalog {
   async recordObservationInTransaction(
     transaction: postgres.TransactionSql,
     input: CatalogObservation,
-    options: Readonly<{ rejectProbableDuplicates?: boolean }> = {},
+    /** Refuse a new job that reads the same as one people can find at this time. */
+    options: Readonly<{ rejectLiveProbableDuplicatesAt?: Date }> = {},
   ): Promise<RecordObservationResult> {
     if (!this.acceptedProvenance.has(input.provenance)) {
       throw new Error(`Provenance ${input.provenance} is not enabled for this runtime`);
@@ -898,15 +949,20 @@ export class PostgresJobCatalog {
           throw new Error("Unable to resolve canonical company");
         }
 
-        const probableRows = await transaction<{ id: string }[]>`
-          SELECT id
+        const probableRows = await transaction<
+          { id: string; status: JobStatus; expiresAt: Date }[]
+        >`
+          SELECT id, status, expires_at AS "expiresAt"
           FROM jobs.canonical_jobs
           WHERE dedupe_fingerprint = ${observation.fuzzyFingerprint}
           ORDER BY created_at, id
         `;
         probableDuplicateJobIds.push(...probableRows.map((row) => row.id));
-        if (options.rejectProbableDuplicates && probableDuplicateJobIds.length > 0) {
-          throw new ProbableDuplicateObservationError(probableDuplicateJobIds);
+        const { rejectLiveProbableDuplicatesAt } = options;
+        if (rejectLiveProbableDuplicatesAt) {
+          const live = probableRows.filter((row) => isLive(row, rejectLiveProbableDuplicatesAt));
+          if (live.length > 0)
+            throw new ProbableDuplicateObservationError(live.map((row) => row.id));
         }
         jobId = uuidv7();
         sourceId = uuidv7();

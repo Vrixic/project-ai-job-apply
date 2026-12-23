@@ -9,7 +9,11 @@ import {
 import { ContributionProcessingService } from "../contribution-processing.js";
 import { normalizeContributionForProcessing } from "../contribution-processing-policy.js";
 import { canonicalizeObservation } from "../domain/canonical-job.js";
-import { createJobCatalogDatabase, PostgresJobCatalog } from "./catalog.js";
+import {
+  createJobCatalogDatabase,
+  PostgresContributionDuplicateLookup,
+  PostgresJobCatalog,
+} from "./catalog.js";
 import { PostgresJobContributionStore } from "./contribution.js";
 import {
   PostgresContributionProcessingStore,
@@ -191,6 +195,7 @@ describe.skipIf(!databaseUrl)("development contribution publication leases", () 
         searchCursorKeys: { active: { id: "synthetic-lease", key: Buffer.alloc(32, 7) } },
       });
       const service = new ContributionProcessingService({
+        duplicates: new PostgresContributionDuplicateLookup(client),
         store,
         capability,
         consent,
@@ -310,6 +315,7 @@ describe.skipIf(!databaseUrl)("development contribution publication leases", () 
       values.D2_DEVELOPMENT_CONTRIBUTION_PROVIDERS_JSON = "[]";
       const publish = vi.fn();
       const service = new ContributionProcessingService({
+        duplicates: new PostgresContributionDuplicateLookup(client),
         store,
         capability,
         policy: { version: "synthetic-processing-v1" },
