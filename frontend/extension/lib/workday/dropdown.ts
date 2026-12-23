@@ -141,6 +141,11 @@ async function closeList(
   const init = { key: "Escape", code: "Escape", bubbles: true, cancelable: true };
   (listOf(control) ?? control).dispatchEvent(new view.KeyboardEvent("keydown", init));
   if (await closed()) return true;
+  // A press outside closes it too, as Workday's own popups do.
+  control.ownerDocument.body.dispatchEvent(
+    new view.MouseEvent("mousedown", { bubbles: true, cancelable: true }),
+  );
+  if (await closed()) return true;
   if (!hooks.current()) return false;
   control.click();
   return await closed();

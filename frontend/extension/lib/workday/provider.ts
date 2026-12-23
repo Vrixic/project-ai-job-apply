@@ -54,15 +54,19 @@ function controlsSatisfied(controls: readonly Element[], required: boolean): boo
   return first.value.trim() !== "";
 }
 
+const ALERT = '[data-automation-id="inputAlert"], [aria-invalid="true"]';
+
 /**
  * Required questions of the step on screen that the extension can read and that have no answer.
  * A widget it cannot read (a search box, date parts, a repeating section) is not counted: Workday
  * itself says whether it is answered when the step is left. Emptiness only, never a value.
+ * `names` are the employer's words for them, and for any question the page marks as wrong.
  */
-function openQuestions(root: Element): number {
+function openQuestions(root: Element): { open: number; names: string[] } {
   const view = root.ownerDocument.defaultView;
-  if (!view) return 0;
+  const names: string[] = [];
   let open = 0;
+  if (!view) return { open, names };
   for (const entry of Array.from(root.querySelectorAll(workdayEntrySelector))) {
     if (entry.parentElement?.closest(workdayEntrySelector)) continue;
     const described = describeWorkdayEntry(entry);
@@ -74,10 +78,15 @@ function openQuestions(root: Element): number {
         first instanceof view.HTMLSelectElement ||
         first instanceof view.HTMLTextAreaElement);
     // An upload shows what it took in a list beside it, which only the run that attached it reads.
-    if (!described.field.required || !readable || described.field.type === "file") continue;
-    if (!controlsSatisfied(described.controls, true)) open++;
+    const unanswered =
+      described.field.required &&
+      readable &&
+      described.field.type !== "file" &&
+      !controlsSatisfied(described.controls, true);
+    if (unanswered) open++;
+    if (unanswered || entry.querySelector(ALERT)) names.push(described.field.label);
   }
-  return open;
+  return { open, names };
 }
 
 /** The files Workday lists as taken, each with its name, whether it failed, and its delete button. */
@@ -156,15 +165,15 @@ export const workdayProvider: ApplicationProvider = {
       const step = workdayStep(document);
       // Sign-in and Review are never moved on from: the first is the candidate's, the last submits.
       if (!step || step.kind === "end" || step.code === "sign_in") return undefined;
-      let open: number;
+      let read: ReturnType<typeof openQuestions>;
       try {
-        open = openQuestions(step.root);
+        read = openQuestions(step.root);
       } catch {
         // A step that cannot be read is not moved on from.
         return { open: 0 };
       }
       const control = workdayNextControl(document);
-      return control ? { open, control } : { open };
+      return control ? { ...read, control } : read;
     },
     advanceRefused: workdayStepRefused,
     async history(document, packet, hooks, onEntry) {

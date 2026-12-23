@@ -43,9 +43,15 @@ export function stepSentence(step: FillProgressStep): string {
         : step.open > 1
           ? `${step.open} required questions have no answer. Answer them`
           : "check the page"
-    }, then press the page's own button to continue. Autofill carries on from the next page.${
-      step.detail ? ` (Autofill stopped part-way on this page, at ${step.detail}.)` : ""
-    }`;
+    }${
+      step.names?.length
+        ? `: ${step.names.map((name) => `"${name}"`).join("; ")}${step.open > step.names.length ? ` and ${step.open - step.names.length} more` : ""}`
+        : ""
+    }. ${
+      step.resumes
+        ? "Autofill carries on by itself once they are answered and you click outside the last one."
+        : "Then press the page's own button to continue. Autofill carries on from the next page."
+    }${step.detail ? ` (Autofill stopped part-way on this page, at ${step.detail}.)` : ""}`;
   return `${page} Filling.`;
 }
 

@@ -159,3 +159,6 @@ Built for the owner's condition of the same day (unit-tested, not released):
 On an application of several pages the choice questions are also decided while the run is under way,
 page by page, with the same limits, thresholds and individual confirmation of restricted answers.
 See the 2026-12-22 amendment of ADR-063.
+
+Later the same day: a question that takes several answers is asked as one yes or no per answer, each
+under the same thresholds and individual confirmation. See ADR-063.

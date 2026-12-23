@@ -48,6 +48,10 @@ export interface FillProgressStep {
   state: FillStepState;
   /** Required questions on the page that still have no answer, when the run stopped for them. */
   open: number;
+  /** The employer's words for the questions left to the candidate, when the run stopped. */
+  names?: string[];
+  /** The run moves on by itself once those are answered. */
+  resumes?: true;
   /** Where the fill of the page stopped, as a fixed code and a field key. Never a value. */
   detail?: string;
 }
@@ -188,6 +192,13 @@ const record = (value: unknown): Record<string, unknown> | undefined =>
 const onlyKeys = (value: Record<string, unknown>, keys: readonly string[]) =>
   Object.keys(value).every((key) => keys.includes(key));
 
+/** At most this many of the questions left to the candidate are named. */
+export const MAXIMUM_STEP_NAMES = 10;
+const isNames = (value: unknown): value is string[] =>
+  Array.isArray(value) &&
+  value.length <= MAXIMUM_STEP_NAMES &&
+  value.every((name) => typeof name === "string" && name.length <= 1000);
+
 /** A progress message as the panel accepts it, or undefined. Labels are made safe to show. */
 export function parseFillProgressMessage(value: unknown): FillProgressEvent | undefined {
   const message = record(value);
@@ -228,9 +239,20 @@ export function parseFillProgressMessage(value: unknown): FillProgressEvent | un
   if (event.kind === "step") {
     const whole = (value: unknown, maximum: number): value is number =>
       typeof value === "number" && Number.isSafeInteger(value) && value >= 0 && value <= maximum;
-    return onlyKeys(event, ["kind", "name", "index", "total", "state", "open", "detail"]) &&
+    return onlyKeys(event, [
+      "kind",
+      "name",
+      "index",
+      "total",
+      "state",
+      "open",
+      "names",
+      "resumes",
+      "detail",
+    ]) &&
       (event.detail === undefined ||
         (typeof event.detail === "string" && /^[a-z0-9_.:-]{1,80}$/u.test(event.detail))) &&
+      (event.names === undefined || isNames(event.names)) &&
       typeof event.name === "string" &&
       event.name.length <= 200 &&
       whole(event.index, MAXIMUM_STEPS) &&
@@ -244,6 +266,8 @@ export function parseFillProgressMessage(value: unknown): FillProgressEvent | un
           total: event.total,
           state: event.state as FillStepState,
           open: event.open,
+          ...(event.resumes === true ? { resumes: true as const } : {}),
+          ...(event.names ? { names: event.names.map(questionLabel) } : {}),
           ...(typeof event.detail === "string" ? { detail: event.detail } : {}),
         }
       : undefined;

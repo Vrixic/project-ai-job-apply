@@ -89,6 +89,18 @@ function headingQuestion(box: HTMLTextAreaElement): string {
   return copy.textContent ?? "";
 }
 
+/**
+ * A question whose words are the legend around the box. Workday's own-question pages do this, with
+ * the required star inside the text and no label bound to the box.
+ */
+function legendQuestion(box: HTMLTextAreaElement): string {
+  const group = box.closest("fieldset");
+  if (group?.querySelectorAll("textarea, input:not([type=hidden]), select").length !== 1) return "";
+  const copy = group.querySelector("legend")?.cloneNode(true) as Element | undefined;
+  for (const mark of Array.from(copy?.querySelectorAll("abbr") ?? [])) mark.remove();
+  return copy?.textContent ?? "";
+}
+
 /** The employer's question as the candidate reads it, without the required-star. */
 export function questionOf(box: HTMLTextAreaElement): string {
   const doc = box.ownerDocument;
@@ -103,6 +115,7 @@ export function questionOf(box: HTMLTextAreaElement): string {
     labelFor?.textContent ||
     box.closest("label")?.textContent ||
     headingQuestion(box) ||
+    legendQuestion(box) ||
     "";
   return text
     .replace(/\s+/gu, " ")
@@ -170,6 +183,8 @@ export function writeValue(box: HTMLTextAreaElement, value: string) {
   else box.value = value;
   box.dispatchEvent(new Event("input", { bubbles: true }));
   box.dispatchEvent(new Event("change", { bubbles: true }));
+  // Some boards (Workday) keep a text answer only when the box loses focus.
+  box.dispatchEvent(new FocusEvent("focusout", { bubbles: true }));
 }
 
 /**

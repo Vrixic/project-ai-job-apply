@@ -54,6 +54,12 @@ export interface FillAuthority {
  * One ATS provider's page knowledge (ADR-053). The executor owns every guard (dispatch, one-shot
  * click, deadlines, file binding); a provider only says what the page is and how to drive it.
  */
+/** What may be chosen for one of the employer's own questions. */
+export interface StepQuestion {
+  answers: "one" | "several";
+  options: readonly string[];
+}
+
 /** A file an employer page already lists beside its upload control. */
 export interface ListedUpload {
   name: string;
@@ -166,12 +172,15 @@ export interface ApplicationProvider {
       | undefined;
     /**
      * What stands between the step on screen and the next one (ADR-063 amendment 2026-12-11).
-     * `open` counts the required questions that visibly have no answer. `control` is the one
+     * `open` counts the required questions that visibly have no answer. `names` are the employer's
+     * words for those, and for questions the page says are wrong. `control` is the one
      * control that moves on, present only where pressing it can never submit. Undefined: a step
      * the run never moves on from (sign-in, the last step). Absent: the candidate moves between
      * steps.
      */
-    advance?(document: Document): { open: number; control?: HTMLElement } | undefined;
+    advance?(
+      document: Document,
+    ): { open: number; names?: readonly string[]; control?: HTMLElement } | undefined;
     /** Whether the page shows that it did not accept the step, after `control` was pressed. */
     advanceRefused?(document: Document): boolean;
     /**
@@ -195,22 +204,26 @@ export interface ApplicationProvider {
       }) => void,
     ): Promise<{ notes: readonly string[] }>;
     /**
-     * The employer's own single-choice questions, which AI may answer once the fill has left them
+     * The employer's own questions, which AI may answer once the fill has left them
      * open (ADR-061). `pages` are the step codes this applies to; no other step is ever asked about.
      */
     readonly choices?: {
       readonly pages: readonly string[];
-      /** The option labels of a required question that has no answer. May open and close its list. */
+      /** A required question that has no answer. May open and close its list to read it. */
       unanswered(
         inspection: ApplicationInspection,
         ref: string,
         hooks: { current(): boolean; wait(ms: number): Promise<void> },
-      ): Promise<readonly string[] | undefined>;
-      /** Chooses one option of a question that is still unanswered; whether the page shows it. */
+      ): Promise<StepQuestion | undefined>;
+      /**
+       * Chooses one option of a question that holds nothing but this run's own answers to it
+       * (`given`); whether the page shows it.
+       */
       choose(
         inspection: ApplicationInspection,
         ref: string,
         option: string,
+        given: readonly string[],
         hooks: { current(): boolean; wait(ms: number): Promise<void> },
       ): Promise<boolean>;
     };

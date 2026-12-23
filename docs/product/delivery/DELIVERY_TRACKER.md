@@ -352,6 +352,7 @@ D3.1-003 is complete: the Profile section, answer and import-draft contracts are
 2026-12-22 (D4-002): Resume import reads each job's location (city with state, province or country, or Remote), including a right-aligned one in a PDF. Released to AWS development 2026-12-23 01:50 UTC (document processor version 20); not yet tried with a real import. A resume must be imported again to use it.
 2026-12-22: Dependency audit passes again: image-size is no longer installed (its local patch is retired), plist and parse5 raised. Ingestion Lambdas get the parse5 fix at their next release.
 2026-12-22 (D4-002): Workday's Application Questions are answered by Jev during the run: standard choices are chosen and listed, restricted ones wait for the candidate's confirmation, open text keeps the answer icon. Extension only; checked on synthetic pages, not yet on a live application.
+2026-12-22 (D4-002): the Application Questions page is now read as Workday draws it (its required star was missed, so Jev was never asked). Several-answer and years questions go to Jev, required text is drafted, the rest is named and the run goes on once it is answered. Extension only; checked on synthetic pages built from Workday's script, not yet on a live application.
 
 ## D5 — Personalized outreach and application notifications
 

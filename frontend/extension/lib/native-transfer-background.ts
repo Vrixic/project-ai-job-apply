@@ -394,8 +394,13 @@ export function installNativeTransferBackground(options: {
     if (change.url !== undefined || change.status === "loading") {
       // The new address, so a run's own move to the provider's confirmation page is not mistaken
       // for the candidate leaving the page.
-      transfer.documentChanged(tabId, change.url ?? tab?.url);
-      answers.clear(tabId);
+      const url = change.url ?? tab?.url;
+      transfer.documentChanged(tabId, url);
+      // An application of several pages changes its address as it goes. The answers stay bound to
+      // the same document either way: a page that really loaded again is another document.
+      const page = answers.pageOf(tabId);
+      const steps = page ? providerForUrl(page)?.steps : undefined;
+      if (!page || !url || !steps?.sameApplication(page, url)) answers.clear(tabId);
     }
   });
   chrome.tabs.onRemoved.addListener((tabId) => {

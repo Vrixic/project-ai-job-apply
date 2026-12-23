@@ -74,6 +74,27 @@ if (!Object.hasOwn(globalThis, installed)) {
     if (prior) prior.files.length = 0;
   };
   window.addEventListener("pagehide", clear);
+  /** Has the answer engine write one open text question (ADR-057) into its empty box. */
+  const draftAnswer = async (control: Element): Promise<"written" | "left" | "limit"> => {
+    const target = draftableQuestion(control, window);
+    // An employer that asks for an answer written without AI gets none: it is the candidate's.
+    if (!target || target.noAi) return "left";
+    let reply: NarrativeAnswerReply;
+    try {
+      reply = (await chrome.runtime.sendMessage({
+        schema: NARRATIVE_ANSWER_REQUEST,
+        question: target.question,
+        ...(target.guidance ? { guidance: target.guidance } : {}),
+      })) as NarrativeAnswerReply;
+    } catch {
+      return "left";
+    }
+    if (reply?.status === "error" && reply.reason === "limit") return "limit";
+    if (reply?.status !== "ready" || !target.box.isConnected || target.box.value.trim() !== "")
+      return "left";
+    writeValue(target.box, reply.text);
+    return "written";
+  };
   chrome.runtime.onMessage.addListener((message: unknown, sender, respond) => {
     if (sender.id !== chrome.runtime.id || sender.tab) return false;
     const confirmed = stepChoices.handle(message);
@@ -504,7 +525,12 @@ if (!Object.hasOwn(globalThis, installed)) {
         };
         // An application of several steps is followed by one run that never submits (ADR-063).
         const result = provider.steps
-          ? await executeSteppedApplication({ ...shared, onProgress, choices: stepChoices })
+          ? await executeSteppedApplication({
+              ...shared,
+              onProgress,
+              choices: stepChoices,
+              draft: draftAnswer,
+            })
           : await executeApplication({
               ...shared,
               documentId: message.documentId,

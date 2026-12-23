@@ -426,7 +426,10 @@ describe("Workday next button", () => {
     expect(workdayProvider.steps?.advance?.(mount(5, REVIEW, "Submit"))).toBeUndefined();
     expect(workdayProvider.steps?.advance?.(mount(0, SIGN_IN))).toBeUndefined();
     // On the last step there is a count but no button to press.
-    expect(workdayProvider.steps?.advance?.(mount(5, DISCLOSURES_OPTIONAL))).toEqual({ open: 0 });
+    expect(workdayProvider.steps?.advance?.(mount(5, DISCLOSURES_OPTIONAL))).toEqual({
+      open: 0,
+      names: [],
+    });
   });
   it("reads a step it was not written for as the candidate's, and a refusal the page shows", () => {
     expect(workdayStep(mount(2, TENANT_STEP))).toMatchObject({
@@ -1325,6 +1328,165 @@ describe("Workday stepped run", () => {
       await until(() => events.some((event) => event.state === "waiting"));
       expect(shownChoice("q1")).toBe("Select One");
       expect(decide).toHaveBeenCalledTimes(1);
+      window.history.replaceState(null, "", POSTING);
+      await result;
+    });
+  });
+
+  describe("Workday's own question page, as its script draws it", () => {
+    // Structure read from Workday's public page script on 2026-12-22; every word is synthetic. The
+    // star is an abbr inside the rich text, no label points at a control, and a text answer is
+    // kept only when its box loses focus.
+    const question = (id: string, label: string, control: string, required = true) =>
+      `<div data-automation-id="formField-${id}"><fieldset><legend><div><div data-automation-id="richText"><p><b>${label
+        .split(" ")
+        .map((word) => `<span>${word} </span>`)
+        .join(
+          "",
+        )}</b>${required ? '<abbr title="required" class="requiredAsterisk">*</abbr>' : ""}</p></div></div></legend><div>${control}</div></fieldset></div>`;
+    const group = (id: string, labels: string[]) =>
+      `<fieldset data-automation-id="${id}-CheckboxGroup">${labels
+        .map(
+          (label, at) =>
+            `<div><input type="checkbox" id="${id}-${at}"><label for="${id}-${at}">${label}</label></div>`,
+        )
+        .join("")}</fieldset>`;
+    const PAGE = `<div data-automation-id="applyFlowPrimaryQuestionsPage">
+      ${question("w1", "Do you have experience with distributed systems?", dropdown("w1"))}
+      ${question("w2", "Which of these have you used?", group("w2", ["Go", "Rust", "None of these"]))}
+      ${question("w3", "How many years of experience do you have?", '<input type="text" id="w3" aria-required="true">')}
+      ${question("w4", "Why do you want to work on this team?", '<textarea id="w4" aria-required="true"></textarea>')}
+      ${question("w5", "What is your favorite project?", '<textarea id="w5"></textarea>', false)}
+    </div>`;
+    const begin = async (
+      answer: (question: string) => string | undefined,
+      draft: (control: Element) => Promise<"written" | "left" | "limit">,
+      html = PAGE,
+    ) => {
+      const uploads = fakeUploads();
+      Object.assign(CHOICES, { w1: ["Select One", "Select One", "Yes", "No"] });
+      const app = application(
+        [
+          { active: 1, html: INFORMATION_ANSWERABLE },
+          { active: 2, html: MY_EXPERIENCE },
+          { active: 3, html },
+          { active: 5, html: REVIEW },
+        ],
+        uploads.wire,
+      );
+      const asked: string[] = [];
+      const events: {
+        kind: string;
+        state?: string;
+        open?: number;
+        names?: string[];
+        resumes?: true;
+      }[] = [];
+      const left: Record<string, unknown> = {};
+      const started = run({
+        formHash: await formHash(),
+        advanceWaitMs: 500,
+        settleMs: 40,
+        draft,
+        choices: {
+          decide: async (questions) => {
+            asked.push(...questions.map((item) => item.question));
+            return {
+              standard: questions.flatMap((item) => {
+                const option = answer(item.question);
+                return option ? [{ ref: item.ref, option }] : [];
+              }),
+              proposed: [],
+            };
+          },
+          applied: async () => undefined,
+          onAnswer: () => undefined,
+        },
+        onProgress: (event) => {
+          events.push(event);
+          if (event.kind !== "step" || event.state !== "moving" || event.index !== 4) return;
+          left.w1 = shownChoice("w1");
+          left.w2 = Array.from(document.querySelectorAll<HTMLInputElement>('[id^="w2-"]'))
+            .filter((box) => box.checked)
+            .map((box) => box.id);
+          for (const id of ["w3", "w4", "w5"])
+            left[id] = (document.getElementById(id) as HTMLInputElement | null)?.value;
+        },
+      });
+      return { ...started, app, asked, events, left };
+    };
+    const decided = (text: string) =>
+      text.includes('"Go"') || text.includes('"Rust"')
+        ? "Yes"
+        : text.includes('"None of these"')
+          ? "No"
+          : text.startsWith("How many")
+            ? "6"
+            : "Yes";
+    const written = async (control: Element) => {
+      (control as HTMLTextAreaElement).value = "A synthetic answer.";
+      return "written" as const;
+    };
+
+    it("answers every required question it can and moves on", async () => {
+      const { result, notes, app, asked, left } = await begin(decided, written);
+      expect(await result).toEqual({ kind: "challenge_required" });
+      expect(asked).toHaveLength(5);
+      expect(asked[0]).toBe("Do you have experience with distributed systems?");
+      expect(left).toEqual({
+        w1: "Yes",
+        w2: ["w2-0", "w2-1"],
+        w3: "6",
+        w4: "A synthetic answer.",
+        w5: "",
+      });
+      expect(app.pressed).toEqual(["next:1", "next:2", "next:3"]);
+      expect(notes).toEqual(expect.arrayContaining(["review", "drafted:1"]));
+    });
+
+    it("answers the rest, names what is left, and goes on once the candidate answers it", async () => {
+      const { result, app, events, left } = await begin(
+        (text) => (text.startsWith("Do you have") ? undefined : decided(text)),
+        async () => "left",
+      );
+      await until(() => events.some((event) => event.state === "waiting"));
+      expect(events.findLast((event) => event.state === "waiting")).toMatchObject({
+        open: 2,
+        names: [
+          "Do you have experience with distributed systems?",
+          "Why do you want to work on this team?",
+        ],
+        resumes: true,
+      });
+      expect(value("w3")).toBe("6");
+      expect(app.pressed).toEqual(["next:1", "next:2"]);
+
+      const own = document.getElementById("w4") as HTMLTextAreaElement;
+      own.focus();
+      own.value = "The candidate's own words.";
+      const list = document.getElementById("w1") as HTMLButtonElement;
+      list.value = "no";
+      list.textContent = "No";
+      // Not while they are still in the box.
+      await new Promise((resolve) => setTimeout(resolve, 120));
+      expect(app.pressed).toEqual(["next:1", "next:2"]);
+      own.blur();
+      expect(await result).toEqual({ kind: "challenge_required" });
+      expect(left).toMatchObject({ w1: "No", w4: "The candidate's own words." });
+      expect(app.pressed).toEqual(["next:1", "next:2", "next:3"]);
+    });
+
+    it("never ticks a box that stands alone: that is a statement to sign", async () => {
+      const { result, asked, events } = await begin(
+        () => "Yes",
+        written,
+        `<div data-automation-id="applyFlowPrimaryQuestionsPage">
+          ${question("w2", "I certify that my answers are true", group("w2", ["I agree"]))}
+        </div>`,
+      );
+      await until(() => events.some((event) => event.state === "waiting"));
+      expect(asked).toEqual([]);
+      expect((document.getElementById("w2-0") as HTMLInputElement).checked).toBe(false);
       window.history.replaceState(null, "", POSTING);
       await result;
     });

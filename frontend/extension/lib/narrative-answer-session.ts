@@ -17,6 +17,7 @@ interface Binding {
   documentId: string;
   applicationId: string;
   origin: string;
+  employerUrl: string;
   expiresAt: number;
 }
 
@@ -156,6 +157,7 @@ export function createNarrativeAnswerSession(options: {
         documentId: page.documentId,
         applicationId: page.applicationId,
         origin,
+        employerUrl: page.employerUrl,
         expiresAt: now() + ANSWER_SESSION_MS,
       };
       bound = binding;
@@ -167,6 +169,8 @@ export function createNarrativeAnswerSession(options: {
       }
     },
     clear,
+    /** The page this tab was prepared for, to tell its own next step from another page. */
+    pageOf: (tabId: number) => (bound?.tabId === tabId ? bound.employerUrl : undefined),
     /**
      * Answers a message from the page's icon. Returns undefined for any other message so the main
      * listener keeps ownership of its own protocol.

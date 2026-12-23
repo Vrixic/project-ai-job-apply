@@ -46,6 +46,15 @@ describe("questionOf", () => {
     expect(isOpenQuestion(lever, questionOf(lever))).toBe(true);
   });
 
+  it("reads a Workday question from the legend around it, without the star", () => {
+    document.body.innerHTML =
+      "<fieldset><legend><p><b><span>Why this </span><span>team?</span></b>" +
+      '<abbr title="required">*</abbr></p></legend><textarea id="w"></textarea></fieldset>';
+    expect(questionOf(document.querySelector("textarea") as HTMLTextAreaElement)).toBe(
+      "Why this team?",
+    );
+  });
+
   it("does not guess a question for a box in a block with other controls", () => {
     document.body.innerHTML =
       '<ul><li class="application-question"><div class="application-label">' +
