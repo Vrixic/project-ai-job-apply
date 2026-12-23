@@ -74,10 +74,7 @@ const profileSectionCodeCopy: ReadonlyMap<string, string> = new Map([
 ]);
 
 const authenticationCodes = new Set(["authentication_required", "session_expired"]);
-const conflictCodes = new Set([
-  "idempotency_conflict",
-  "version_conflict",
-]);
+const conflictCodes = new Set(["idempotency_conflict", "version_conflict"]);
 const invalidCodes = new Set(["invalid_request", "payload_too_large", "unsupported_media_type"]);
 
 async function problemCode(response: Response): Promise<string | undefined> {
