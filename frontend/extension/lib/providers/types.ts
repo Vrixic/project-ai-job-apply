@@ -225,11 +225,25 @@ export interface ApplicationProvider {
       },
     ): Promise<readonly string[]>;
     /**
+     * The step codes on which the run moves on by itself once the candidate has answered what was
+     * left to them. On any other step it waits for them to move on.
+     */
+    readonly resumes?: readonly string[];
+    /**
      * The employer's own questions, which AI may answer once the fill has left them
      * open (ADR-061). `pages` are the step codes this applies to; no other step is ever asked about.
      */
     readonly choices?: {
       readonly pages: readonly string[];
+      /**
+       * Pages of sensitive questions, which `inspect` refuses. Nothing on them is filled: an answer
+       * is only proposed, from what the candidate saved on that topic, and chosen once they confirm
+       * that one. This `inspect` reads such a page for that and nothing else.
+       */
+      readonly proposed?: {
+        readonly pages: readonly string[];
+        inspect(document: Document, expectedUrl: string): ApplicationInspection;
+      };
       /** A required question that has no answer. May open and close its list to read it. */
       unanswered(
         inspection: ApplicationInspection,

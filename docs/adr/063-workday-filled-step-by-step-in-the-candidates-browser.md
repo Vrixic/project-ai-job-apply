@@ -417,3 +417,21 @@ On Application Questions the run fills both, where a required question asks for 
   of another person or of another date is not filled, and no AI is asked for a name or a date.
 - The panel says it was filled, to be checked. The run still never submits.
 - An empty required date is now counted and named like any other open question.
+
+## Amendment (2026-12-22): Voluntary Disclosures is proposed, not filled
+
+A live run stopped on Voluntary Disclosures: nothing was suggested, and it did not carry on after the
+candidate had answered. This changes decision 6 and item 4 of the 2026-12-11 amendment for that page.
+
+- Its required dropdowns, radio groups and groups of boxes are asked about through the route of
+  ADR-061. Only an answer grounded in the candidate's saved Profile answer on that topic (ADR-062) is
+  kept, and only as a proposal. Each is confirmed on its own; nothing is chosen before. An answer AI
+  worked out from anything else is dropped twice: in the extension's worker and on the page.
+- A group of boxes is asked as one choice there, because the saved answer is one choice.
+- A box that stands alone (the terms) is never ticked, suggested or asked about. Optional questions
+  are not asked about. The approved packet is still not used on this page.
+- What the candidate answers there is not read and not offered for saving.
+- The open questions are listed as buttons, and the run moves on by itself once they are answered. It
+  does the same on Self Identify, where nothing is read into a plan, proposed or filled: the
+  candidate signs that form.
+- A run waiting for confirmations also goes on when the candidate answers on the page instead.

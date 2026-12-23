@@ -130,7 +130,7 @@ export const workdayProvider: ApplicationProvider = {
   candidateSubmits: true,
   identity: workdayApplicationIdentity,
   challengePresent: workdayChallengePresent,
-  inspect: inspectWorkdayApplication,
+  inspect: (document, expectedUrl) => inspectWorkdayApplication(document, expectedUrl),
   fill: fillWorkdayFields,
   selectionWritten: workdaySelectionWritten,
   root: stepRoot,
@@ -194,9 +194,17 @@ export const workdayProvider: ApplicationProvider = {
       return { notes: result.notes };
     },
     details: fillWorkdayDetails,
+    // The disability form is signed by the candidate: nothing on it is proposed, but the run waits
+    // for it like the other two.
+    resumes: ["application_questions", "voluntary_disclosures", "self_identify"],
     choices: {
-      // Only the employer's own questions. The pages that ask sensitive ones are never filled.
+      // The employer's own questions.
       pages: ["application_questions"],
+      // Sensitive ones: only the candidate's saved answers, each confirmed by them.
+      proposed: {
+        pages: ["voluntary_disclosures"],
+        inspect: (document, expectedUrl) => inspectWorkdayApplication(document, expectedUrl, true),
+      },
       unanswered: workdayUnansweredChoice,
       choose: chooseWorkdayOption,
       answered: workdayAnsweredChoice,

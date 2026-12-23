@@ -114,12 +114,19 @@ export function parseStepAnswersOffer(value: unknown): AnswerOffer[] | undefined
 export function createStepChoicePage() {
   let answer: ((ref: string, option: string | undefined) => Promise<boolean>) | undefined;
   return {
-    async decide(questions: readonly ChoiceQuestion[]): Promise<StepDecisions> {
+    async decide(
+      questions: readonly ChoiceQuestion[],
+      proposeOnly = false,
+    ): Promise<StepDecisions> {
       const none: StepDecisions = { standard: [], proposed: [] };
       let reply: Record<string, unknown> | undefined;
       try {
         reply = record(
-          await chrome.runtime.sendMessage({ schema: STEP_CHOICES_REQUEST, questions }),
+          await chrome.runtime.sendMessage({
+            schema: STEP_CHOICES_REQUEST,
+            questions,
+            ...(proposeOnly ? { proposeOnly: true } : {}),
+          }),
         );
       } catch {
         return none;
@@ -228,7 +235,16 @@ export function createStepChoiceSession(options: {
   };
   const show = (result: ChoiceResult) => tell({ schema: STEP_CHOICES_RESULT, result });
 
-  async function decide(bound: Run, asked: readonly ChoiceQuestion[]): Promise<StepDecisions> {
+  /**
+   * `proposeOnly` is for a page of sensitive questions: only an answer grounded in the candidate's
+   * saved statement on that topic is kept, as a proposal. One AI worked out from anything else is
+   * dropped, and the question stays the candidate's.
+   */
+  async function decide(
+    bound: Run,
+    asked: readonly ChoiceQuestion[],
+    proposeOnly: boolean,
+  ): Promise<StepDecisions> {
     const none: StepDecisions = { standard: [], proposed: [] };
     const failed = (reason: ChoiceAnswerFailure) => {
       show({
@@ -250,7 +266,9 @@ export function createStepChoiceSession(options: {
     // The candidate's own saved answer to the very same question comes first; AI gets the rest.
     const standard = new Map<string, string>();
     try {
-      const stored = await options.savedAnswers.list(session.accessToken, bound.controller.signal);
+      const stored = proposeOnly
+        ? []
+        : await options.savedAnswers.list(session.accessToken, bound.controller.signal);
       for (const { ref, question, options: labels } of asked) {
         const option = savedOption(question, labels, stored);
         if (option !== undefined) standard.set(ref, option);
@@ -290,8 +308,9 @@ export function createStepChoiceSession(options: {
     const proposals: { ref: string; question: string; option: string; probability: number }[] = [];
     decided.answers.answers.forEach((answer, index) => {
       if (answer.status !== "decided") return;
-      if (answer.category === "standard") standard.set(answer.ref, answer.option);
-      else {
+      if (answer.category === "standard") {
+        if (!proposeOnly) standard.set(answer.ref, answer.option);
+      } else {
         bound.proposals.set(answer.ref, answer.option);
         proposals.push({
           ref: answer.ref,
@@ -347,7 +366,7 @@ export function createStepChoiceSession(options: {
       if (!bound || !value || !senderMatches(sender, bound)) return refused;
       if (value.schema === STEP_CHOICES_REQUEST) {
         const questions = parseQuestions(value.questions);
-        return questions ? decide(bound, questions) : refused;
+        return questions ? decide(bound, questions, value.proposeOnly === true) : refused;
       }
       if (value.schema === STEP_ANSWERS) {
         const given = parseGivenAnswers(value.answers);

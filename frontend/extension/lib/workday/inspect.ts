@@ -36,7 +36,8 @@ const refused = () => new Error("WorkdayInspectionUnavailable");
 
 /**
  * What the extension does on each step, and the short code a note names it by. A step that is not
- * listed is never filled, and neither is anything on the steps that ask sensitive questions.
+ * listed is never filled, and neither is anything on the steps that ask sensitive questions: on
+ * Voluntary Disclosures an answer is only proposed, and chosen once the candidate confirms it.
  */
 const STEP_PAGES: Readonly<Record<string, { kind: "fill" | "candidate" | "end"; code: string }>> = {
   signInContent: { kind: "candidate", code: "sign_in" },
@@ -392,7 +393,10 @@ function uploadLabel(control: Element, root: Element): string {
   return "";
 }
 
-function capture(document: Document, expectedUrl: string) {
+/** The page of sensitive questions that may be read, to propose the candidate's own answers. */
+const PROPOSED_STEP = "voluntary_disclosures";
+
+function capture(document: Document, expectedUrl: string, proposing: boolean) {
   const identity = workdayApplicationIdentity(expectedUrl);
   const view = document.defaultView;
   if (
@@ -403,7 +407,8 @@ function capture(document: Document, expectedUrl: string) {
   )
     throw refused();
   const step = workdayStep(document);
-  if (step?.kind !== "fill") throw refused();
+  if (!step || (step.kind !== "fill" && !(proposing && step.code === PROPOSED_STEP)))
+    throw refused();
   const container = step.root;
   if (container.querySelector("iframe")) throw refused();
   // A wrapper inside another wrapper belongs to the outer question.
@@ -453,12 +458,16 @@ function capture(document: Document, expectedUrl: string) {
 /**
  * Inspect the step on screen of the exact top-frame document. Never enters an iframe or reads
  * entered values. Returned structure is a plan input, not authorization to fill or attach.
+ *
+ * `proposing` also reads Voluntary Disclosures (ADR-063 amendment 2026-12-22): only for answers the
+ * candidate confirms one by one. The ordinary fill never sets it, so it never reads that page.
  */
 export function inspectWorkdayApplication(
   document: Document,
   expectedUrl: string,
+  proposing = false,
 ): ApplicationInspection {
-  const first = capture(document, expectedUrl);
+  const first = capture(document, expectedUrl, proposing);
   const { identity, form, container, key, handles, structure } = first;
   let disposed = false;
   return {
@@ -467,7 +476,7 @@ export function inspectWorkdayApplication(
     structure,
     resolve(ref: string): readonly Element[] {
       if (disposed) throw refused();
-      const fresh = capture(document, expectedUrl);
+      const fresh = capture(document, expectedUrl, proposing);
       if (fresh.structure !== structure || fresh.container !== container || fresh.key !== key)
         throw refused();
       const original = handles.get(ref);

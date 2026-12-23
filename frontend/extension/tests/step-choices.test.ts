@@ -169,6 +169,23 @@ describe("choice answers during a run of several pages", () => {
     expect(toPage).toHaveBeenCalledTimes(1);
   });
 
+  it("keeps only the candidate's own saved statements, as proposals, on a page of sensitive questions", async () => {
+    stored = [{ question: QUESTIONS[2]?.question ?? "", answer: "North" } as SavedAnswer];
+    const choices = session();
+    choices.begin(PAGE);
+    // c0 is AI's own reading, and c2 has a saved answer: neither is chosen or suggested.
+    expect(await choices.handle({ ...ask, proposeOnly: true }, sender())).toEqual({
+      standard: [],
+      proposed: ["c1"],
+    });
+    await choices.handle({ schema: "application-step-choices-applied.v1", applied: [] }, sender());
+    expect(parseStepChoiceResult(toPanel.mock.calls[0]?.[0])).toMatchObject({
+      applied: [],
+      proposals: [{ ref: "c1", option: "No" }],
+      left: 2,
+    });
+  });
+
   it("sends no answer to the page when the candidate skips a proposal", async () => {
     const choices = session();
     choices.begin(PAGE);

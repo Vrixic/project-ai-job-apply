@@ -94,6 +94,8 @@ export async function executeSteppedApplication(options: {
   choices?: {
     decide(
       questions: readonly { ref: string; question: string; options: readonly string[] }[],
+      /** Every answer is a proposal: only the candidate's saved answers on sensitive topics. */
+      proposeOnly?: boolean,
     ): Promise<StepDecisions>;
     /** The answers the page now shows chosen. */
     applied(refs: readonly string[]): Promise<void>;
@@ -206,7 +208,7 @@ export async function executeSteppedApplication(options: {
     });
   /** Whether the run moves on by itself once the candidate has answered what was left. */
   const resumes = (step: Step) =>
-    options.choices !== undefined && steps?.choices?.pages.includes(step.code ?? "") === true;
+    options.choices !== undefined && steps?.resumes?.includes(step.code ?? "") === true;
   const done = new Set<string>();
   const attached = new Set<string>();
 
@@ -590,11 +592,17 @@ export async function executeSteppedApplication(options: {
    * is chosen only when the candidate confirms that one, and the run waits here for their answer.
    * Each question is asked about once, is found again on the page before it is answered, and is
    * never touched when it holds an answer. Answers whether the step is filled through.
+   *
+   * On a page of sensitive questions every answer is such a proposal, from what the candidate saved
+   * in their Profile; nothing else is filled there (ADR-063 amendment 2026-12-22).
    */
   const answerChoices = async (step: Step, filled: boolean): Promise<boolean> => {
     const pages = steps?.choices;
     const choices = options.choices;
-    if (!pages || !choices || !step.code || !pages.pages.includes(step.code)) return filled;
+    if (!pages || !choices || !step.code) return filled;
+    const proposed = pages.proposed?.pages.includes(step.code) ? pages.proposed : undefined;
+    if (!proposed && !pages.pages.includes(step.code)) return filled;
+    const inspect = () => (proposed ?? provider).inspect(document, options.employerUrl);
     const onStep = () => steps.current(document)?.key === step.key;
     const hooks = {
       current: () => {
@@ -614,7 +622,7 @@ export async function executeSteppedApplication(options: {
     const choose = async (key: string, option: string): Promise<boolean> => {
       await fresh();
       if (!onStep()) return false;
-      const inspection = provider.inspect(document, options.employerUrl);
+      const inspection = inspect();
       let ref = "";
       let chosen = false;
       try {
@@ -654,7 +662,7 @@ export async function executeSteppedApplication(options: {
         : option !== "Yes" || (await choose(item.key, item.box));
     for (let round = 0; round < CHOICE_ROUNDS && hooks.current(); round++) {
       await fresh();
-      const inspection = provider.inspect(document, options.employerUrl);
+      const inspection = inspect();
       const before = inspection.structure;
       try {
         for (const field of inspection.form.fields) {
@@ -670,7 +678,8 @@ export async function executeSteppedApplication(options: {
           if (!found) continue;
           asked.add(key);
           const question = field.label;
-          if (found.answers === "several") {
+          // The one saved answer picks one of them; an ordinary question may have several.
+          if (found.answers === "several" && !proposed) {
             // Each answer is asked about on its own: does it apply to the candidate?
             const boxes = found.options;
             if (boxes.length > MAXIMUM_CHOICE_OPTIONS || new Set(boxes).size !== boxes.length)
@@ -703,6 +712,7 @@ export async function executeSteppedApplication(options: {
             question,
             options: labels,
           })),
+          proposed !== undefined,
         ),
         stopped,
       ]);
@@ -727,7 +737,7 @@ export async function executeSteppedApplication(options: {
       try {
         // Proposals wait behind the standard answers: one hand on the page at a time.
         const standard = queue.then(async () => {
-          for (const { ref, option } of decided.standard) {
+          for (const { ref, option } of proposed ? [] : decided.standard) {
             const item = items.get(ref);
             if (item && !waiting.has(ref) && (await act(item, option))) applied.push(ref);
           }
@@ -736,6 +746,7 @@ export async function executeSteppedApplication(options: {
         await standard;
         await choices.applied(applied);
         let shownOpen = -1;
+        let quiet = 0;
         while (waiting.size && onStep() && Date.now() < deadline - END_MARGIN_MS) {
           if (waiting.size !== shownOpen) {
             shownOpen = waiting.size;
@@ -743,18 +754,24 @@ export async function executeSteppedApplication(options: {
           }
           await sleep(options.pollMs ?? 100);
           current();
+          // The candidate may answer on the page instead: a proposal then has nothing to wait for.
+          if (steps.advance?.(document)?.open !== 0) quiet = 0;
+          else if (!quiet) quiet = Date.now();
+          else if (Date.now() - quiet >= (options.settleMs ?? SETTLE_MS)) break;
         }
+        await queue;
       } finally {
         choices.onAnswer(undefined);
       }
       if (!onStep()) return false;
       showStep(step, "filling");
       // An answer may show further questions: the packet answers what it can before AI is asked.
-      const after = provider.inspect(document, options.employerUrl);
+      const after = inspect();
       const changed = after.structure !== before;
       after.dispose();
-      if (changed) through = await fillStep(step);
+      if (changed && !proposed) through = await fillStep(step);
     }
+    if (proposed) return through;
     await writeDetails(hooks);
     await writeAnswers(step);
     // A dropdown the saved answer did not fit is no reason to stay once it holds an answer.
@@ -917,7 +934,15 @@ export async function executeSteppedApplication(options: {
           // A step the extension never fills (sensitive questions, or one it was not written
           // for): it is moved on from only when the page shows nothing required left open.
           progress({ kind: "plan", items: [] });
-          showStep(step, "waiting");
+          const proposes =
+            options.choices && steps.choices?.proposed?.pages.includes(step.code ?? "") === true;
+          showStep(step, proposes ? "filling" : "waiting");
+          try {
+            handled = await answerChoices(step, handled);
+          } catch {
+            // What could not be proposed stays the candidate's.
+            current();
+          }
         }
         try {
           // A step the run left without filling it is named, so the candidate goes back to it.
@@ -929,13 +954,14 @@ export async function executeSteppedApplication(options: {
           showStep(step, "waiting");
         }
         if (pending) stops.set(step.key, pending);
-        if (pending.startsWith("waits:") && resumes(step)) readTheirs(true);
+        // Never on a page of sensitive questions: what the candidate answers there is not read.
+        if (step.kind === "fill" && pending.startsWith("waits:") && resumes(step)) readTheirs(true);
         settled = 0;
         shownList = undefined;
       } else if (step && pending.startsWith("waits:") && resumes(step)) {
         // The questions left to the candidate: the run goes on by itself once they are answered
         // and nobody is typing. Until then the panel names what is still open.
-        readTheirs(false);
+        if (step.kind === "fill") readTheirs(false);
         const read = steps.advance?.(document);
         const open = read?.open ?? 0;
         const at = document.activeElement;
