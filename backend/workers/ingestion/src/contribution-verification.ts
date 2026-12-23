@@ -5,10 +5,17 @@ import {
   canonicalizeObservation,
   type IndependentProviderVerificationPort,
   type IndependentProviderVerificationResult,
+  type JobContributionInput,
   type NormalizedContributionProposal,
   normalizeText,
 } from "@ai-job-apply/jobs-service";
 import { v7 as uuidv7 } from "uuid";
+import {
+  ANY_EMPLOYER_SOURCE_POLICY_VERSION,
+  anyEmployerRegistration,
+  employerNameIsBorneOut,
+  pageEmployerName,
+} from "./any-employer-posting.js";
 import type { SourceRegistration } from "./contract.js";
 import {
   comparatorPreservingPreviewDescription,
@@ -55,6 +62,11 @@ export interface IndependentProviderVerifierOptions {
   clock?: () => Date;
   createId?: () => string;
   onContentMismatch?: (metrics: Readonly<Record<string, number>>) => void;
+  /**
+   * Off unless given (ADR-066). Reads the one shared posting from an employer nobody registered,
+   * on the same three providers' public APIs. A registration for that employer always wins.
+   */
+  anyEmployer?: Readonly<{ fetch?: typeof globalThis.fetch }>;
 }
 
 export interface ExactProviderCatalogIdentity {
@@ -130,7 +142,13 @@ function exactUrlIdentity(proposal: NormalizedContributionProposal) {
   }
   // Preserve the original URL spelling for a provider fetch; keep normalized identity matching.
   // Neither value is written back into the immutable proposal or its submitted payload/digests.
-  return { externalJobId: parts[2], normalizedExternalJobId };
+  return {
+    provider,
+    board: parts[1],
+    hostname: url.hostname,
+    externalJobId: parts[2],
+    normalizedExternalJobId,
+  };
 }
 
 function registeredSource(
@@ -282,6 +300,7 @@ export class RegisteredIndependentProviderVerifier implements IndependentProvide
   readonly #clock: () => Date;
   readonly #createId: () => string;
   readonly #onContentMismatch: IndependentProviderVerifierOptions["onContentMismatch"];
+  readonly #anyEmployer: IndependentProviderVerifierOptions["anyEmployer"];
 
   constructor(
     private readonly registry: SourceRegistry,
@@ -293,6 +312,7 @@ export class RegisteredIndependentProviderVerifier implements IndependentProvide
     this.#clock = options.clock ?? (() => new Date());
     this.#createId = options.createId ?? uuidv7;
     this.#onContentMismatch = options.onContentMismatch;
+    this.#anyEmployer = options.anyEmployer;
     for (const configuration of configurations) {
       registeredSource(registry, configuration);
       const key = `${configuration.provider}:${configuration.atsTenant}`;
@@ -305,16 +325,27 @@ export class RegisteredIndependentProviderVerifier implements IndependentProvide
     contributionId: string;
     normalizationId: string;
     proposal: NormalizedContributionProposal;
+    contribution?: JobContributionInput;
   }): Promise<IndependentProviderVerificationResult> {
     const { proposal } = input;
     const base = resultBase(input.contributionId, proposal);
     if (!UUID_V7.test(input.contributionId) || !UUID_V7.test(input.normalizationId)) {
       return { status: "unavailable", ...base };
     }
-    const config = this.#configs.get(
+    const registered = this.#configs.get(
       `${proposal.provenance.provider}:${proposal.provenance.atsTenant}`,
     );
     const urlIdentity = exactUrlIdentity(proposal);
+    const anyEmployer = registered ? undefined : this.#anyEmployer;
+    const config =
+      registered ??
+      (anyEmployer && urlIdentity
+        ? {
+            provider: urlIdentity.provider,
+            pageVariant: pageVariantByProvider[urlIdentity.provider],
+            sourcePolicyVersion: ANY_EMPLOYER_SOURCE_POLICY_VERSION,
+          }
+        : undefined);
     if (!config || config.pageVariant !== proposal.provenance.pageVariant || !urlIdentity) {
       return { status: "unavailable", ...base };
     }
@@ -322,7 +353,23 @@ export class RegisteredIndependentProviderVerifier implements IndependentProvide
     let registration: Readonly<SourceRegistration>;
     let observedAt: Date;
     try {
-      registration = registeredSource(this.registry, config);
+      if (registered) registration = registeredSource(this.registry, registered);
+      else {
+        const pageCompanyName = pageEmployerName(input.contribution?.posting.companyName);
+        // Lever and Ashby publish no name, so a page without one names nobody.
+        if (!pageCompanyName && urlIdentity.provider !== "greenhouse")
+          return { status: "incomplete", ...base };
+        registration = anyEmployerRegistration(
+          {
+            provider: urlIdentity.provider,
+            board: urlIdentity.board,
+            hostname: urlIdentity.hostname,
+            sourceUrl: proposal.provenance.canonicalSourceUrl,
+            ...(pageCompanyName ? { pageCompanyName } : {}),
+          },
+          anyEmployer?.fetch,
+        );
+      }
       observedAt = this.#clock();
       if (!Number.isFinite(observedAt.getTime())) throw new TypeError("Invalid verification clock");
       const pollContext = {
@@ -357,6 +404,7 @@ export class RegisteredIndependentProviderVerifier implements IndependentProvide
           source,
           registration,
           observedAt,
+          !registered,
         );
         if (
           observation.sourceUrl !== proposal.provenance.canonicalSourceUrl ||
@@ -392,6 +440,13 @@ export class RegisteredIndependentProviderVerifier implements IndependentProvide
           }
           return { status: "mismatch", ...base };
         }
+
+        if (
+          !registered &&
+          config.provider !== "greenhouse" &&
+          !employerNameIsBorneOut(urlIdentity.board, observation)
+        )
+          return { status: "mismatch", ...base };
 
         const identities = await this.catalogIdentities.findExact({
           provider: config.provider,

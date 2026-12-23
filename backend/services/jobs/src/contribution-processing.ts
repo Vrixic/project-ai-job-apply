@@ -54,6 +54,11 @@ export type ContributionOwnerReasonCode =
 
 export interface ContributionProcessingPolicy {
   version: string;
+  /**
+   * Reject a share whose provider never answered, once its last attempt is used, instead of holding
+   * it for a person. Off by default: without it an unregistered employer's share waits.
+   */
+  rejectUnansweredProvider?: boolean;
 }
 
 export interface AuthorizedContributionCapability {
@@ -531,11 +536,17 @@ export class ContributionProcessingService {
     if (!dependencies.policy || !POLICY_VERSION_PATTERN.test(dependencies.policy.version)) {
       throw new TypeError("An explicit contribution-processing policy version is required");
     }
-    this.policy = Object.freeze({ version: dependencies.policy.version });
+    this.policy = Object.freeze({
+      version: dependencies.policy.version,
+      rejectUnansweredProvider: dependencies.policy.rejectUnansweredProvider === true,
+    });
     this.now = dependencies.now ?? (() => new Date());
   }
 
-  async process(contributionId: string): Promise<ContributionProcessingOutcome> {
+  async process(
+    contributionId: string,
+    attempt: Readonly<{ last?: boolean }> = {},
+  ): Promise<ContributionProcessingOutcome> {
     if (!UUID_V7_PATTERN.test(contributionId)) {
       throw new TypeError("The contribution identifier is invalid");
     }
@@ -678,6 +689,8 @@ export class ContributionProcessingService {
           return "awaiting_independent_verification";
         }
         if (result.status === "unavailable") {
+          if (attempt.last && this.policy.rejectUnansweredProvider)
+            return this.reject(contributionId, "provider_temporarily_unavailable");
           await this.recordState(
             contributionId,
             "awaiting_independent_verification",

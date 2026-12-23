@@ -198,6 +198,41 @@ describe("D2 community runtime composition", () => {
     expect(client).not.toHaveBeenCalled();
   });
 
+  it("reads any employer's posting only on the exact switch, with providers on and an hour of retries", async () => {
+    const patient = runtimePolicy();
+    patient.processing.retryDelayMilliseconds = [20 * 60_000, 40 * 60_000];
+    const compose = async (changes: NodeJS.ProcessEnv) => {
+      const createDatabase = vi.fn(() => Object.assign(vi.fn(), { begin: vi.fn() }) as never);
+      const configured = await createConfiguredD2CommunityLambdaConfiguration(
+        { ...environment(), ...changes },
+        {
+          resolveDatabaseUrl: async () => "postgres://resolved/private",
+          createDatabase,
+          createSqsSender: () => ({ send: vi.fn() }),
+        },
+      );
+      if (!configured.enabled || !configured.jobs.runtime.enabled) throw new Error("inactive");
+      return configured.jobs.runtime.processingPolicy.rejectUnansweredProvider;
+    };
+    const on = {
+      D2_COMMUNITY_ANY_EMPLOYER_ENABLED: "true",
+      D2_COMMUNITY_PROVIDER_ACTIVATION_ALLOWED: "true",
+      D2_COMMUNITY_RUNTIME_POLICY_JSON: JSON.stringify(patient),
+    };
+    await expect(compose({})).resolves.toBe(false);
+    await expect(compose({ ...on, D2_COMMUNITY_ANY_EMPLOYER_ENABLED: "TRUE" })).resolves.toBe(
+      false,
+    );
+    await expect(compose(on)).resolves.toBe(true);
+    for (const missing of [
+      { D2_COMMUNITY_PROVIDER_ACTIVATION_ALLOWED: "false" },
+      { D2_COMMUNITY_RUNTIME_POLICY_JSON: JSON.stringify(runtimePolicy()) },
+    ])
+      await expect(compose({ ...on, ...missing })).rejects.toThrow(
+        "D2CommunityAnyEmployerRejected",
+      );
+  });
+
   it("rejects activation without Trust authority before opening a database", async () => {
     const candidate = environment();
     delete candidate.D2_TRUST_REVIEWER_ASSIGNMENTS_JSON;

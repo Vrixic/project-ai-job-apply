@@ -8,8 +8,8 @@ import type {
 import { legacyPageDescriptionDigests } from "./page-preview-compatibility.js";
 import { parsePublicDescriptionHtml } from "./provider-description.js";
 import {
-  approvedCompanyConfiguration,
   canonicalProviderText,
+  companyConfiguration,
   fetchPublicJson,
   validateAcquisitionBounds,
 } from "./provider-http.js";
@@ -30,7 +30,9 @@ export interface LeverPostingsAdapterOptions {
   sourceId: string;
   site: string;
   companyName: string;
-  verifiedCompanyDomain: string;
+  /** Absent only for a single posting read for a shared job (ADR-066). */
+  verifiedCompanyDomain?: string;
+  singlePosting?: true;
   region?: LeverRegion;
   fetch?: Fetch;
   requestTimeoutMs?: number;
@@ -196,7 +198,7 @@ function parseJob(
     site: string;
     jobsHost: string;
     companyName: string;
-    verifiedCompanyDomain: string;
+    verifiedCompanyDomain?: string;
   }>,
   onPreview?: (digests: readonly string[]) => void,
 ): SourceJobObservation {
@@ -219,7 +221,9 @@ function parseJob(
     sourceUrl: canonicalJobUrl(job.hostedUrl, options.jobsHost, options.site, externalJobId),
     atsTenant: options.site,
     externalJobId,
-    verifiedCompanyDomain: options.verifiedCompanyDomain,
+    ...(options.verifiedCompanyDomain
+      ? { verifiedCompanyDomain: options.verifiedCompanyDomain }
+      : {}),
     ...(department ? { department } : {}),
     ...(mappedWorkMode ? { workMode: mappedWorkMode } : {}),
   };
@@ -229,8 +233,7 @@ export class LeverPostingsAdapter implements IngestionSourceAdapter {
   readonly sourceId: string;
   readonly adapterVersion = leverPostingsAdapterVersion;
   readonly #site: string;
-  readonly #companyName: string;
-  readonly #verifiedCompanyDomain: string;
+  readonly #company: Readonly<{ companyName: string; verifiedCompanyDomain?: string }>;
   readonly #hosts: Readonly<{ api: string; jobs: string }>;
   readonly #fetch: Fetch;
   readonly #requestTimeoutMs: number;
@@ -252,14 +255,9 @@ export class LeverPostingsAdapter implements IngestionSourceAdapter {
     }
     const region = options.region ?? "global";
     if (region !== "global" && region !== "eu") throw new Error("The Lever region is invalid");
-    const company = approvedCompanyConfiguration(
-      options.companyName,
-      options.verifiedCompanyDomain,
-    );
     this.sourceId = options.sourceId;
     this.#site = options.site;
-    this.#companyName = company.companyName;
-    this.#verifiedCompanyDomain = company.verifiedCompanyDomain;
+    this.#company = companyConfiguration(options);
     this.#hosts = leverHosts(region);
     this.#fetch = options.fetch ?? globalThis.fetch;
     this.#requestTimeoutMs = options.requestTimeoutMs ?? 5_000;
@@ -298,8 +296,7 @@ export class LeverPostingsAdapter implements IngestionSourceAdapter {
         parseJob(job, {
           site: this.#site,
           jobsHost: this.#hosts.jobs,
-          companyName: this.#companyName,
-          verifiedCompanyDomain: this.#verifiedCompanyDomain,
+          ...this.#company,
         }),
       ),
       withdrawals: [],
@@ -325,8 +322,7 @@ export class LeverPostingsAdapter implements IngestionSourceAdapter {
       {
         site: this.#site,
         jobsHost: this.#hosts.jobs,
-        companyName: this.#companyName,
-        verifiedCompanyDomain: this.#verifiedCompanyDomain,
+        ...this.#company,
       },
       (digests) => {
         previewDigests = digests;

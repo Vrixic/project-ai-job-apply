@@ -739,6 +739,29 @@ describe("ContributionProcessingService", () => {
     ).rejects.toBeInstanceOf(ContributionProcessingDependencyUnavailableError);
   });
 
+  it("rejects an unanswered share only when told to, and only on its last attempt (ADR-066)", async () => {
+    const verify = vi.fn(async () => ({
+      status: "unavailable" as const,
+      contributionId: ids.contribution,
+      provider: "greenhouse" as const,
+      pageVariant: "greenhouse-board-v1" as const,
+      canonicalSourceUrlSha256: "df803d20a7f8140243fc1653d1a987844a25d939d7f97b64fa7699a4e2f2a6b5",
+    }));
+    for (const [rejectUnansweredProvider, last, outcome] of [
+      [false, true, "provider_unavailable"],
+      [true, false, "provider_unavailable"],
+      [true, true, "rejected"],
+    ] as const) {
+      const store = new MemoryProcessingStore();
+      await expect(
+        service(store, {
+          independentVerifier: { verify },
+          policy: { version: "d2-processing.v1", rejectUnansweredProvider },
+        }).process(ids.contribution, { last }),
+      ).resolves.toBe(outcome);
+    }
+  });
+
   it("keeps Trust needs-review and rejection out of catalog reconciliation", async () => {
     for (const decision of [
       { status: "needs_review" as const },
