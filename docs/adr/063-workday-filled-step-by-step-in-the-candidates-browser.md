@@ -392,3 +392,17 @@ candidate is told which are theirs.
   outlines it and puts the cursor on it; nothing is answered. The worker reaches only the exact
   document of the latest run, and the page finds the question again by its words. Answered ones are
   ticked off while the run waits.
+
+## Amendment (2026-12-22): the candidate's own answers can be kept for the next application
+
+Owner decision. When a page the run waited on is behind, the panel offers to save the answers the
+candidate gave to its dropdown and radio questions.
+
+- Nothing is saved before the candidate presses Save, and each answer can be left out. They are
+  ordinary Application answers of the Profile (ADR-052), through its existing routes.
+- Not offered, and kept on the page: sensitive questions (the ADR-052 guard), statements to sign,
+  questions about this employer only ("our company", "a current employee" with no name), questions
+  over 300 characters, and free text.
+- On the next run a stored answer to the same question is chosen first and listed as the candidate's
+  own; AI is asked about the rest. Two stored answers that disagree are not used.
+- One question is stored once; see the duplicate rule in the ADR-052 amendment of this date.

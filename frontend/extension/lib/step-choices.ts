@@ -4,6 +4,14 @@ import {
   decideChoiceAnswers,
 } from "./choice-answer-api";
 import { type ChoiceResult, isChoiceResult } from "./choice-results";
+import {
+  type AnswerOffer,
+  type createSavedAnswers,
+  type GivenAnswer,
+  parseAnswerOffers,
+  parseGivenAnswers,
+  savedOption,
+} from "./saved-answers";
 
 /**
  * Choice questions met in the middle of an application of several pages (ADR-061, ADR-063). The
@@ -19,6 +27,10 @@ import { type ChoiceResult, isChoiceResult } from "./choice-results";
 const STEP_CHOICES_REQUEST = "application-step-choices.v1";
 /** Page run to worker: these standard answers are now chosen on the page. */
 const STEP_CHOICES_APPLIED = "application-step-choices-applied.v1";
+/** Page run to worker: what the candidate answered on a page that is now behind. */
+const STEP_ANSWERS = "application-step-answers.v1";
+/** Worker to panel: those answers, offered to be saved. */
+const STEP_ANSWERS_OFFER = "application-step-answers-offer.v1";
 /** Worker to panel: what AI chose, and what waits for the candidate. */
 export const STEP_CHOICES_RESULT = "application-step-choices-result.v1";
 /** Worker to page run: the candidate's own answer to one restricted proposal. */
@@ -79,7 +91,9 @@ function parseQuestions(value: unknown): ChoiceQuestion[] | undefined {
 /** True for any message of this family, so the main listener leaves it alone. */
 export function isStepChoiceMessage(value: unknown): boolean {
   const schema = record(value)?.schema;
-  return schema === STEP_CHOICES_REQUEST || schema === STEP_CHOICES_APPLIED;
+  return (
+    schema === STEP_CHOICES_REQUEST || schema === STEP_CHOICES_APPLIED || schema === STEP_ANSWERS
+  );
 }
 
 /** The panel's reading of a result message. */
@@ -88,6 +102,12 @@ export function parseStepChoiceResult(value: unknown): ChoiceResult | undefined 
   return message?.schema === STEP_CHOICES_RESULT && isChoiceResult(message.result)
     ? message.result
     : undefined;
+}
+
+/** The panel's reading of an offer to save answers. */
+export function parseStepAnswersOffer(value: unknown): AnswerOffer[] | undefined {
+  const message = record(value);
+  return message?.schema === STEP_ANSWERS_OFFER ? parseAnswerOffers(message.offers) : undefined;
 }
 
 /** The page run's side: asks the worker, and hears the candidate's confirmations from it. */
@@ -125,6 +145,16 @@ export function createStepChoicePage() {
         /* The panel only shows it. */
       }
     },
+    /** Hands on what the candidate answered; the panel only offers to save it. */
+    answered(answers: readonly GivenAnswer[]): void {
+      try {
+        void Promise.resolve(chrome.runtime.sendMessage({ schema: STEP_ANSWERS, answers })).catch(
+          () => undefined,
+        );
+      } catch {
+        /* Nothing is offered. */
+      }
+    },
     /** Who acts on a confirmation while the run waits for one. Undefined: nobody. */
     onAnswer(handler: typeof answer) {
       answer = handler;
@@ -155,6 +185,8 @@ interface Run {
   open?: {
     questions: readonly ChoiceQuestion[];
     standard: ReadonlyMap<string, string>;
+    /** The refs answered from the candidate's saved answers. */
+    saved: ReadonlySet<string>;
     result: Omit<ChoiceResult, "applied" | "left">;
   };
   proposals: Map<string, string>;
@@ -165,6 +197,7 @@ export function createStepChoiceSession(options: {
   apiOrigin: string;
   identity(signal: AbortSignal): Promise<{ accessToken: string; identityFence: string }>;
   fetchImplementation?: typeof fetch;
+  savedAnswers: Pick<ReturnType<typeof createSavedAnswers>, "list" | "offers">;
 }) {
   let run: Run | undefined;
 
@@ -186,36 +219,63 @@ export function createStepChoiceSession(options: {
     );
   };
 
-  const show = (result: ChoiceResult) => {
+  const tell = (message: object) => {
     try {
-      void Promise.resolve(
-        chrome.runtime.sendMessage({ schema: STEP_CHOICES_RESULT, result }),
-      ).catch(() => undefined);
+      void Promise.resolve(chrome.runtime.sendMessage(message)).catch(() => undefined);
     } catch {
       /* No panel is open. */
     }
   };
+  const show = (result: ChoiceResult) => tell({ schema: STEP_CHOICES_RESULT, result });
 
-  async function decide(bound: Run, questions: readonly ChoiceQuestion[]): Promise<StepDecisions> {
+  async function decide(bound: Run, asked: readonly ChoiceQuestion[]): Promise<StepDecisions> {
     const none: StepDecisions = { standard: [], proposed: [] };
     const failed = (reason: ChoiceAnswerFailure) => {
       show({
-        asked: questions.length,
+        asked: asked.length,
         applied: [],
         proposals: [],
-        left: questions.length,
+        left: asked.length,
         unavailable: reason,
       });
       return none;
     };
     delete bound.open;
-    if (++bound.requests > MAXIMUM_REQUESTS) return failed("limit");
     let session: Awaited<ReturnType<typeof options.identity>>;
     try {
       session = await options.identity(bound.controller.signal);
     } catch {
       return failed("signin");
     }
+    // The candidate's own saved answer to the very same question comes first; AI gets the rest.
+    const standard = new Map<string, string>();
+    try {
+      const stored = await options.savedAnswers.list(session.accessToken, bound.controller.signal);
+      for (const { ref, question, options: labels } of asked) {
+        const option = savedOption(question, labels, stored);
+        if (option !== undefined) standard.set(ref, option);
+      }
+    } catch {
+      /* Without them every question goes to AI. */
+    }
+    if (run !== bound || bound.controller.signal.aborted) return none;
+    const saved = new Set(standard.keys());
+    const questions = asked.filter(({ ref }) => !saved.has(ref));
+    const fromSaved = (unavailable?: ChoiceAnswerFailure): StepDecisions => {
+      bound.open = {
+        questions: asked,
+        standard,
+        saved,
+        result: { asked: asked.length, proposals: [], ...(unavailable ? { unavailable } : {}) },
+      };
+      return {
+        standard: [...standard].map(([ref, option]) => ({ ref, option })),
+        proposed: [],
+      };
+    };
+    if (!questions.length) return fromSaved();
+    if (++bound.requests > MAXIMUM_REQUESTS)
+      return saved.size ? fromSaved("limit") : failed("limit");
     const decided = await decideChoiceAnswers({
       apiOrigin: options.apiOrigin,
       accessToken: session.accessToken,
@@ -226,8 +286,7 @@ export function createStepChoiceSession(options: {
     });
     // The run ended, or another began, while the Gateway was deciding.
     if (run !== bound || bound.controller.signal.aborted) return none;
-    if (!decided.ok) return failed(decided.reason);
-    const standard = new Map<string, string>();
+    if (!decided.ok) return saved.size ? fromSaved(decided.reason) : failed(decided.reason);
     const proposals: { ref: string; question: string; option: string; probability: number }[] = [];
     decided.answers.answers.forEach((answer, index) => {
       if (answer.status !== "decided") return;
@@ -242,7 +301,12 @@ export function createStepChoiceSession(options: {
         });
       }
     });
-    bound.open = { questions, standard, result: { asked: questions.length, proposals } };
+    bound.open = {
+      questions: asked,
+      standard,
+      saved,
+      result: { asked: asked.length, proposals },
+    };
     return {
       standard: [...standard].map(([ref, option]) => ({ ref, option })),
       proposed: proposals.map((proposal) => proposal.ref),
@@ -285,13 +349,22 @@ export function createStepChoiceSession(options: {
         const questions = parseQuestions(value.questions);
         return questions ? decide(bound, questions) : refused;
       }
+      if (value.schema === STEP_ANSWERS) {
+        const given = parseGivenAnswers(value.answers);
+        if (!given) return refused;
+        // The run may be over before the stored answers are read: the offer stands all the same.
+        return options.savedAnswers.offers(given).then((offers) => {
+          if (offers.length) tell({ schema: STEP_ANSWERS_OFFER, offers });
+          return { ok: true };
+        });
+      }
       const open = bound.open;
       if (!open || !Array.isArray(value.applied)) return refused;
       delete bound.open;
       const applied = open.questions.flatMap(({ ref, question }) => {
         const option = open.standard.get(ref);
         return option !== undefined && (value.applied as unknown[]).includes(ref)
-          ? [{ question, option }]
+          ? [{ question, option, ...(open.saved.has(ref) ? { saved: true } : {}) }]
           : [];
       });
       show({

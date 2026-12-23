@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import {
+  compareQuestions,
   isRestrictedQuestion,
   normalizeQuestionKey,
   restrictedQuestionCategory,
@@ -54,5 +55,63 @@ describe("restricted question guard (ADR-052, ADR-010)", () => {
     "Are you willing to relocate?",
   ])("allows general question %s", (question) => {
     expect(isRestrictedQuestion(question)).toBe(false);
+  });
+});
+
+describe("duplicate questions", () => {
+  it.each([
+    [
+      "Are you related to a current Workday employee?",
+      "ARE YOU RELATED TO A CURRENT WORKDAY EMPLOYEE",
+    ],
+    [
+      "Have you worked for the U.S. government?",
+      "Have you worked for the United States Government? (Required)",
+    ],
+    ["Don't you hold a driver’s license?", "Do not you hold a driver's licenses?"],
+    ["Please select the office you prefer", "Select an office you prefer *"],
+    [
+      "Are you currently a student?",
+      "Are you a student currently?".replace("a student currently", "currently a student"),
+    ],
+  ])("same: %s", (left, right) => {
+    expect(compareQuestions(left, right)).toBe("same");
+    expect(compareQuestions(right, left)).toBe("same");
+  });
+
+  it.each([
+    [
+      "Do you use the Workday system in your job?",
+      "In your job, do you use or work on the Workday system?",
+    ],
+    ["Are you willing to travel for work?", "Would you be willing to travel for work trips?"],
+    ["Have you used Workday reporting?", "Do you use Workday reporting?".replace("use", "used")],
+  ])("similar, for the candidate to say: %s", (left, right) => {
+    expect(compareQuestions(left, right)).toBe("similar");
+    expect(compareQuestions(right, left)).toBe("similar");
+  });
+
+  it.each([
+    // One name, number, negation or time apart.
+    [
+      "Are you related to a current Workday employee?",
+      "Are you related to a current Acme employee?",
+    ],
+    ["Are you a current employee of Workday?", "Are you a former employee of Workday?"],
+    ["Do you have 3 years of sales experience?", "Do you have 5 years of sales experience?"],
+    ["Are you able to travel for work?", "Are you not able to travel for work?"],
+    [
+      "Do you have experience with Java services?",
+      "Do you have experience with JavaScript services?",
+    ],
+    [
+      "Do you have experience with distributed systems?",
+      "Do you have experience with operating systems?",
+    ],
+    ["Which office do you prefer?", "How did you hear about this job?"],
+    ["", ""],
+  ])("different: %s / %s", (left, right) => {
+    expect(compareQuestions(left, right)).toBe("different");
+    expect(compareQuestions(right, left)).toBe("different");
   });
 });

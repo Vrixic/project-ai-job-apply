@@ -171,3 +171,19 @@ D3.1-010, not before.
   looked at would join the profile, which breaks the no-silent-acceptance rule.
 - **Collect restricted answers in the general Profile.** Rejected: it would bypass the ADR-010
   mandatory review.
+
+## Amendment (2026-12-22): duplicate questions
+
+Owner decision: saved answers must not pile up as duplicates. `compareQuestions` in the domain
+package puts two questions in one of three relations:
+
+- **Same**: equal but for case, punctuation, filler words, plurals and a few fixed forms (U.S. and
+  United States). The extension updates the stored answer instead of adding one, and may reuse it.
+- **Similar**: at least 70 percent of the topic words shared. The candidate sees both and says
+  whether to replace the stored one; it is never reused by itself.
+- **Different**: everything else, and always when a name, number, negation or time word (current,
+  former) differs.
+
+The stored answers are read again for each answer saved, one save at a time, so pressing twice or
+saving from two pages stores one. The Profile form on the web still refuses only an exact repeat of
+a question's key.

@@ -1,5 +1,5 @@
 import type { ApplicationProvider, ListedUpload } from "../providers/types";
-import { chooseWorkdayOption, workdayUnansweredChoice } from "./choice";
+import { chooseWorkdayOption, workdayAnsweredChoice, workdayUnansweredChoice } from "./choice";
 import { workdayDropdownEmpty } from "./dropdown";
 import { fillWorkdayFields, workdayAdapterId, workdaySelectionWritten } from "./fill";
 import { fillWorkdayHistory } from "./history";
@@ -193,6 +193,7 @@ export const workdayProvider: ApplicationProvider = {
       pages: ["application_questions"],
       unanswered: workdayUnansweredChoice,
       choose: chooseWorkdayOption,
+      answered: workdayAnsweredChoice,
     },
     uploadSurface(control) {
       // The file input is never shown; the candidate uses the button or the drop zone around it.

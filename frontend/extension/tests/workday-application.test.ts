@@ -1377,6 +1377,7 @@ describe("Workday stepped run", () => {
         uploads.wire,
       );
       const asked: string[] = [];
+      const answered: { question: string; answer: string }[] = [];
       const events: {
         kind: string;
         state?: string;
@@ -1389,6 +1390,7 @@ describe("Workday stepped run", () => {
         formHash: await formHash(),
         advanceWaitMs: 500,
         settleMs: 40,
+        onAnswered: (answers) => answered.push(...answers),
         draft,
         choices: {
           decide: async (questions) => {
@@ -1415,7 +1417,7 @@ describe("Workday stepped run", () => {
             left[id] = (document.getElementById(id) as HTMLInputElement | null)?.value;
         },
       });
-      return { ...started, app, asked, events, left };
+      return { ...started, app, asked, answered, events, left };
     };
     const decided = (text: string) =>
       text.includes('"Go"') || text.includes('"Rust"')
@@ -1447,7 +1449,7 @@ describe("Workday stepped run", () => {
     });
 
     it("answers the rest, names what is left, and goes on once the candidate answers it", async () => {
-      const { result, app, events, left } = await begin(
+      const { result, app, events, left, answered } = await begin(
         (text) => (text.startsWith("Do you have") ? undefined : decided(text)),
         async () => "left",
       );
@@ -1475,6 +1477,10 @@ describe("Workday stepped run", () => {
       own.blur();
       expect(await result).toEqual({ kind: "challenge_required" });
       expect(left).toMatchObject({ w1: "No", w4: "The candidate's own words." });
+      // Their own choice is handed on to be offered; what AI answered and free text are not.
+      expect(answered).toEqual([
+        { question: "Do you have experience with distributed systems?", answer: "No" },
+      ]);
       expect(app.pressed).toEqual(["next:1", "next:2", "next:3"]);
     });
 

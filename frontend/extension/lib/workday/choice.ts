@@ -69,6 +69,37 @@ export async function workdayUnansweredChoice(
 }
 
 /**
+ * The one answer a required dropdown or radio question shows, to be offered for saving once the
+ * candidate gave it. Undefined for any other kind of question, and while a list is open.
+ */
+export function workdayAnsweredChoice(
+  inspection: ApplicationInspection,
+  ref: string,
+): string | undefined {
+  const field = inspection.form.fields.find((candidate) => candidate.ref === ref);
+  const controls = inspection.resolve(ref);
+  const control = controls[0];
+  const view = viewOf(control);
+  if (!field?.required || !view || !control) return undefined;
+  let answer = "";
+  if (field.type === "radio") {
+    const chosen = controls.filter(
+      (radio) => radio instanceof view.HTMLInputElement && radio.checked,
+    );
+    if (chosen.length === 1 && chosen[0]) answer = workdayOptionLabel(chosen[0]);
+  } else if (
+    controls.length === 1 &&
+    control instanceof view.HTMLButtonElement &&
+    control.matches(workdayDropdownSelector) &&
+    !workdayDropdownEmpty(control) &&
+    control.getAttribute("aria-expanded") !== "true"
+  )
+    answer = control.textContent ?? "";
+  answer = answer.replace(/\s+/gu, " ").trim();
+  return answer && answer.length <= 200 ? answer : undefined;
+}
+
+/**
  * Chooses one option of a question that holds no answer but the ones this run gave it (`given`,
  * for a question with several answers). Answers whether the page now shows it.
  */

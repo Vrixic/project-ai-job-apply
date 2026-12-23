@@ -232,6 +232,8 @@ export interface ApplicationProvider {
         given: readonly string[],
         hooks: { current(): boolean; wait(ms: number): Promise<void> },
       ): Promise<boolean>;
+      /** The one answer a required single-choice question shows, whoever gave it. */
+      answered(inspection: ApplicationInspection, ref: string): string | undefined;
     };
     /** Whether `currentUrl` is still a page of the application at `employerUrl`. */
     sameApplication(employerUrl: string, currentUrl: string): boolean;

@@ -535,6 +535,7 @@ if (!Object.hasOwn(globalThis, installed)) {
               ...shared,
               onProgress,
               choices: stepChoices,
+              onAnswered: stepChoices.answered,
               draft: draftAnswer,
             })
           : await executeApplication({
