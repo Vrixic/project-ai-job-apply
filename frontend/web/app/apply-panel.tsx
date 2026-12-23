@@ -59,6 +59,7 @@ export function ApplyPanel({
   applyUrl,
   handoff = { phase: "none" },
   promptOutcome = false,
+  checkingOutcome = false,
   onRecordSubmission,
   onStartOver,
   fetchImplementation,
@@ -71,6 +72,11 @@ export function ApplyPanel({
    * is then waiting when they come back, so they never have to find the button.
    */
   promptOutcome?: boolean;
+  /**
+   * True while it is still being asked whether the extension recorded the submission. The dialog
+   * that opens by itself waits for the answer; one the candidate opened does not.
+   */
+  checkingOutcome?: boolean;
   /** Records what the candidate says happened on the employer's page. One step, no second panel. */
   onRecordSubmission(input: {
     outcome: "submitted" | "not_submitted";
@@ -85,6 +91,7 @@ export function ApplyPanel({
   const [message, setMessage] = useState<string>();
   const [recording, setRecording] = useState(false);
   const [open, setOpen] = useState(false);
+  const [prompted, setPrompted] = useState(false);
   const [observation, setObservation] = useState<ManualFormObservation>();
   const trigger = useRef<HTMLButtonElement>(null);
   const dialog = useRef<HTMLDivElement>(null);
@@ -102,12 +109,16 @@ export function ApplyPanel({
     trigger.current?.focus();
   }
 
+  const shown = open && !(prompted && checkingOutcome);
   useEffect(() => {
-    if (open) dialog.current?.focus();
-  }, [open]);
+    if (shown) dialog.current?.focus();
+  }, [shown]);
   // biome-ignore lint/correctness/useExhaustiveDependencies: open once when Apply is pressed.
   useEffect(() => {
-    if (promptOutcome && !expired) setOpen(true);
+    if (promptOutcome && !expired) {
+      setPrompted(true);
+      setOpen(true);
+    }
   }, [promptOutcome]);
 
   const formUnconfirmed = Boolean(
@@ -188,6 +199,11 @@ export function ApplyPanel({
           far it got. It may still be filling, or waiting for you there. Finish on the employer's
           page, then record whether you submitted the application.
         </p>
+      ) : application.status === "takeover" ? (
+        <p role="status">
+          Submit the application on the employer's page. When the employer's page confirms it, the
+          ApplyDash extension records it here. If it does not, record it yourself.
+        </p>
       ) : !starting ? null : handoff.phase === "unavailable" ? (
         <p role="status">The extension did not answer. Finish on the employer's page by hand.</p>
       ) : handoff.phase !== "none" && href && workdayPosting(href) ? (
@@ -204,6 +220,7 @@ export function ApplyPanel({
           submit once. If it cannot, finish by hand.
         </p>
       ) : null}
+      {open && !shown ? <p role="status">Checking whether your submission was recorded…</p> : null}
       {href && !expired && !withheld ? (
         <p>
           <a href={href} target="_blank" rel="noopener noreferrer">
@@ -215,7 +232,15 @@ export function ApplyPanel({
           We do not have a safe link to this application page. Find the job on the employer's site.
         </p>
       ) : null}
-      <button type="button" ref={trigger} disabled={expired} onClick={() => setOpen(true)}>
+      <button
+        type="button"
+        ref={trigger}
+        disabled={expired}
+        onClick={() => {
+          setPrompted(false);
+          setOpen(true);
+        }}
+      >
         Record submission
       </button>
       {starting && onStartOver ? (
@@ -223,7 +248,7 @@ export function ApplyPanel({
           Start over
         </button>
       ) : null}
-      {open ? (
+      {shown ? (
         <div className="modal-backdrop">
           {/* biome-ignore lint/a11y/noStaticElementInteractions: the dialog handles Escape and Tab for its own focus trap. */}
           <div

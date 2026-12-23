@@ -212,6 +212,23 @@ const buildOptions = {
   target: "chrome120",
 };
 
+// Scripts put into one page share one global scope, so the watch keeps its names to itself: as a
+// plain bundle it would replace helpers of the same name inside the fill script.
+const buildTargets = [
+  buildOptions,
+  ...(applicationExecution
+    ? [
+        {
+          ...buildOptions,
+          entryPoints: {
+            "submission-watch": join(extensionRoot, "entrypoints", "submission-watch.ts"),
+          },
+          format: "iife",
+        },
+      ]
+    : []),
+];
+
 // Identity and API origins, plus (execution builds only) the exact sites of the switched-on
 // providers. Nothing else: provider pages otherwise open only through the toolbar icon (activeTab).
 const hostPermissions = [
@@ -280,15 +297,14 @@ await Promise.all(
 );
 
 if (process.argv.includes("--watch")) {
-  const buildContext = await context(buildOptions);
-  await buildContext.watch();
+  for (const target of buildTargets) await (await context(target)).watch();
   console.log(
     developmentContributions
       ? "Watching the unpacked development extension."
       : "Watching the default-dark extension product shell.",
   );
 } else {
-  await build(buildOptions);
+  await Promise.all(buildTargets.map((target) => build(target)));
   const inspectionStatus = detectorActivationSupplied
     ? "Built with machine-local current-page detector activation."
     : "Current-page inspection remains default-dark.";

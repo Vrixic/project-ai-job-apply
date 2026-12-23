@@ -14,6 +14,7 @@ const names = [
   "ApplicationSubmissionStart",
   "ApplicationAttempt",
   "ApplicationSubmissionResultRequest",
+  "ReconcileApplicationAttemptRequest",
   "ApplicationExecutionInspect",
   "ApplicationExecutionInspection",
   "ApplicationExecutionDraft",

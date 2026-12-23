@@ -250,6 +250,30 @@ export type ReconciliationEvidence =
   | { kind: "user_attested_submitted"; evidence: ConfirmationEvidence }
   | { kind: "user_attested_not_submitted"; acknowledgesDuplicateRisk: boolean };
 
+/** How far the browser's clock may be from the platform's. */
+const EVIDENCE_CLOCK_SKEW_MS = 5 * 60_000;
+
+/**
+ * Provider evidence for a page the candidate submitted themselves (ADR-053 amendment 2026-12-23)
+ * belongs to an attempt that reached an employer page, and was seen after that. A manual attempt
+ * has no page run, so nothing but the candidate's own word can settle it.
+ */
+function assertProviderEvidence(
+  attempt: Pick<ApplicationAttempt, "dispatchedAt">,
+  evidence: ConfirmationEvidence,
+  now: Date,
+): void {
+  const observedAt = evidence.observedAt.getTime();
+  if (
+    evidence.kind === "user_attested" ||
+    !attempt.dispatchedAt ||
+    observedAt < attempt.dispatchedAt.getTime() - EVIDENCE_CLOCK_SKEW_MS ||
+    observedAt > now.getTime() + EVIDENCE_CLOCK_SKEW_MS
+  ) {
+    throw new AttemptRefusedError("EVIDENCE_INVALID");
+  }
+}
+
 export function reconcileAttempt(
   attempt: ApplicationAttempt,
   reconciliation: ReconciliationEvidence,
@@ -262,6 +286,7 @@ export function reconcileAttempt(
   switch (reconciliation.kind) {
     case "provider_confirmation":
       assertEvidence(reconciliation.evidence);
+      assertProviderEvidence(attempt, reconciliation.evidence, now);
       return { ...attempt, status: "confirmed", resolvedAt, evidence: reconciliation.evidence };
     case "user_attested_submitted":
       assertEvidence(reconciliation.evidence);

@@ -229,6 +229,8 @@ and extension.
 
 2026-12-23 (owner confirmation, D3.2-005): the owner verified the 30-minute expiry as working, which covers the extension and ATS copies that were still open; D3.2-005 is complete. Reported in chat, in development, with no captured logs or measurements. The 30-minute exit criterion stays unticked; what is missing is written beside it.
 
+2026-12-23 (D3.2-006): when the candidate presses submit themselves after a fill, the extension records the submission once the provider shows its own confirmation, and the job page shows Submitted without asking (ADR-053 amendment). Without that confirmation the job page asks as before. Unit tests pass for Greenhouse, Lever, Ashby and Workday; not released (needs a Gateway release) and not yet seen on a real submission.
+
 ## Risks and blockers
 
 | ID | Risk | Status |

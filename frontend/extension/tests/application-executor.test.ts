@@ -9,6 +9,7 @@ import { AdapterRegistry } from "@ai-job-apply/ats-sdk/registry";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { executeApprovedApplication } from "../lib/application-executor";
 import type { NativeTransferSelection } from "../lib/native-material-transfer";
+import { SUBMIT_PRESSED } from "../lib/submission-watch-protocol";
 import { APP, handoffFixture, LINK } from "./application-handoff-fixture";
 
 const profile = vi.hoisted(() => ({
@@ -176,6 +177,7 @@ function setup(
     return json(application);
   });
   vi.stubGlobal("fetch", send);
+  const handedOver = vi.fn();
   const sendMessage = vi.fn(
     async (_tab: number, message: { schema: string; nonce?: string }, target: unknown) => {
       expect(target).toEqual({ documentId: DOCUMENT, frameId: 0 });
@@ -258,17 +260,24 @@ function setup(
         schema: "application-execution-result.v1",
         nonce: mode === "wrong-result-nonce" ? "f".repeat(64) : command.nonce,
         attemptId: ATTEMPT,
-        result: {
-          kind: "confirmed",
-          confirmation: {
-            kind: mode === "api-evidence" ? "provider_api_response" : "provider_confirmation_page",
-            observedAt: new Date(
-              Date.now() + (mode === "future-evidence" ? 60_000 : 0),
-            ).toISOString(),
-            fingerprintSha256: "f".repeat(64),
-            providerReference: "synthetic-receipt",
-          },
-        },
+        ...(mode === "submit-pressed" ? { notes: [SUBMIT_PRESSED, "resume_attached"] } : {}),
+        result:
+          mode === "submit-pressed"
+            ? { kind: "unrecognized_response" }
+            : {
+                kind: "confirmed",
+                confirmation: {
+                  kind:
+                    mode === "api-evidence"
+                      ? "provider_api_response"
+                      : "provider_confirmation_page",
+                  observedAt: new Date(
+                    Date.now() + (mode === "future-evidence" ? 60_000 : 0),
+                  ).toISOString(),
+                  fingerprintSha256: "f".repeat(64),
+                  providerReference: "synthetic-receipt",
+                },
+              },
       };
     },
   );
@@ -300,6 +309,7 @@ function setup(
     listeners,
     sendMessage,
     preflight,
+    handedOver,
     application,
     run: (
       extra: {
@@ -319,6 +329,7 @@ function setup(
           identityFence: extra.identityFor?.() ?? "synthetic-owner",
         }),
         preflight,
+        onHandedOver: handedOver,
         owned: {
           signal: controller.signal,
           deadline: Date.now() + (extra.ownedMs ?? 30_000),
@@ -380,6 +391,23 @@ it.each([
   expect(fixture.results).toEqual([{ kind: "unrecognized_response" }]);
   expect(fixture.commands.length).toBe(["lost-dispatch", "withdrawn"].includes(mode) ? 0 : 1);
   expect(fixture.listeners.size).toBe(0);
+});
+
+it("hands an unconfirmed attempt to the submission watch, and never a confirmed one", async () => {
+  const pressed = setup("submit-pressed");
+  const outcome = await pressed.run();
+  expect(outcome).toMatchObject({ outcome: "review_required" });
+  expect(pressed.handedOver.mock.calls).toEqual([[{ attemptId: ATTEMPT, submitPressed: true }]]);
+  // The note is for the watch, not for the candidate.
+  expect(JSON.stringify(outcome)).not.toContain(SUBMIT_PRESSED);
+
+  const unclear = setup("lost-command");
+  await unclear.run();
+  expect(unclear.handedOver.mock.calls).toEqual([[{ attemptId: ATTEMPT, submitPressed: false }]]);
+
+  const confirmed = setup("success");
+  await confirmed.run();
+  expect(confirmed.handedOver).not.toHaveBeenCalled();
 });
 
 it.each(["lost-result", "wrong-terminal-time"])(

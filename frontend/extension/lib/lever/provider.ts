@@ -1,3 +1,4 @@
+import { oneShownWithText } from "../providers/shown";
 import type { ApplicationProvider } from "../providers/types";
 import { chooseLeverOption, fillLeverFields, leverAdapterId, leverSelectionWritten } from "./fill";
 import {
@@ -81,5 +82,45 @@ export const leverProvider: ApplicationProvider = {
     return true;
   },
   controlsSatisfied,
+  // Seen on a public page on 2026-12-23: `/<site>/<posting>/thanks` with Lever's own marker. The
+  // page also opens without an application, so it counts only after a submit press.
+  submission: {
+    samePosting(employerUrl, currentUrl) {
+      const left = leverApplicationIdentity(employerUrl);
+      const right = leverApplicationIdentity(currentUrl);
+      return (
+        left !== undefined &&
+        right !== undefined &&
+        left.tenant === right.tenant &&
+        left.jobId === right.jobId
+      );
+    },
+    submitControls: (document) =>
+      Array.from(
+        document.querySelectorAll(
+          `${leverFormSelector} button#btn-submit, ${leverFormSelector} button[type="submit"]`,
+        ),
+      ),
+    confirmationUrl(employerUrl, currentUrl) {
+      try {
+        const identity = leverApplicationIdentity(employerUrl);
+        const employer = new URL(employerUrl);
+        const current = new URL(currentUrl);
+        return (
+          identity !== undefined &&
+          current.origin === employer.origin &&
+          !current.username &&
+          !current.password &&
+          current.pathname.replace(/\/$/u, "") ===
+            employer.pathname.replace(/\/apply\/?$/u, "/thanks")
+        );
+      } catch {
+        return false;
+      }
+    },
+    accepted: (document) =>
+      document.querySelector(leverFormSelector) === null &&
+      oneShownWithText(document, '[data-qa="msg-submit-success"]'),
+  },
   profile: leverExecutionProfile,
 };

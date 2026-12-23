@@ -4519,6 +4519,19 @@ describe("Applications routes", () => {
         { kind: "user_attested_not_submitted", acknowledgesDuplicateRisk: true },
         write,
       ],
+      [
+        `/v1/applications/${applicationId}/attempts/${attemptId}/reconciliation`,
+        "POST",
+        {
+          kind: "provider_confirmation",
+          confirmation: {
+            kind: "provider_confirmation_page",
+            observedAt: "2026-12-23T12:00:00.000Z",
+            fingerprintSha256: "a".repeat(64),
+          },
+        },
+        write,
+      ],
     ] as const) {
       const response = await app.inject({
         method,

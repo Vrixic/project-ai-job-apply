@@ -1287,6 +1287,52 @@ describeWithDatabase("PostgresApplicationStore", () => {
     expect(confirmed.view.application.status).toBe("applied");
   });
 
+  it("settles a handed-over attempt once when the candidate and the extension both report it", async () => {
+    const byExtension = { kind: "provider_confirmation", evidence } as const;
+    const byCandidate = {
+      kind: "user_attested_submitted",
+      evidence: { ...evidence, kind: "user_attested" },
+    } as const;
+    const handedOver = async () => {
+      const context = await approved();
+      const start = await started(context);
+      const ids = {
+        ownerUserId: context.ownerUserId,
+        applicationId: context.applicationId,
+        attemptId: start.attempt.id,
+      };
+      await store.dispatchAttempt({ current: bindings, ...ids });
+      const taken = await store.recordResult({
+        ...ids,
+        idempotencyKey: key("handover"),
+        result: { kind: "challenge_required" },
+      });
+      expect(taken.view.application.status).toBe("takeover");
+      return ids;
+    };
+    for (const [first, second] of [
+      [byExtension, byCandidate],
+      [byCandidate, byExtension],
+    ] as const) {
+      const ids = await handedOver();
+      const report = { ...ids, idempotencyKey: key("first"), reconciliation: first };
+      expect((await store.reconcile(report)).view.application.status).toBe("applied");
+      // The same report sent again is the same command.
+      expect((await store.reconcile(report)).view.application.status).toBe("applied");
+      await expect(
+        store.reconcile({ ...ids, idempotencyKey: key("second"), reconciliation: second }),
+      ).rejects.toThrow();
+      const { entries } = await store.getHistory(ids.ownerUserId, ids.applicationId);
+      expect(entries.filter((entry) => entry.kind === "submission_confirmed")).toHaveLength(1);
+    }
+    const ids = await handedOver();
+    const race = await Promise.allSettled([
+      store.reconcile({ ...ids, idempotencyKey: key("a"), reconciliation: byExtension }),
+      store.reconcile({ ...ids, idempotencyKey: key("b"), reconciliation: byCandidate }),
+    ]);
+    expect(race.filter((outcome) => outcome.status === "fulfilled")).toHaveLength(1);
+  });
+
   it("recovers a crashed dispatched attempt as ambiguous and a crashed unsent one as no-effect", async () => {
     const sent = await approved();
     const sentStart = await started(sent);

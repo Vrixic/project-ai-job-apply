@@ -77,6 +77,10 @@ const savedAnswersUiEnabled =
   process.env.NEXT_PUBLIC_APPLICATION_SAVED_ANSWER_SELECTION_UI === "enabled";
 const nativeMaterialsUiEnabled = () => process.env.NEXT_PUBLIC_NATIVE_MATERIAL_UI === "enabled";
 
+/** Back from the employer's page: how long, and how often, to ask whether it was recorded. */
+const RETURN_CHECK_MS = 6_000;
+const RETURN_CHECK_EVERY_MS = 1_500;
+
 const GENERATION_UNAVAILABLE_COPY =
   "Resume generation is not available right now. You can still apply with your uploaded resume.";
 
@@ -187,6 +191,8 @@ function JobApplicationWorkspace({
   }>();
   // The packet the candidate just applied with: its outcome prompt opens by itself.
   const [appliedPacketHash, setAppliedPacketHash] = useState<string>();
+  /** The candidate is away, or just back and the platform is being asked what was recorded. */
+  const [checkingOutcome, setCheckingOutcome] = useState(false);
   const handoffPacket = useRef<string | undefined>(undefined);
   const prepareIntent = useRef<{ signature: string; key: string } | undefined>(undefined);
   const reconciliationIntent = useRef<{ signature: string; body: unknown } | undefined>(undefined);
@@ -407,20 +413,21 @@ function JobApplicationWorkspace({
     };
   }, [application?.id, baseView.kind]);
 
-  // Extension submission changes server state while this workspace is in another tab.
+  // Extension submission changes server state while this workspace is in another tab. When the
+  // candidate comes back, the outcome question waits until the platform has been asked whether the
+  // extension already recorded the submission, so an application the employer confirmed never asks.
+  const outcomeOpen =
+    application !== undefined &&
+    ["approved", "submitting", "takeover", "reconciliation_required"].includes(application.status);
+  const latestStatus = useRef(application?.status);
+  latestStatus.current = application?.status;
   useEffect(() => {
     const id = application?.id;
-    if (
-      !id ||
-      !["approved", "submitting", "takeover", "reconciliation_required"].includes(
-        application.status,
-      )
-    )
-      return;
+    if (!id || !outcomeOpen) return;
     let pending: AbortController | undefined;
     let timer: ReturnType<typeof setTimeout> | undefined;
     let disposed = false;
-    const refreshOnReturn = () => {
+    const read = () => {
       if (disposed || pending || document.visibilityState !== "visible") return;
       const controller = new AbortController();
       pending = controller;
@@ -448,20 +455,41 @@ function JobApplicationWorkspace({
           if (pending === controller) pending = undefined;
         });
     };
-    window.addEventListener("focus", refreshOnReturn);
+    let checks: ReturnType<typeof setInterval> | undefined;
+    const refreshOnReturn = () => {
+      clearInterval(checks);
+      setCheckingOutcome(true);
+      if (document.visibilityState !== "visible") return;
+      read();
+      const until = Date.now() + RETURN_CHECK_MS;
+      checks = setInterval(() => {
+        // Still approved after a read: no fill was handed over, so nothing can be on its way.
+        if (Date.now() < until && (pending || latestStatus.current !== "approved")) {
+          read();
+          return;
+        }
+        clearInterval(checks);
+        setCheckingOutcome(false);
+      }, RETURN_CHECK_EVERY_MS);
+    };
+    if (document.visibilityState !== "visible") setCheckingOutcome(true);
+    window.addEventListener("focus", read);
     document.addEventListener("visibilitychange", refreshOnReturn);
-    // A fill that was interrupted is resolved by the platform within minutes; look now and then.
-    const poll =
-      application.status === "submitting" ? setInterval(refreshOnReturn, 20_000) : undefined;
+    // A fill that was interrupted, or a confirmation that arrives late; look now and then.
+    const poll = setInterval(() => {
+      if (latestStatus.current !== "approved") read();
+    }, 20_000);
     return () => {
       disposed = true;
+      setCheckingOutcome(false);
+      clearInterval(checks);
       clearInterval(poll);
       clearTimeout(timer);
       pending?.abort();
-      window.removeEventListener("focus", refreshOnReturn);
+      window.removeEventListener("focus", read);
       document.removeEventListener("visibilitychange", refreshOnReturn);
     };
-  }, [application?.id, application?.status, jobId, fetchImplementation, acceptApplication]);
+  }, [application?.id, outcomeOpen, jobId, fetchImplementation, acceptApplication]);
 
   async function refresh(id: string) {
     const latest = await applicationsCall("GET", `/api/platform/applications/${id}`, options);
@@ -867,8 +895,27 @@ function JobApplicationWorkspace({
     );
   }
 
-  /** Starts the manual attempt when none is open, then records the candidate's outcome. */
+  /**
+   * Records the candidate's outcome. When the extension recorded the employer's confirmation at the
+   * same moment the platform refuses the second answer; the application is then simply submitted.
+   */
   async function recordSubmission(
+    outcome: "submitted" | "not_submitted",
+    observation?: ManualFormObservation,
+  ) {
+    try {
+      await recordOutcome(outcome, observation);
+    } catch (error) {
+      const latest = application
+        ? await applicationsCall("GET", `/api/platform/applications/${application.id}`, options)
+        : undefined;
+      if (!latest?.ok || latest.application.status !== "applied") throw error;
+      await settle(latest);
+    }
+  }
+
+  /** Starts the manual attempt when none is open, then records the candidate's outcome. */
+  async function recordOutcome(
     outcome: "submitted" | "not_submitted",
     observation?: ManualFormObservation,
   ) {
@@ -1150,6 +1197,7 @@ function JobApplicationWorkspace({
                 runUnreported ||
                 (appliedPacketHash !== undefined && appliedPacketHash === packet?.packetHash)
               }
+              checkingOutcome={checkingOutcome}
               {...(fetchImplementation ? { fetchImplementation } : {})}
               onRecordSubmission={({ outcome, observation }) =>
                 recordSubmission(outcome, observation)

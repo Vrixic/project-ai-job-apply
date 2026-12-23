@@ -1433,6 +1433,16 @@ export function toReconciliation(
     };
     return { kind: "user_attested_submitted", evidence };
   }
+  if (reconciliation.kind === "provider_confirmation") {
+    return {
+      kind: "provider_confirmation",
+      evidence: {
+        kind: reconciliation.confirmation.kind,
+        observedAt: new Date(reconciliation.confirmation.observedAt),
+        fingerprintSha256: reconciliation.confirmation.fingerprintSha256,
+      },
+    };
+  }
   return { kind: "user_attested_not_submitted", acknowledgesDuplicateRisk: true };
 }
 

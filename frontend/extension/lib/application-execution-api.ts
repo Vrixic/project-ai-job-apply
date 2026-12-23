@@ -1,5 +1,6 @@
 import type {
   ApplicationSubmissionResultRequest,
+  ReconcileApplicationAttemptRequest,
   StartApplicationSubmissionRequest,
 } from "@ai-job-apply/api-contracts";
 import {
@@ -7,6 +8,7 @@ import {
   validateApplicationAttempt,
   validateApplicationSubmissionResultRequest,
   validateApplicationSubmissionStart,
+  validateReconcileApplicationAttemptRequest,
   validateStartApplicationSubmissionRequest,
 } from "@ai-job-apply/api-contracts/browser-validators";
 import { safeApiOrigin } from "./config";
@@ -135,6 +137,22 @@ export function applicationExecutionApi(options: {
       if (!UUID.test(attemptId) || !validateApplicationSubmissionResultRequest(result))
         throw unavailable();
       const response = await post(`${root}/attempts/${attemptId}/result`, result, commandId);
+      if (!validateApplication(response)) throw unavailable();
+      return response;
+    },
+    /** The employer's own confirmation for an attempt the run had handed to the candidate. */
+    async confirm(
+      attemptId: string,
+      request: Extract<ReconcileApplicationAttemptRequest, { kind: "provider_confirmation" }>,
+      commandId: string,
+    ) {
+      if (!UUID.test(attemptId) || !validateReconcileApplicationAttemptRequest(request))
+        throw unavailable();
+      const response = await post(
+        `${root}/attempts/${attemptId}/reconciliation`,
+        request,
+        commandId,
+      );
       if (!validateApplication(response)) throw unavailable();
       return response;
     },

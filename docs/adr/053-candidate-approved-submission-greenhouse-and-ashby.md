@@ -302,3 +302,45 @@ selecting the page again. Each of these ended a dispatched run without a word.
 Which of the causes ended the owner's run cannot be told from the platform's logs. Checked by tests
 of the executor (one report, the command never sent again, nothing sent for another account). Not
 yet seen on a real page.
+
+## Amendment: a submission the candidate makes is recorded from the provider's confirmation (2026-12-23)
+
+After a fill the candidate often presses the provider's submit button themselves. The run was over
+by then, nothing looked at the page, and the API took only the candidate's own word for an attempt
+handed to them, so the job page asked about a submission the employer had already confirmed.
+
+- When a run ends with its attempt open (`taken_over` or `ambiguous`), the extension watches that
+  employer tab, and tabs opened from it, for up to 12 hours. It records the submission only when
+  both are true: submit was pressed on that exact posting in the watched tabs, and within 15
+  minutes the provider's own accepted state for that posting showed. A press alone, a validation
+  error, a challenge, a failed request, another posting or an accepted page nobody submitted to
+  records nothing, and the job page asks as before.
+- `ReconcileApplicationAttemptRequest` gains `provider_confirmation`, with evidence of kind
+  `provider_confirmation_page`: a time and a SHA-256, no page text. The platform refuses it for an
+  attempt never dispatched (a manual one), for a time before dispatch or in the future (5 minutes
+  of clock difference allowed), and for an attempt still in flight, as before.
+- One submission, once: the platform settles an attempt under the application's lock, so of the
+  extension's report and the candidate's answer the first is kept and the second is refused. The
+  extension reads the application first and repeats a failed report as the same command.
+- The page script reports two words, pressed and accepted. It reads no entered value, fills nothing
+  and presses nothing. The watch keeps identifiers and times in session storage and is dropped at
+  sign-out or a change of account. No permission is added: it runs only on the provider sites the
+  execution build already has.
+- Back on the job page, the outcome question waits up to about 6 seconds while the platform is
+  asked what was recorded. A question the candidate opens themselves is never held.
+
+| Provider | Accepted state | Where it comes from |
+|---|---|---|
+| Greenhouse | the posting's `/confirmation` page with its confirmation block | seen on public pages 2026-12-23 |
+| Lever | the posting's `/thanks` page with its submit-success message | seen on a public page 2026-12-23 |
+| Ashby | the success container in place of the form | public reports, not seen by this project |
+| Workday (ADR-063) | the site's completed-application address with "Application Submitted"; only a press on Review counts | public reports, English only, not seen by this project |
+
+Still asked about: Greenhouse forms embedded in an employer's own site, Workday in other languages,
+manual applications, and any page that does not show the state above.
+
+Risk kept: a provider could show its accepted state after a press it did not accept. The states used
+are the ones each provider shows only for a received application.
+
+Checked by unit tests with synthetic pages. Not yet seen on a real submission. The Gateway must be
+released before the platform takes the new report; until then it is refused and the job page asks.

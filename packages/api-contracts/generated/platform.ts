@@ -3443,6 +3443,16 @@ export interface components {
             kind: "user_attested_not_submitted";
             /** @constant */
             acknowledgesDuplicateRisk: true;
+        } | {
+            /** @constant */
+            kind: "provider_confirmation";
+            confirmation: {
+                /** @constant */
+                kind: "provider_confirmation_page";
+                /** Format: date-time */
+                observedAt: string;
+                fingerprintSha256: string;
+            };
         };
         /** @description Original generated material metadata only. No content or ownership credentials. Expiry is completion plus exactly 1,800,000 milliseconds; access, edits and retries never renew it. Generation identity and deadline are part of the packet approval binding. */
         ApplicationTemporaryMaterial: {

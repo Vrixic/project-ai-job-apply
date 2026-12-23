@@ -31,6 +31,7 @@ import { createStepChoiceSession } from "./step-choices";
 import type { StepQuestionPick } from "./step-question-pick";
 import { askToRestart } from "./step-restart";
 import { askToReveal } from "./step-reveal";
+import type { HandedOverApplication } from "./submission-watch";
 
 const unavailable = () => Error("NativeMaterialTransferUnavailable");
 
@@ -53,6 +54,8 @@ export function installNativeTransferBackground(options: {
   apiOrigin: string;
   registry: AdapterRegistry;
   identity(signal: AbortSignal): Promise<{ accessToken: string; identityFence: string }>;
+  /** Watches the page for the employer's confirmation once a run left the submit to the candidate. */
+  onHandedOver?(handedOver: HandedOverApplication): void;
 }) {
   let generation = 0;
   let selecting: AbortController | undefined;
@@ -920,6 +923,17 @@ export function installNativeTransferBackground(options: {
       try {
         const result = await executeApprovedApplication({
           cancel: cancel.signal,
+          onHandedOver: (attempt) => {
+            const { applicationId, packetHash, ownerFence, tabId, employerUrl } = owned.selection;
+            options.onHandedOver?.({
+              ...attempt,
+              applicationId,
+              packetHash,
+              ownerFence,
+              tabId,
+              employerUrl,
+            });
+          },
           apiOrigin: options.apiOrigin,
           registry: options.registry,
           identity: options.identity,

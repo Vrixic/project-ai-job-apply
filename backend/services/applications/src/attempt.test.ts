@@ -189,7 +189,7 @@ describe("crash and replay recovery", () => {
 });
 
 describe("reconciliation", () => {
-  const ambiguous = attempt({ status: "ambiguous" });
+  const ambiguous = attempt({ status: "ambiguous", dispatchedAt: NOW });
 
   it("confirms only with provider or user-attested evidence of the right kind", () => {
     expect(
@@ -205,6 +205,29 @@ describe("reconciliation", () => {
         NOW,
       ).status,
     ).toBe("confirmed");
+  });
+
+  it("takes provider evidence for a page the candidate submitted, once, and only for that run", () => {
+    const at = (ms: number) => ({ ...evidence, observedAt: new Date(NOW.getTime() + ms) });
+    const settle = (from: ApplicationAttempt, seen: ConfirmationEvidence, now = NOW) =>
+      reconcileAttempt(from, { kind: "provider_confirmation", evidence: seen }, now);
+    const refused = expect.objectContaining({ code: "EVIDENCE_INVALID" });
+    const handedOver = attempt({ status: "taken_over", dispatchedAt: NOW });
+
+    const later = new Date(NOW.getTime() + 60_000);
+    const confirmed = settle(handedOver, at(60_000), later);
+    expect(confirmed).toMatchObject({ status: "confirmed", evidence: at(60_000) });
+    // A second report, or the candidate's own answer after it, never records another submission.
+    expect(() => settle(confirmed, at(60_000), later)).toThrow(
+      expect.objectContaining({ code: "ILLEGAL_ATTEMPT_TRANSITION" }),
+    );
+    // A manual attempt never had a page run to vouch for.
+    expect(() => settle(attempt({ status: "taken_over" }), evidence)).toThrow(refused);
+    // Seen before the run reached the page, or in the future.
+    expect(() => settle(handedOver, at(-5 * 60_000 - 1))).toThrow(refused);
+    expect(() => settle(handedOver, at(5 * 60_000 + 1))).toThrow(refused);
+    // The candidate's word is not provider evidence.
+    expect(() => settle(handedOver, { ...evidence, kind: "user_attested" })).toThrow(refused);
   });
 
   it("allows retry only after verified absence or an acknowledged duplicate risk", () => {

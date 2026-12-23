@@ -14320,6 +14320,37 @@
               }
             },
             "additionalProperties": false
+          },
+          {
+            "type": "object",
+            "description": "Sent by the extension after it handed the filled page to the candidate: the candidate pressed submit and the employer's own page then showed that it accepted the application. Accepted only for an ambiguous or taken-over attempt that was dispatched to an employer page. No page content is carried.",
+            "required": ["kind", "confirmation"],
+            "properties": {
+              "kind": {
+                "type": "string",
+                "const": "provider_confirmation"
+              },
+              "confirmation": {
+                "type": "object",
+                "required": ["kind", "observedAt", "fingerprintSha256"],
+                "properties": {
+                  "kind": {
+                    "type": "string",
+                    "const": "provider_confirmation_page"
+                  },
+                  "observedAt": {
+                    "type": "string",
+                    "format": "date-time"
+                  },
+                  "fingerprintSha256": {
+                    "type": "string",
+                    "pattern": "^[a-f0-9]{64}$"
+                  }
+                },
+                "additionalProperties": false
+              }
+            },
+            "additionalProperties": false
           }
         ]
       },
