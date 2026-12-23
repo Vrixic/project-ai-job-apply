@@ -73,7 +73,11 @@ const exactDomains: Readonly<Record<D2Provider, readonly string[]>> = {
 // A policy issued before Workday existed names three providers and variants; it stays valid and
 // leaves Workday off.
 const REQUIRED_PROVIDERS = ["ashby", "greenhouse", "lever"] as const;
-const REQUIRED_VARIANTS = ["ashby-job-board-v1", "greenhouse-board-v1", "lever-posting-v1"] as const;
+const REQUIRED_VARIANTS = [
+  "ashby-job-board-v1",
+  "greenhouse-board-v1",
+  "lever-posting-v1",
+] as const;
 const POLICY_DOMAIN_PATTERN =
   /^(?:(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z]{2,63}|\*\.myworkdayjobs\.com)$/u;
 
