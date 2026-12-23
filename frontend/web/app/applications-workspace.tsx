@@ -60,7 +60,6 @@ import {
   reviewGroups,
 } from "./application-review-state";
 import { ApplyPanel, type ExtensionHandoffState, safeApplyUrl } from "./apply-panel";
-import { useCandidateName } from "./candidate-name-context";
 import { CoverLetterSection, GeneratedResumePanel, useTicker } from "./generated-resume-panel";
 import type { ManualFormObservation } from "./manual-form-confirmation";
 import { OpenQuestions, openQuestionInputId } from "./open-questions";
@@ -166,9 +165,9 @@ function JobApplicationWorkspace({
     ...basics.answers,
     ...(basics.salary === undefined ? {} : { [SALARY_FIELD_KEY]: basics.salary }),
   };
-  const candidateName = useCandidateName();
+  // The Profile name, never the sign-in account's: an account can carry a different name.
   const resumeFileNameFor = (current: Application) =>
-    resumeFileName({ candidateName, jobTitle, applicationId: current.id });
+    resumeFileName({ candidateName: basics.fullName, jobTitle, applicationId: current.id });
   const [nativeMaterials] = useState(nativeMaterialsUiEnabled);
   const [createKey] = useState(() => `web-create-${crypto.randomUUID()}`);
   const [application, setApplication] = useState<Application>();

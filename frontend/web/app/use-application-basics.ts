@@ -36,6 +36,8 @@ export interface ApplicationBasics {
   answers: ScreeningAnswers;
   /** The annual salary the candidate set, which an application carries for salary questions. */
   salary: number | undefined;
+  /** The full name saved in the Profile, which names the resume files an employer receives. */
+  fullName: string | undefined;
   retry(): void;
 }
 
@@ -50,6 +52,7 @@ export function useApplicationBasics(enabled: boolean): ApplicationBasics {
     missing: [],
     answers: {},
     salary: undefined,
+    fullName: undefined,
   });
   const [attempt, setAttempt] = useState(0);
   const retry = useCallback(() => setAttempt((current) => current + 1), []);
@@ -75,6 +78,7 @@ export function useApplicationBasics(enabled: boolean): ApplicationBasics {
             status: "ready",
             answers,
             salary,
+            fullName: personal?.fullName,
             missing: missingBasics({
               personal,
               education: entries as ProfileEducationEntry[],
@@ -87,7 +91,13 @@ export function useApplicationBasics(enabled: boolean): ApplicationBasics {
           });
         } catch {
           if (current)
-            setState({ status: "unavailable", missing: [], answers: {}, salary: undefined });
+            setState({
+              status: "unavailable",
+              missing: [],
+              answers: {},
+              salary: undefined,
+              fullName: undefined,
+            });
         }
       })();
     };

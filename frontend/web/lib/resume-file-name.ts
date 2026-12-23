@@ -23,7 +23,7 @@ function nameFrom(candidateName: string | undefined): string | undefined {
 /**
  * The download and attachment name of a generated resume: `User_Job_Name_ID.pdf`, for example
  * `Vrij_Patel_Software_Engineer_01a160f2-cd42-75b0-a7e5-4cb30d5f42be.pdf`. It is always built here
- * from the candidate's own name, the job title and the application id, never from anything the
+ * from the name in the candidate's Profile, the job title and the application id, never from anything the
  * generating process returns, so every download and attachment carries the same name.
  */
 export function resumeFileName(parts: {
