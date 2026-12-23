@@ -157,7 +157,6 @@ async function ownedCounts(
        (SELECT count(*)::int FROM applications_restricted.packet_read_audit WHERE owner_user_id = ${input.otherUserId})
       )::int AS "otherApplicationRows",
       ((SELECT count(*)::int FROM profile.job_preferences WHERE user_id = ANY(${userIds}::uuid[])) +
-       (SELECT count(*)::int FROM profile.profile_facts WHERE user_id = ANY(${userIds}::uuid[])) +
        (SELECT count(*)::int FROM platform.operations WHERE user_id = ANY(${userIds}::uuid[])) +
        (SELECT count(*)::int FROM platform.idempotency_keys WHERE user_id = ANY(${userIds}::uuid[])) +
        (SELECT count(*)::int FROM platform.audit_events WHERE user_id = ANY(${userIds}::uuid[])) +
