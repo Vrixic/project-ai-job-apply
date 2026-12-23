@@ -332,8 +332,8 @@ step and skipped work history and education.
   details. Nothing held is written over, and no entry is added to such a section. What a panel
   holds is compared on the page and goes nowhere else.
 - A list left empty is named with why (no results, no single match, not kept), as a fixed word.
-- The Profile offers specific degrees beside levels, because some employers list only those. A
-  level is still never turned into a specific degree.
+- The Profile offers specific degrees and no longer levels, because some employers list only
+  specific degrees. A level saved before stays, and is still never turned into a specific degree.
 - A job without saved achievements is named: its Role Description has nothing to carry.
 - The search-and-pick box is driven as Workday's public page script works (read 2026-12-22): its
   first load ends before a search is typed; it is closed by a press outside, since Escape does

@@ -346,6 +346,7 @@ D3.1-003 is complete: the Profile section, answer and import-draft contracts are
 2026-12-22 (D4-002): a later Workday run completes the empty details of entries an earlier run left; Profile offers specific degrees; the review card and run notes say when a job has no role description. Extension and web only; checked locally, not tried live.
 2026-12-22 (D4-002): Workday's School search waits for its list, closes it afterwards, retries by the school's own words and removes a wrong automatic pick. Role Description confirmed filled live. Extension only; School and Degree not yet confirmed live.
 2026-12-22 (D4-002): Workday search results are scrolled through, because a long list draws only the rows in view. Extension only; not yet confirmed live.
+2026-12-22 (D4-002): Profile Degree no longer offers the general levels (Associate's, Bachelor's, Master's Degree); a saved one stays until changed. Web only.
 
 ## D5 — Personalized outreach and application notifications
 

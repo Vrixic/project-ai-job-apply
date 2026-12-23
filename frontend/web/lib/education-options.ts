@@ -1,19 +1,17 @@
 /**
  * The degrees and fields of study employer application forms offer. Some forms list only levels
  * ("Bachelor's Degree") and some only specific degrees ("Bachelor of Science"). A specific degree
- * also fills a form that lists levels; a level cannot fill one that lists specific degrees.
+ * also fills a Greenhouse or Workday form that lists levels; a level cannot fill one that lists specific degrees, so
+ * levels are not offered. One saved before stays selectable and is marked as saved.
  */
 export const DEGREE_OPTIONS = [
   "High School",
-  "Associate's Degree",
   "Associate of Arts",
   "Associate of Science",
-  "Bachelor's Degree",
   "Bachelor of Arts",
   "Bachelor of Science",
   "Bachelor of Engineering",
   "Bachelor of Commerce",
-  "Master's Degree",
   "Master of Arts",
   "Master of Science",
   "Master of Education",
