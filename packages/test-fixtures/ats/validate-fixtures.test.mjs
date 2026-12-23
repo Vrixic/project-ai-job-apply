@@ -1,6 +1,14 @@
 import assert from "node:assert/strict";
 import { createHash } from "node:crypto";
-import { cpSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import {
+  cpSync,
+  mkdirSync,
+  mkdtempSync,
+  readFileSync,
+  realpathSync,
+  rmSync,
+  writeFileSync,
+} from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { afterEach, test } from "node:test";
@@ -11,7 +19,8 @@ const atsDirectory = path.dirname(fileURLToPath(import.meta.url));
 const temporaryDirectories = [];
 
 function copySyntheticFixture() {
-  const root = mkdtempSync(path.join(tmpdir(), "ats-fixture-test-"));
+  // The validator refuses symlinked paths, and the macOS temp folder is behind one.
+  const root = mkdtempSync(path.join(realpathSync(tmpdir()), "ats-fixture-test-"));
   temporaryDirectories.push(root);
   cpSync(path.join(atsDirectory, "synthetic"), path.join(root, "synthetic"), { recursive: true });
   return root;

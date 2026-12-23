@@ -1,4 +1,4 @@
-import { readFileSync } from "node:fs";
+import { existsSync, readFileSync } from "node:fs";
 import type { ConverseCommand } from "@aws-sdk/client-bedrock-runtime";
 import { expect, it, vi } from "vitest";
 import {
@@ -63,18 +63,17 @@ it("requires distinct numeric control/source targets and a pinned TLS secret", (
 
 const live = { modelId: "us.anthropic.claude-sonnet-4-6" };
 it("keeps every released configuration valid and accepts only the reviewed shape of live generation", () => {
-  for (const name of ["configuration.r3.json", "configuration.r4.json"])
-    expect(
-      validateNativeResumeImageConfiguration(
-        JSON.parse(
-          readFileSync(
-            new URL(`../../../workers/ai/native-resume/${name}`, import.meta.url),
-            "utf8",
-          ),
-        ),
-      ),
-      name,
-    ).toBe(true);
+  // Releases before live generation used the committed shape, enabled, without liveGeneration.
+  expect(validateNativeResumeImageConfiguration({ ...configuration(), enabled: true })).toBe(true);
+  // The released files are git-ignored, so they exist only on the machine that releases.
+  for (const name of ["configuration.r3.json", "configuration.r4.json"]) {
+    const file = new URL(`../../../workers/ai/native-resume/${name}`, import.meta.url);
+    if (existsSync(file))
+      expect(
+        validateNativeResumeImageConfiguration(JSON.parse(readFileSync(file, "utf8"))),
+        name,
+      ).toBe(true);
+  }
   expect(validateNativeResumeImageConfiguration({ ...configuration(), liveGeneration: live })).toBe(
     true,
   );
