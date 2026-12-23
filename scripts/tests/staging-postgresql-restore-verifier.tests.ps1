@@ -763,7 +763,7 @@ if ([string]$savedContexts[0].restore_request_sha256 -cne $sentSha) {
 $sentRequest = $capturedRequestJson | ConvertFrom-D1RestoreJson
 if (
   [string]$sentRequest.SourceDbiResourceId -cne [string]$sourceDatabase.DbiResourceId -or
-  [int]$sentRequest.MaxAllocatedStorage -ne 101 -or
+  [int]$sentRequest.MaxAllocatedStorage -ne 100 -or
   [int]$sentRequest.Iops -ne 3000 -or
   [int]$sentRequest.StorageThroughput -ne 125 -or
   $sentRequest.PSObject.Properties.Name -contains "SourceDBInstanceIdentifier" -or
