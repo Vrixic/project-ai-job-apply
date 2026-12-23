@@ -78,6 +78,7 @@ import {
   fetchSignedContributionCapabilityPolicy,
   type SignedExtensionContributionCapabilityPolicy,
 } from "../lib/signed-capability-policy";
+import { isStepChoiceMessage } from "../lib/step-choices";
 import { restrictExtensionStorageToTrustedContexts } from "../lib/storage-boundary";
 
 const LAST_CAPTURE_KEY = "d2LastJobCaptureV1";
@@ -1038,6 +1039,8 @@ chrome.runtime.onMessage.addListener((rawMessage, sender, sendResponse) => {
   if (validateApplicationExecutionProof(rawMessage)) return false;
   // The answer icon's requests belong to the answer session, which checks its own sender.
   if (isNarrativeAnswerMessage(rawMessage)) return false;
+  // A run of several pages asks its own session about choice questions; same rule.
+  if (isStepChoiceMessage(rawMessage)) return false;
   // Fill progress goes from the employer page to the panel only.
   if (isFillProgressMessage(rawMessage)) return false;
   const message = parseExtensionMessage(rawMessage);
@@ -1080,6 +1083,10 @@ chrome.runtime.onMessage.addListener((rawMessage, sender, sendResponse) => {
       if (message.action === "application_native_choice_confirm") {
         if (!nativeTransfer) throw Error("NativeMaterialTransferUnavailable");
         return await nativeTransfer.confirmChoice(message.reviewLink, message.ref, message.accept);
+      }
+      if (message.action === "application_native_step_choice") {
+        if (!nativeTransfer) throw Error("NativeMaterialTransferUnavailable");
+        return await nativeTransfer.confirmStepChoice(message.ref, message.accept);
       }
       if (message.action === "application_native_clear") return { ok: true };
       if (message.action === "application_native_cancel")

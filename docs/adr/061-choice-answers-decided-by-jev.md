@@ -153,3 +153,9 @@ Built for the owner's condition of the same day (unit-tested, not released):
    the job. The two kinds of request therefore share no job.
 3. **Not closed.** Requests for one form still leave seconds apart on one key; another person's name
    written without a title is not detected; the employer's question text is sent as written.
+
+## Amendment (2026-12-22): asked during a Workday run too
+
+On an application of several pages the choice questions are also decided while the run is under way,
+page by page, with the same limits, thresholds and individual confirmation of restricted answers.
+See the 2026-12-22 amendment of ADR-063.

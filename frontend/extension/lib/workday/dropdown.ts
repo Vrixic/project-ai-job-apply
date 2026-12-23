@@ -125,6 +125,62 @@ const optionsOf = (control: Element) =>
     (option) => option.getAttribute("aria-disabled") !== "true",
   );
 
+/** Closes an open list as the candidate would: Escape, else the button again. */
+async function closeList(
+  control: HTMLButtonElement,
+  view: View,
+  hooks: DropdownHooks,
+): Promise<boolean> {
+  const open = () => control.getAttribute("aria-expanded") === "true" && listOf(control) !== null;
+  const closed = async () => {
+    const end = Date.now() + 500;
+    while (open() && Date.now() < end && hooks.current()) await hooks.wait(50);
+    return !open();
+  };
+  if (!open()) return true;
+  const init = { key: "Escape", code: "Escape", bubbles: true, cancelable: true };
+  (listOf(control) ?? control).dispatchEvent(new view.KeyboardEvent("keydown", init));
+  if (await closed()) return true;
+  if (!hooks.current()) return false;
+  control.click();
+  return await closed();
+}
+
+/** The row that stands for no answer. It is never offered and never chosen. */
+const NO_CHOICE = /^(?:select one|select|please select|choose one|-+)$/u;
+
+/**
+ * Opens an empty dropdown, reads its option labels and closes it again, choosing nothing.
+ * Undefined when the list did not open, showed no options, or could not be closed.
+ */
+export async function listWorkdayOptions(
+  control: HTMLButtonElement,
+  view: View,
+  hooks: DropdownHooks,
+): Promise<readonly string[] | undefined> {
+  if (
+    !workdayDropdownEmpty(control) ||
+    control.getAttribute("aria-expanded") === "true" ||
+    !hooks.current()
+  )
+    return undefined;
+  control.click();
+  const end = Date.now() + 3_000;
+  let count = -1;
+  // Until two reads in a row agree, so a list still being drawn is not taken for a short one.
+  while (Date.now() < end && hooks.current()) {
+    await hooks.wait(80);
+    const now = optionsOf(control).length;
+    if (now > 0 && now === count) break;
+    count = now;
+  }
+  const labels = optionsOf(control)
+    .map((option) => (option.textContent ?? "").replace(/\s+/gu, " ").trim())
+    .filter((label) => label !== "" && !NO_CHOICE.test(normalize(label)));
+  const closed = await closeList(control, view, hooks);
+  return closed && workdayDropdownEmpty(control) && labels.length > 0 ? labels : undefined;
+}
+
 /**
  * Opens the dropdown and chooses the one option whose text is exactly `wanted`. Returns the label
  * the page then shows, or undefined when there is no single exact option or the page did not take
@@ -152,11 +208,7 @@ export async function selectWorkdayOption(
   const open = () => control.getAttribute("aria-expanded") === "true" && listOf(control) !== null;
   const giveUp = async (why: DropdownLeft) => {
     onLeft?.(why);
-    if (open()) {
-      const init = { key: "Escape", code: "Escape", bubbles: true, cancelable: true };
-      (listOf(control) ?? control).dispatchEvent(new view.KeyboardEvent("keydown", init));
-      await until(() => !open(), 500);
-    }
+    await closeList(control, view, hooks);
     return undefined;
   };
   if (!workdayDropdownEmpty(control) || open() || !normalize(wanted) || !hooks.current())

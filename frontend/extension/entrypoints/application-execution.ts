@@ -19,6 +19,7 @@ import {
 import type { TransferredNativeFile } from "../lib/native-material-transfer";
 import { applicationExecutionRegistry, providerForUrl } from "../lib/providers";
 import { questionLabels } from "../lib/question-labels";
+import { createStepChoicePage } from "../lib/step-choices";
 import { executeSteppedApplication } from "../lib/stepped-run";
 
 /** Drafting several questions takes a few seconds each; the whole step is bounded. */
@@ -43,6 +44,7 @@ if (!Object.hasOwn(globalThis, installed)) {
   let spent = false;
   let drafting = false;
   let choosing = false;
+  const stepChoices = createStepChoicePage();
   let active:
     | {
         nonce: string;
@@ -74,6 +76,11 @@ if (!Object.hasOwn(globalThis, installed)) {
   window.addEventListener("pagehide", clear);
   chrome.runtime.onMessage.addListener((message: unknown, sender, respond) => {
     if (sender.id !== chrome.runtime.id || sender.tab) return false;
+    const confirmed = stepChoices.handle(message);
+    if (confirmed) {
+      void confirmed.then(respond);
+      return true;
+    }
     if (validateApplicationExecutionCancel(message)) {
       if (active?.nonce === message.nonce && active.attemptId === message.attemptId) {
         active.cancelled = true;
@@ -497,7 +504,7 @@ if (!Object.hasOwn(globalThis, installed)) {
         };
         // An application of several steps is followed by one run that never submits (ADR-063).
         const result = provider.steps
-          ? await executeSteppedApplication({ ...shared, onProgress })
+          ? await executeSteppedApplication({ ...shared, onProgress, choices: stepChoices })
           : await executeApplication({
               ...shared,
               documentId: message.documentId,

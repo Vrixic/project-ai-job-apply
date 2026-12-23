@@ -2,6 +2,7 @@ import { followActiveTab } from "./active-tab-follow";
 import type { ApprovedHandoff } from "./application-handoff";
 import { FORM_CAPTURE_FAILURE, HANDOFF_FAILURE } from "./application-handoff";
 import {
+  type ChoiceResult,
   type ChoiceResultsView,
   choiceSummary,
   isChoiceResult,
@@ -12,6 +13,7 @@ import { type DraftOffer, offerDrafts } from "./draft-choice";
 import { parseFillProgressMessage } from "./fill-progress";
 import { type FillProgressView, showFillProgress } from "./fill-progress-view";
 import { isTokenRenewal } from "./session-change";
+import { parseStepChoiceResult } from "./step-choices";
 
 /** How often the open panel reaches the worker so the browser does not stop it while idle. */
 const WORKER_HEARTBEAT_MS = 20_000;
@@ -234,6 +236,49 @@ export function mountApplicationHandoff() {
   // Live fill progress from the employer page, shown only while this panel's own run is waiting.
   let fillView: FillProgressView | undefined;
   let runWaiting = false;
+  /** What AI answered on the pages of the run in progress, one list for each time it was asked. */
+  const stepViews: ChoiceResultsView[] = [];
+  let stepResults: ChoiceResult[] = [];
+  let stepConfirmed = 0;
+  const clearStepChoices = () => {
+    for (const view of stepViews.splice(0)) view.dispose();
+    stepResults = [];
+    stepConfirmed = 0;
+  };
+  const showStepChoices = (result: ChoiceResult) => {
+    stepResults.push(result);
+    if (result.applied.length || result.proposals.length)
+      stepViews.push(
+        showChoiceResults(status, result, async (ref, accept) => {
+          const answer = await chrome.runtime.sendMessage({
+            action: "application_native_step_choice",
+            ref,
+            accept,
+          });
+          const chosen = answer?.ok === true && answer.applied === true;
+          if (chosen) stepConfirmed += 1;
+          return chosen;
+        }),
+      );
+    if (!cancelRequested)
+      status.textContent = `Filling in your application. Nothing is submitted.${choiceSummary(result)}`;
+  };
+  /** What AI answered over the whole run. What is still open is said by the run's own notes. */
+  const stepChoiceText = () => {
+    if (!stepResults.length) return "";
+    const applied = stepResults.flatMap((result) => result.applied);
+    const unavailable = stepResults.find((result) => result.unavailable)?.unavailable;
+    return choiceSummary(
+      {
+        asked: stepResults.reduce((sum, result) => sum + result.asked, 0),
+        applied,
+        proposals: stepConfirmed ? stepResults.flatMap((result) => result.proposals) : [],
+        left: 0,
+        ...(unavailable ? { unavailable } : {}),
+      },
+      { chosen: stepConfirmed, declined: 0 },
+    );
+  };
   let cancelRequested = false;
   const cancelFill = () => {
     if (!runWaiting || cancelRequested) return;
@@ -245,6 +290,12 @@ export function mountApplicationHandoff() {
       .catch(() => undefined);
   };
   chrome.runtime.onMessage?.addListener((raw: unknown, sender) => {
+    // The extension's own worker, saying what AI answered on a page of the run in progress.
+    if (runWaiting && sender.id === chrome.runtime.id && !sender.tab) {
+      const result = parseStepChoiceResult(raw);
+      if (result) showStepChoices(result);
+      return false;
+    }
     // Only the extension's own page run, from a tab, while a run this panel started is waiting.
     if (!runWaiting || sender.id !== chrome.runtime.id || sender.tab?.id === undefined)
       return false;
@@ -315,6 +366,7 @@ export function mountApplicationHandoff() {
       if (action === "fill" || action === "apply" || action === "clear") {
         fillView?.dispose();
         fillView = undefined;
+        clearStepChoices();
         cancelRequested = false;
       }
       try {
@@ -553,7 +605,7 @@ export function mountApplicationHandoff() {
         if (shown === "fill") {
           status.textContent =
             response.ok && response.result === "challenge_required"
-              ? `Filled for your review. Nothing was submitted. Check the employer page; submit it yourself or leave it.${draftNote}${fillNotes(response.notes)}${choiceText}`
+              ? `Filled for your review. Nothing was submitted. Check the employer page; submit it yourself or leave it.${draftNote}${fillNotes(response.notes)}${choiceText}${stepChoiceText()}`
               : `The page could not be filled completely. Nothing was submitted. Check the employer page and try again.${where}${pageRun}`;
           return;
         }

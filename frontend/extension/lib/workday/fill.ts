@@ -3,10 +3,10 @@ import { isActionable, isOverlayChoice } from "../actionable";
 import { RUN_BUDGET_MS } from "../execution-budget";
 import type { ApplicationInspection, FillAuthority } from "../providers/types";
 import { selectWorkdayOption, workdayDropdownEmpty, workdayDropdownShows } from "./dropdown";
-import { workdayDropdownSelector, workdayOptionLabel } from "./inspect";
+import { LONG_LABEL, workdayDropdownSelector, workdayOptionLabel } from "./inspect";
 import {
-  phoneCodeCountry,
   type PromptChoice,
+  phoneCodeCountry,
   pickWorkdayPrompt,
   workdayCountryForms,
   workdayPromptAnswered,
@@ -49,7 +49,7 @@ export function workdaySelectionWritten(controls: readonly Element[], option: st
 }
 
 /** Clicks the one radio whose label is exactly `option`. The caller verifies what was written. */
-function chooseRadio(
+export function chooseRadio(
   controls: readonly Element[],
   options: readonly string[],
   option: string,
@@ -246,6 +246,13 @@ export async function fillWorkdayFields(
     resume: false,
     coverLetter: false,
   });
+  // A label this long is a paragraph: a saved answer matched to words somewhere inside it may not
+  // answer what it asks. Those questions are never filled from the packet.
+  const long = new Set(
+    inspection.form.fields
+      .filter((field) => field.label.length > LONG_LABEL)
+      .map((field) => field.ref),
+  );
   let rejectWait: (() => void) | undefined;
   const stopped = new Promise<never>((_, reject) => {
     rejectWait = () => reject(unavailable());
@@ -299,7 +306,7 @@ export async function fillWorkdayFields(
   };
   try {
     for (const action of plan.actions) {
-      if (action.kind !== "fill" && action.kind !== "select") continue;
+      if ((action.kind !== "fill" && action.kind !== "select") || long.has(action.ref)) continue;
       try {
         const { controls, field, view } = await prepare(action.ref, action.fieldKey);
         let matchesApproved: () => boolean;
@@ -307,6 +314,13 @@ export async function fillWorkdayFields(
         if (action.kind === "select") {
           // Only a radio group lists its options in the page; a dropdown is handled below.
           const option = action.option;
+          // Never over what the candidate, or Workday from their own account, already chose.
+          if (
+            controls.some((control) => control instanceof view.HTMLInputElement && control.checked)
+          ) {
+            authority.onFilled?.(action.ref);
+            continue;
+          }
           chooseRadio(controls, field.options, option, view);
           matchesApproved = () => workdaySelectionWritten(controls, option);
         } else {
@@ -386,7 +400,8 @@ export async function fillWorkdayFields(
     // the answer's key. Each is opened and set only on one exact option, else left as it was found.
     for (const action of plan.actions) {
       if (action.kind !== "require_user" || action.reason !== "option_not_found") continue;
-      if (!action.fieldKey || action.fieldKey.startsWith("job.salary")) continue;
+      if (!action.fieldKey || action.fieldKey.startsWith("job.salary") || long.has(action.ref))
+        continue;
       const wanted = wantedText(values.get(action.fieldKey));
       if (!wanted) continue;
       try {
