@@ -2,7 +2,7 @@
 
 import type { SavedJob, SavedJobPage } from "@ai-job-apply/api-contracts";
 import { useCallback, useEffect, useRef, useState } from "react";
-import { MatchAssessmentPanel } from "./match-assessment-panel";
+import { JobColumns, JobRow } from "./job-row";
 
 export const SAVED_JOBS_CHANGED_EVENT = "ai-job-apply:saved-jobs-changed";
 
@@ -60,7 +60,14 @@ async function problemMessage(response: Response): Promise<string> {
   }
 }
 
-export function SavedJobsPanel({ authenticated }: { authenticated: boolean }) {
+export function SavedJobsPanel({
+  authenticated,
+  selectedJobId,
+}: {
+  authenticated: boolean;
+  /** The job open beside this list, to mark its row. */
+  selectedJobId?: string | undefined;
+}) {
   const [items, setItems] = useState<SavedJob[]>([]);
   const [cursor, setCursor] = useState<string>();
   const [loading, setLoading] = useState(authenticated);
@@ -262,58 +269,60 @@ export function SavedJobsPanel({ authenticated }: { authenticated: boolean }) {
 
   return (
     <section className="saved-jobs" aria-labelledby="saved-jobs-heading">
-      <div className="section-heading">
-        <div>
-          <span className="eyebrow">Private candidate list</span>
-          <h2 id="saved-jobs-heading" ref={headingRef} tabIndex={-1}>
-            Saved jobs
-          </h2>
-        </div>
-      </div>
-      <p>
-        Each distinct job target you save is retained. Matching and application outcomes are not
-        inferred here.
-      </p>
+      <h2 id="saved-jobs-heading" className="visually-hidden" ref={headingRef} tabIndex={-1}>
+        Saved jobs
+      </h2>
+      <p className="jobs-hint">Only you can see this list.</p>
       {loading && items.length === 0 && <p>Loading saved jobs…</p>}
       {items.length > 0 && (
-        <ol className="job-results" aria-label="Saved jobs">
-          {items.map((saved) => {
-            const job =
-              saved.availability.state === "available"
-                ? saved.availability.currentJob
-                : saved.snapshot;
-            return (
-              <li key={saved.id}>
-                <article>
-                  <h3>{job.title}</h3>
-                  <p>
-                    <strong>{job.company.name}</strong>
-                    {job.department ? ` · ${job.department}` : ""}
-                  </p>
-                  <p>{job.locations.join(" · ")}</p>
-                  {saved.availability.state === "unavailable" && (
-                    <small>This posting is no longer available in the active catalog.</small>
-                  )}
-                  {saved.availability.state === "available" && (
-                    <MatchAssessmentPanel jobId={saved.requestedJobId} />
-                  )}
-                  <button
-                    className="secondary-button"
-                    type="button"
-                    onClick={() => void remove(saved.id)}
-                    disabled={Boolean(deletingId)}
-                  >
-                    {deletingId === saved.id ? "Removing…" : "Remove"}
-                  </button>
-                </article>
-              </li>
-            );
-          })}
-        </ol>
+        <>
+          <JobColumns action="Remove" />
+          <ol className="job-results" aria-label="Saved jobs">
+            {items.map((saved) => {
+              const available = saved.availability.state === "available";
+              const job =
+                saved.availability.state === "available"
+                  ? saved.availability.currentJob
+                  : saved.snapshot;
+              return (
+                <li key={saved.id}>
+                  <JobRow
+                    title={job.title}
+                    href={
+                      available
+                        ? `/jobs?job=${encodeURIComponent(saved.requestedJobId)}`
+                        : undefined
+                    }
+                    linkId={saved.requestedJobId}
+                    selected={saved.requestedJobId === selectedJobId}
+                    company={job.company.name}
+                    department={job.department}
+                    location={job.locations.join(" · ")}
+                    note={
+                      available
+                        ? undefined
+                        : "This posting is no longer available in the active catalog."
+                    }
+                    action={
+                      <button
+                        className="secondary-button"
+                        type="button"
+                        onClick={() => void remove(saved.id)}
+                        disabled={Boolean(deletingId)}
+                      >
+                        {deletingId === saved.id ? "Removing…" : "Remove"}
+                      </button>
+                    }
+                  />
+                </li>
+              );
+            })}
+          </ol>
+        </>
       )}
       {cursor && (
         <button
-          className="secondary-button"
+          className="secondary-button jobs-more"
           type="button"
           onClick={() => {
             setLoading(true);
@@ -326,7 +335,7 @@ export function SavedJobsPanel({ authenticated }: { authenticated: boolean }) {
       )}
       {loadFailed && !loading && (
         <button
-          className="secondary-button"
+          className="secondary-button jobs-more"
           type="button"
           onClick={() => {
             setLoading(true);

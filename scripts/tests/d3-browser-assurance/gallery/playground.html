@@ -62,7 +62,7 @@
         // Let the fresh workspace replace the previous one before pressing anything in it.
         await new Promise((resolve) => setTimeout(resolve, 300));
         await pressWhenShown("Search");
-        await pressWhenShown("View details and sources");
+        await pressWhenShown("Synthetic Engineer");
       }
       for (const button of document.querySelectorAll("[data-scenario]"))
         button.addEventListener("click", () =>

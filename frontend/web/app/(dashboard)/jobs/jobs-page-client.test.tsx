@@ -1,4 +1,4 @@
-import React from "react";
+import React, { type ReactNode } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { afterEach, expect, it, vi } from "vitest";
 
@@ -11,7 +11,8 @@ vi.mock("../../job-detail-view", () => ({
     ),
 }));
 vi.mock("../../job-search-form", () => ({
-  JobSearchForm: () => React.createElement("div", { "data-search": "true" }, "Search"),
+  JobSearchForm: ({ detail, selectedJobId }: { detail?: ReactNode; selectedJobId?: string }) =>
+    React.createElement("div", { "data-search": "true", "data-selected": selectedJobId }, detail),
 }));
 vi.mock("../../saved-jobs-panel", () => ({ SavedJobsPanel: () => null }));
 vi.mock("../../applied-jobs-panel", () => ({ AppliedJobsPanel: () => null }));
@@ -21,7 +22,7 @@ afterEach(() => {
   vi.resetModules();
 });
 
-it("opens a linked job and its application on their own page, apart from the search", async () => {
+it("opens a linked job and its application with the search still there to return to", async () => {
   vi.stubGlobal("React", React);
   const { JobsPageClient } = await import("./jobs-page-client");
   const html = renderToStaticMarkup(
@@ -33,11 +34,11 @@ it("opens a linked job and its application on their own page, apart from the sea
   expect(html).toContain('data-application="synthetic-application"');
   expect(html).toContain('data-job="synthetic-job"');
   expect(html).toContain('data-view="true"');
-  expect(html).toContain('href="/jobs"');
-  expect(html).not.toContain("data-search");
+  expect(html).toContain('data-selected="synthetic-job"');
+  expect(html).toContain("data-search");
 });
 
-it("opens a linked job on its own page with no application", async () => {
+it("opens a linked job with no application", async () => {
   vi.stubGlobal("React", React);
   const { JobsPageClient } = await import("./jobs-page-client");
   const html = renderToStaticMarkup(
@@ -48,8 +49,7 @@ it("opens a linked job on its own page with no application", async () => {
   );
   expect(html).toContain('data-job="synthetic-job"');
   expect(html).not.toContain("data-application");
-  expect(html).toContain("Back to jobs");
-  expect(html).not.toContain("data-search");
+  expect(html).toContain("data-search");
 });
 
 it("shows the search when no job is linked", async () => {

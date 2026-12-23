@@ -774,9 +774,9 @@ window.showD3CoverLetterPreparation = () => {
 };
 let journeys = 0;
 /**
- * The jobs page without a router: a result's "View details and sources" link opens that job's own page
- * (the details view with a back link), and "Back to jobs" returns to the search, as the app does with
- * client-side navigation. The page itself never reloads, so the synthetic BFF stays installed.
+ * The jobs page without a router: a result's title opens that job beside the list, and closing it
+ * returns to the search, as the app does with client-side navigation. The page itself never reloads,
+ * so the synthetic BFF stays installed.
  */
 function JobsJourney() {
   const [openJobId, setOpenJobId] = useState<string>();
@@ -798,18 +798,17 @@ function JobsJourney() {
     document.addEventListener("click", onClick, true);
     return () => document.removeEventListener("click", onClick, true);
   }, []);
-  return openJobId ? (
-    <section aria-label="Job">
-      <p>
-        <a href="/jobs">Back to jobs</a>
-      </p>
-      <JobDetailView authenticated jobId={openJobId} />
-    </section>
-  ) : (
+  return (
     <JobSearchForm
       authenticated
       savedPanel={<p>No saved jobs in this synthetic journey.</p>}
       appliedPanel={<AppliedJobsPanel authenticated />}
+      {...(openJobId
+        ? {
+            selectedJobId: openJobId,
+            detail: <JobDetailView key={openJobId} authenticated jobId={openJobId} />,
+          }
+        : {})}
     />
   );
 }

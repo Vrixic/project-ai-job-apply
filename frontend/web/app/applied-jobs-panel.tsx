@@ -3,6 +3,7 @@
 import type { Application, CanonicalJobDetail } from "@ai-job-apply/api-contracts";
 import { useEffect, useRef, useState } from "react";
 import { APPLICATIONS_CHANGED_EVENT, listAppliedApplications } from "../lib/applications-client";
+import { JobColumns, JobRow } from "./job-row";
 
 const loadFailureMessage = "Applied jobs are temporarily unavailable.";
 
@@ -83,52 +84,46 @@ export function AppliedJobsPanel({ authenticated }: { authenticated: boolean }) 
 
   return (
     <section aria-label="Applied jobs">
-      <h2>Applied jobs</h2>
+      <h2 className="visually-hidden">Applied jobs</h2>
       {loading ? (
-        <p>Loading applied jobs…</p>
+        <p className="jobs-hint">Loading applied jobs…</p>
       ) : message ? (
         <output aria-live="polite">{message}</output>
       ) : !rows || rows.length === 0 ? (
-        <p>No applications confirmed yet.</p>
+        <p className="jobs-hint">No applications confirmed yet.</p>
       ) : (
-        <ol className="job-results" aria-label="Applied jobs">
-          {rows.map(({ application, job }) => {
-            const confirmed = confirmedAt(application);
-            return (
+        <>
+          <JobColumns date="Applied" />
+          <ol className="job-results" aria-label="Applied jobs">
+            {rows.map(({ application, job }) => (
               <li key={application.id}>
-                <article>
-                  {job ? (
+                <JobRow
+                  title={job ? job.title : "Posting no longer available"}
+                  company={job?.company.name}
+                  department={job?.department}
+                  location={
+                    job
+                      ? job.locations.length > 0
+                        ? job.locations.join(" · ")
+                        : "Location flexible"
+                      : undefined
+                  }
+                  date={{ label: "Applied", value: confirmedAt(application) }}
+                  note={
                     <>
-                      <h3>{job.title}</h3>
-                      <p>
-                        <strong>{job.company.name}</strong>
-                        {job.department ? ` · ${job.department}` : ""}
-                      </p>
-                      <p>
-                        {job.locations.length > 0 ? job.locations.join(" · ") : "Location flexible"}
-                      </p>
+                      {job ? null : "This job can no longer be viewed. "}
+                      {application.attempts.some(
+                        (attempt) => attempt.confirmation?.kind === "user_attested",
+                      )
+                        ? "Submission confirmed by you."
+                        : "Submission confirmation recorded."}
                     </>
-                  ) : (
-                    <>
-                      <h3>Posting no longer available</h3>
-                      <p className="field-help">This job can no longer be viewed.</p>
-                    </>
-                  )}
-                  <small>
-                    Applied{confirmed ? ` ${new Date(confirmed).toLocaleDateString()}` : ""}
-                  </small>
-                  <p>
-                    {application.attempts.some(
-                      (attempt) => attempt.confirmation?.kind === "user_attested",
-                    )
-                      ? "Submission confirmed by you."
-                      : "Submission confirmation recorded."}
-                  </p>
-                </article>
+                  }
+                />
               </li>
-            );
-          })}
-        </ol>
+            ))}
+          </ol>
+        </>
       )}
     </section>
   );
