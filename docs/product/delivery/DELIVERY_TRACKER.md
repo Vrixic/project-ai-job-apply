@@ -1,6 +1,6 @@
 # Delivery Tracker
 
-Last updated: 2026-11-23. Program status: In progress. Started: 2026-07-27. Completion: Not completed.
+Last updated: 2026-12-23. Program status: In progress. Started: 2026-07-27. Completion: Not completed.
 
 ## Summary
 
@@ -67,6 +67,8 @@ The owner answered the open questions in chat. Recorded decisions:
 2026-12-11 (D3.2-006): the job page no longer waits about 15 minutes when a fill has not reported back; it asks at once whether the candidate submitted, and the answer settles the open attempt and shuts the page run out (ADR-053 amendment). Seen in the logs for the owner's run: dispatched 18:05:45 UTC, freshness checks until 18:06:11, then no result call and no error, so the run stopped on the extension side; that cause is not fixed here. Unit and PostgreSQL tests pass; not yet tried on the deployed app.
 
 2026-12-11 (D3.2-006, extension): a dispatched fill now reports its end even when the selection it ran on was cleared (the website withdrew the resume or its tab changed, the page was selected again, Clear), and the background worker is kept awake while a run is in progress (ADR-053 amendment). Before, each of these ended the run with no result, which is what the owner's 18:05 UTC run showed. Which cause it was is not known. Extension tests pass; not yet seen on a real page.
+
+2026-12-23 (owner confirmation, D3.2-005): the 30-minute expiry is verified as working, including the extension and ATS copies that were still open; D3.2-005 is complete. Reported by the owner in chat, in development, with no captured logs or measurements. D3.2 stays in progress with 16 of 19 tasks complete (D3.2-008 moved to D6 and is not counted) and 1 of 5 exit criteria ticked. Open: D3.2-006 (the submit and the confirmed-submission history), D3.2-019 and D3.2-020.
 
 Still needing the owner: an AWS sign-in for the deployment, the Stripe account values (`STRIPE_SECRET_KEY`, `STRIPE_WEBHOOK_SECRETS`, `STRIPE_PRO_PRICE_ID`, `BILLING_APP_BASE_URL`), counsel, the independent assessor, and staging and production accounts and Auth0 tenants (D6-013, D6-014, D6-021).
 
