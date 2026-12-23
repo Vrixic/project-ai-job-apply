@@ -317,19 +317,23 @@
   background: rgb(0 115 74 / 16%);
 }
 
+/*
+ * resume-diff-viewer.tsx leaves 48px for this gap and the columns' padding (4 x 8px), from a rounded
+ * width. The 2px to spare keep the two pages side by side when it rounded up.
+ */
 .resume-sheet .resume-diff-columns {
   display: flex;
   flex-wrap: wrap;
   align-items: flex-start;
   justify-content: center;
-  gap: 16px;
+  gap: 14px;
 }
 
 .resume-sheet .resume-diff-column {
   display: grid;
   gap: 8px;
   margin: 0;
-  padding: 10px;
+  padding: 8px;
   border-radius: var(--radius-card);
   background: var(--tint);
 }
