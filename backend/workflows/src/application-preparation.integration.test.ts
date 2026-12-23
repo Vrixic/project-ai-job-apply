@@ -41,19 +41,29 @@ const packetProtection = createSyntheticPacketProtection() as {
   destroy(): void;
 };
 
-const databaseUrl = process.env.DATABASE_URL;
+const baseDatabaseUrl = process.env.DATABASE_URL;
+// A separate database isolates the dispatch queue: this suite's clock is fixed, and its reconciler
+// claims every queued preparation, including any that another package's suite left behind.
+const databaseName = `preparation_workflow_${uuidv7().replaceAll("-", "")}`;
+const isolatedUrl = new URL(baseDatabaseUrl ?? "postgres://invalid");
+isolatedUrl.pathname = `/${databaseName}`;
+const databaseUrl = isolatedUrl.href;
 const execute = promisify(execFile);
 const activityArn =
   "arn:aws:lambda:us-east-2:123456789012:function:synthetic-preparation-activity:7";
 const HASH = "a".repeat(64);
 const START = new Date("2026-10-02T12:00:00Z");
 
-(databaseUrl ? describe : describe.skip)(
+(baseDatabaseUrl ? describe : describe.skip)(
   "real PostgreSQL preparation/grounding/artifact/packet workflow",
   () => {
-    const client = createApplicationsDatabase(databaseUrl ?? "postgres://invalid", {
+    const client = createApplicationsDatabase(databaseUrl, {
       maxConnections: 6,
     });
+    const admin = createApplicationsDatabase(baseDatabaseUrl ?? "postgres://invalid", {
+      maxConnections: 1,
+    });
+    let created = false;
     let now = START;
     const definitions = new Map<string, FieldDefinition>([
       [
@@ -71,7 +81,7 @@ const START = new Date("2026-10-02T12:00:00Z");
       definitions,
       restrictedPackets: packetProtection.options,
     });
-    const controlClient = createApplicationsDatabase(databaseUrl ?? "postgres://invalid", {
+    const controlClient = createApplicationsDatabase(databaseUrl, {
       maxConnections: 1,
     });
     const work = new PostgresCoverLetterWorkStore(controlClient, () => true);
@@ -115,6 +125,8 @@ const START = new Date("2026-10-02T12:00:00Z");
     });
 
     beforeAll(async () => {
+      await admin`CREATE DATABASE ${admin(databaseName)}`;
+      created = true;
       for (const service of ["profile", "applications", "documents"]) {
         const path = fileURLToPath(
           new URL(`../../services/${service}/dist/src/migrate.js`, import.meta.url),
@@ -132,6 +144,12 @@ const START = new Date("2026-10-02T12:00:00Z");
       await LocalDurableTestRunner.teardownTestEnvironment();
       await client.end();
       await controlClient.end();
+      try {
+        // Only the exact random database this suite created may be removed.
+        if (created) await admin`DROP DATABASE ${admin(databaseName)}`;
+      } finally {
+        await admin.end();
+      }
     });
 
     async function withFixture(

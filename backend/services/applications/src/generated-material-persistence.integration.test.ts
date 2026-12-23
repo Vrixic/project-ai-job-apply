@@ -170,7 +170,7 @@ const execute = promisify(execFile);
       { env: { ...process.env, DATABASE_URL: databaseUrl } },
     );
     expect(replay.stdout).toContain(
-      "through 0011_native_resume_execution_receipts applied and verified",
+      "through 0017_resume_refused_while_cover_letter_active applied and verified",
     );
   });
 });

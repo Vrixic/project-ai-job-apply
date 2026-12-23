@@ -101,14 +101,13 @@ describeWithDatabase("PostgresDocumentProcessorStore", () => {
       await expect(store.completeParsed(accepted.job, result, normalized)).resolves.toBe(2);
       await expect(store.completeParsed(accepted.job, result, normalized)).resolves.toBe(2);
 
-      const [counts] = await client<Array<{ facts: number; imports: number; drafts: number }>>`
+      const [counts] = await client<Array<{ imports: number; drafts: number }>>`
         SELECT
-          (SELECT count(*)::int FROM profile.profile_facts WHERE user_id = ${userId}) AS facts,
-          (SELECT count(*)::int FROM profile.resume_fact_imports WHERE user_id = ${userId}) AS imports,
+          (SELECT count(*)::int FROM profile.resume_imports WHERE user_id = ${userId}) AS imports,
           (SELECT count(*)::int FROM profile.import_drafts WHERE user_id = ${userId}) AS drafts
       `;
-      // The resume becomes unsaved drafts, never profile facts or saved records.
-      expect(counts).toEqual({ facts: 0, imports: 1, drafts: 2 });
+      // The resume becomes unsaved drafts, never saved records.
+      expect(counts).toEqual({ imports: 1, drafts: 2 });
       const [document] = await client<Array<{ status: string; parserVersion: string }>>`
         SELECT status, parser_version AS "parserVersion"
         FROM documents.resume_documents WHERE id = ${documentId}
