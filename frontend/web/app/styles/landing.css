@@ -1,0 +1,234 @@
+/* The signed-out home page. */
+
+.landing-page {
+  width: min(1480px, 100%);
+  margin: 0 auto;
+  padding: 0 24px;
+}
+
+.landing-header-inner {
+  display: flex;
+  align-items: center;
+  gap: 28px;
+  min-height: 64px;
+  padding: 0 14px;
+}
+
+.landing-logo {
+  display: inline-flex;
+  align-items: center;
+  min-height: 44px;
+  margin-right: auto;
+  color: var(--text);
+  font-size: 1.25rem;
+  font-weight: 600;
+  letter-spacing: -0.01em;
+  text-decoration: none;
+}
+
+.landing-nav,
+.landing-header-actions {
+  display: flex;
+  align-items: center;
+  gap: 28px;
+}
+
+.landing-nav a,
+.landing-link-button,
+.landing-footer a {
+  display: inline-flex;
+  align-items: center;
+  min-height: 44px;
+  color: var(--text);
+  font-weight: 500;
+  text-decoration: none;
+}
+
+.landing-nav a:hover,
+.landing-link-button:hover,
+.landing-footer a:hover {
+  text-decoration: underline;
+}
+
+.landing-cta-button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-height: 44px;
+  padding: 0 22px;
+  border-radius: var(--radius-pill);
+  background: var(--accent);
+  color: var(--on-accent);
+  font-weight: 600;
+  text-decoration: none;
+  transition: background-color 120ms ease;
+}
+
+.landing-cta-button:hover {
+  background: var(--accent-hover);
+}
+
+.landing-cta-large {
+  min-height: 52px;
+  padding: 0 30px;
+  font-size: 1.0625rem;
+}
+
+.landing-auth-error {
+  margin: 0 0 14px;
+  padding: 14px 20px;
+  border-radius: var(--radius-card);
+  background: var(--surface);
+  font-weight: 500;
+}
+
+.landing-hero {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+  gap: 14px;
+  padding: 14px;
+  border-radius: 32px;
+  background: var(--surface);
+}
+
+.landing-hero-copy {
+  align-self: center;
+  padding: clamp(24px, 5vw, 72px) clamp(16px, 3vw, 44px);
+}
+
+.landing-hero-copy h1 {
+  max-width: 14ch;
+  font-size: clamp(2.375rem, 4.2vw, 3.75rem);
+  line-height: 1.05;
+}
+
+.landing-hero-copy .lede {
+  margin: 0 0 28px;
+  color: var(--text);
+}
+
+.landing-how {
+  padding: clamp(24px, 4vw, 52px) clamp(20px, 3vw, 40px);
+  border-radius: 24px;
+  background: var(--accent);
+  color: var(--on-accent);
+}
+
+.landing-how h2 {
+  margin: 0 0 24px;
+  font-size: 1.625rem;
+}
+
+.landing-steps {
+  display: grid;
+  gap: 22px;
+  margin: 0;
+  padding: 0;
+  counter-reset: step;
+  list-style: none;
+}
+
+.landing-steps h3 {
+  margin: 0 0 2px;
+  font-size: 1.1875rem;
+}
+
+.landing-steps h3::before {
+  counter-increment: step;
+  content: counter(step) ". ";
+}
+
+.landing-steps p {
+  margin: 0;
+}
+
+.landing-capabilities {
+  padding: 44px 16px 24px;
+}
+
+.landing-capabilities h2 {
+  margin: 0 0 20px;
+  font-size: 1.625rem;
+}
+
+.landing-capability-grid {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 14px;
+}
+
+.landing-capability-grid article {
+  padding: 22px;
+  border-radius: var(--radius-panel);
+  background: var(--tint);
+}
+
+.landing-capability-grid h3 {
+  margin: 0 0 6px;
+}
+
+.landing-capability-grid p {
+  margin: 0;
+  color: var(--text-muted);
+}
+
+.landing-final-cta {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 14px 28px;
+  padding: 12px 16px 40px;
+}
+
+.landing-final-cta h2 {
+  margin: 0;
+}
+
+.landing-footer {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 12px 16px 28px;
+  color: var(--text-on-page);
+}
+
+@media (max-width: 1100px) {
+  .landing-capability-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+
+@media (max-width: 860px) {
+  .landing-page {
+    padding: 0 10px;
+  }
+
+  .landing-hero {
+    grid-template-columns: 1fr;
+    gap: 0;
+    padding: 10px;
+  }
+
+  .landing-hero-copy {
+    padding: 28px 14px 32px;
+  }
+
+  .landing-hero-copy .landing-cta-button {
+    width: 100%;
+  }
+
+  .landing-nav {
+    display: none;
+  }
+}
+
+@media (max-width: 560px) {
+  .landing-capability-grid {
+    grid-template-columns: 1fr;
+  }
+
+  /* One way in is enough beside the logo here; joining is the first button on the page. */
+  .landing-header-actions .landing-cta-button {
+    display: none;
+  }
+}

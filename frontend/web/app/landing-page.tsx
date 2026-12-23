@@ -26,17 +26,14 @@ const CAPABILITIES = [
 
 const STEPS = [
   {
-    number: "1",
     title: "Tell us what fits you",
     body: "Share your resume and preferences once.",
   },
   {
-    number: "2",
     title: "We tailor the application",
     body: "Each draft is built for the specific job posting.",
   },
   {
-    number: "3",
     title: "You review and submit",
     body: "Nothing goes out without your confirmation.",
   },
@@ -73,7 +70,6 @@ export function LandingPage({ authenticationFailed }: { authenticationFailed: bo
 
       <section id="landing-top" className="landing-hero">
         <div className="landing-hero-copy">
-          <p className="eyebrow">For job seekers</p>
           <h1>No more solo job hunting. Do it with AI.</h1>
           <p className="lede">
             {productBrand.name} drafts tailored, quality-gated applications for the roles that
@@ -83,19 +79,17 @@ export function LandingPage({ authenticationFailed }: { authenticationFailed: bo
             Try it free
           </a>
         </div>
-        <div className="landing-hero-visual" aria-hidden="true">
-          <div className="landing-mock-window">
-            <div className="landing-mock-titlebar">
-              <span />
-              <span />
-              <span />
-            </div>
-            <div className="landing-mock-line landing-mock-line-title" />
-            <div className="landing-mock-line" />
-            <div className="landing-mock-line landing-mock-line-short" />
-            <div className="landing-mock-chip" />
-          </div>
-        </div>
+        <section id="how-it-works" className="landing-how" aria-labelledby="landing-how-heading">
+          <h2 id="landing-how-heading">One home for every application</h2>
+          <ol className="landing-steps">
+            {STEPS.map((step) => (
+              <li key={step.title}>
+                <h3>{step.title}</h3>
+                <p>{step.body}</p>
+              </li>
+            ))}
+          </ol>
+        </section>
       </section>
 
       <section id="capabilities" className="landing-capabilities">
@@ -108,21 +102,6 @@ export function LandingPage({ authenticationFailed }: { authenticationFailed: bo
             </article>
           ))}
         </div>
-      </section>
-
-      <section id="how-it-works" className="landing-how">
-        <h2>One home for every application</h2>
-        <ol className="landing-steps">
-          {STEPS.map((step) => (
-            <li key={step.number}>
-              <span className="landing-step-number">{step.number}</span>
-              <div>
-                <h3>{step.title}</h3>
-                <p>{step.body}</p>
-              </div>
-            </li>
-          ))}
-        </ol>
       </section>
 
       <section className="landing-final-cta">
