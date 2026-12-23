@@ -3,7 +3,12 @@ import { execFile } from "node:child_process";
 import { request as httpRequest } from "node:http";
 import { fileURLToPath } from "node:url";
 import { promisify } from "node:util";
-import { ModelGateway, OpenAiLunaProvider } from "@ai-job-apply/ai-sdk";
+import {
+  type BedrockConversePort,
+  BedrockConverseProvider,
+  GROUNDED_PARAGRAPHS_NAME,
+  ModelGateway,
+} from "@ai-job-apply/ai-sdk";
 import { compileComponentValidator } from "@ai-job-apply/api-contracts";
 import {
   ApplicationsUnavailableError,
@@ -50,6 +55,8 @@ const packetProtection = createSyntheticPacketProtection() as {
 const databaseUrl = process.env.DATABASE_URL;
 const execute = promisify(execFile);
 const jobId = "019d04cf-1f80-7000-8000-000000000076";
+// The only model the cover-letter actor accepts; it must match the Documents provider contract.
+const coverLetterModel = "us.anthropic.claude-sonnet-4-6";
 const form = { adapterId: "greenhouse", variantId: "synthetic-memory", formHash: "a".repeat(64) };
 const key = () => `temporary-packet-${uuidv7()}`;
 
@@ -463,35 +470,34 @@ const key = () => `temporary-packet-${uuidv7()}`;
       let app: Awaited<ReturnType<typeof createGatewayApplication>> | undefined;
       try {
         at = new Date();
-        const modelTransport = vi.fn<typeof fetch>(async () => {
+        const modelTransport = vi.fn<BedrockConversePort["converse"]>(async () => {
           // Synthetic provider/owner fixture shares PostgreSQL's clock. Real completion
           // observes this clock once at fulfillment; later reads never refresh the deadline.
           const [time] =
             await database`SELECT floor(extract(epoch FROM clock_timestamp()) * 1000)::bigint AS now_ms`;
           at = new Date(Number(time?.now_ms));
-          return new Response(
-            JSON.stringify({
-              status: "completed",
-              output: [
-                {
-                  type: "message",
-                  role: "assistant",
-                  status: "completed",
-                  content: [
-                    {
-                      type: "output_text",
-                      text: JSON.stringify({ paragraphs: [{ text, factIds: [factId] }] }),
+          return {
+            stopReason: "tool_use",
+            output: {
+              message: {
+                role: "assistant",
+                content: [
+                  {
+                    toolUse: {
+                      toolUseId: "synthetic-tool-use",
+                      name: GROUNDED_PARAGRAPHS_NAME,
+                      input: { paragraphs: [{ text, factIds: [factId] }] },
                     },
-                  ],
-                },
-              ],
-            }),
-          );
+                  },
+                ],
+              },
+            },
+          };
         });
-        const provider = new OpenAiLunaProvider({
+        const provider = new BedrockConverseProvider({
+          modelId: coverLetterModel,
           enabled: () => true,
-          apiKey: () => "synthetic",
-          fetch: modelTransport,
+          port: { converse: modelTransport },
         });
         const gateway = new ModelGateway(provider, {
           enabled: () => true,
@@ -510,11 +516,9 @@ const key = () => `temporary-packet-${uuidv7()}`;
         if (completed.kind !== "ready") throw Error("SyntheticOriginalCompletionMissing");
         expect(await actor.generate(generationIdentity)).toEqual({ kind: "in_progress" });
         expect(modelTransport).toHaveBeenCalledOnce();
-        expect(JSON.parse(modelTransport.mock.calls[0]?.[1]?.body as string)).toMatchObject({
-          store: false,
-          stream: false,
-          background: false,
-        });
+        // The model the notice names, and no prompt caching.
+        expect(modelTransport.mock.calls[0]?.[0].modelId).toBe(coverLetterModel);
+        expect(JSON.stringify(modelTransport.mock.calls[0]?.[0])).not.toContain("cachePoint");
         const [settled] =
           await database`SELECT state FROM documents.cover_letter_work_authorizations WHERE id = ${original.id}`;
         expect(settled?.state).toBe("settled");
