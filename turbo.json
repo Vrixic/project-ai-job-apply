@@ -43,6 +43,10 @@
       ],
       "outputs": []
     },
+    "@ai-job-apply/documents-service#test": {
+      "dependsOn": ["^build", "@ai-job-apply/workflows#build"],
+      "outputs": []
+    },
     "@ai-job-apply/workflows#test": {
       "dependsOn": ["^build"],
       "inputs": [

@@ -1,5 +1,5 @@
 import { createHash } from "node:crypto";
-import { mkdtemp, mkdir, readFile, rm, symlink, writeFile } from "node:fs/promises";
+import { mkdtemp, mkdir, readFile, realpath, rm, symlink, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { exportJWK, generateKeyPair, SignJWT, type JWTPayload } from "jose";
@@ -30,7 +30,8 @@ beforeAll(async () => {
   jwks = { keys: [{ ...(await exportJWK(keys.publicKey)), kid: "synthetic", alg: "RS256" }] };
 });
 beforeEach(async () => {
-  root = await mkdtemp(path.join(tmpdir(), "appeal-setup-test-"));
+  // The check refuses symlinked paths, and the macOS temp folder is behind one.
+  root = await mkdtemp(path.join(await realpath(tmpdir()), "appeal-setup-test-"));
   await mkdir(path.join(root, ".tmp", "d2-reviewer"), { recursive: true });
   await mkdir(path.join(root, "frontend", "admin"), { recursive: true });
   await writeFile(path.join(root, "package.json"), JSON.stringify({ name: "ai-job-apply" }));
