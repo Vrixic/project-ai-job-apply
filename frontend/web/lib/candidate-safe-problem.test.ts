@@ -82,7 +82,9 @@ describe("resume refusals (ADR-032)", () => {
     );
     await expect(
       candidateSafeProblemMessage(problem(409, "resume_document_limit"), "resume"),
-    ).resolves.toBe("Your plan's stored resume limit has been reached.");
+    ).resolves.toBe(
+      "You have reached your plan's resume limit. Delete a resume, or upgrade in Settings.",
+    );
     await expect(
       candidateSafeProblemMessage(problem(503, "entitlement_unavailable"), "resume"),
     ).resolves.toBe("Your plan details are temporarily unavailable. Try uploading again shortly.");

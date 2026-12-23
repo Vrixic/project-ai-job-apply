@@ -88,7 +88,7 @@ describe("CandidateRightsPanel", () => {
       );
     vi.stubGlobal("fetch", fetchMock);
     await act(async () => root.render(<CandidateRightsPanel authenticated />));
-    expect(container.textContent).toContain("Refresh identity verification with MFA");
+    expect(container.textContent).toContain("Confirm it is you");
 
     await click(button(container, "Request my data export"));
     expect(fetchMock.mock.calls[0]?.[0]).toBe("/api/platform/data-exports");
@@ -150,7 +150,7 @@ describe("CandidateRightsPanel", () => {
     await click(button(container, "Start account deletion"));
 
     const reauthentication = Array.from(container.querySelectorAll("a")).find((element) =>
-      element.textContent?.includes("Verify with MFA"),
+      element.textContent?.includes("before deleting"),
     );
     expect(reauthentication?.getAttribute("href")).toContain("/auth/login?");
     expect(reauthentication?.getAttribute("href")).toContain("max_age=0");
@@ -175,6 +175,6 @@ describe("CandidateRightsPanel", () => {
       expectedVersion: 1,
       confirmation: "DELETE_MY_ACCOUNT",
     });
-    expect(container.textContent).toContain("quarantined");
+    expect(container.textContent).toContain("locked and is being permanently deleted");
   });
 });

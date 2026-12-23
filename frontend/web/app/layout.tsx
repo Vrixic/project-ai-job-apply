@@ -13,8 +13,8 @@ const productBrand = resolveProductBrand({
 });
 
 export const metadata: Metadata = {
-  title: `${productBrand.name} — Foundation`,
-  description: "Rapid, tailored, quality-gated job applications.",
+  title: { default: productBrand.name, template: `%s | ${productBrand.name}` },
+  description: "Find jobs, tailor your resume to each one, and apply.",
 };
 
 export default function RootLayout({ children }: Readonly<{ children: ReactNode }>) {

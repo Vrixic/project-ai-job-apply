@@ -38,7 +38,7 @@ const restartedJob = {
   title: "Restarted Catalog Engineer",
 } as const;
 
-const saveJobTimeoutCopy = "Saving timed out. Retry to safely check the same saved job.";
+const saveJobTimeoutCopy = "Saving timed out. Try again; nothing is saved twice.";
 
 function jsonResponse(body: unknown, status = 200): Response {
   return Response.json(body, { status });
@@ -201,7 +201,7 @@ describe("JobSearchForm", () => {
     ).toHaveLength(2);
     expect(
       Array.from(container.querySelectorAll("button")).filter(
-        (entry) => entry.textContent === "Check match evidence",
+        (entry) => entry.textContent === "Compare with my preferences",
       ),
     ).toHaveLength(0);
     expect(container.querySelectorAll(".job-report-control")).toHaveLength(0);
@@ -394,7 +394,7 @@ describe("JobSearchForm", () => {
     await act(async () => root.render(<JobSearchForm authenticated={false} />));
     expect(signal?.aborted).toBe(true);
     await act(async () => save.resolve(jsonResponse({ id: "saved" }, 201)));
-    expect(container.textContent).not.toContain("Job saved to your private list");
+    expect(container.textContent).not.toContain("Job saved. It is in your Saved list.");
     expect(container.textContent).toContain("Sign in to search");
     expect(changed).not.toHaveBeenCalled();
     window.removeEventListener(SAVED_JOBS_CHANGED_EVENT, changed);
@@ -465,7 +465,7 @@ describe("JobSearchForm", () => {
     await act(async () => rejectNewSave(new Error("new-session-private-transport-canary")));
 
     expect(container.textContent).toContain(
-      "The job could not be saved. Retry to safely check the same saved job.",
+      "The job could not be saved. Try again; nothing is saved twice.",
     );
     expect(container.textContent).not.toContain("new-session-private-transport-canary");
     await act(async () =>
@@ -524,9 +524,7 @@ describe("JobSearchForm", () => {
 
     expect(firstSaveSignal?.aborted).toBe(true);
     expect(fetchMock).toHaveBeenCalledTimes(2);
-    expect(container.textContent).toContain(
-      "Saving timed out. Retry to safely check the same saved job.",
-    );
+    expect(container.textContent).toContain("Saving timed out. Try again; nothing is saved twice.");
     expect(saveButton?.disabled).toBe(false);
     expect(changed).not.toHaveBeenCalled();
 
@@ -536,7 +534,7 @@ describe("JobSearchForm", () => {
     const [, retryInit] = fetchMock.mock.calls[2] ?? [];
     expect(new Headers(retryInit?.headers).get("idempotency-key")).toBe(firstKey);
     expect(retryInit?.body).toBe(firstInit?.body);
-    expect(container.textContent).toContain("Job saved to your private list.");
+    expect(container.textContent).toContain("Job saved. It is in your Saved list.");
     expect(changed).toHaveBeenCalledTimes(1);
     window.removeEventListener(SAVED_JOBS_CHANGED_EVENT, changed);
   });
@@ -595,7 +593,7 @@ describe("JobSearchForm", () => {
     expect(changed).not.toHaveBeenCalled();
 
     await act(async () => retrySuccess.resolve({ id: "saved" }));
-    expect(container.textContent).toContain("Job saved to your private list.");
+    expect(container.textContent).toContain("Job saved. It is in your Saved list.");
     expect(changed).toHaveBeenCalledTimes(1);
     expect(retrySignal?.aborted).toBe(false);
     expect(vi.getTimerCount()).toBe(0);
@@ -640,7 +638,7 @@ describe("JobSearchForm", () => {
       new Headers(firstInit?.headers).get("idempotency-key"),
     );
     expect(retryInit?.body).toBe(firstInit?.body);
-    expect(container.textContent).toContain("Job saved to your private list.");
+    expect(container.textContent).toContain("Job saved. It is in your Saved list.");
     expect(changed).toHaveBeenCalledTimes(1);
     expect(vi.getTimerCount()).toBe(0);
 
@@ -684,7 +682,7 @@ describe("JobSearchForm", () => {
     const [, firstInit] = fetchMock.mock.calls[1] ?? [];
     const firstKey = new Headers(firstInit?.headers).get("idempotency-key");
     expect(container.textContent).toContain(
-      "The job could not be saved. Retry to safely check the same saved job.",
+      "The job could not be saved. Try again; nothing is saved twice.",
     );
     expect(container.textContent).not.toContain("private-transport-canary");
     expect(fetchMock).toHaveBeenCalledTimes(2);
@@ -741,7 +739,7 @@ describe("JobSearchForm", () => {
     const [, retryInit] = fetchMock.mock.calls[2] ?? [];
     expect(new Headers(retryInit?.headers).get("idempotency-key")).not.toBe(rejectedKey);
     expect(retryInit?.body).toBe(rejectedInit?.body);
-    expect(container.textContent).toContain("Job saved to your private list.");
+    expect(container.textContent).toContain("Job saved. It is in your Saved list.");
   });
 
   it("aborts and clears a pending save on unmount without dispatching stale success", async () => {
@@ -802,14 +800,14 @@ describe("JobSearchForm", () => {
     );
     await act(async () => saveButton?.dispatchEvent(new MouseEvent("click", { bubbles: true })));
     expect(container.textContent).toContain(firstJob.title);
-    expect(container.textContent).toContain("Job saved to your private list");
+    expect(container.textContent).toContain("Job saved. It is in your Saved list.");
     expect(keywords?.value).toBe("private candidate query");
 
     await act(async () => root.render(<JobSearchForm authenticated={false} />));
     expect(container.querySelector("form")).toBeNull();
     expect(container.textContent).not.toContain("private candidate query");
     expect(container.textContent).not.toContain(firstJob.title);
-    expect(container.textContent).not.toContain("Job saved to your private list");
+    expect(container.textContent).not.toContain("Job saved. It is in your Saved list.");
     expect(container.textContent).toContain("Sign in to search");
   });
 

@@ -4,6 +4,7 @@ import type {
   JobPreferenceSet,
   ProfileApplicationAnswer,
   ProfileEducationEntry,
+  ResumeDocumentCollection,
 } from "@ai-job-apply/api-contracts";
 import { useCallback, useEffect, useState } from "react";
 import {
@@ -13,7 +14,7 @@ import {
 } from "../lib/application-basics";
 import { savedSalary } from "../lib/salary-expectation";
 import { type ScreeningAnswers, screeningAnswers } from "../lib/screening-questions";
-import { loadEntries, loadPersonal } from "./profile-sections/api";
+import { loadEntries, loadPersonal, PROFILE_CHANGED_EVENT } from "./profile-sections/api";
 import { PROFILE_SECTIONS } from "./profile-sections/sections";
 
 /** The saved Job preferences, or null when none are saved. Throws when they cannot be read. */
@@ -29,6 +30,15 @@ async function loadPreferences(): Promise<BasicsPreferences | null> {
   };
 }
 
+/** Whether an uploaded resume is ready to apply with. Throws when that cannot be read. */
+async function loadHasResume(): Promise<boolean> {
+  const response = await fetch("/api/platform/resumes", { cache: "no-store" });
+  if (!response.ok) throw new Error("resumes unavailable");
+  const saved = (await response.json()) as Partial<ResumeDocumentCollection>;
+  if (!Array.isArray(saved.documents)) throw new Error("resumes unavailable");
+  return saved.documents.some((document) => document.status === "parsed");
+}
+
 export interface ApplicationBasics {
   status: "loading" | "ready" | "unavailable";
   missing: readonly MissingBasic[];
@@ -36,6 +46,8 @@ export interface ApplicationBasics {
   answers: ScreeningAnswers;
   /** The annual salary the candidate set, which an application carries for salary questions. */
   salary: number | undefined;
+  /** The full name saved in the Profile, which names the resume files an employer receives. */
+  fullName: string | undefined;
   retry(): void;
 }
 
@@ -50,6 +62,7 @@ export function useApplicationBasics(enabled: boolean): ApplicationBasics {
     missing: [],
     answers: {},
     salary: undefined,
+    fullName: undefined,
   });
   const [attempt, setAttempt] = useState(0);
   const retry = useCallback(() => setAttempt((current) => current + 1), []);
@@ -61,12 +74,13 @@ export function useApplicationBasics(enabled: boolean): ApplicationBasics {
     const check = () => {
       void (async () => {
         try {
-          const [personal, entries, saved, work, preferences] = await Promise.all([
+          const [personal, entries, saved, work, preferences, hasResume] = await Promise.all([
             loadPersonal(),
             loadEntries(PROFILE_SECTIONS.education),
             loadEntries(PROFILE_SECTIONS.applicationAnswer),
             loadEntries(PROFILE_SECTIONS.workExperience),
             loadPreferences(),
+            loadHasResume(),
           ]);
           if (!current) return;
           const answers = screeningAnswers(saved as ProfileApplicationAnswer[]);
@@ -75,6 +89,7 @@ export function useApplicationBasics(enabled: boolean): ApplicationBasics {
             status: "ready",
             answers,
             salary,
+            fullName: personal?.fullName,
             missing: missingBasics({
               personal,
               education: entries as ProfileEducationEntry[],
@@ -83,19 +98,28 @@ export function useApplicationBasics(enabled: boolean): ApplicationBasics {
               salary,
               workExperienceCount: work.length,
               preferences,
+              hasResume,
             }),
           });
         } catch {
           if (current)
-            setState({ status: "unavailable", missing: [], answers: {}, salary: undefined });
+            setState({
+              status: "unavailable",
+              missing: [],
+              answers: {},
+              salary: undefined,
+              fullName: undefined,
+            });
         }
       })();
     };
     check();
     window.addEventListener("focus", check);
+    window.addEventListener(PROFILE_CHANGED_EVENT, check);
     return () => {
       current = false;
       window.removeEventListener("focus", check);
+      window.removeEventListener(PROFILE_CHANGED_EVENT, check);
     };
   }, [enabled, attempt]);
 

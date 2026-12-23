@@ -21,6 +21,7 @@ import {
   toggleOrderedChoice,
   type WorkMode,
 } from "../../preference-form-state";
+import { PROFILE_CHANGED_EVENT } from "../../profile-sections/api";
 import { ProfileArea } from "../../profile-sections/profile-area";
 
 const workModeOptions: ReadonlyArray<{ value: WorkMode; label: string }> = [
@@ -66,18 +67,23 @@ function parseJobPreferenceSet(value: unknown): LegacyJobPreferenceSet {
 const devConformanceOperationStorageKey = "dev-conformance-operation-id";
 
 const preferenceLoadTimeoutMilliseconds = 20_000;
-const preferenceLoadTimeoutMessage =
-  "Loading saved preferences timed out. Retry to check your current preferences.";
+const preferenceLoadTimeoutMessage = "Loading saved preferences timed out. Try again.";
 const preferenceLoadFailureMessage = "Job preferences are temporarily unavailable.";
 const preferenceSaveTimeoutMilliseconds = 20_000;
 const preferenceSaveTimeoutMessage =
-  "Saving preferences timed out. Retry to safely check the same preference update.";
+  "Saving preferences timed out. Try again; nothing is saved twice.";
 const preferenceSaveFailureMessage = "Job preferences are temporarily unavailable.";
 const operationPollIntervalMilliseconds = 1_500;
 const operationPollTimeoutMilliseconds = 20_000;
 const operationPollTimeoutMessage =
   "The saved check timed out. Checking will continue automatically.";
 const operationPollFailureMessage = "The saved check is temporarily unavailable.";
+
+/** The names the form gives the details the check reports on. */
+const optionalFieldLabels: Readonly<Record<string, string>> = {
+  locations: "locations",
+  salary: "minimum pay",
+};
 
 interface PreferenceSaveIntent {
   body: string;
@@ -345,7 +351,7 @@ export function ProfilePageClient({
         setMessage(
           fields.legacySponsorshipPresent
             ? "These saved preferences contain a legacy sponsorship answer. It is not shown here, and saving is unavailable until it moves to the restricted-data boundary."
-            : "Saved preferences loaded.",
+            : undefined,
         );
       } catch (error) {
         if (!ownsLoad()) return;
@@ -541,6 +547,7 @@ export function ProfilePageClient({
       if (!ownsPreferenceSave(owner)) return;
       clearPreferenceSaveIntent(owner);
       replacePreferenceFields(hydrateJobPreferenceFields(response.preferences));
+      window.dispatchEvent(new Event(PROFILE_CHANGED_EVENT));
       try {
         window.sessionStorage.setItem(devConformanceOperationStorageKey, response.operationId);
       } catch {
@@ -554,7 +561,7 @@ export function ProfilePageClient({
         createdAt: new Date().toISOString(),
         updatedAt: new Date().toISOString(),
       });
-      setMessage("Preferences saved. Checking optional preference details.");
+      setMessage("Preferences saved.");
     } catch (error) {
       if (!ownsPreferenceSave(owner)) return;
       if (error instanceof ApiRequestError && error.status < 500) {
@@ -577,34 +584,10 @@ export function ProfilePageClient({
 
   const preferencesPanel = (
     <>
-      {message && <output aria-live="polite">{message}</output>}
-      {operation && (
-        <section className="result" aria-live="polite">
-          <strong>Saved-preference check: {operation.state.replaceAll("_", " ")}</strong>
-          {operationPollMessage && <p>{operationPollMessage}</p>}
-          {operation.result && (
-            <>
-              <p>
-                {operation.result.missingFields.length > 0
-                  ? `Optional preference details not saved: ${operation.result.missingFields.join(", ")}.`
-                  : "All details evaluated by this saved-preference check are present."}
-              </p>
-              <small>
-                This check only reports whether optional location and minimum compensation
-                preferences are saved. It does not assess resume processing, saved profile entries,
-                matching, or application readiness.
-              </small>
-            </>
-          )}
-        </section>
-      )}
-
       <form className="preference-form" aria-label="Job preferences" onSubmit={save}>
         <fieldset className="repeatable-field" disabled={preferenceControlsDisabled}>
           <legend>Target roles</legend>
-          <span className="field-help">
-            Add up to ten roles; punctuation stays within each role
-          </span>
+          <span className="field-help">Add up to ten roles, one in each box</span>
           {preferenceRowIds.targetRoles.map((rowId, index) => (
             <div className="repeatable-row" key={rowId}>
               <label>
@@ -725,8 +708,8 @@ export function ProfilePageClient({
         </fieldset>
         <div className="paired-fields">
           <label>
-            Minimum compensation amount
-            <span>Optional; enter a whole number</span>
+            Minimum pay
+            <span>Optional. Not sent to employers; they get your Salary tab.</span>
             <input
               inputMode="numeric"
               value={preferenceFields.salaryMinimum}
@@ -740,7 +723,7 @@ export function ProfilePageClient({
             />
           </label>
           <label>
-            Compensation currency
+            Pay currency
             <select
               value={preferenceFields.salaryCurrency}
               onChange={(event) =>
@@ -771,7 +754,7 @@ export function ProfilePageClient({
         <fieldset disabled={preferenceControlsDisabled}>
           <legend>Moving and starting</legend>
           <span className="field-help">
-            Applications ask these often. Each answer is shown to you before it is used.
+            Applications ask these often. Your answers here are used on every application.
           </span>
           <div className="paired-fields">
             <label>
@@ -831,12 +814,23 @@ export function ProfilePageClient({
         <button type="submit" disabled={preferenceControlsDisabled}>
           {loadingPreferences ? "Loading…" : saving ? "Saving…" : "Save preferences"}
         </button>
+        {message && <output aria-live="polite">{message}</output>}
+        {operationPollMessage && <p role="status">{operationPollMessage}</p>}
+        {operation?.result && (
+          <p role="status">
+            {operation.result.missingFields.length > 0
+              ? `Optional, not filled in yet: ${operation.result.missingFields
+                  .map((field) => optionalFieldLabels[field] ?? field)
+                  .join(", ")}.`
+              : "The optional details are filled in too."}
+          </p>
+        )}
         {preferenceLoadFailed && !loadingPreferences && (
           <button
             type="button"
             onClick={() => void loadPreferences(preferenceSessionGeneration.current)}
           >
-            Retry loading preferences
+            Try again
           </button>
         )}
       </form>

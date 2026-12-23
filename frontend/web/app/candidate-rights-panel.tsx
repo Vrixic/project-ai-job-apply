@@ -119,8 +119,8 @@ export function CandidateRightsPanel({ authenticated }: { authenticated: boolean
       if (owner !== generation.current) return;
       setMessage(
         error instanceof Error && error.message === "reauthenticate"
-          ? "Sign in again with recent multi-factor authentication to continue."
-          : "Account privacy controls are temporarily unavailable. Your last request may still be processing; retrying is safe.",
+          ? "Use “Confirm it is you” above, then try again."
+          : "This is temporarily unavailable. Your last request may still be going through; it is safe to try again.",
       );
     } finally {
       if (owner === generation.current) setBusy(null);
@@ -148,7 +148,7 @@ export function CandidateRightsPanel({ authenticated }: { authenticated: boolean
       if (owner !== generation.current) return;
       setDataExport({ export: result });
       exportIntent.current = null;
-      setMessage("Your portable data export was requested.");
+      setMessage("Your data export was requested. Check its status here in a few minutes.");
     });
 
   const refreshExport = () => {
@@ -163,7 +163,7 @@ export function CandidateRightsPanel({ authenticated }: { authenticated: boolean
       setDataExport(result);
       setMessage(
         result.export.state === "ready"
-          ? "Your export is ready for its limited download window."
+          ? "Your export is ready. The download link works for a limited time."
           : `Your export is ${result.export.state.replaceAll("_", " ")}.`,
       );
     });
@@ -235,7 +235,7 @@ export function CandidateRightsPanel({ authenticated }: { authenticated: boolean
       if (owner !== generation.current) return;
       setDeletion(result);
       confirmDeletionIntent.current = null;
-      setMessage("Your account is quarantined and irreversible deletion is processing.");
+      setMessage("Your account is locked and is being permanently deleted.");
     });
   };
 
@@ -259,13 +259,13 @@ export function CandidateRightsPanel({ authenticated }: { authenticated: boolean
     <section className="candidate-rights" aria-labelledby="candidate-rights-heading">
       <h2 id="candidate-rights-heading">Your data and account</h2>
       <p>
-        Requests and account changes require a recent sign-in. Permanent deletion also requires
-        multi-factor authentication.
+        For your safety, these need a recent sign-in. Deleting your account also needs a second
+        sign-in step, such as a code.
       </p>
-      <a href={candidateRightsReauthenticationPath}>Refresh identity verification with MFA</a>
+      <a href={candidateRightsReauthenticationPath}>Confirm it is you</a>
       <div className="candidate-rights-card">
-        <h3>Portable data export</h3>
-        <p>Request a structured copy of the candidate data held by the current platform owners.</p>
+        <h3>Download your data</h3>
+        <p>Get a copy of the data we hold about you.</p>
         {!dataExport ? (
           <button type="button" disabled={busy !== null} onClick={() => void createExport()}>
             Request my data export
@@ -288,8 +288,8 @@ export function CandidateRightsPanel({ authenticated }: { authenticated: boolean
       <div className="candidate-rights-card danger-zone">
         <h3>Delete account</h3>
         <p>
-          Confirmation immediately quarantines the account and starts irreversible deletion from
-          active systems. Backup aging continues for the policy-defined period.
+          Once you confirm, your account is locked at once and your data is permanently deleted.
+          Backup copies are removed later, as they expire.
         </p>
         {!deletion ? (
           <>
@@ -322,9 +322,7 @@ export function CandidateRightsPanel({ authenticated }: { authenticated: boolean
                     onChange={(event) => setConfirmation(event.target.value)}
                   />
                 </label>
-                <a href={candidateRightsReauthenticationPath}>
-                  Verify with MFA before permanent deletion
-                </a>
+                <a href={candidateRightsReauthenticationPath}>Confirm it is you before deleting</a>
                 <button
                   type="button"
                   disabled={confirmation !== "DELETE_MY_ACCOUNT" || busy !== null}

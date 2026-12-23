@@ -51,7 +51,10 @@ const resumeCodeCopy: ReadonlyMap<string, string> = new Map([
     "resume_upload_in_progress",
     "Your resume is still being processed. You can upload another when it finishes.",
   ],
-  ["resume_document_limit", "Your plan's stored resume limit has been reached."],
+  [
+    "resume_document_limit",
+    "You have reached your plan's resume limit. Delete a resume, or upgrade in Settings.",
+  ],
   [
     "resume_not_deletable",
     "This resume is still being processed. You can delete it when processing finishes.",
@@ -66,7 +69,7 @@ const resumeCodeCopy: ReadonlyMap<string, string> = new Map([
 const profileSectionCodeCopy: ReadonlyMap<string, string> = new Map([
   [
     "restricted_question",
-    "This question is about work authorization, demographics or a legal disclosure. Answer it in Restricted answers instead.",
+    "This question is about work authorization, demographics or a legal disclosure. Answer it in the Screening or Equal employment tab instead.",
   ],
   ["profile_section_limit", "This section is full. Remove an entry before adding another."],
   ["profile_record_duplicate", "You already saved this. Edit the existing entry instead."],

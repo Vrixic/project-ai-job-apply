@@ -60,7 +60,6 @@ import {
   reviewGroups,
 } from "./application-review-state";
 import { ApplyPanel, type ExtensionHandoffState, safeApplyUrl } from "./apply-panel";
-import { useCandidateName } from "./candidate-name-context";
 import { CoverLetterSection, GeneratedResumePanel, useTicker } from "./generated-resume-panel";
 import type { ManualFormObservation } from "./manual-form-confirmation";
 import { OpenQuestions, openQuestionInputId } from "./open-questions";
@@ -132,6 +131,12 @@ export function ApplicationsWorkspace({
   );
 }
 
+/** Whether the popup about an unfinished Profile already opened by itself since the page loaded. */
+let basicsAnnounced = false;
+export function resetBasicsAnnouncement(): void {
+  basicsAnnounced = false;
+}
+
 function JobApplicationWorkspace({
   jobId,
   jobTitle,
@@ -146,16 +151,15 @@ function JobApplicationWorkspace({
   const headingId = useId();
   const basics = useApplicationBasics(requireBasics);
   const basicsBlocked = requireBasics && (basics.status !== "ready" || basics.missing.length > 0);
-  // The popup opens by itself once, when the profile check finds something missing, and on Apply.
+  // The popup opens by itself once per visit, not on every job looked at, and always on Apply.
   const [basicsOpen, setBasicsOpen] = useState(false);
-  const basicsAnnounced = useRef(false);
   useEffect(() => {
     if (!requireBasics || basics.status === "loading") return;
     if (!basicsBlocked) {
-      basicsAnnounced.current = false;
+      basicsAnnounced = false;
       setBasicsOpen(false);
-    } else if (!basicsAnnounced.current) {
-      basicsAnnounced.current = true;
+    } else if (!basicsAnnounced) {
+      basicsAnnounced = true;
       setBasicsOpen(true);
     }
   }, [requireBasics, basics.status, basicsBlocked]);
@@ -166,9 +170,9 @@ function JobApplicationWorkspace({
     ...basics.answers,
     ...(basics.salary === undefined ? {} : { [SALARY_FIELD_KEY]: basics.salary }),
   };
-  const candidateName = useCandidateName();
+  // The Profile name, never the sign-in account's: an account can carry a different name.
   const resumeFileNameFor = (current: Application) =>
-    resumeFileName({ candidateName, jobTitle, applicationId: current.id });
+    resumeFileName({ candidateName: basics.fullName, jobTitle, applicationId: current.id });
   const [nativeMaterials] = useState(nativeMaterialsUiEnabled);
   const [createKey] = useState(() => `web-create-${crypto.randomUUID()}`);
   const [application, setApplication] = useState<Application>();
@@ -1173,9 +1177,8 @@ function JobApplicationWorkspace({
           {application && inFlight && !awaitingOutcome ? (
             <section aria-label="Apply" className="apply-action">
               <p role="status">
-                This application is between steps and cannot be recorded yet. The platform clears
-                this on its own within about 15 minutes; then you can say what happened or start
-                over.
+                This application is between steps and cannot be recorded yet. This clears by itself
+                within about 15 minutes. Then you can say what happened or start over.
               </p>
               <button type="button" onClick={() => void refresh(application.id)}>
                 Check again

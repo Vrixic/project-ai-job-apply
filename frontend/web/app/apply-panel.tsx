@@ -277,7 +277,10 @@ export function ApplyPanel({
             <p role="status" aria-live="polite">
               {message}
             </p>
-            <p>If it was not submitted, submitting again later could create a duplicate.</p>
+            <p>
+              Choose “It was not submitted” only if you are sure. If it did go through, applying
+              again sends the employer a duplicate.
+            </p>
             <div className="modal-actions">
               <button
                 type="button"

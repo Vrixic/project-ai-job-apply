@@ -148,9 +148,7 @@ describe("saved-preference operation poll lifecycle", () => {
 
     await act(async () => root.render(renderFoundation()));
     await savePreferences(container);
-    expect(container.textContent).toContain(
-      "Preferences saved. Checking optional preference details.",
-    );
+    expect(container.textContent).toContain("Preferences saved.");
 
     await act(async () => vi.advanceTimersByTimeAsync(1_499));
     expect(pollCount).toBe(0);
@@ -171,14 +169,12 @@ describe("saved-preference operation poll lifecycle", () => {
     expect(pollSignals[1]?.aborted).toBe(false);
     await act(async () => secondPoll.resolve(jsonResponse(operation("succeeded"))));
 
-    expect(container.textContent).toContain("Saved-preference check: succeeded");
+    expect(container.textContent).toContain("optional details are filled in too");
     expect(container.textContent).not.toContain("The saved check timed out");
-    expect(container.textContent).toContain(
-      "Preferences saved. Checking optional preference details.",
-    );
+    expect(container.textContent).toContain("Preferences saved.");
 
     await act(async () => firstPollBody.resolve(operation("failed")));
-    expect(container.textContent).toContain("Saved-preference check: succeeded");
+    expect(container.textContent).toContain("optional details are filled in too");
     expect(container.textContent).not.toContain("Saved-preference check: failed");
     await act(async () => vi.advanceTimersByTimeAsync(10_000));
     expect(pollCount).toBe(2);
@@ -218,16 +214,12 @@ describe("saved-preference operation poll lifecycle", () => {
     await act(async () => vi.advanceTimersByTimeAsync(1_500));
     expect(container.textContent).toContain("The saved check is temporarily unavailable.");
     expect(container.textContent).not.toContain(privateProblemCanary);
-    expect(container.textContent).toContain(
-      "Preferences saved. Checking optional preference details.",
-    );
+    expect(container.textContent).toContain("Preferences saved.");
 
     await act(async () => vi.advanceTimersByTimeAsync(1_500));
-    expect(container.textContent).toContain("Saved-preference check: succeeded");
+    expect(container.textContent).toContain("optional details are filled in too");
     expect(container.textContent).not.toContain("The saved check is temporarily unavailable.");
-    expect(container.textContent).toContain(
-      "Preferences saved. Checking optional preference details.",
-    );
+    expect(container.textContent).toContain("Preferences saved.");
   });
 
   it("aborts the exact active attempt and fences its completion after sign-out", async () => {
@@ -259,7 +251,7 @@ describe("saved-preference operation poll lifecycle", () => {
     await act(async () => root.render(renderFoundation(false)));
     expect(pollSignal?.aborted).toBe(true);
     await act(async () => pendingPoll.resolve(jsonResponse(operation("succeeded"))));
-    expect(container.textContent).not.toContain("Saved-preference check: succeeded");
+    expect(container.textContent).not.toContain("optional details are filled in too");
     expect(container.textContent).not.toContain("The saved check timed out");
   });
 
@@ -301,10 +293,10 @@ describe("saved-preference operation poll lifecycle", () => {
     expect(firstPollSignal?.aborted).toBe(true);
     await act(async () => vi.advanceTimersByTimeAsync(1_500));
     expect(replacementPollCount).toBe(1);
-    expect(container.textContent).toContain("Saved-preference check: succeeded");
+    expect(container.textContent).toContain("optional details are filled in too");
 
     await act(async () => firstPoll.resolve(jsonResponse(operation("failed"))));
-    expect(container.textContent).toContain("Saved-preference check: succeeded");
+    expect(container.textContent).toContain("optional details are filled in too");
     expect(container.textContent).not.toContain("Saved-preference check: failed");
   });
 });

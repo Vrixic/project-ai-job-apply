@@ -133,7 +133,7 @@ export default async function PublicJobPage({ params }: PublicJobPageProps) {
             </div>
           ) : null}
           <div>
-            <dt>Last verified</dt>
+            <dt>Last checked</dt>
             <dd>{new Date(job.lastVerifiedAt).toLocaleDateString("en-US", { timeZone: "UTC" })}</dd>
           </div>
         </dl>

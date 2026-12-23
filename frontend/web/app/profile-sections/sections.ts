@@ -47,11 +47,23 @@ export interface ProfileSectionConfig {
 
 const text = (value: unknown): string => (typeof value === "string" ? value : "");
 
+/** "2021-08-01" as "Aug 2021"; anything else as it is. */
+function monthAndYear(date: string): string {
+  const time = Date.parse(`${date}T00:00:00Z`);
+  return Number.isNaN(time)
+    ? date
+    : new Date(time).toLocaleDateString("en-US", {
+        month: "short",
+        year: "numeric",
+        timeZone: "UTC",
+      });
+}
+
 function dateRange(record: Record<string, unknown>): string {
   const start = text(record.startDate);
   const end = text(record.endDate);
   if (!start && !end) return "";
-  return `${start || "?"} to ${end || "present"}`;
+  return `${start ? monthAndYear(start) : "?"} to ${end ? monthAndYear(end) : "present"}`;
 }
 
 export const PROFILE_SECTIONS: Readonly<Record<SectionKey, ProfileSectionConfig>> = {

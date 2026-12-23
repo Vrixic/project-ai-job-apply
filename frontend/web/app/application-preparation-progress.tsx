@@ -38,9 +38,7 @@ export function ApplicationPreparationProgress({
       setPaused(true);
     };
     const endTimer = setTimeout(() => {
-      pause(
-        "Status checking paused. Check the same preparation again; no new draft will be requested.",
-      );
+      pause("This is taking longer than usual. Check again; it will not start a second letter.");
       controller.abort();
       wake?.();
     }, maximumPollingMs);
@@ -59,9 +57,7 @@ export function ApplicationPreparationProgress({
           );
           if (controller.signal.aborted) return;
           if (!current.ok || current.application.id !== operation.applicationId) {
-            pause(
-              "Preparation ended, but we could not read the current application. Check its status again.",
-            );
+            pause("Your cover letter finished, but we could not load it. Check again.");
             return;
           }
           if (
@@ -71,7 +67,7 @@ export function ApplicationPreparationProgress({
                 current.application.currentPacket?.id !== operation.result.packetId))
           ) {
             pause(
-              "The prepared packet could not be verified against the current application. Check its status again.",
+              "Your cover letter finished, but it could not be matched to this application. Check again.",
             );
             return;
           }
@@ -86,7 +82,7 @@ export function ApplicationPreparationProgress({
         if (controller.signal.aborted) return;
         if (!result.ok || result.kind !== "preparation") {
           pause(
-            "We could not check preparation. Check the same operation again; no new generation will start.",
+            "We could not check on your cover letter. Check again; it will not start a second letter.",
           );
           return;
         }
@@ -99,7 +95,7 @@ export function ApplicationPreparationProgress({
           });
       }
       pause(
-        "Preparation is still pending. Check its status again; this does not request another draft.",
+        "Your cover letter is still being written. Check again; it will not start a second letter.",
       );
     })();
     return () => {
@@ -116,10 +112,10 @@ export function ApplicationPreparationProgress({
       <p role="status">
         {message ?? (state === "queued" ? "Cover letter queued." : "Writing your cover letter.")}
       </p>
-      <p>Nothing is submitted. Closing this page stops status checks; server work may continue.</p>
+      <p>You can leave this page; the letter will be here when you come back.</p>
       {paused ? (
         <button type="button" onClick={() => setCycle((current) => current + 1)}>
-          Check preparation status
+          Check again
         </button>
       ) : null}
     </section>

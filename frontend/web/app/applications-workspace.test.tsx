@@ -14,8 +14,7 @@ import {
   holdUploadedResume,
   uploadedResumeKey,
 } from "../lib/uploaded-resume-cache";
-import { ApplicationsWorkspace } from "./applications-workspace";
-import { CandidateNameProvider } from "./candidate-name-context";
+import { ApplicationsWorkspace, resetBasicsAnnouncement } from "./applications-workspace";
 
 // The viewer needs a canvas that jsdom does not have; it is proven in a real browser separately.
 vi.mock("./resume-pdf-viewer", async () => {
@@ -337,6 +336,82 @@ class FakeBff {
   }
 }
 
+const NOW = "2026-11-06T12:00:00.000Z";
+// The screening answers every application needs (ADR-062).
+const REQUIRED_SCREENING = SCREENING_QUESTIONS.filter((item) => item.required).map((item) => ({
+  question: item.question,
+  answer: item.kind === "countries" ? "US" : "No",
+}));
+const profile = (answers: Array<{ question: string; answer: string }>) =>
+  vi.stubGlobal(
+    "fetch",
+    vi.fn(async (input: string) => {
+      const url = String(input);
+      const body = url.endsWith("/personal")
+        ? {
+            version: 1,
+            origin: "entered",
+            createdAt: NOW,
+            updatedAt: NOW,
+            fullName: "Pat Candidate",
+            email: "pat@example.test",
+            phone: "+1 415 555 0100",
+            address: { country: "US" },
+          }
+        : url.endsWith("/resumes")
+          ? { documents: [{ status: "parsed" }] }
+          : url.includes("job-preferences")
+            ? { relocation: false, availableStartDate: "2026-12-01" }
+            : url.includes("work-experience-entries")
+              ? {
+                  entries: [
+                    {
+                      id: "00000000-0000-7000-8000-000000000051",
+                      company: "Synthetic Studio",
+                      title: "Designer",
+                      startDate: "2020-01-01",
+                      version: 1,
+                      origin: "entered",
+                      createdAt: NOW,
+                      updatedAt: NOW,
+                      displayOrder: 0,
+                    },
+                  ],
+                }
+              : url.includes("education-entries")
+                ? {
+                    entries: [
+                      {
+                        id: "00000000-0000-7000-8000-000000000031",
+                        school: "Synthetic University",
+                        degree: "Bachelor's Degree",
+                        fieldOfStudy: "Computer Science",
+                        version: 1,
+                        origin: "entered",
+                        createdAt: NOW,
+                        updatedAt: NOW,
+                        displayOrder: 0,
+                      },
+                    ],
+                  }
+                : {
+                    answers: [...REQUIRED_SCREENING, ...answers].map((item, index) => ({
+                      id: `00000000-0000-7000-8000-00000000004${index}`,
+                      ...item,
+                      version: 1,
+                      origin: "entered",
+                      createdAt: NOW,
+                      updatedAt: NOW,
+                      questionKey: item.question.toLowerCase(),
+                    })),
+                  };
+      return new Response(JSON.stringify(body), {
+        status: 200,
+        headers: { "content-type": "application/json" },
+      });
+    }),
+  );
+
 let container: HTMLDivElement;
 let root: Root;
 let openedTab: {
@@ -347,6 +422,7 @@ let openedTab: {
 };
 
 beforeEach(() => {
+  resetBasicsAnnouncement();
   vi.stubGlobal("React", React);
   vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
   vi.stubEnv("NEXT_PUBLIC_NATIVE_MATERIAL_UI", "enabled");
@@ -381,15 +457,13 @@ async function mount(
 ) {
   await act(async () => {
     root.render(
-      <CandidateNameProvider value="Vrij Patel">
-        <ApplicationsWorkspace
-          jobId={JOB}
-          applyUrl={APPLY_URL}
-          fetchImplementation={bff.fetch}
-          coverLetterPreparationEnabled={false}
-          {...props}
-        />
-      </CandidateNameProvider>,
+      <ApplicationsWorkspace
+        jobId={JOB}
+        applyUrl={APPLY_URL}
+        fetchImplementation={bff.fetch}
+        coverLetterPreparationEnabled={false}
+        {...props}
+      />,
     );
   });
   await settle();
@@ -1037,16 +1111,18 @@ describe("ApplicationsWorkspace: Apply", () => {
       vi.fn(async (input: string) =>
         String(input).endsWith("/personal") || String(input).includes("job-preferences")
           ? profileJson({ code: "not_found" }, 404)
-          : String(input).includes("-entries")
-            ? profileJson({ entries: [] })
-            : profileJson({ answers: [] }),
+          : String(input).endsWith("/resumes")
+            ? profileJson({ documents: [] })
+            : String(input).includes("-entries")
+              ? profileJson({ entries: [] })
+              : profileJson({ answers: [] }),
       ),
     );
     try {
       await mount(bff, { requireBasics: true });
       const dialog = container.querySelector("dialog");
       expect(dialog?.hasAttribute("open")).toBe(true);
-      expect(dialog?.textContent).toContain("Complete your screening to apply");
+      expect(dialog?.textContent).toContain("Finish your profile to apply");
       expect(dialog?.querySelector("a")?.getAttribute("href")).toBe(
         "/profile?tab=personal&from=apply",
       );
@@ -1065,80 +1141,6 @@ describe("ApplicationsWorkspace: Apply", () => {
   });
 
   describe("the candidate's profile on the application", () => {
-    const NOW = "2026-11-06T12:00:00.000Z";
-    // The screening answers every application needs (ADR-062).
-    const REQUIRED_SCREENING = SCREENING_QUESTIONS.filter((item) => item.required).map((item) => ({
-      question: item.question,
-      answer: item.kind === "countries" ? "US" : "No",
-    }));
-    const profile = (answers: Array<{ question: string; answer: string }>) =>
-      vi.stubGlobal(
-        "fetch",
-        vi.fn(async (input: string) => {
-          const url = String(input);
-          const body = url.endsWith("/personal")
-            ? {
-                version: 1,
-                origin: "entered",
-                createdAt: NOW,
-                updatedAt: NOW,
-                fullName: "Pat Candidate",
-                email: "pat@example.test",
-                phone: "+1 415 555 0100",
-                address: { country: "US" },
-              }
-            : url.includes("job-preferences")
-              ? { relocation: false, availableStartDate: "2026-12-01" }
-              : url.includes("work-experience-entries")
-                ? {
-                    entries: [
-                      {
-                        id: "00000000-0000-7000-8000-000000000051",
-                        company: "Synthetic Studio",
-                        title: "Designer",
-                        startDate: "2020-01-01",
-                        version: 1,
-                        origin: "entered",
-                        createdAt: NOW,
-                        updatedAt: NOW,
-                        displayOrder: 0,
-                      },
-                    ],
-                  }
-                : url.includes("education-entries")
-                  ? {
-                      entries: [
-                        {
-                          id: "00000000-0000-7000-8000-000000000031",
-                          school: "Synthetic University",
-                          degree: "Bachelor's Degree",
-                          fieldOfStudy: "Computer Science",
-                          version: 1,
-                          origin: "entered",
-                          createdAt: NOW,
-                          updatedAt: NOW,
-                          displayOrder: 0,
-                        },
-                      ],
-                    }
-                  : {
-                      answers: [...REQUIRED_SCREENING, ...answers].map((item, index) => ({
-                        id: `00000000-0000-7000-8000-00000000004${index}`,
-                        ...item,
-                        version: 1,
-                        origin: "entered",
-                        createdAt: NOW,
-                        updatedAt: NOW,
-                        questionKey: item.question.toLowerCase(),
-                      })),
-                    };
-          return new Response(JSON.stringify(body), {
-            status: 200,
-            headers: { "content-type": "application/json" },
-          });
-        }),
-      );
-
     it("carries the desired salary into the packet, for the extension to answer salary questions", async () => {
       const bff = new FakeBff();
       profile([{ question: SALARY_QUESTION, answer: "125000" }]);
@@ -1359,7 +1361,8 @@ describe("ApplicationsWorkspace: extension hand-off", () => {
     vi.useFakeTimers({ shouldAdvanceTime: true });
     currentBff = new FakeBff();
     const messages = extension(["unselected", "unselected", "ok"]);
-    await mount(currentBff, { jobTitle: "Billing Engineer" });
+    profile([{ question: SALARY_QUESTION, answer: "125000" }]);
+    await mount(currentBff, { jobTitle: "Billing Engineer", requireBasics: true });
     await click("Generate resume");
     await advance(6_500);
     await click("Apply");
@@ -1377,11 +1380,11 @@ describe("ApplicationsWorkspace: extension hand-off", () => {
     expect(commit).toBeDefined();
     const files = (commit?.files ?? []) as Array<Record<string, unknown>>;
     expect(files).toHaveLength(1);
-    // The employer sees the User_Job_Name_ID name, not the generator's own file name.
+    // The employer sees User_Job_Name_ID with the name saved in the Profile, not the generator's own file name.
     expect(files[0]).toMatchObject({
       format: "pdf",
       mediaType: "application/pdf",
-      fileName: `Vrij_Patel_Billing_Engineer_${APP}.pdf`,
+      fileName: `Pat_Candidate_Billing_Engineer_${APP}.pdf`,
     });
     expect(JSON.stringify(messages)).not.toMatch(/docx|wordprocessingml/iu);
     expect(container.textContent).toContain("It will use your generated resume (PDF)");

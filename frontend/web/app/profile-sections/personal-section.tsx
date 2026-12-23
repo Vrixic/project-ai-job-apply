@@ -98,6 +98,38 @@ function toValues(
   };
 }
 
+/**
+ * What the resume says, on top of what is already saved. Saving replaces the whole record, so
+ * anything the resume does not mention keeps its saved value instead of being cleared.
+ */
+function mergedValues(saved: PersonalValues, draft: PersonalValues): PersonalValues {
+  const moved = Boolean(
+    draft.address.city &&
+      saved.address.city &&
+      draft.address.city.trim().toLowerCase() !== saved.address.city.trim().toLowerCase(),
+  );
+  const address = { ...saved.address };
+  for (const { name } of ADDRESS_FIELDS) {
+    // An old street, region or postal code never joins a new city.
+    address[name] = draft.address[name] || (moved && name !== "country" ? "" : saved.address[name]);
+  }
+  const links = { ...saved.links };
+  for (const { kind } of LINK_FIELDS) links[kind] = draft.links[kind] || saved.links[kind];
+  const spoken = new Set(saved.languages.map((entry) => entry.language.trim().toLowerCase()));
+  return {
+    fullName: draft.fullName || saved.fullName,
+    email: draft.email || saved.email,
+    phone: draft.phone || saved.phone,
+    address,
+    links,
+    pronouns: draft.pronouns || saved.pronouns,
+    languages: [
+      ...saved.languages,
+      ...draft.languages.filter((entry) => !spoken.has(entry.language.trim().toLowerCase())),
+    ],
+  };
+}
+
 /** The whole record sent on save; fields left empty are cleared. */
 function toFields(values: PersonalValues): Record<string, unknown> {
   const fields: Record<string, unknown> = {};
@@ -254,14 +286,20 @@ export function PersonalSection({
         >
           <h3>Found in your resume</h3>
           <p className="field-help">
-            Review these details, then save. Nothing changes until you do.
+            Review these details in the form below, then save. Nothing changes until you do, and
+            anything your resume does not mention stays as it is.
           </p>
           <div className="profile-entry-actions">
             <button
               type="button"
               onClick={() => {
                 setReviewingDraft(draft);
-                setValues(toValues(draft.values as Source));
+                setValues(
+                  mergedValues(
+                    toValues(saved as Source | undefined, { name, email }),
+                    toValues(draft.values as Source),
+                  ),
+                );
               }}
               disabled={busy}
             >
