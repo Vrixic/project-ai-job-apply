@@ -589,6 +589,11 @@ export async function fillWorkdayHistory(
           ? questionOf(panel, ["roleDescription", "description"])
           : undefined;
       if (role && !panelHolds(role)) result.notes.push(`history:work:undescribed:${number}`);
+      const place =
+        kind === "work" && !entry.details.has("location")
+          ? questionOf(panel, ["location"])
+          : undefined;
+      if (place && !panelHolds(place)) result.notes.push(`history:work:unlocated:${number}`);
       onEntry?.(outcome);
     };
     const panels = workdayPanels(section);

@@ -54,6 +54,16 @@ export interface FillAuthority {
  * One ATS provider's page knowledge (ADR-053). The executor owns every guard (dispatch, one-shot
  * click, deadlines, file binding); a provider only says what the page is and how to drive it.
  */
+/** A file an employer page already lists beside its upload control. */
+export interface ListedUpload {
+  name: string;
+  /** The page says it could not take this file. */
+  failed: boolean;
+  /** The list it stands in: files of the same upload share it. */
+  list: Element | null;
+  remove?: HTMLElement;
+}
+
 export interface ApplicationProvider {
   readonly id: ApplicationProviderId;
   /** Registry declaration id, e.g. `greenhouse-application-v1`. */
@@ -191,6 +201,11 @@ export interface ApplicationProvider {
      * is judged in place of the input's. Absent or undefined: the input itself.
      */
     uploadSurface?(control: Element): Element | undefined;
+    /**
+     * The files the step on screen already lists, such as those an earlier run attached: all of
+     * them, or only those of one upload control. `remove` is the page's own delete button for it.
+     */
+    uploads?(document: Document, control?: Element): readonly ListedUpload[];
   };
   profile(variantId: string, adapterVersion: string): Readonly<ExecutionProfile> | undefined;
 }

@@ -166,6 +166,7 @@ describe("Workday work history and education", () => {
     );
     expect(result.notes).toEqual([
       "history:work:undescribed:1",
+      "history:work:unlocated:1",
       "history:work:undescribed:2",
       "history:work:added:2",
       "history:education:added:1",
@@ -221,6 +222,7 @@ describe("Workday work history and education", () => {
     const result = await fillWorkdayHistory(root, PACKET, hooks());
     expect(result.notes).toEqual([
       "history:work:undescribed:1",
+      "history:work:unlocated:1",
       "history:work:undescribed:2",
       "history:work:added:2",
       "history:education:section",
