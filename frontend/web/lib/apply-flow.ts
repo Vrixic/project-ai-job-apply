@@ -144,7 +144,7 @@ export function generationFailureCopy(
   code: "no_resume" | "cover_letter_active" | "generation_failed" | "generation_timed_out",
 ) {
   if (code === "no_resume")
-    return "We could not find an uploaded resume to tailor. Add a resume to your profile, then try again.";
+    return "We could not find an uploaded resume to tailor. Add one on the Resume page, then try again.";
   if (code === "cover_letter_active")
     return "This application's cover letter is still open, so a resume cannot be generated yet. Try again after the cover letter expires, or generate the resume before the cover letter next time.";
   if (code === "generation_timed_out")

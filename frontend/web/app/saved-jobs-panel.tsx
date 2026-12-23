@@ -337,6 +337,7 @@ export function SavedJobsPanel({
           {loading ? "Loading…" : "Load more saved jobs"}
         </button>
       )}
+      {message && <output aria-live="polite">{message}</output>}
       {loadFailed && !loading && (
         <button
           className="secondary-button jobs-more"
@@ -346,10 +347,9 @@ export function SavedJobsPanel({
             void load(undefined, generation.current);
           }}
         >
-          Retry saved jobs
+          Try again
         </button>
       )}
-      {message && <output aria-live="polite">{message}</output>}
     </section>
   );
 }

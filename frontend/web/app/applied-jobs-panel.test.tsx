@@ -96,7 +96,7 @@ describe("AppliedJobsPanel", () => {
     );
     act(() => root.render(<AppliedJobsPanel authenticated />));
     await flush();
-    expect(container.textContent).toContain("No applications confirmed yet");
+    expect(container.textContent).toContain("No applications submitted yet");
     confirmed = true;
     act(() => window.dispatchEvent(new Event(APPLICATIONS_CHANGED_EVENT)));
     await flush();
@@ -111,7 +111,7 @@ describe("AppliedJobsPanel", () => {
     act(() => root.render(<AppliedJobsPanel authenticated />));
     await flush();
     expect(container.textContent).toContain("Applied jobs are temporarily unavailable");
-    expect(container.textContent).not.toContain("No applications confirmed yet");
+    expect(container.textContent).not.toContain("No applications submitted yet");
   });
   it("renders nothing when unauthenticated", () => {
     act(() => root.render(<AppliedJobsPanel authenticated={false} />));
@@ -125,7 +125,7 @@ describe("AppliedJobsPanel", () => {
     );
     act(() => root.render(<AppliedJobsPanel authenticated />));
     await flush();
-    expect(container.textContent).toContain("No applications confirmed yet.");
+    expect(container.textContent).toContain("No applications submitted yet.");
   });
 
   it("excludes non-applied statuses and renders job details for applied ones", async () => {

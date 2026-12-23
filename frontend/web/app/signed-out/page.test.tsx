@@ -9,7 +9,7 @@ it("distinguishes accepted cleanup from completed disposal", async () => {
   const html = renderToStaticMarkup(
     await SignedOutPage({ searchParams: Promise.resolve({ cleanup: "requested" }) }),
   );
-  expect(html).toContain("Cleanup may still be in progress");
+  expect(html).toContain("This may still be in progress");
   expect(html).toContain("does not delete files you downloaded");
   expect(html).not.toContain("deleted successfully");
 });
@@ -18,7 +18,9 @@ it("shows uncertainty for missing or unexpected status without reflecting query 
   const html = renderToStaticMarkup(
     await SignedOutPage({ searchParams: Promise.resolve({ cleanup: "secret-query-value" }) }),
   );
-  expect(html).toContain("could not confirm cleanup");
+  expect(html).toContain(
+    "could not confirm that your temporary application documents were deleted",
+  );
   expect(html).not.toContain("secret-query-value");
 });
 it("says the session expired, and nothing else a query could put there", async () => {

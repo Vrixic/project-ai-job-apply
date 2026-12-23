@@ -97,7 +97,7 @@ export function AppliedJobsPanel({
       ) : message ? (
         <output aria-live="polite">{message}</output>
       ) : !rows || rows.length === 0 ? (
-        <p className="jobs-hint">No applications confirmed yet.</p>
+        <p className="jobs-hint">No applications submitted yet. Jobs you apply to show up here.</p>
       ) : (
         <>
           <JobColumns date="Applied" />

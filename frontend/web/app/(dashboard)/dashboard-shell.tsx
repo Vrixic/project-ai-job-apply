@@ -42,15 +42,12 @@ export function DashboardShell({
 }) {
   const pathname = usePathname();
   const unread = useInboxUnread(true);
-  // The inbox link appears only when the platform serves an inbox.
-  const items =
-    unread === undefined
-      ? navItems
-      : [
-          navItems[0],
-          { href: "/inbox", label: unread > 0 ? `Inbox (${unread})` : "Inbox" },
-          ...navItems.slice(1),
-        ];
+  // The count appears once it is known; the link itself never comes and goes.
+  const items = [
+    navItems[0],
+    { href: "/inbox", label: unread ? `Inbox (${unread})` : "Inbox" },
+    ...navItems.slice(1),
+  ];
   return (
     <div className="app-shell">
       <header className="app-topbar">

@@ -121,6 +121,7 @@ export function JobSearchForm({
   const [searching, setSearching] = useState(false);
   const [savingJobId, setSavingJobId] = useState<string>();
   const [message, setMessage] = useState<string>();
+  const [searchFailed, setSearchFailed] = useState(false);
   const [messageAbout, setMessageAbout] = useState<"search" | "save">("search");
   const authenticatedRef = useRef(authenticated);
   /** What had focus when a search started: the filters are disabled while it runs, which drops it. */
@@ -332,11 +333,12 @@ export function JobSearchForm({
       setCursor(page.nextCursor);
       setMessage(
         page.items.length === 0 && !nextCursor
-          ? "No active jobs matched these filters."
+          ? "No jobs match these filters. Try fewer or broader ones."
           : undefined,
       );
     } catch (error) {
       if (ownsSearch()) {
+        setSearchFailed(true);
         setMessage(
           timedOut
             ? "Job search timed out. Try again."
@@ -365,6 +367,7 @@ export function JobSearchForm({
     setSearching(true);
     setMessage(undefined);
     setMessageAbout("search");
+    setSearchFailed(false);
     try {
       const action = await requestSearchPage(chain, requestFields, nextCursor);
       if (
@@ -636,6 +639,19 @@ export function JobSearchForm({
       data-rows={visibleItems.length > 0 ? "some" : "none"}
     >
       {shownMessage}
+      {messageAbout === "search" &&
+      searchFailed &&
+      submittedFields &&
+      !searching &&
+      visibleItems.length === 0 ? (
+        <button
+          className="secondary-button"
+          type="button"
+          onClick={() => void search(submittedFields)}
+        >
+          Try again
+        </button>
+      ) : null}
     </output>
   ) : null;
 

@@ -679,9 +679,13 @@ export function ResumeUploadForm({
   return (
     <section className="resume-intake" aria-label="Your source resumes">
       <div className="resume-intake-header">
+        {/* No count until the list is known: "0 stored" after a failed read would be wrong. */}
         <span className="resume-count">
-          {visibleDocuments.length}
-          {maxStoredResumes !== undefined ? `/${maxStoredResumes}` : ""} stored
+          {visibleDocuments.length === 0 && (visibleLoading || visibleReadFailure)
+            ? null
+            : `${visibleDocuments.length}${
+                maxStoredResumes !== undefined ? `/${maxStoredResumes}` : ""
+              } stored`}
         </span>
         <form className="resume-add" onSubmit={(event) => event.preventDefault()}>
           <label className="resume-add-trigger" htmlFor={resumeFileInputId}>

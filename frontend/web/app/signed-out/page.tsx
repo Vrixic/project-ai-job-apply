@@ -11,7 +11,7 @@ export default async function SignedOutPage({
   return (
     <main className="container">
       <MaterialSignOutSignal />
-      <h1>Sign-out</h1>
+      <h1>You are signed out</h1>
       {expired ? (
         <p role="status">
           Your session expired, so you were signed out. <a href="/auth/login">Sign in</a> to
@@ -20,11 +20,13 @@ export default async function SignedOutPage({
       ) : null}
       <p>
         {requested
-          ? "Cleanup of temporary application documents was requested. Cleanup may still be in progress."
-          : "We could not confirm cleanup of temporary application documents. Their normal expiry still applies."}
+          ? "We asked for your temporary application documents to be deleted. This may still be in progress."
+          : "We could not confirm that your temporary application documents were deleted. They still expire as usual."}
       </p>
       <p>This does not delete files you downloaded or copies held by another service.</p>
-      <a href="/">Return home</a>
+      <p>
+        <a href="/">Go to the home page</a>
+      </p>
     </main>
   );
 }

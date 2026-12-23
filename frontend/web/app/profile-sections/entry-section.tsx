@@ -48,6 +48,8 @@ export function EntrySection({
 }) {
   const [entries, setEntries] = useState<ProfileEntryRecord[]>([]);
   const [loading, setLoading] = useState(authenticated);
+  // Until the saved entries are known, the section never looks empty or offers to add to them.
+  const [loaded, setLoaded] = useState(false);
   const [editing, setEditing] = useState<Editing>();
   const [confirmingDelete, setConfirmingDelete] = useState<string>();
   const [busy, setBusy] = useState(false);
@@ -64,15 +66,16 @@ export function EntrySection({
 
   const refresh = useCallback(async () => {
     try {
-      const loaded = await loadEntries(section);
+      const records = await loadEntries(section);
       if (mounted.current) {
         setEntries(
           section.shown
-            ? loaded.filter(
+            ? records.filter(
                 (record) => section.shown?.(record as unknown as Record<string, unknown>) !== false,
               )
-            : loaded,
+            : records,
         );
+        setLoaded(true);
       }
     } catch (error) {
       if (mounted.current) setMessage(errorText(error));
@@ -88,6 +91,7 @@ export function EntrySection({
       return;
     }
     setLoading(true);
+    setLoaded(false);
     setMessage(undefined);
     void refresh();
   }, [authenticated, refresh]);
@@ -209,10 +213,10 @@ export function EntrySection({
         <div>
           <h2 id={`profile-${section.key}-heading`}>{section.title}</h2>
         </div>
-        <span>{entries.length} saved</span>
+        {loaded && <span>{entries.length} saved</span>}
       </div>
 
-      {drafts.length > 0 && (
+      {loaded && drafts.length > 0 && (
         <section className="profile-drafts" aria-label={`${section.title} found in your resume`}>
           <h3>Found in your resume</h3>
           <p className="field-help">
@@ -259,6 +263,20 @@ export function EntrySection({
 
       {loading ? (
         <p>Loading {section.title.toLowerCase()}…</p>
+      ) : !loaded ? (
+        <>
+          <p role="alert">{message}</p>
+          <button
+            type="button"
+            onClick={() => {
+              setMessage(undefined);
+              setLoading(true);
+              void refresh();
+            }}
+          >
+            Try again
+          </button>
+        </>
       ) : entries.length === 0 ? (
         <p>{section.empty}</p>
       ) : (
@@ -339,7 +357,7 @@ export function EntrySection({
         </ul>
       )}
 
-      {editing ? (
+      {!loaded ? null : editing ? (
         <EntryForm
           key={
             editing.kind === "new"
@@ -375,7 +393,7 @@ export function EntrySection({
         </button>
       )}
       {full && <p className="field-help">This section is full. Delete an entry to add another.</p>}
-      {message && <output aria-live="polite">{message}</output>}
+      {loaded && message && <output aria-live="polite">{message}</output>}
     </section>
   );
 }

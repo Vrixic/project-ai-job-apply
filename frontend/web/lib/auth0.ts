@@ -148,6 +148,12 @@ export function getAuth0Client(environment: Environment = process.env): Auth0Cli
     logoutStrategy: "oidc",
     onCallback: async (error) => auth0CallbackResponse(error, appBaseUrl),
     signInReturnToPath: "/",
+    session: {
+      // The cookie is written at sign-in and at each renewal only. Writing it on every request let a
+      // slower request put an already used refresh token back over the new one. Renewals happen
+      // about every ten minutes of use, so the inactivity period still moves along.
+      beforeSessionRolled: () => false,
+    },
   });
 
   if (environment === process.env) {
@@ -157,8 +163,11 @@ export function getAuth0Client(environment: Environment = process.env): Auth0Cli
 }
 
 export interface LazyAuth0Session {
-  getAccessToken(options?: { refresh?: boolean }): Promise<{ token: string }>;
-  getSession(): Promise<{ tokenSet?: { idToken?: unknown }; user?: { sub?: unknown } } | null>;
+  getAccessToken(options?: { refresh?: boolean }): Promise<{ token: string; expiresAt?: number }>;
+  getSession(): Promise<{
+    tokenSet?: { idToken?: unknown; expiresAt?: number };
+    user?: { sub?: unknown };
+  } | null>;
 }
 
 export function getLazyAuth0Session(): LazyAuth0Session {
