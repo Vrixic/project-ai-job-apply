@@ -37,6 +37,23 @@ export function approvedCompanyConfiguration(
   });
 }
 
+/** `singlePosting`: a posting read for a shared job, whose employer nobody registered. */
+export function companyConfiguration(
+  options: Readonly<{
+    companyName: string;
+    verifiedCompanyDomain?: string;
+    singlePosting?: true;
+  }>,
+): Readonly<{ companyName: string; verifiedCompanyDomain?: string }> {
+  if (!options.singlePosting)
+    return approvedCompanyConfiguration(options.companyName, options.verifiedCompanyDomain);
+  if (options.verifiedCompanyDomain !== undefined)
+    throw new Error("A single posting carries no approved company domain");
+  return Object.freeze({
+    companyName: canonicalProviderText(options.companyName, "The posting company name", 500),
+  });
+}
+
 export function validateAcquisitionBounds(
   requestTimeoutMs: number,
   maximumResponseBytes: number,

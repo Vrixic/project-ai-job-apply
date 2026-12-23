@@ -163,7 +163,9 @@ export class ContributionProcessingRunner {
       let outcome: ContributionProcessingOutcome | null = null;
       let code: ContributionProcessingRetryCode | null = null;
       try {
-        outcome = await this.processing.process(item.contributionId);
+        outcome = await this.processing.process(item.contributionId, {
+          last: item.attempt >= this.policy.maxAttempts,
+        });
         code = retryCode(outcome);
       } catch {
         code = "processing_dependency";

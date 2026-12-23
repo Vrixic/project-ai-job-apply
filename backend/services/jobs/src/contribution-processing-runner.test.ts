@@ -133,6 +133,19 @@ describe("ContributionProcessingRunner", () => {
     );
   });
 
+  it("tells processing only on the last attempt that no other will follow", async () => {
+    const queue = store();
+    vi.mocked(queue.claim).mockResolvedValueOnce([item, { ...item, attempt: 3 }]);
+    const process = vi.fn(async () => "rejected" as const);
+    await new ContributionProcessingRunner(
+      queue,
+      { process },
+      { maxAttempts: 3, claimLeaseMilliseconds: 30_000, retryDelayMilliseconds: [1_000, 5_000] },
+    ).runBatch("worker:synthetic", now, 2);
+    expect(process).toHaveBeenNthCalledWith(1, item.contributionId, { last: false });
+    expect(process).toHaveBeenNthCalledWith(2, item.contributionId, { last: true });
+  });
+
   it("parks a disabled capability and converges after an explicit policy signal", async () => {
     const queue = store();
     vi.mocked(queue.claim)

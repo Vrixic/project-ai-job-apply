@@ -25,7 +25,11 @@ export interface GreenhouseJobBoardAdapterOptions {
   sourceId: string;
   boardToken: string;
   companyName: string;
-  verifiedCompanyDomain: string;
+  /** Absent only for a single posting read for a shared job (ADR-066). */
+  verifiedCompanyDomain?: string;
+  /** Read one posting for a shared job: its board and number are its identity, so the address
+   * the user shared stands even when the employer lists the job under another one. */
+  postingUrl?: string;
   fetch?: Fetch;
   requestTimeoutMs?: number;
   maximumResponseBytes?: number;
@@ -184,7 +188,10 @@ function canonicalJobUrl(value: unknown, boardToken: string, externalJobId: stri
 function parseJob(
   value: unknown,
   options: Readonly<
-    Pick<GreenhouseJobBoardAdapterOptions, "boardToken" | "companyName" | "verifiedCompanyDomain">
+    Pick<
+      GreenhouseJobBoardAdapterOptions,
+      "boardToken" | "companyName" | "verifiedCompanyDomain" | "postingUrl"
+    >
   >,
   onPreview?: (digests: readonly string[]) => void,
 ): SourceJobObservation {
@@ -228,10 +235,16 @@ function parseJob(
     title: canonicalText(job.title, "The Greenhouse job title", 500),
     locations: [location],
     description: htmlToPlainText(job.content, onPreview),
-    sourceUrl: canonicalJobUrl(job.absolute_url, options.boardToken, String(job.id)),
+    sourceUrl: canonicalJobUrl(
+      options.postingUrl ?? job.absolute_url,
+      options.boardToken,
+      String(job.id),
+    ),
     atsTenant: options.boardToken,
     externalJobId: String(job.id),
-    verifiedCompanyDomain: options.verifiedCompanyDomain,
+    ...(options.verifiedCompanyDomain
+      ? { verifiedCompanyDomain: options.verifiedCompanyDomain }
+      : {}),
     ...(department ? { department } : {}),
   };
 }
@@ -275,7 +288,7 @@ export class GreenhouseJobBoardAdapter implements IngestionSourceAdapter {
   readonly adapterVersion = greenhouseJobBoardAdapterVersion;
   readonly #boardToken: string;
   readonly #companyName: string;
-  readonly #verifiedCompanyDomain: string;
+  readonly #company: Readonly<{ verifiedCompanyDomain?: string; postingUrl?: string }>;
   readonly #fetch: Fetch;
   readonly #requestTimeoutMs: number;
   readonly #maximumResponseBytes: number;
@@ -297,13 +310,20 @@ export class GreenhouseJobBoardAdapter implements IngestionSourceAdapter {
     this.sourceId = options.sourceId;
     this.#boardToken = options.boardToken;
     this.#companyName = canonicalText(options.companyName, "The approved company name", 500);
-    this.#verifiedCompanyDomain = canonicalText(
-      options.verifiedCompanyDomain,
-      "The approved company domain",
-      253,
-    ).toLowerCase();
-    if (!domainPattern.test(this.#verifiedCompanyDomain)) {
-      throw new Error("The approved company domain is invalid");
+    if (options.postingUrl !== undefined) {
+      if (options.verifiedCompanyDomain !== undefined)
+        throw new Error("A single posting carries no approved company domain");
+      this.#company = Object.freeze({ postingUrl: options.postingUrl });
+    } else {
+      const verifiedCompanyDomain = canonicalText(
+        options.verifiedCompanyDomain,
+        "The approved company domain",
+        253,
+      ).toLowerCase();
+      if (!domainPattern.test(verifiedCompanyDomain)) {
+        throw new Error("The approved company domain is invalid");
+      }
+      this.#company = Object.freeze({ verifiedCompanyDomain });
     }
     this.#fetch = options.fetch ?? globalThis.fetch;
     this.#requestTimeoutMs = options.requestTimeoutMs ?? 5_000;
@@ -361,7 +381,7 @@ export class GreenhouseJobBoardAdapter implements IngestionSourceAdapter {
         parseJob(job, {
           boardToken: this.#boardToken,
           companyName: this.#companyName,
-          verifiedCompanyDomain: this.#verifiedCompanyDomain,
+          ...this.#company,
         }),
       ),
       withdrawals: [],
@@ -384,7 +404,7 @@ export class GreenhouseJobBoardAdapter implements IngestionSourceAdapter {
       {
         boardToken: this.#boardToken,
         companyName: this.#companyName,
-        verifiedCompanyDomain: this.#verifiedCompanyDomain,
+        ...this.#company,
       },
       (digests) => {
         previewDigests = digests;

@@ -10,8 +10,8 @@ import type {
 import { legacyPageDescriptionDigests } from "./page-preview-compatibility.js";
 import { parseCorroboratedAshbyDescriptionHtml } from "./provider-description.js";
 import {
-  approvedCompanyConfiguration,
   canonicalProviderText,
+  companyConfiguration,
   fetchPublicJson,
   validateAcquisitionBounds,
 } from "./provider-http.js";
@@ -29,7 +29,9 @@ export interface AshbyJobBoardAdapterOptions {
   sourceId: string;
   jobBoardName: string;
   companyName: string;
-  verifiedCompanyDomain: string;
+  /** Absent only for a single posting read for a shared job (ADR-066). */
+  verifiedCompanyDomain?: string;
+  singlePosting?: true;
   fetch?: Fetch;
   requestTimeoutMs?: number;
   maximumResponseBytes?: number;
@@ -190,7 +192,7 @@ function parseJob(
   options: Readonly<{
     jobBoardName: string;
     companyName: string;
-    verifiedCompanyDomain: string;
+    verifiedCompanyDomain?: string;
   }>,
   onPreview?: (digests: readonly string[]) => void,
 ): ParsedAshbyJob {
@@ -252,7 +254,9 @@ function parseJob(
         : {}),
       atsTenant: options.jobBoardName,
       externalJobId: identity.externalJobId,
-      verifiedCompanyDomain: options.verifiedCompanyDomain,
+      ...(options.verifiedCompanyDomain
+        ? { verifiedCompanyDomain: options.verifiedCompanyDomain }
+        : {}),
       ...(mappedDepartment ? { department: mappedDepartment } : {}),
       ...(mappedWorkMode ? { workMode: mappedWorkMode } : {}),
       ...(mappedEmploymentType ? { employmentType: mappedEmploymentType } : {}),
@@ -264,8 +268,7 @@ export class AshbyJobBoardAdapter implements IngestionSourceAdapter {
   readonly sourceId: string;
   readonly adapterVersion = ashbyJobBoardAdapterVersion;
   readonly #jobBoardName: string;
-  readonly #companyName: string;
-  readonly #verifiedCompanyDomain: string;
+  readonly #company: Readonly<{ companyName: string; verifiedCompanyDomain?: string }>;
   readonly #fetch: Fetch;
   readonly #requestTimeoutMs: number;
   readonly #maximumResponseBytes: number;
@@ -275,14 +278,9 @@ export class AshbyJobBoardAdapter implements IngestionSourceAdapter {
     if (!sourceIdPattern.test(options.sourceId) || !jobBoardPattern.test(options.jobBoardName)) {
       throw new Error("A canonical Ashby source and job board name are required");
     }
-    const company = approvedCompanyConfiguration(
-      options.companyName,
-      options.verifiedCompanyDomain,
-    );
     this.sourceId = options.sourceId;
     this.#jobBoardName = options.jobBoardName;
-    this.#companyName = company.companyName;
-    this.#verifiedCompanyDomain = company.verifiedCompanyDomain;
+    this.#company = companyConfiguration(options);
     this.#fetch = options.fetch ?? globalThis.fetch;
     this.#requestTimeoutMs = options.requestTimeoutMs ?? 5_000;
     this.#maximumResponseBytes = options.maximumResponseBytes ?? 1_000_000;
@@ -328,8 +326,7 @@ export class AshbyJobBoardAdapter implements IngestionSourceAdapter {
       result.job,
       {
         jobBoardName: this.#jobBoardName,
-        companyName: this.#companyName,
-        verifiedCompanyDomain: this.#verifiedCompanyDomain,
+        ...this.#company,
       },
       (digests) => {
         previewDigests = digests;
@@ -373,8 +370,7 @@ export class AshbyJobBoardAdapter implements IngestionSourceAdapter {
         job,
         {
           jobBoardName: this.#jobBoardName,
-          companyName: this.#companyName,
-          verifiedCompanyDomain: this.#verifiedCompanyDomain,
+          ...this.#company,
         },
         (digests) => {
           previewDigests = digests;

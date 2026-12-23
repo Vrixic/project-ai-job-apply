@@ -28,7 +28,8 @@ The owner's answers to the design questions, 2026-12-23:
    duplicate, closed or expired, and, where our server can read the provider, a match with the
    official posting. A share that fails one is rejected with a reason and makes no model call.
    A copy that has expired is not a duplicate: its job may come back. A job that was blocked or
-   closed for good may not. A provider that does not answer is asked again, then the share is held.
+   closed for good may not. A provider that does not answer is asked again, then the share is held;
+   with decision 13 on it is rejected instead, because no registration is awaited.
 2. **The AI accepts or rejects.** There is no third outcome that waits for a person. An acceptance
    needs an `accept` answer, no concern, confidence of at least 0.9, and evidence less than 24 hours
    old. Any other valid answer is a rejection. Trust applies this rule, not the model.
@@ -62,6 +63,15 @@ The owner's answers to the design questions, 2026-12-23:
     model calls and decisions at once; undecided shares stay in the existing review queue.
 12. **No cap on AI calls in our code.** The spending limit on the owner's OpenAI account is the only
     ceiling on cost.
+13. **Any employer's posting can be read, behind its own switch.** With
+    `D2_COMMUNITY_ANY_EMPLOYER_ENABLED` exactly `true`, a share from an employer nobody registered is
+    checked against that one posting on Greenhouse, Lever or Ashby. The server only ever calls those
+    three providers' public API hosts, built from an address that matched the provider's exact
+    pattern; it follows no redirect and never opens the shared address. Greenhouse names the employer
+    itself. Lever and Ashby do not, so the name on the shared page must agree with the board address
+    or with the official text speaking as that employer; otherwise the share is rejected. No company
+    domain is recorded, because none was checked. The switch refuses to start unless provider reads
+    are allowed and retries span at least an hour.
 
 ## What this replaces
 
@@ -81,5 +91,8 @@ Admin takedown and appeal tools stay.
   stricter check, the label, the scam reports and takedown.
 - Without an evaluation set we do not know the model's error rate before release. The saved record
   makes it measurable afterwards.
-- Reading a posting from an employer nobody registered is built behind its own switch, and needs the
-  owner's explicit yes before it is turned on.
+- Decision 13's switch needs the owner's explicit yes before it is turned on.
+- A real Lever or Ashby job is rejected when its board address looks nothing like the employer's name
+  and its text never introduces the employer.
+- An employer that lists Greenhouse jobs only on its own website is not covered: the share must come
+  from a Greenhouse, Lever, Ashby or Workday page.

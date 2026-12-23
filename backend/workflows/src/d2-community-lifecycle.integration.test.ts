@@ -5,6 +5,10 @@ import { fileURLToPath } from "node:url";
 import { promisify } from "node:util";
 import type { OutboxNudgeV1 } from "@ai-job-apply/event-contracts";
 import {
+  RegisteredIndependentProviderVerifier,
+  SourceRegistry,
+} from "@ai-job-apply/ingestion-worker";
+import {
   ContributedPageVerifier,
   ContributionProcessingRunner,
   ContributionProcessingService,
@@ -79,6 +83,8 @@ describeWithDatabase("composed PostgreSQL D2 Trust-to-Jobs lifecycle", () => {
   let deliveryRunner: TrustDecisionDeliveryRunner;
   let consumer: ContributionTrustDecisionSignalConsumer;
   const fixtures = new Map<string, Fixture>();
+  /** Shares read by the real provider verifier, with only its HTTP answer made up. */
+  const providerAnswers = new Map<string, typeof globalThis.fetch>();
   const delivered: OutboxNudgeV1[] = [];
   const reviewers = { opener: uuidv7(), initial: uuidv7(), appeal: uuidv7() };
   const otherOwner = uuidv7();
@@ -254,7 +260,16 @@ describeWithDatabase("composed PostgreSQL D2 Trust-to-Jobs lifecycle", () => {
         // asked about it (ADR-064).
         independentVerifier: new RoutedContributionVerifier(
           {
-            verify: async ({ contributionId }) => {
+            verify: async (input) => {
+              const { contributionId } = input;
+              const fetch = providerAnswers.get(contributionId);
+              if (fetch)
+                return new RegisteredIndependentProviderVerifier(
+                  new SourceRegistry([], () => false),
+                  { findExact: async () => [] },
+                  [],
+                  { clock: now, anyEmployer: { fetch } },
+                ).verify(input);
               const fixture = fixtures.get(contributionId);
               if (!fixture || fixture.command.input.source.provider === "workday")
                 throw new Error("Unknown generated fixture");
@@ -266,7 +281,7 @@ describeWithDatabase("composed PostgreSQL D2 Trust-to-Jobs lifecycle", () => {
         trust: new AuthoritativeContributionTrustDecisionAdapter(trust, signals, reviewers.opener),
         capability: { load: async () => signedPolicy },
         reconciler: new PostgresContributionPublicationReconciler(client, catalog, now),
-        policy: { version: PROCESSING_POLICY },
+        policy: { version: PROCESSING_POLICY, rejectUnansweredProvider: true },
         now,
       }),
       retryPolicy,
@@ -769,6 +784,70 @@ describeWithDatabase("composed PostgreSQL D2 Trust-to-Jobs lifecycle", () => {
     await processingRunner.runBatch("composed:processing", advance(), 25);
     expect((await lastReason(hidden.contributionId))?.reason).toBe("required_details_missing");
     expect((await lastReason(past.contributionId))?.reason).toBe("provider_posting_closed");
+  });
+
+  it("publishes a job from an employer nobody registered, and settles one whose provider never answers (ADR-066)", async () => {
+    const original = await createFixture();
+    const externalJobId = original.command.input.contributionId;
+    const posting = original.evidence.providerObservation;
+    const board = posting.companyName.toLowerCase().replaceAll(" ", "-");
+    const sourceUrl = `https://jobs.lever.co/${board}/${externalJobId}`;
+    const share = await shareAgain(original, { sourceUrl, externalJobId, atsTenant: board });
+    providerAnswers.set(share.contributionId, async (url) => {
+      expect(String(url)).toContain(`https://api.lever.co/v0/postings/${board}/${externalJobId}`);
+      return Response.json({
+        id: externalJobId,
+        text: posting.title,
+        hostedUrl: sourceUrl,
+        applyUrl: `${sourceUrl}/apply`,
+        categories: { location: posting.locations[0] },
+        description: `<p>${posting.description}</p>`,
+        descriptionPlain: posting.description,
+        lists: [],
+      });
+    });
+    expect(await processingRunner.runBatch("composed:processing", advance(), 25)).toMatchObject({
+      claimed: 1,
+      parked: 1,
+    });
+    const evidence = (await processing.load(share.contributionId))?.independentVerification;
+    if (!evidence) throw new Error("Expected the provider's own posting");
+    expect(evidence.sourcePolicyVersion).toBe("any-employer-posting-v1");
+    const opened = await trust.readOwnerCase({
+      contributorUserId: share.ownerUserId,
+      contributionId: share.contributionId,
+    });
+    await deliver();
+    await processingRunner.runBatch("composed:processing", advance(), 25);
+    await accept({ ...share, evidence, caseId: opened.id }, opened.version);
+    await deliver();
+    await assertPublished({ ...share, evidence });
+
+    const silent = await shareAgain(original, {
+      sourceUrl: `${sourceUrl.slice(0, -1)}z`,
+      externalJobId: `${externalJobId.slice(0, -1)}z`,
+      atsTenant: board,
+    });
+    providerAnswers.set(silent.contributionId, async () => new Response("", { status: 503 }));
+    for (const delay of retryPolicy.retryDelayMilliseconds) {
+      expect(await processingRunner.runBatch("composed:processing", advance(), 25)).toMatchObject({
+        claimed: 1,
+        retried: 1,
+      });
+      expect((await lastReason(silent.contributionId))?.state).toBe(
+        "awaiting_independent_verification",
+      );
+      await waitForRetry(delay + 300);
+    }
+    expect(await processingRunner.runBatch("composed:processing", advance(), 25)).toMatchObject({
+      claimed: 1,
+      completed: 1,
+    });
+    expect(await lastReason(silent.contributionId)).toEqual({
+      state: "rejected",
+      reason: "provider_temporarily_unavailable",
+      queue: "completed",
+    });
   });
 
   it("keeps rejection unpublished, requires a distinct appeal reviewer, then publishes and reconciles a takedown", async () => {

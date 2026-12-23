@@ -46,6 +46,7 @@ const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-
 const SOURCE_ID = /^[a-z0-9][a-z0-9-]{2,63}$/u;
 const MAXIMUM_POLICY_BYTES = 8_192;
 const MAXIMUM_VERIFICATION_CONFIGURATION_BYTES = 8_192;
+const MINIMUM_ANY_EMPLOYER_RETRY_MILLISECONDS = 60 * 60_000;
 
 interface RuntimeBatchPolicy {
   workerId: string;
@@ -378,6 +379,16 @@ export async function createConfiguredD2CommunityLambdaConfiguration(
   ) {
     throw new Error("D2CommunityProviderActivationRejected");
   }
+  const anyEmployer = environment.D2_COMMUNITY_ANY_EMPLOYER_ENABLED === "true";
+  if (
+    anyEmployer &&
+    (!providerActivationAllowed ||
+      // The last attempt rejects a share for good, so a short provider outage must not use them up.
+      policy.processing.retryDelayMilliseconds.reduce((total, delay) => total + delay, 0) <
+        MINIMUM_ANY_EMPLOYER_RETRY_MILLISECONDS)
+  ) {
+    throw new Error("D2CommunityAnyEmployerRejected");
+  }
   const configuredSources = parseProviderSourceConfigurations(
     environment.D2_COMMUNITY_PROVIDER_SOURCES_JSON ?? "[]",
     providerActivationAllowed,
@@ -433,6 +444,8 @@ export async function createConfiguredD2CommunityLambdaConfiguration(
     verificationRegistrations,
     {
       clock: now,
+      // ADR-066: off unless the owner turned it on. Only the three providers' own API hosts.
+      ...(anyEmployer ? { anyEmployer: {} } : {}),
       onContentMismatch: (metrics) =>
         logger.info(d2CommunityEmf(metrics, now()), "d2_provider_verification_mismatch"),
     },
@@ -525,7 +538,10 @@ export async function createConfiguredD2CommunityLambdaConfiguration(
       runtime: Object.freeze({
         enabled: true,
         client,
-        processingPolicy: Object.freeze({ version: policy.processing.version }),
+        processingPolicy: Object.freeze({
+          version: policy.processing.version,
+          rejectUnansweredProvider: anyEmployer,
+        }),
         processingRunnerPolicy: Object.freeze({
           maxAttempts: policy.processing.maxAttempts,
           claimLeaseMilliseconds: policy.processing.claimLeaseMilliseconds,

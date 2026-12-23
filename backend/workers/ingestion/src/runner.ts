@@ -111,7 +111,10 @@ function enforceSyntheticSourceBoundary(source: SourceJobObservation): void {
   }
 }
 
-function enforceGreenhouseSourceBoundary(source: SourceJobObservation): void {
+function enforceGreenhouseSourceBoundary(
+  source: SourceJobObservation,
+  singlePosting: boolean,
+): void {
   if (
     typeof source.sourceUrl !== "string" ||
     source.sourceUrl.length > 2_048 ||
@@ -143,11 +146,13 @@ function enforceGreenhouseSourceBoundary(source: SourceJobObservation): void {
     !/^[a-z0-9][a-z0-9_-]{1,62}$/.test(source.atsTenant) ||
     typeof source.externalJobId !== "string" ||
     !/^[1-9][0-9]{0,19}$/.test(source.externalJobId) ||
-    typeof source.verifiedCompanyDomain !== "string" ||
-    source.verifiedCompanyDomain.length > 253 ||
-    !/^(?=.{1,253}$)(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z]{2,63}$/i.test(
-      source.verifiedCompanyDomain,
-    )
+    (singlePosting
+      ? source.verifiedCompanyDomain !== undefined
+      : typeof source.verifiedCompanyDomain !== "string" ||
+        source.verifiedCompanyDomain.length > 253 ||
+        !/^(?=.{1,253}$)(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z]{2,63}$/i.test(
+          source.verifiedCompanyDomain,
+        ))
   ) {
     throw new SourceBatchContractError("The Greenhouse source identity is invalid");
   }
@@ -285,13 +290,14 @@ function identityKeys(
 function enforceSourceBoundary(
   source: SourceJobObservation,
   registration: ReturnType<SourceRegistry["requireEnabled"]>,
+  singlePosting: boolean,
 ): void {
   if (registration.provider === "other" && registration.provenance === "authorized_fixture") {
     enforceSyntheticSourceBoundary(source);
     return;
   }
   if (registration.provider === "greenhouse" && registration.provenance === "permitted_api") {
-    enforceGreenhouseSourceBoundary(source);
+    enforceGreenhouseSourceBoundary(source, singlePosting);
     return;
   }
   if (registration.provider === "lever" && registration.provenance === "permitted_api") {
@@ -313,6 +319,8 @@ export function canonicalizeRegisteredSourceObservation(
   source: SourceJobObservation,
   registration: ReturnType<SourceRegistry["requireEnabled"]>,
   observedAt: Date,
+  /** A posting read for a shared job, whose employer nobody registered (ADR-066). */
+  singlePosting = false,
 ): CatalogObservation {
   if (!source || typeof source !== "object" || Array.isArray(source)) {
     throw new SourceBatchContractError("A source observation must be an object");
@@ -327,7 +335,7 @@ export function canonicalizeRegisteredSourceObservation(
   if (source.datePosted !== undefined && !(source.datePosted instanceof Date)) {
     throw new SourceBatchContractError("Source datePosted must be a Date");
   }
-  enforceSourceBoundary(source, registration);
+  enforceSourceBoundary(source, registration, singlePosting);
   const candidate: CatalogObservation = {
     provider: registration.provider,
     provenance: registration.provenance,
