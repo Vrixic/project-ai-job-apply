@@ -74,6 +74,8 @@ The owner answered the open questions in chat. Recorded decisions:
 
 2026-12-23 (D3.2-006): when the candidate presses submit themselves after a fill, the extension records the submission once the provider shows its own confirmation, and the job page shows Submitted without asking (ADR-053 amendment). Without that confirmation the job page asks as before. Unit tests pass for Greenhouse, Lever, Ashby and Workday; not released (needs a Gateway release) and not yet seen on a real submission.
 
+2026-12-23 (owner confirmation, D3.2-006): the owner's live run was recorded as submitted without asking and is listed once under Applied jobs; D3.2-006 is complete. D3.2 stays in progress with 17 of 19 tasks complete and 2 of 5 exit criteria ticked. Open: D3.2-019, D3.2-020 and three exit criteria. The job site was not named, so the Ashby criterion stays open. The recorded report was answered 503 after it was saved; not fixed.
+
 Still needing the owner: an AWS sign-in for the deployment, the Stripe account values (`STRIPE_SECRET_KEY`, `STRIPE_WEBHOOK_SECRETS`, `STRIPE_PRO_PRICE_ID`, `BILLING_APP_BASE_URL`), counsel, the independent assessor, and staging and production accounts and Auth0 tenants (D6-013, D6-014, D6-021).
 
 ## D3 — High-quality application preparation
