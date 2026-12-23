@@ -162,3 +162,9 @@ See the 2026-12-22 amendment of ADR-063.
 
 Later the same day: a question that takes several answers is asked as one yes or no per answer, each
 under the same thresholds and individual confirmation. See ADR-063.
+
+## Amendment (2026-12-22): a plain name and today's date
+
+Decision 1 keeps a typed signature and a date of signing with the candidate. The owner decided that a
+question asking only for the candidate's name or today's date is filled on Workday's question pages.
+A field labelled as a signature stays the candidate's. See ADR-063.

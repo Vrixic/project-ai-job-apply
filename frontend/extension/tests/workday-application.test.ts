@@ -278,6 +278,7 @@ const authority = () => ({
 const PACKET = [
   { fieldKey: "identity.legal_name.first", value: "Pat", needsUserAction: false },
   { fieldKey: "identity.legal_name.last", value: "Candidate", needsUserAction: false },
+  { fieldKey: "identity.legal_name.full", value: "Pat Candidate", needsUserAction: false },
   { fieldKey: "contact.email", value: "pat@example.invalid", needsUserAction: false },
   { fieldKey: "contact.phone", value: "+1 555 010 0000", needsUserAction: false },
   { fieldKey: "authorization.sponsorship_required", value: false, needsUserAction: false },
@@ -1500,6 +1501,64 @@ describe("Workday stepped run", () => {
       expect(document.body.innerHTML).toBe(before);
       expect(press(0, "A question that is not there")).toEqual({ shown: false });
       expect(revealStepQuestion({ schema: "something-else" }, document)).toBeUndefined();
+    });
+
+    const DATE = `<div data-automation-id="dateInputWrapper">${["Month", "Day", "Year"]
+      .map((part) => `<input role="spinbutton" data-automation-id="dateSection${part}-input">`)
+      .join("")}</div>`;
+    const SIGN_OFF = `<div data-automation-id="applyFlowSecondaryQuestionsPage">
+      ${question("n1", "Please enter your name:", '<textarea id="n1"></textarea>')}
+      ${question("n2", "Please enter today's date:", DATE)}
+      SIGNED</div>`;
+    const dateShown = () =>
+      Array.from(document.querySelectorAll<HTMLInputElement>('[role="spinbutton"]')).map(
+        (box) => box.value,
+      );
+
+    it("fills the candidate's own name and today's date, and never a signature", async () => {
+      const draft = vi.fn(async () => "left" as const);
+      const { result, app, events, notes } = await begin(
+        () => undefined,
+        draft,
+        SIGN_OFF.replace(
+          "SIGNED",
+          question("n3", "Signature", '<textarea id="n3"></textarea>') +
+            question("n4", "When did you graduate?", DATE),
+        ),
+      );
+      await until(() => events.some((event) => event.state === "waiting"));
+      const now = new Date();
+      const two = (part: number) => String(part).padStart(2, "0");
+      expect(value("n1")).toBe("Pat Candidate");
+      expect(dateShown()).toEqual([
+        two(now.getMonth() + 1),
+        two(now.getDate()),
+        String(now.getFullYear()),
+        "",
+        "",
+        "",
+      ]);
+      expect(value("n3")).toBe("");
+      // An empty required date is named too.
+      expect(events.findLast((event) => event.state === "waiting")?.names).toEqual([
+        "Signature",
+        "When did you graduate?",
+      ]);
+      expect(draft).toHaveBeenCalledTimes(1);
+      expect(app.pressed).toEqual(["next:1", "next:2"]);
+      window.history.replaceState(null, "", POSTING);
+      await result;
+      expect(notes).toContain("own_details");
+    });
+
+    it("moves on by itself once name and date were all that was asked", async () => {
+      const { result, app } = await begin(
+        () => undefined,
+        async () => "left",
+        SIGN_OFF.replace("SIGNED", ""),
+      );
+      expect(await result).toEqual({ kind: "challenge_required" });
+      expect(app.pressed).toEqual(["next:1", "next:2", "next:3"]);
     });
 
     it("never ticks a box that stands alone: that is a statement to sign", async () => {

@@ -6,6 +6,7 @@ import {
   type NarrativeAnswerRequest,
   QUESTION_MAX,
 } from "./narrative-answer-protocol";
+import { asksOwnName, asksToday } from "./own-details";
 
 /**
  * The "Generate answer" icon on a free-text employer question (ADR-057). It lives in a closed
@@ -154,6 +155,7 @@ const WRITTEN_EACH_TIME = new Set(["questions.why_company"]);
 export function isOpenQuestion(box: HTMLTextAreaElement, question: string): boolean {
   if (question.length < 8 || question.length > QUESTION_MAX || NOT_AN_ANSWER.test(question))
     return false;
+  if (asksOwnName(question) || asksToday(question)) return false;
   const [mapping] = mapFormFields({
     fields: [
       {

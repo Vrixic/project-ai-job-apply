@@ -561,6 +561,27 @@ export async function executeSteppedApplication(options: {
     if (answers.length) options.onAnswered?.(answers.slice(0, MAXIMUM_ANSWERS));
   };
 
+  /** The candidate's name and today's date, where the page asks for just that. */
+  const writeDetails = async (hooks: { current(): boolean; wait(ms: number): Promise<void> }) => {
+    if (!steps?.details || !hooks.current()) return;
+    await fresh();
+    const inspection = provider.inspect(document, options.employerUrl);
+    try {
+      const filled = await steps.details(inspection, options.packet, {
+        ...hooks,
+        revalidate: fresh,
+        reveal: (control) => revealControl(control, options.paceMs ?? 0, stopped),
+      });
+      for (const ref of filled) progress({ kind: "filled", ref });
+      if (filled.length) notes.push("own_details");
+    } catch {
+      // What could not be written stays the candidate's and is named to them.
+      current();
+    } finally {
+      inspection.dispose();
+    }
+  };
+
   let drafted = 0;
   let choiceRefs = 0;
   /**
@@ -734,6 +755,7 @@ export async function executeSteppedApplication(options: {
       after.dispose();
       if (changed) through = await fillStep(step);
     }
+    await writeDetails(hooks);
     await writeAnswers(step);
     // A dropdown the saved answer did not fit is no reason to stay once it holds an answer.
     if (!through && stepHalt.startsWith("halt:dropdown-") && attachedStep) {

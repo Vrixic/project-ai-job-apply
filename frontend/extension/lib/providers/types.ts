@@ -210,6 +210,21 @@ export interface ApplicationProvider {
       }) => void,
     ): Promise<{ notes: readonly string[] }>;
     /**
+     * Fills the candidate's approved name and today's date where one of the employer's own
+     * questions asks for exactly that. Answers the refs that now hold it. Used on the pages of
+     * `choices` only.
+     */
+    details?(
+      inspection: ApplicationInspection,
+      packet: readonly PacketValue[],
+      hooks: {
+        current(): boolean;
+        wait(ms: number): Promise<void>;
+        revalidate(): Promise<void>;
+        reveal?(control: Element): Promise<void>;
+      },
+    ): Promise<readonly string[]>;
+    /**
      * The employer's own questions, which AI may answer once the fill has left them
      * open (ADR-061). `pages` are the step codes this applies to; no other step is ever asked about.
      */

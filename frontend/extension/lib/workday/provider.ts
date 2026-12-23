@@ -1,8 +1,9 @@
 import type { ApplicationProvider, ListedUpload } from "../providers/types";
 import { chooseWorkdayOption, workdayAnsweredChoice, workdayUnansweredChoice } from "./choice";
+import { fillWorkdayDetails } from "./details";
 import { workdayDropdownEmpty } from "./dropdown";
 import { fillWorkdayFields, workdayAdapterId, workdaySelectionWritten } from "./fill";
-import { fillWorkdayHistory } from "./history";
+import { dateUnanswered, fillWorkdayHistory } from "./history";
 import {
   describeWorkdayEntry,
   inspectWorkdayApplication,
@@ -54,11 +55,13 @@ function controlsSatisfied(controls: readonly Element[], required: boolean): boo
   return first.value.trim() !== "";
 }
 
+/** A numbered panel of a repeating section (Work Experience 1, ...). */
+const REPEATED = '[role="group"][aria-labelledby$="-panel"]';
 const ALERT = '[data-automation-id="inputAlert"], [aria-invalid="true"]';
 
 /**
  * Required questions of the step on screen that the extension can read and that have no answer.
- * A widget it cannot read (a search box, date parts, a repeating section) is not counted: Workday
+ * A widget it cannot read (a search box, a repeating section) is not counted: Workday
  * itself says whether it is answered when the step is left. Emptiness only, never a value.
  * `names` are the employer's words for them, and for any question the page marks as wrong.
  */
@@ -79,15 +82,17 @@ function openQuestions(root: Element): { open: number; names: string[]; controls
         first instanceof view.HTMLSelectElement ||
         first instanceof view.HTMLTextAreaElement);
     // An upload shows what it took in a list beside it, which only the run that attached it reads.
+    const date = !entry.closest(REPEATED) && dateUnanswered(entry, view);
     const unanswered =
       described.field.required &&
-      readable &&
-      described.field.type !== "file" &&
-      !controlsSatisfied(described.controls, true);
+      (date ||
+        (readable &&
+          described.field.type !== "file" &&
+          !controlsSatisfied(described.controls, true)));
     if (unanswered) open++;
     if (unanswered || entry.querySelector(ALERT)) {
       names.push(described.field.label);
-      controls.push(first ?? entry);
+      controls.push((date ? entry.querySelector("input") : first) ?? entry);
     }
   }
   return { open, names, controls };
@@ -188,6 +193,7 @@ export const workdayProvider: ApplicationProvider = {
       );
       return { notes: result.notes };
     },
+    details: fillWorkdayDetails,
     choices: {
       // Only the employer's own questions. The pages that ask sensitive ones are never filled.
       pages: ["application_questions"],
