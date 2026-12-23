@@ -25,6 +25,8 @@ import { createOutboundScrubberFromContactLines } from "@ai-job-apply/documents-
 import { FactGraph, type GraphFact } from "@ai-job-apply/domain";
 import type { JobCatalogReader } from "@ai-job-apply/jobs-service";
 import {
+  type ChoicePrivacyReport,
+  choicePrivacyReport,
   contactLines,
   isPersonalSavedAnswer,
   type OutboundQuestion,
@@ -72,6 +74,8 @@ export interface ChoiceAnswerDependencies {
     ): Promise<ReadonlyArray<{ question: string; answer: string }>>;
   };
   clock?: () => Date;
+  /** Told what each request left out, in counts only, just before it is sent. */
+  report?: (report: ChoicePrivacyReport) => void;
 }
 
 export interface ChoiceAnswerOptions extends ChoiceAnswerDependencies {
@@ -216,9 +220,10 @@ export function createChoiceAnswers(options: ChoiceAnswerOptions): ApplicationCh
         if (standardSent.length) {
           const graph = FactGraph.build(facts, at);
           const preferences = await options.profile.getPreferences?.(ownerUserId);
-          const savedAnswers = (await savedAnswersOf(ownerUserId)).filter(
-            (entry) => !isRestrictedSavedAnswer(entry.question) && !isPersonalSavedAnswer(entry),
+          const unrestricted = (await savedAnswersOf(ownerUserId)).filter(
+            (entry) => !isRestrictedSavedAnswer(entry.question),
           );
+          const savedAnswers = unrestricted.filter((entry) => !isPersonalSavedAnswer(entry));
           const context = buildChoiceContext({
             facts: selectPromptFacts(graph, facts).map((fact) => ({
               ...fact,
@@ -253,6 +258,13 @@ export function createChoiceAnswers(options: ChoiceAnswerOptions): ApplicationCh
           });
           // The exact text bound for the provider is judged again; a remaining identifier sends nothing.
           if (scrubber.leaks(context.text)) throw new JevUnavailableError();
+          options.report?.(
+            choicePrivacyReport(
+              "standard",
+              { context: context.text, questions: standardSent },
+              unrestricted.length - savedAnswers.length,
+            ),
+          );
           const decided = await options.decider.decide({
             context,
             disclosure: disclosure(context),
@@ -300,6 +312,9 @@ export function createChoiceAnswers(options: ChoiceAnswerOptions): ApplicationCh
                 value: statement,
               },
             });
+            options.report?.(
+              choicePrivacyReport("restricted", { context: context.text, questions: [outbound] }),
+            );
             const [outcome] = await options.decider.decide({
               context,
               disclosure: disclosure(context),

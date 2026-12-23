@@ -86,7 +86,9 @@ function setup(
       ? []
       : [{ question: SPONSORSHIP_PROFILE_QUESTION, answer: options.statement }]),
   ];
+  const report = vi.fn();
   const answers = createChoiceAnswers({
+    report,
     // biome-ignore lint/suspicious/noExplicitAny: a minimal catalog double
     catalog: { getActiveJob: vi.fn(async () => options.job ?? job) } as any,
     profile: {
@@ -108,7 +110,7 @@ function setup(
     thresholds: defaultChoiceThresholds,
     clock: () => NOW,
   });
-  return { answers, decide };
+  return { answers, decide, report };
 }
 const ask = (answers: ReturnType<typeof setup>["answers"], ...questions: (typeof inOffice)[]) =>
   answers.decide({
@@ -323,6 +325,41 @@ describe("createChoiceAnswers", () => {
     await ask(answers, inOffice);
     expect(sentText(decide)).toContain("Studio at");
     expect(sentText(decide)).not.toContain("Maple");
+  });
+
+  it("reports what a request left out as counts by type, never as text", async () => {
+    const { answers, report } = setup({
+      statement: "No",
+      saved: [
+        { question: "Preferred name", answer: "Mase" },
+        { question: "How should we write to you?", answer: "To mason@example.test, Okafor" },
+      ],
+    });
+    await ask(answers, inOffice, { ...sponsorship, question: `Okafor, ${sponsorship.question}` });
+    expect(report.mock.calls.map(([entry]) => entry)).toEqual([
+      {
+        event: "choice_answers_sent",
+        request: "standard",
+        questions: 1,
+        removed: { EMAIL: 1, NAME: 1 },
+        savedAnswersLeftOut: 1,
+        finalCheck: "passed",
+      },
+      {
+        event: "choice_answers_sent",
+        request: "restricted",
+        questions: 1,
+        removed: { NAME: 1 },
+        savedAnswersLeftOut: 0,
+        finalCheck: "passed",
+      },
+    ]);
+  });
+
+  it("reports nothing when nothing is sent", async () => {
+    const { answers, report } = setup({ facts: [] });
+    await expect(ask(answers, inOffice)).rejects.toBeInstanceOf(ChoiceAnswersUnavailableError);
+    expect(report).not.toHaveBeenCalled();
   });
 
   it("still decides when the candidate's name is also the company or the city", async () => {

@@ -131,3 +131,42 @@ export function outboundQuestion(
     return undefined;
   return { sent, original: (option) => question.options[options.indexOf(option)] };
 }
+
+/** What one request to the provider left out, as counts by type. It can hold no text by construction. */
+export interface ChoicePrivacyReport {
+  event: "choice_answers_sent";
+  request: "standard" | "restricted";
+  questions: number;
+  /** Replaced values in the text sent, by the scrubber's own type names (NAME, EMAIL, PHONE, ...). */
+  removed: Record<string, number>;
+  /** Saved answers left out because they are personal details. */
+  savedAnswersLeftOut: number;
+  /** A request that fails the last check is never sent, so a reported one has passed it. */
+  finalCheck: "passed";
+}
+
+const TOKEN_KIND = /\[\[([A-Z]{2,12})_\d{1,4}\]\]/gu;
+
+/** Counts the replacement tokens in the exact text that is sent. */
+export function choicePrivacyReport(
+  request: ChoicePrivacyReport["request"],
+  sent: { context: string; questions: readonly ChoiceText[] },
+  savedAnswersLeftOut = 0,
+): ChoicePrivacyReport {
+  const removed: Record<string, number> = {};
+  const texts = [
+    sent.context,
+    ...sent.questions.flatMap((question) => [question.question, ...question.options]),
+  ];
+  for (const text of texts)
+    for (const [, kind] of text.matchAll(TOKEN_KIND))
+      if (kind) removed[kind] = (removed[kind] ?? 0) + 1;
+  return {
+    event: "choice_answers_sent",
+    request,
+    questions: sent.questions.length,
+    removed,
+    savedAnswersLeftOut,
+    finalCheck: "passed",
+  };
+}
