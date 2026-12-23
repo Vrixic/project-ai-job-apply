@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 
 import type { CanonicalJobDetail } from "@ai-job-apply/api-contracts";
-import React, { act, useLayoutEffect } from "react";
+import React, { act, type ReactNode, useLayoutEffect } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { JobDetailView } from "./job-detail-view";
@@ -49,6 +49,13 @@ function deferred<T>() {
     resolve = next;
   });
   return { promise, resolve };
+}
+
+function ObserveCommit({ onCommit, children }: { onCommit: () => void; children: ReactNode }) {
+  useLayoutEffect(() => {
+    onCommit();
+  });
+  return children;
 }
 
 describe("JobDetailView", () => {
@@ -238,12 +245,11 @@ describe("JobDetailView", () => {
 
   it("discards old loaded content at commit time on job changes and on sign-out", async () => {
     const observations: string[] = [];
-    function Observe({ id, authenticated }: { id: string; authenticated: boolean }) {
-      useLayoutEffect(() => {
-        observations.push(container.textContent ?? "");
-      });
-      return view({ jobId: id, authenticated });
-    }
+    const observed = (id: string, authenticated: boolean) => (
+      <ObserveCommit onCommit={() => observations.push(container.textContent ?? "")}>
+        {view({ jobId: id, authenticated })}
+      </ObserveCommit>
+    );
     const next = deferred<Response>();
     vi.stubGlobal(
       "fetch",
@@ -252,12 +258,12 @@ describe("JobDetailView", () => {
         .mockResolvedValueOnce(Response.json(detail({ description: PRIVATE_CANARY })))
         .mockImplementationOnce(() => next.promise),
     );
-    await act(async () => root.render(<Observe id={JOB_ID} authenticated />));
+    await act(async () => root.render(observed(JOB_ID, true)));
     expect(container.textContent).toContain(PRIVATE_CANARY);
-    await act(async () => root.render(<Observe id={OTHER_JOB_ID} authenticated />));
+    await act(async () => root.render(observed(OTHER_JOB_ID, true)));
     expect(observations.at(-1)).not.toContain(PRIVATE_CANARY);
     expect(container.textContent).not.toContain(PRIVATE_CANARY);
-    await act(async () => root.render(<Observe id={OTHER_JOB_ID} authenticated={false} />));
+    await act(async () => root.render(observed(OTHER_JOB_ID, false)));
     expect(observations.at(-1)).toBe("");
     expect(container.textContent).toBe("");
   });
