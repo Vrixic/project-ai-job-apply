@@ -16,12 +16,12 @@ const unavailableMessage = "Job details are temporarily unavailable. Try again."
 const timeoutMessage = "Job details timed out. Try again.";
 
 const providerLabels = {
-  greenhouse: "Greenhouse",
-  lever: "Lever",
-  ashby: "Ashby",
-  workday: "Workday",
-  ugc: "Community",
-  other: "Other source",
+  greenhouse: "See it on Greenhouse",
+  lever: "See it on Lever",
+  ashby: "See it on Ashby",
+  workday: "See it on Workday",
+  ugc: "See the original posting",
+  other: "See the original posting",
 } satisfies Record<CanonicalJobDetail["sources"][number]["provider"], string>;
 
 const provenanceLabels = {
@@ -33,7 +33,7 @@ const provenanceLabels = {
 type DetailScope = { jobId: string; authenticated: boolean };
 type DetailResult =
   | { phase: "loading" }
-  | { phase: "error"; message: string }
+  | { phase: "error"; message: string; gone?: boolean }
   | { phase: "ready"; detail: CanonicalJobDetail };
 type DetailState = { scope: DetailScope; result: DetailResult };
 type DetailRequest = {
@@ -168,7 +168,12 @@ export function JobDetailView({
           try {
             if (request.controller.signal.aborted) throw new Error("Job detail request cancelled.");
             // Never read or render provider-controlled problem bodies or transport messages.
-            if (!response.ok) return { phase: "error", message: failureMessage(response.status) };
+            if (!response.ok)
+              return {
+                phase: "error",
+                message: failureMessage(response.status),
+                gone: response.status === 404,
+              };
             const detail = parseJobDetail(await response.json());
             if (!detail) return { phase: "error", message: unavailableMessage };
             // A requested alias may resolve to another canonical ID. The request's scope,
@@ -218,10 +223,14 @@ export function JobDetailView({
           <div aria-busy={loading}>
             {result.phase === "error" && (
               <>
-                <p role="alert">{result.message}</p>
-                <button className="secondary-button" type="button" onClick={() => void load()}>
-                  Retry details
-                </button>
+                <p role="alert" data-job-gone={result.gone ? "true" : undefined}>
+                  {result.message}
+                </p>
+                {result.gone ? null : (
+                  <button className="secondary-button" type="button" onClick={() => void load()}>
+                    Try again
+                  </button>
+                )}
               </>
             )}
             {result.phase === "ready" && (
@@ -250,7 +259,6 @@ export function JobDetailView({
                 <h3>Description</h3>
                 <p className="job-detail-description">{result.detail.description}</p>
                 <h3>Where this job was found</h3>
-                <p>Links open in a new tab.</p>
                 <ul className="job-detail-sources">
                   {result.detail.sources.map((source) => (
                     <li key={`${source.provider}-${source.canonicalUrl}`}>
@@ -260,7 +268,7 @@ export function JobDetailView({
                         rel="noopener noreferrer"
                         referrerPolicy="no-referrer"
                       >
-                        {providerLabels[source.provider]} source (opens in a new tab)
+                        {providerLabels[source.provider]} (opens in a new tab)
                       </a>
                       <p>{provenanceLabels[source.provenance]}</p>
                       <p>

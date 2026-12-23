@@ -135,12 +135,12 @@ describe("SavedJobsPanel", () => {
     expect(fetchMock).toHaveBeenCalledTimes(1);
     expect(vi.getTimerCount()).toBe(0);
     const retry = Array.from(container.querySelectorAll("button")).find((button) =>
-      button.textContent?.includes("Retry saved jobs"),
+      button.textContent?.includes("Try again"),
     );
     await act(async () => retry?.dispatchEvent(new MouseEvent("click", { bubbles: true })));
     expect(fetchMock).toHaveBeenCalledTimes(2);
     expect(container.textContent).toContain("Synthetic Engineer");
-    expect(container.textContent).not.toContain("Retry saved jobs");
+    expect(container.textContent).not.toContain("Try again");
     expect(vi.getTimerCount()).toBe(0);
   });
 
@@ -167,7 +167,7 @@ describe("SavedJobsPanel", () => {
     expect(staleSignal?.aborted).toBe(true);
     expect(container.textContent).toContain("Loading saved jobs timed out. Try again.");
     const retry = Array.from(container.querySelectorAll("button")).find((button) =>
-      button.textContent?.includes("Retry saved jobs"),
+      button.textContent?.includes("Try again"),
     );
     await act(async () => retry?.dispatchEvent(new MouseEvent("click", { bubbles: true })));
     expect(container.textContent).toContain("Fresh Engineer");

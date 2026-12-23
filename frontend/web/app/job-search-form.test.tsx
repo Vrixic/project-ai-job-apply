@@ -149,7 +149,7 @@ describe("JobSearchForm", () => {
           .querySelector("form")
           ?.dispatchEvent(new Event("submit", { bubbles: true, cancelable: true })),
       );
-      expect(container.textContent).toContain("No active jobs matched these filters.");
+      expect(container.textContent).toContain("No jobs match these filters.");
       await act(async () => root.unmount());
       root = createRoot(container);
       await act(async () => root.render(<JobSearchForm authenticated />));
@@ -360,7 +360,7 @@ describe("JobSearchForm", () => {
         ?.dispatchEvent(new Event("submit", { bubbles: true, cancelable: true })),
     );
 
-    expect(container.querySelector('[aria-live="polite"]')?.textContent).toBe(
+    expect(container.querySelector('[aria-live="polite"]')?.textContent).toContain(
       "Job search is temporarily unavailable.",
     );
     expect(container.textContent).not.toContain(privateCanary);

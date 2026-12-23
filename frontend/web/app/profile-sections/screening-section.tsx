@@ -42,6 +42,8 @@ function ProfileQuestionsSection({
   const [records, setRecords] = useState<ProfileApplicationAnswer[]>([]);
   const [message, setMessage] = useState<string>();
   const [busy, setBusy] = useState(false);
+  const [loaded, setLoaded] = useState(false);
+  const [loadFailed, setLoadFailed] = useState(false);
   const mounted = useRef(true);
 
   useEffect(() => {
@@ -54,10 +56,15 @@ function ProfileQuestionsSection({
   const load = useCallback(async () => {
     if (!authenticated) return;
     try {
-      const loaded = (await loadEntries(section)) as ProfileApplicationAnswer[];
-      if (mounted.current) setRecords(loaded);
+      const saved = (await loadEntries(section)) as ProfileApplicationAnswer[];
+      if (!mounted.current) return;
+      setRecords(saved);
+      setLoaded(true);
+      setLoadFailed(false);
     } catch {
-      if (mounted.current) setMessage("Your saved answers are temporarily unavailable.");
+      if (!mounted.current) return;
+      setLoadFailed(true);
+      setMessage("Your saved answers are temporarily unavailable.");
     }
   }, [authenticated]);
 
@@ -84,7 +91,7 @@ function ProfileQuestionsSection({
     }
   }
 
-  const disabled = busy || !authenticated;
+  const disabled = busy || !authenticated || !loaded;
 
   return (
     <section aria-labelledby={`${id}-heading`}>
@@ -92,6 +99,21 @@ function ProfileQuestionsSection({
         <h2 id={`${id}-heading`}>{title}</h2>
       </div>
       <p className="field-help">{intro}</p>
+      {!loaded && loadFailed ? (
+        <>
+          <p role="alert">{message}</p>
+          <button
+            type="button"
+            onClick={() => {
+              setLoadFailed(false);
+              setMessage(undefined);
+              void load();
+            }}
+          >
+            Try again
+          </button>
+        </>
+      ) : null}
       <ul className="profile-questions">
         {questions.map((item) => {
           const saved = profileQuestionValue(item, savedAnswerFor(records, item.question)?.answer);
@@ -141,7 +163,7 @@ function ProfileQuestionsSection({
         })}
       </ul>
       <p role="status" aria-live="polite">
-        {message}
+        {loaded ? message : null}
       </p>
     </section>
   );

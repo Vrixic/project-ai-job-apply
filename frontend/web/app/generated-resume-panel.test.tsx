@@ -222,14 +222,16 @@ describe("GeneratedResumePanel", () => {
     ["generation_failed", "could not generate your resume this time", true],
     ["generation_timed_out", "not ready within 3 minutes", true],
     ["no_resume", "could not find an uploaded resume", false],
-  ] as const)("shows a clear %s failure with the right recovery", async (code, copy, retry) => {
+  ] as const)("shows a clear %s failure with the right recovery", async (code, copy, hasResume) => {
     const handlers = await render({ kind: "failed", code });
     expect(container.querySelector('[role="alert"]')?.textContent).toContain(copy);
     expect(container.textContent).not.toContain("may still be preparing");
-    expect(Boolean(button("Try again"))).toBe(retry);
-    if (retry) {
-      await act(async () => button("Try again")?.click());
-      expect(handlers.onGenerate).toHaveBeenCalledTimes(1);
+    await act(async () => button("Try again")?.click());
+    expect(handlers.onGenerate).toHaveBeenCalledTimes(1);
+    if (!hasResume) {
+      expect(container.querySelector('a[href="/resume"]')?.textContent).toBe("Add a resume");
+      expect(button("Apply with my uploaded resume")).toBeUndefined();
+      return;
     }
     await act(async () => button("Apply with my uploaded resume")?.click());
     expect(handlers.onApplyWithUploaded).toHaveBeenCalledTimes(1);

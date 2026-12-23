@@ -117,7 +117,7 @@ export default async function PublicJobPage({ params }: PublicJobPageProps) {
       ) : null}
       <article className="public-job-card">
         <header>
-          <p className="eyebrow">Current public job detail</p>
+          <p className="eyebrow">Job posting</p>
           <h1>{job.title}</h1>
           <p className="public-job-company">{job.companyName}</p>
         </header>
@@ -142,7 +142,7 @@ export default async function PublicJobPage({ params }: PublicJobPageProps) {
           <p className="public-job-description">{job.description}</p>
         </section>
         <p className="public-job-notice">
-          This page is a read-only, last-verified snapshot. Confirm current details with the
+          These details may have changed since they were last checked. Confirm them with the
           employer before applying.
         </p>
         {job.applicationUrl ? (
@@ -152,6 +152,9 @@ export default async function PublicJobPage({ params }: PublicJobPageProps) {
             </a>
           </p>
         ) : null}
+        <p>
+          <a href="/">Go to the home page</a>
+        </p>
       </article>
     </main>
   );

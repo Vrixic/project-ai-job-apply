@@ -74,7 +74,8 @@
   font-size: 1.0625rem;
 }
 
-.landing-auth-error {
+.landing-auth-error,
+.landing-notice {
   margin: 0 0 14px;
   padding: 14px 20px;
   border-radius: var(--radius-card);

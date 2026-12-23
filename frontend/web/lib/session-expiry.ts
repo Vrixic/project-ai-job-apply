@@ -7,6 +7,13 @@
  */
 export const SESSION_EXPIRED_SIGN_OUT_PATH = "/auth/logout?reason=session_expired";
 
+/**
+ * Says why on the home page, which is where the sign-out ends when the deployment has no
+ * signed-out page. It holds only this fixed word and lasts two minutes.
+ */
+export const SESSION_NOTICE_COOKIE = "session_notice";
+export const SESSION_EXPIRED_NOTICE = "expired";
+
 interface GuardedWindow {
   fetch: typeof fetch;
   location: { origin: string; href: string };

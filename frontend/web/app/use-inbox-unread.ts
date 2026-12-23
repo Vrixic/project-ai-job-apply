@@ -6,8 +6,8 @@ import { useEffect, useState } from "react";
 export const INBOX_CHANGED_EVENT = "ai-job-apply:inbox-changed";
 
 /**
- * The unread count for the navigation. `undefined` means the inbox is not available (the route is
- * absent or the platform is down), so the navigation shows no link rather than a broken one.
+ * The unread count for the navigation. `undefined` means it is not known (still loading, or the
+ * platform is down), so the navigation shows the link without a count.
  */
 export function useInboxUnread(authenticated: boolean): number | undefined {
   const [unread, setUnread] = useState<number>();
@@ -28,7 +28,7 @@ export function useInboxUnread(authenticated: boolean): number | undefined {
         if (live && typeof count === "number" && Number.isSafeInteger(count) && count >= 0)
           setUnread(count);
       } catch {
-        // No inbox link is better than a broken one.
+        // The link is shown without a count.
       }
     };
     const changed = () => void read();

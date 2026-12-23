@@ -1,6 +1,8 @@
 import { resolveProductBrand } from "@ai-job-apply/config/brand";
+import { cookies } from "next/headers";
 import { redirect } from "next/navigation";
 import { getAuth0Client, isAuth0Configured } from "../lib/auth0";
+import { SESSION_EXPIRED_NOTICE, SESSION_NOTICE_COOKIE } from "../lib/session-expiry";
 import { CandidateRightsPanel } from "./candidate-rights-panel";
 import { EntitlementStatus } from "./entitlement-status";
 import { JobSearchForm } from "./job-search-form";
@@ -17,7 +19,7 @@ const productBrand = resolveProductBrand({
 export default async function FoundationPage({
   searchParams,
 }: {
-  searchParams: Promise<{ auth_error?: string | string[] }>;
+  searchParams: Promise<{ auth_error?: string | string[]; notice?: string | string[] }>;
 }) {
   const parameters = await searchParams;
   const authConfigured = isAuth0Configured();
@@ -25,7 +27,9 @@ export default async function FoundationPage({
   const authenticationFailed = parameters.auth_error === "authentication_failed";
 
   if (authConfigured && !session) {
-    return <LandingPage authenticationFailed={authenticationFailed} />;
+    const expired = (await cookies()).get(SESSION_NOTICE_COOKIE)?.value === SESSION_EXPIRED_NOTICE;
+    const notice = expired ? "expired" : parameters.notice === "sign_in" ? "sign_in" : undefined;
+    return <LandingPage authenticationFailed={authenticationFailed} notice={notice} />;
   }
 
   if (session) {

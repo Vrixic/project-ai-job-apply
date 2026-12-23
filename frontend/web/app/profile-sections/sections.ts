@@ -63,7 +63,8 @@ function dateRange(record: Record<string, unknown>): string {
   const start = text(record.startDate);
   const end = text(record.endDate);
   if (!start && !end) return "";
-  return `${start ? monthAndYear(start) : "?"} to ${end ? monthAndYear(end) : "present"}`;
+  if (!start) return monthAndYear(end);
+  return `${monthAndYear(start)} to ${end ? monthAndYear(end) : "present"}`;
 }
 
 export const PROFILE_SECTIONS: Readonly<Record<SectionKey, ProfileSectionConfig>> = {
@@ -100,7 +101,7 @@ export const PROFILE_SECTIONS: Readonly<Record<SectionKey, ProfileSectionConfig>
       primary: text(record.school),
       secondary: [text(record.degree), text(record.fieldOfStudy), dateRange(record)]
         .filter(Boolean)
-        .join(" - "),
+        .join(" · "),
     }),
   },
   workExperience: {

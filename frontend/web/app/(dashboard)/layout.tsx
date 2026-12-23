@@ -15,9 +15,8 @@ const productBrand = resolveProductBrand({
 export default async function DashboardLayout({ children }: { children: ReactNode }) {
   const authConfigured = isAuth0Configured();
   const session = authConfigured ? await getAuth0Client().getSession() : null;
-  if (!authConfigured || !session) {
-    redirect("/");
-  }
+  if (!authConfigured) redirect("/");
+  if (!session) redirect("/?notice=sign_in");
   const displayName = typeof session.user.name === "string" ? session.user.name : undefined;
 
   return (

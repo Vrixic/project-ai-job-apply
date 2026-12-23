@@ -31,6 +31,7 @@ export function SalarySection({
   const [message, setMessage] = useState<string>();
   const [busy, setBusy] = useState(false);
   const [loaded, setLoaded] = useState(false);
+  const [loadFailed, setLoadFailed] = useState(false);
   const mounted = useRef(true);
 
   useEffect(() => {
@@ -50,7 +51,9 @@ export function SalarySection({
       if (saved !== undefined) setText(String(saved));
       setLoaded(true);
     } catch {
-      if (mounted.current) setMessage("Your saved salary is temporarily unavailable.");
+      if (!mounted.current) return;
+      setLoadFailed(true);
+      setMessage("Your saved salary is temporarily unavailable.");
     }
   }, [authenticated]);
 
@@ -91,10 +94,9 @@ export function SalarySection({
         <h2 id={`${id}-heading`}>Salary</h2>
       </div>
       <p className="field-help">
-        The annual salary you want, in US dollars. Applications use it to answer salary questions: a
-        box gets this number, a list of ranges gets the range that holds it (the closest one if none
-        does), and "does the posted salary meet your expectations?" gets Yes unless the posted range
-        tops out below it. Questions about an hourly rate or another currency are left to you.
+        The yearly salary you want, in US dollars. We use it to answer salary questions: a number,
+        the closest range, or Yes to "does the posted salary meet your expectations?" unless the
+        posted range tops out below it. Hourly pay and other currencies are left to you.
       </p>
       <div className="profile-entry-field">
         <label htmlFor={`${id}-salary`}>Desired annual salary (US dollars)</label>
@@ -104,7 +106,7 @@ export function SalarySection({
           autoComplete="off"
           placeholder="120000"
           value={text}
-          disabled={busy || !authenticated}
+          disabled={busy || !authenticated || !loaded}
           onChange={(event) => setText(event.target.value)}
           onKeyDown={(event) => {
             if (event.key === "Enter") {
@@ -114,17 +116,33 @@ export function SalarySection({
           }}
         />
       </div>
-      <div className="button-row">
-        <button type="button" disabled={busy || !authenticated} onClick={() => void save()}>
+      <p role="status" aria-live="polite">
+        {message}
+      </p>
+      {!loaded && loadFailed ? (
+        <button
+          type="button"
+          onClick={() => {
+            setLoadFailed(false);
+            setMessage(undefined);
+            void load();
+          }}
+        >
+          Try again
+        </button>
+      ) : null}
+      <div className="button-row" hidden={!loaded && loadFailed}>
+        <button
+          type="button"
+          disabled={busy || !authenticated || !loaded}
+          onClick={() => void save()}
+        >
           {busy ? "Saving..." : "Save salary"}
         </button>
       </div>
       {loaded && saved !== undefined && (
         <p className="field-help">Currently saved: ${formatSalary(saved)} a year.</p>
       )}
-      <p role="status" aria-live="polite">
-        {message}
-      </p>
     </section>
   );
 }

@@ -112,19 +112,21 @@ export function GeneratedResumePanel({
         <>
           <p role="alert">{generationFailureCopy(view.code)}</p>
           <p>
-            {view.code === "no_resume" ? null : (
-              <button type="button" disabled={busy} onClick={onGenerate}>
-                Try again
+            <button type="button" disabled={busy} onClick={onGenerate}>
+              Try again
+            </button>{" "}
+            {view.code === "no_resume" ? (
+              <a href="/resume">Add a resume</a>
+            ) : (
+              <button
+                type="button"
+                className="link-button"
+                disabled={busy}
+                onClick={onApplyWithUploaded}
+              >
+                Apply with my uploaded resume
               </button>
-            )}{" "}
-            <button
-              type="button"
-              className="link-button"
-              disabled={busy}
-              onClick={onApplyWithUploaded}
-            >
-              Apply with my uploaded resume
-            </button>
+            )}
           </p>
         </>
       ) : null}

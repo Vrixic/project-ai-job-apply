@@ -186,6 +186,8 @@ export function PersonalSection({
   const [values, setValues] = useState<PersonalValues>(() => toValues(undefined, { name, email }));
   const [reviewingDraft, setReviewingDraft] = useState<ProfileImportDraft>();
   const [loading, setLoading] = useState(authenticated);
+  // A blank form after a failed read could be saved over the real details, so none is shown.
+  const [loadedOnce, setLoadedOnce] = useState(false);
   const [busy, setBusy] = useState(false);
   const [message, setMessage] = useState<string>();
   const [pronounsOther, setPronounsOther] = useState(false);
@@ -207,6 +209,7 @@ export function PersonalSection({
       const loaded = await loadPersonal();
       if (!mounted.current) return;
       setSaved(loaded);
+      setLoadedOnce(true);
       setValues(toValues(loaded as Source | undefined, { name, email }));
     } catch (error) {
       if (mounted.current) setMessage(errorText(error));
@@ -278,7 +281,7 @@ export function PersonalSection({
         </div>
       </div>
 
-      {drafts.map((draft) => (
+      {(loadedOnce ? drafts : []).map((draft) => (
         <section
           className="profile-drafts"
           aria-label="Personal details found in your resume"
@@ -314,6 +317,20 @@ export function PersonalSection({
 
       {loading ? (
         <p>Loading your personal details…</p>
+      ) : !loadedOnce ? (
+        <>
+          <p role="alert">{message}</p>
+          <button
+            type="button"
+            onClick={() => {
+              setMessage(undefined);
+              setLoading(true);
+              void refresh();
+            }}
+          >
+            Try again
+          </button>
+        </>
       ) : (
         <form className="profile-entry-form" aria-label="Personal details" onSubmit={submit}>
           <div className="profile-entry-field">
@@ -543,7 +560,7 @@ export function PersonalSection({
           </div>
         </form>
       )}
-      {message && <output aria-live="polite">{message}</output>}
+      {loadedOnce && message && <output aria-live="polite">{message}</output>}
     </section>
   );
 }

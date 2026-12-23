@@ -191,7 +191,8 @@ export function ApplyPanel({
         </p>
       ) : application.status === "reconciliation_required" ? (
         <p role="alert">
-          We could not confirm whether this was submitted. Do not submit again until you record it.
+          We could not confirm whether this was submitted. Check, then press Record submission
+          before you apply again.
         </p>
       ) : application.status === "submitting" ? (
         <p role="status">

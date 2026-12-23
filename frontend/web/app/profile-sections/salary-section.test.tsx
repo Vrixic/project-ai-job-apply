@@ -76,8 +76,8 @@ describe("SalarySection", () => {
     await render();
     expect(input().value).toBe("");
     expect(container.textContent).toContain("Desired annual salary (US dollars)");
-    expect(container.textContent).toContain("a list of ranges gets the range that holds it");
-    expect(container.textContent).toContain("hourly rate or another currency are left to you");
+    expect(container.textContent).toContain("closest range");
+    expect(container.textContent).toContain("Hourly pay and other currencies are left to you");
   });
 
   it("saves the number as an ordinary saved answer, then updates it", async () => {

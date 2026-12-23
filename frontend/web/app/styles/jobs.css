@@ -150,6 +150,16 @@
   font-size: 1rem;
 }
 
+.jobs-message > button {
+  display: block;
+  margin-top: 14px;
+}
+
+/* A job that is gone cannot be saved. */
+.jobs-detail:has([data-job-gone]) .jobs-detail-bar .secondary-button {
+  display: none;
+}
+
 .jobs-hint,
 .jobs-list section > p:not([class]),
 .jobs-list section > output {

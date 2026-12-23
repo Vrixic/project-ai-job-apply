@@ -159,7 +159,11 @@ export function MatchAssessmentPanel({ jobId }: { jobId: string }) {
   }
 
   return (
-    <section className="match-assessment" aria-label="Match evidence" aria-busy={loading}>
+    <section
+      className="match-assessment"
+      aria-label="Comparison with my preferences"
+      aria-busy={loading}
+    >
       <button
         className="secondary-button"
         type="button"

@@ -601,7 +601,7 @@ describe("ApplicationsWorkspace: generate, then apply", () => {
   it.each([
     ["failed", "failed", "could not generate your resume this time", true],
     ["timed_out", "timed_out", "not ready within 3 minutes", true],
-    ["no_resume", "no_resume", "could not find an uploaded resume", false],
+    ["no_resume", "no_resume", "could not find an uploaded resume", true],
   ] as const)(
     "shows a clear %s failure instead of 'still preparing'",
     async (_name, mode, copy, retry) => {
@@ -618,7 +618,9 @@ describe("ApplicationsWorkspace: generate, then apply", () => {
       const reads = bff.calls.length;
       await advance(10_000);
       expect(bff.calls.length).toBe(reads);
-      expect(button("Apply with my uploaded resume")).toBeDefined();
+      // Without an uploaded resume the way on is to add one, not to apply with it.
+      expect(Boolean(button("Apply with my uploaded resume"))).toBe(mode !== "no_resume");
+      expect(Boolean(container.querySelector('a[href="/resume"]'))).toBe(mode === "no_resume");
     },
   );
 

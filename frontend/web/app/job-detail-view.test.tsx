@@ -209,7 +209,12 @@ describe("JobDetailView", () => {
       expect(readBody).not.toHaveBeenCalled();
       expect(container.textContent).not.toContain(PRIVATE_CANARY);
       expect(fetchMock).toHaveBeenCalledTimes(1);
-      await click("Retry details");
+      if (status === 404) {
+        // Asking again cannot bring back a posting that is gone.
+        expect(container.querySelector("button")).toBeNull();
+        return;
+      }
+      await click("Try again");
       expect(fetchMock).toHaveBeenCalledTimes(2);
       expect(container.textContent).toContain("Job details loaded.");
     },
@@ -240,7 +245,7 @@ describe("JobDetailView", () => {
     vi.stubGlobal("fetch", fetchMock);
     await act(async () => root.render(view()));
     expect(container.textContent).not.toContain(PRIVATE_CANARY);
-    await click("Retry details");
+    await click("Try again");
     expect(container.querySelector("a")).toBeNull();
     expect(container.textContent).not.toContain(PRIVATE_CANARY);
     expect(container.textContent).toContain("Job details are temporarily unavailable.");
@@ -336,7 +341,7 @@ describe("JobDetailView", () => {
     expect(fetchMock.mock.calls[0]?.[1]?.signal?.aborted).toBe(true);
     expect(container.textContent).toContain("Job details timed out. Try again.");
     expect(fetchMock).toHaveBeenCalledTimes(1);
-    await click("Retry details");
+    await click("Try again");
     await act(async () => staleBody.resolve(detail({ description: PRIVATE_CANARY })));
     expect(container.textContent).not.toContain(PRIVATE_CANARY);
     expect(fetchMock.mock.calls[1]?.[1]?.signal?.aborted).toBe(false);

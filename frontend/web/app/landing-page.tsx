@@ -39,7 +39,19 @@ const STEPS = [
   },
 ] as const;
 
-export function LandingPage({ authenticationFailed }: { authenticationFailed: boolean }) {
+const NOTICES = {
+  expired: "Your session ended, so you were signed out.",
+  sign_in: "You need to sign in to see that page.",
+} as const;
+
+export function LandingPage({
+  authenticationFailed,
+  notice,
+}: {
+  authenticationFailed: boolean;
+  /** Why someone who expected a signed-in page is here instead. */
+  notice?: keyof typeof NOTICES | undefined;
+}) {
   return (
     <main className="landing-page">
       <header className="landing-header">
@@ -65,6 +77,11 @@ export function LandingPage({ authenticationFailed }: { authenticationFailed: bo
       {authenticationFailed && (
         <p className="landing-auth-error" role="alert">
           We couldn&apos;t sign you in. Please try again.
+        </p>
+      )}
+      {notice && !authenticationFailed && (
+        <p className="landing-notice" role="status">
+          {NOTICES[notice]} <a href="/auth/login">Sign in</a>
         </p>
       )}
 
