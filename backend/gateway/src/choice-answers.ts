@@ -25,6 +25,13 @@ import { createOutboundScrubberFromContactLines } from "@ai-job-apply/documents-
 import { FactGraph, type GraphFact } from "@ai-job-apply/domain";
 import type { JobCatalogReader } from "@ai-job-apply/jobs-service";
 import {
+  contactLines,
+  isPersonalSavedAnswer,
+  type OutboundQuestion,
+  outboundQuestion,
+  withoutJob,
+} from "./choice-privacy.js";
+import {
   classifyNarrativeQuestion,
   createProviderKeySource,
   type DailyQuota,
@@ -113,17 +120,25 @@ export function classifyChoiceQuestion(question: Question): {
   return { restricted: false };
 }
 
-const asAnswer = (outcome: ChoiceOutcome, category: "standard" | "restricted"): ChoiceAnswer =>
-  outcome.status === "decided"
-    ? {
-        ref: outcome.ref,
-        status: "decided",
-        option: outcome.option,
-        probability: outcome.probability,
-        confidence: outcome.confidence,
-        category,
-      }
-    : { ref: outcome.ref, status: "left_to_candidate", reason: outcome.reason };
+/** The provider chose among the options as sent; the answer names the employer's own option. */
+function asAnswer(
+  outcome: ChoiceOutcome,
+  question: OutboundQuestion | undefined,
+  category: "standard" | "restricted",
+): ChoiceAnswer {
+  if (outcome.status !== "decided")
+    return { ref: outcome.ref, status: "left_to_candidate", reason: outcome.reason };
+  const option = question?.original(outcome.option);
+  if (option === undefined) throw new JevUnavailableError();
+  return {
+    ref: outcome.ref,
+    status: "decided",
+    option,
+    probability: outcome.probability,
+    confidence: outcome.confidence,
+    category,
+  };
+}
 
 /** Decides choices. Refusals are answers (`left_to_candidate`); a dark or failed provider is not. */
 export function createChoiceAnswers(options: ChoiceAnswerOptions): ApplicationChoiceAnswers {
@@ -178,18 +193,32 @@ export function createChoiceAnswers(options: ChoiceAnswerOptions): ApplicationCh
         ({ purpose: "choice_answer", categories: context.categories, approvedAt }) as const;
 
       try {
-        if (standard.length) {
-          const facts = await options.profile.listGroundingFacts(ownerUserId);
+        if (!standard.length && !restricted.length)
+          return {
+            answers: request.questions.map((question) => results.get(question.ref)),
+          } as ChoiceAnswers;
+        // Personal details never reach the provider (owner condition 2026-12-10): the candidate's own
+        // contact values, and anything shaped like an identifier, become tokens in every text the
+        // candidate or the employer wrote, the questions and their options included. Nothing is sent
+        // for a candidate whose name is not known, because it could not be recognized.
+        const facts = await options.profile.listGroundingFacts(ownerUserId);
+        const scrubber = createOutboundScrubberFromContactLines(contactLines(facts));
+        if (!scrubber.candidateKnown) throw new JevUnavailableError();
+        /** The questions as sent, by ref. One that cannot be cleaned is left to the candidate. */
+        const sent = new Map<string, OutboundQuestion>();
+        const clean = (question: Question, prepare?: (text: string) => string) => {
+          const outbound = outboundQuestion(question, scrubber, prepare);
+          if (outbound) sent.set(question.ref, outbound);
+          else results.set(question.ref, leftToCandidate(question.ref, "no_evidence"));
+          return outbound ? [outbound.sent] : [];
+        };
+        const standardSent = standard.flatMap((question) => clean(question));
+        if (standardSent.length) {
           const graph = FactGraph.build(facts, at);
           const preferences = await options.profile.getPreferences?.(ownerUserId);
           const savedAnswers = (await savedAnswersOf(ownerUserId)).filter(
-            (entry) => !isRestrictedSavedAnswer(entry.question),
+            (entry) => !isRestrictedSavedAnswer(entry.question) && !isPersonalSavedAnswer(entry),
           );
-          // Personal details never reach the provider (owner condition 2026-12-10): the candidate's
-          // own contact values, and anything shaped like an identifier, become tokens in every text
-          // the candidate or the employer wrote. Jev returns an option, so nothing is put back.
-          const scrubber = createOutboundScrubberFromContactLines(contactLines(facts));
-          if (!scrubber.candidateKnown) throw new JevUnavailableError();
           const context = buildChoiceContext({
             facts: selectPromptFacts(graph, facts).map((fact) => ({
               ...fact,
@@ -208,7 +237,7 @@ export function createChoiceAnswers(options: ChoiceAnswerOptions): ApplicationCh
               const country = facts.find(
                 (fact) => fact.kind === "identity" && fact.key === "address.country",
               )?.value;
-              return typeof country === "string" ? country : undefined;
+              return typeof country === "string" ? scrubber.scrub(country) : undefined;
             })(),
             savedAnswers: savedAnswers.map((entry) => ({
               question: scrubber.scrub(entry.question),
@@ -216,9 +245,10 @@ export function createChoiceAnswers(options: ChoiceAnswerOptions): ApplicationCh
             })),
             job: {
               title: scrubber.scrub(jobContext.title),
-              company: jobContext.company,
+              // A name that is also a company or a city would otherwise refuse every request.
+              company: scrubber.scrub(jobContext.company),
               description: scrubber.scrub(jobContext.description),
-              locations: jobContext.locations,
+              locations: jobContext.locations?.map((location) => scrubber.scrub(location)),
             },
           });
           // The exact text bound for the provider is judged again; a remaining identifier sends nothing.
@@ -226,10 +256,11 @@ export function createChoiceAnswers(options: ChoiceAnswerOptions): ApplicationCh
           const decided = await options.decider.decide({
             context,
             disclosure: disclosure(context),
-            questions: standard as ChoiceQuestionInput[],
+            questions: standardSent as ChoiceQuestionInput[],
             thresholds: options.thresholds.standard,
           });
-          for (const outcome of decided) results.set(outcome.ref, asAnswer(outcome, "standard"));
+          for (const outcome of decided)
+            results.set(outcome.ref, asAnswer(outcome, sent.get(outcome.ref), "standard"));
         }
         const statements = restricted.length
           ? profileQuestionAnswers(await savedAnswersOf(ownerUserId))
@@ -249,6 +280,8 @@ export function createChoiceAnswers(options: ChoiceAnswerOptions): ApplicationCh
               results.set(question.ref, leftToCandidate(question.ref, "no_evidence"));
               return;
             }
+            const [outbound] = clean(question, withoutJob(jobContext));
+            if (!outbound) return;
             // Only a work-authorization topic depends on where the job is; no sensitive request
             // carries the title, company or description, so none can be matched to the request
             // above by its job.
@@ -270,11 +303,11 @@ export function createChoiceAnswers(options: ChoiceAnswerOptions): ApplicationCh
             const [outcome] = await options.decider.decide({
               context,
               disclosure: disclosure(context),
-              questions: [question],
+              questions: [outbound],
               thresholds: options.thresholds.restricted,
             });
             if (!outcome) throw new JevUnavailableError();
-            results.set(question.ref, asAnswer(outcome, "restricted"));
+            results.set(question.ref, asAnswer(outcome, sent.get(question.ref), "restricted"));
           }),
         );
       } catch (error) {
@@ -286,36 +319,6 @@ export function createChoiceAnswers(options: ChoiceAnswerOptions): ApplicationCh
       return { answers: answers as ChoiceAnswer[] } satisfies ChoiceAnswers;
     },
   };
-}
-
-/**
- * The candidate's own contact values, one per line and the name first, for the outbound scrubber:
- * name, email, phone, street address, postal code and links. They are never sent; they are what the
- * scrubber looks for in the text that is.
- */
-function contactLines(facts: readonly GraphFact[]): string[] {
-  const value = (key: string) => {
-    const found = facts.find((fact) => fact.kind === "identity" && fact.key === key)?.value;
-    return typeof found === "string" && found.trim() ? found.trim() : undefined;
-  };
-  const name = ["legal_name.first", "legal_name.middle", "legal_name.last"]
-    .map(value)
-    .filter((part): part is string => part !== undefined)
-    .join(" ");
-  const rest = [
-    "email",
-    "phone",
-    "address.line1",
-    "address.postal_code",
-    "linkedin",
-    "github",
-    "portfolio",
-    "website",
-    "x",
-  ]
-    .map(value)
-    .filter((part): part is string => part !== undefined);
-  return name ? [name, ...rest] : [];
 }
 
 const leftToCandidate = (ref: string, reason: "no_evidence"): ChoiceAnswer => ({
