@@ -233,6 +233,39 @@ describe("D2 community runtime composition", () => {
       );
   });
 
+  it("runs AI review only on the exact switch and with a usable key reference (ADR-066)", async () => {
+    const compose = async (changes: NodeJS.ProcessEnv) => {
+      const createDatabase = vi.fn(() => Object.assign(vi.fn(), { begin: vi.fn() }) as never);
+      const configured = createConfiguredD2CommunityLambdaConfiguration(
+        { ...environment(), ...changes },
+        {
+          resolveDatabaseUrl: async () => "postgres://resolved/private",
+          createDatabase,
+          createSqsSender: () => ({ send: vi.fn() }),
+        },
+      );
+      return { configured, createDatabase };
+    };
+    const secret = "arn:aws:secretsmanager:us-east-2:123456789012:secret:openai";
+    for (const value of [undefined, "TRUE", "1", "false"])
+      expect(
+        await (await compose({ SOURCE_VETTING_ENABLED: value, OPENAI_API_KEY_SECRET_ID: secret }))
+          .configured,
+      ).not.toHaveProperty("sourceReview");
+    expect(
+      await (await compose({ SOURCE_VETTING_ENABLED: "true", OPENAI_API_KEY_SECRET_ID: secret }))
+        .configured,
+    ).toHaveProperty("sourceReview");
+    for (const reference of [undefined, "", "http://evil.example/key"]) {
+      const { configured, createDatabase } = await compose({
+        SOURCE_VETTING_ENABLED: "true",
+        OPENAI_API_KEY_SECRET_ID: reference,
+      });
+      await expect(configured).rejects.toThrow("SourceVettingKeyRejected");
+      expect(createDatabase).not.toHaveBeenCalled();
+    }
+  });
+
   it("rejects activation without Trust authority before opening a database", async () => {
     const candidate = environment();
     delete candidate.D2_TRUST_REVIEWER_ASSIGNMENTS_JSON;

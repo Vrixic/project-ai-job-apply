@@ -287,6 +287,44 @@ describe("AI review of shared jobs (ADR-066)", () => {
     ).toThrow(TrustPolicyError);
   });
 
+  it("passes over cases it cannot decide yet, so they never block the ones behind them", async () => {
+    const stuck = Array.from({ length: 26 }, (_, index) => `stuck-${index}`);
+    const ready = ["ready-1", "ready-2", "ready-3"];
+    const waiting = [...stuck, ...ready];
+    const assess = vi.fn(async () => answer());
+    const service = new AutomatedSourceVetting({
+      application: {
+        listReviewerCases: async ({ cursor }: { cursor?: string }) => {
+          const start = Number(cursor ?? 0);
+          return {
+            items: waiting.slice(start, start + 25).map((id) => pendingCase({ id })),
+            ...(start + 25 < waiting.length ? { nextCursor: String(start + 25) } : {}),
+          };
+        },
+        readReviewerCase: async ({ caseId }: { caseId: string }) => pendingCase({ id: caseId }),
+        readReviewerEvidence: async ({ caseId }: { caseId: string }) => {
+          if (caseId.startsWith("stuck")) throw new Error("unreadable");
+          return {
+            caseVersion: 1,
+            evidence: { verifiedAt: NOW.toISOString(), evidenceDigestSha256: DIGEST },
+          };
+        },
+        decideAutomatedReview: async () => pendingCase({ state: "accepted" }),
+      } as never,
+      assessor: { assess },
+      reviewerId: REVIEWER,
+      enabled: () => true,
+      now: () => NOW,
+    });
+    const pass = await service.vetPending(2);
+    expect(assess).toHaveBeenCalledTimes(2);
+    expect(pass.results.filter(({ outcome }) => outcome === "accepted")).toEqual([
+      { caseId: "ready-1", outcome: "accepted" },
+      { caseId: "ready-2", outcome: "accepted" },
+    ]);
+    await expect(service.vetPending(2, () => false)).resolves.toEqual({ examined: 0, results: [] });
+  });
+
   it("reviews a bounded pass and requires an explicit identity", async () => {
     const { service, application } = setup();
     await expect(service.vetPending(3)).resolves.toEqual({

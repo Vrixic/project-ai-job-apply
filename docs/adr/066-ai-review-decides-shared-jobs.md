@@ -72,6 +72,14 @@ The owner's answers to the design questions, 2026-12-23:
     or with the official text speaking as that employer; otherwise the share is rejected. No company
     domain is recorded, because none was checked. The switch refuses to start unless provider reads
     are allowed and retries span at least an hour.
+14. **The scheduled D2 function runs the review.** With `SOURCE_VETTING_ENABLED` exactly `true` and a
+    reference to the OpenAI key, each run puts up to ten waiting shares to the model after its
+    ordinary batch; the rest wait for the next run. It starts none with less than 40 seconds left,
+    and passes over shares it cannot decide yet. The AI acts under an identity no sign-in can
+    produce, which may read cases and record AI decisions and nothing else. Logs hold counts only.
+15. **Published evidence for a contributed page says Trust accepted it**
+    (`trust_accepted_contributed_page`), not that a reviewer checked it. The Trust case event says
+    whether a person or the AI decided.
 
 ## What this replaces
 
@@ -91,6 +99,8 @@ Admin takedown and appeal tools stay.
   stricter check, the label, the scam reports and takedown.
 - Without an evaluation set we do not know the model's error rate before release. The saved record
   makes it measurable afterwards.
+- Turning the review on also settles the existing queue: a share already waiting more than 24 hours is
+  rejected as `review_window_expired`.
 - Decision 13's switch needs the owner's explicit yes before it is turned on.
 - A real Lever or Ashby job is rejected when its board address looks nothing like the employer's name
   and its text never introduces the employer.

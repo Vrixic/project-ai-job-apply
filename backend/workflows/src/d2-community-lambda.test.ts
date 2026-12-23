@@ -62,6 +62,7 @@ function harness(
     consume?: ReturnType<typeof vi.fn>;
     runJobsBatch?: ReturnType<typeof vi.fn>;
     runTrustDelivery?: ReturnType<typeof vi.fn>;
+    sourceReview?: { run: ReturnType<typeof vi.fn> };
     providerRecovery?: { inspect: ReturnType<typeof vi.fn>; retry: ReturnType<typeof vi.fn> };
   } = {},
 ) {
@@ -96,6 +97,7 @@ function harness(
       limit: 5,
     },
     trustSignal: { consume: consume as never },
+    ...(overrides.sourceReview ? { sourceReview: overrides.sourceReview as never } : {}),
     ...(overrides.providerRecovery
       ? { providerRecovery: overrides.providerRecovery as never }
       : {}),
@@ -106,6 +108,36 @@ function harness(
 }
 
 describe("D2 community Lambda", () => {
+  it("counts AI review outcomes, tells it when time is short, and survives its failure (ADR-066)", async () => {
+    const answers: boolean[] = [];
+    const run = vi.fn(async (mayContinue: () => boolean) => {
+      answers.push(mayContinue());
+      return { examined: 1, results: [{ caseId: decisionId, outcome: "accepted" }] };
+    });
+    const { handlers, logger, runJobsBatch } = harness({ sourceReview: { run } });
+    for (const remaining of [39_999, 40_000])
+      await handlers.scheduled(scheduledEvent(), { getRemainingTimeInMillis: () => remaining });
+    expect(answers).toEqual([false, true]);
+    expect(logger.info).toHaveBeenLastCalledWith(
+      expect.objectContaining({ AiReviewAccepted: 1, AiReviewQueueFailed: 0 }),
+      "d2_community_scheduled_batch",
+    );
+    expect(JSON.stringify(logger.info.mock.calls)).not.toContain(decisionId);
+
+    run.mockRejectedValueOnce(new Error("private detail"));
+    await expect(handlers.scheduled(scheduledEvent())).resolves.toMatchObject({ enabled: true });
+    expect(logger.info).toHaveBeenLastCalledWith(
+      expect.objectContaining({ AiReviewQueueFailed: 1, ScheduledBatchSucceeded: 1 }),
+      "d2_community_scheduled_batch",
+    );
+    expect(JSON.stringify(logger.info.mock.calls)).not.toContain("private detail");
+
+    runJobsBatch.mockRejectedValueOnce(new Error("batch"));
+    run.mockClear();
+    await expect(handlers.scheduled(scheduledEvent())).rejects.toThrow("batch");
+    expect(run).not.toHaveBeenCalled();
+  });
+
   it("inspects and retries only exact rule-bound maintenance commands without running a batch", async () => {
     const providerRecovery = {
       inspect: vi.fn(async () => ({ inspected: 1, fingerprint: "a".repeat(64) })),

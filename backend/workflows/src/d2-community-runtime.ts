@@ -16,6 +16,7 @@ import {
   RoutedContributionVerifier,
   ContributedPageVerifier,
   PostgresContributionRecoveryStore,
+  PostgresContributionReviewEvidenceReader,
   PostgresJobCatalog,
   ProfileCurrentContributionConsentAdapter,
 } from "@ai-job-apply/jobs-service";
@@ -39,6 +40,7 @@ import type {
 } from "./d2-community-lambda.js";
 import { d2CommunityEmf } from "./d2-community-observability.js";
 import { parseProviderSourceConfigurations } from "./ingestion-lambda.js";
+import { createAutomatedSourceVetting, openAiKeyReader } from "./source-vetting.js";
 
 const POLICY_VERSION = /^[a-z0-9][a-z0-9._-]{2,99}$/u;
 const WORKER = /^[A-Za-z0-9:_-]{3,100}$/u;
@@ -46,6 +48,8 @@ const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-
 const SOURCE_ID = /^[a-z0-9][a-z0-9-]{2,63}$/u;
 const MAXIMUM_POLICY_BYTES = 8_192;
 const MAXIMUM_VERIFICATION_CONFIGURATION_BYTES = 8_192;
+/** Questions put to the model in one scheduled run. Not a cap on shares: the rest wait a minute. */
+const AI_REVIEWS_PER_RUN = 10;
 const MINIMUM_ANY_EMPLOYER_RETRY_MILLISECONDS = 60 * 60_000;
 
 interface RuntimeBatchPolicy {
@@ -70,6 +74,8 @@ export interface D2CommunityRuntimeDependencies {
   resolveDatabaseUrl?: typeof resolveLambdaDatabaseUrl;
   createDatabase?: (databaseUrl: string) => ReturnType<typeof createJobCatalogDatabase>;
   createSqsSender?: (region: string) => SqsSender;
+  /** Tests inject a transport for the AI review only. */
+  reviewFetch?: typeof globalThis.fetch;
   now?: () => Date;
 }
 
@@ -275,14 +281,22 @@ function trustApplication(
   configuration: NonNullable<ReturnType<typeof loadD2LambdaGatewayConfig>["trust"]>,
   openerId: string,
   now: () => Date,
+  /** Present only while AI review is on (ADR-066). It may read cases and record AI decisions. */
+  automatedReviewerId?: string,
 ): TrustApplicationService {
+  const reviewEvidence = new PostgresContributionReviewEvidenceReader(client);
   return new TrustApplicationService({
     store: new PostgresTrustStore(client),
     reviewerAuthority: {
       authorize: async ({ reviewerId: candidate, role }) =>
-        candidate === openerId && role === "case_opener",
+        (candidate === openerId && role === "case_opener") ||
+        (automatedReviewerId !== undefined &&
+          candidate === automatedReviewerId &&
+          role === "case_reader"),
     },
+    ...(automatedReviewerId ? { automatedReviewerId } : {}),
     contributionEvidence: {
+      ...(automatedReviewerId ? { readReviewEvidence: (input) => reviewEvidence.read(input) } : {}),
       async readEligibility(contributionId) {
         const [row] = await client<
           { contributionId: string; contributorUserId: string; independentlyVerified: boolean }[]
@@ -304,13 +318,20 @@ function trustApplication(
             })
           : null;
       },
-      async verifyEvidence({ contributionId, evidenceDigestSha256, purpose }) {
+      async verifyEvidence({ contributionId, evidenceDigestSha256, purpose, freshAt }) {
         if (purpose !== "independent_verification") return false;
         const [row] = await client<{ verified: boolean }[]>`
           SELECT EXISTS (
-            SELECT 1 FROM jobs.job_contribution_independent_verifications
+            SELECT 1 FROM jobs.job_contribution_independent_verifications AS verification
             WHERE contribution_id = ${contributionId}
               AND evidence_digest_sha256 = ${evidenceDigestSha256}
+              AND (${freshAt ?? null}::timestamptz IS NULL OR (
+                verification.verified_at <= ${freshAt ?? null}::timestamptz
+                AND verification.verified_at >= ${freshAt ?? null}::timestamptz - interval '24 hours'
+                AND NOT EXISTS (SELECT 1 FROM jobs.job_contribution_independent_verifications AS newer
+                  WHERE newer.contribution_id = verification.contribution_id
+                    AND (newer.verified_at, newer.id) > (verification.verified_at, verification.id))
+              ))
           ) AS verified
         `;
         return row?.verified === true;
@@ -389,6 +410,17 @@ export async function createConfiguredD2CommunityLambdaConfiguration(
   ) {
     throw new Error("D2CommunityAnyEmployerRejected");
   }
+  // ADR-066: off unless exactly `true`. A switch without a usable key is refused before any work.
+  const readReviewKey =
+    environment.SOURCE_VETTING_ENABLED === "true"
+      ? openAiKeyReader(
+          {
+            secretId: environment.OPENAI_API_KEY_SECRET_ID,
+            sessionToken: environment.AWS_SESSION_TOKEN,
+          },
+          dependencies.reviewFetch,
+        )
+      : undefined;
   const configuredSources = parseProviderSourceConfigurations(
     environment.D2_COMMUNITY_PROVIDER_SOURCES_JSON ?? "[]",
     providerActivationAllowed,
@@ -481,7 +513,28 @@ export async function createConfiguredD2CommunityLambdaConfiguration(
     ((configuredRegion) => new SQSClient({ region: configuredRegion }))
   )(region);
   const nudgeTransport = new AwsD2IdentifierOnlyNudgeTransport(queueUrl, sender);
-  const trustService = trustApplication(client, trustConfiguration, caseOpenerReviewerId, now);
+  // No sign-in can produce this identity, so no person ever acts as the AI reviewer.
+  const automatedReviewerId = readReviewKey
+    ? reviewerId("urn:ai-job-apply", "automated-source-review")
+    : undefined;
+  const trustService = trustApplication(
+    client,
+    trustConfiguration,
+    caseOpenerReviewerId,
+    now,
+    automatedReviewerId,
+  );
+  let reviewKey: string | undefined;
+  const sourceVetting = automatedReviewerId
+    ? createAutomatedSourceVetting({
+        application: trustService,
+        reviewerId: automatedReviewerId,
+        environment,
+        apiKey: () => reviewKey,
+        ...(dependencies.reviewFetch ? { fetch: dependencies.reviewFetch } : {}),
+        now,
+      })
+    : undefined;
   const trustDecision = new AuthoritativeContributionTrustDecisionAdapter(
     trustService,
     signalStore,
@@ -578,6 +631,18 @@ export async function createConfiguredD2CommunityLambdaConfiguration(
       workerId: policy.trustDelivery.workerId,
       limit: policy.trustDelivery.batchLimit,
     }),
+    ...(sourceVetting && readReviewKey
+      ? {
+          sourceReview: Object.freeze({
+            run: async (mayContinue: () => boolean) => {
+              // Without a key the model cannot answer: nothing is accepted, but a share whose
+              // 24 hours are over still gets its final answer.
+              reviewKey = await readReviewKey().catch(() => undefined);
+              return sourceVetting.vetPending(AI_REVIEWS_PER_RUN, mayContinue);
+            },
+          }),
+        }
+      : {}),
     trustSignal: new ContributionTrustDecisionSignalConsumer(
       signalStore,
       processingStore,
