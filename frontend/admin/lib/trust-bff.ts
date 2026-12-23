@@ -10,6 +10,8 @@ const validators = {
   open: compileComponentValidator("OpenTrustCaseRequest"),
   decide: compileComponentValidator("DecideTrustCaseRequest"),
   takedown: compileComponentValidator("TakeDownTrustCaseRequest"),
+  undo: compileComponentValidator("UndoAutomatedAcceptancesRequest"),
+  undoResult: compileComponentValidator("UndoAutomatedAcceptancesResult"),
   resolveAppeal: compileComponentValidator("ResolveTrustAppealRequest"),
   trustCase: compileComponentValidator("ReviewerTrustCase"),
   queue: compileComponentValidator("ReviewerTrustCasePage"),
@@ -39,7 +41,7 @@ export interface TrustBffDependencies {
   baseUrl: string;
 }
 
-export type TrustRequestKind = "open" | "decide" | "takedown" | "resolveAppeal";
+export type TrustRequestKind = "open" | "decide" | "takedown" | "undo" | "resolveAppeal";
 
 export function trustId(value: string): string | undefined {
   return TRUST_CASE_ID.test(value) ? value : undefined;
@@ -103,7 +105,7 @@ export async function forwardTrust(
     path: string;
     method: "GET" | "POST";
     requestKind?: TrustRequestKind;
-    responseKind?: "trustCase" | "queue" | "evidence";
+    responseKind?: "trustCase" | "queue" | "evidence" | "undoResult";
   },
   dependencies: TrustBffDependencies,
 ): Promise<Response> {

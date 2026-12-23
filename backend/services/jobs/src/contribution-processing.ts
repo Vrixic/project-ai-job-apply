@@ -572,9 +572,9 @@ export class ContributionProcessingService {
       return "consent_invalid";
     }
 
-    // A reversed takedown restores only the contribution's public association. The original
-    // provider-backed catalog publication remains intact, so do not rewrite it or silently bind
-    // the appeal to a newer provider proof. Current consent and capability are still required.
+    // A reversed takedown restores the contribution's public association and brings the hidden job
+    // back as it was. Do not rewrite the original catalog publication or silently bind the appeal
+    // to a newer provider proof. Current consent and capability are still required.
     if (contribution.publication) {
       if (contribution.trustDecision?.status !== "accepted") return "awaiting_trust";
       const restorationCapability = capability;

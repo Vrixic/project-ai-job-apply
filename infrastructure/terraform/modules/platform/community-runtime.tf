@@ -59,6 +59,7 @@ locals {
     "GET /v1/admin/trust/cases/{caseId}"                    = ["trust:review"]
     "POST /v1/admin/trust/cases/{caseId}/decision"          = ["trust:review", "trust:case:decide"]
     "POST /v1/admin/trust/cases/{caseId}/takedown"          = ["trust:review", "trust:case:takedown"]
+    "POST /v1/admin/trust/automated-acceptances/undo"       = ["trust:review", "trust:case:takedown"]
     "POST /v1/admin/trust/cases/{caseId}/appeal-resolution" = ["trust:review", "trust:appeal:resolve"]
   }
   d2_protected_routes = merge(

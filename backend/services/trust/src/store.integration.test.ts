@@ -149,6 +149,26 @@ describeWithDatabase("PostgreSQL UGC trust foundation", () => {
     expect(event?.reason).toBe("ai_checked_contributed_page");
     expect(JSON.parse(event?.review as string)).toEqual(review);
 
+    // A batch is found by time, model and prompt, and never includes a person's acceptance.
+    const batch = { acceptedFrom: new Date(base), acceptedUntil: new Date() };
+    const found = async (filter: { model?: string; promptVersion?: string }) =>
+      (await store.listAutomatedAcceptances({ ...batch, ...filter }, 25)).cases.map(({ id }) => id);
+    const personalId = await open();
+    await store.review(personalId, 1, {
+      reviewerId: firstReviewer,
+      outcome: "accepted",
+      reasonCode: "independently_verified",
+      evidenceDigestSha256: digest,
+      independentEvidenceDigestSha256: digest,
+      occurredAt: new Date(base + 1_000),
+    });
+    expect(await found({ model: "gpt-6-luna", promptVersion: "source-vetting-v2" })).toEqual([
+      acceptedId,
+    ]);
+    expect(await found({})).not.toContain(personalId);
+    expect(await found({ model: "another-model" })).toEqual([]);
+    expect(await found({ promptVersion: "source-vetting-v1" })).toEqual([]);
+
     const rejectedId = await open();
     await expect(
       decide(rejectedId, { ...review, concerns: ["possible_scam"] }),

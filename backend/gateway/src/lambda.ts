@@ -634,6 +634,13 @@ function allowedRoute(
     }
     if (
       method === "POST" &&
+      path === "/v1/admin/trust/automated-acceptances/undo" &&
+      exactD2RouteKey(routeKey, "POST /v1/admin/trust/automated-acceptances/undo")
+    ) {
+      return { acceptsBody: true, protected: true };
+    }
+    if (
+      method === "POST" &&
       REVIEWER_TRUST_APPEAL_PATH_PATTERN.test(path) &&
       exactD2RouteKey(routeKey, "POST /v1/admin/trust/cases/{caseId}/appeal-resolution")
     ) {

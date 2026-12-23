@@ -87,6 +87,8 @@ import type {
   StartManualApplicationSubmissionRequest,
   TakeDownTrustCaseRequest,
   UgcContributionConsentGrant,
+  UndoAutomatedAcceptancesRequest,
+  UndoAutomatedAcceptancesResult,
   UpdateNotificationPreferencesRequest,
   WithdrawTrustContributionRequest,
 } from "@ai-job-apply/api-contracts";
@@ -1314,6 +1316,9 @@ const validateFileTrustAppeal = compileComponentValidator("FileTrustAppealReques
 const validateOpenTrustCase = compileComponentValidator("OpenTrustCaseRequest");
 const validateDecideTrustCase = compileComponentValidator("DecideTrustCaseRequest");
 const validateTakeDownTrustCase = compileComponentValidator("TakeDownTrustCaseRequest");
+const validateUndoAutomatedAcceptances = compileComponentValidator(
+  "UndoAutomatedAcceptancesRequest",
+);
 const validateResolveTrustAppeal = compileComponentValidator("ResolveTrustAppealRequest");
 const validateGrantUgcContributionConsent = compileComponentValidator(
   "GrantUgcContributionConsentRequest",
@@ -1835,6 +1840,21 @@ class AdminTrustController {
     return projectReviewerTrustCase(
       await this.trust.takeDownAcceptedContribution({ reviewerId, caseId, ...body }),
     );
+  }
+
+  @Post("/automated-acceptances/undo")
+  @HttpCode(HttpStatus.OK)
+  @Header("cache-control", "no-store")
+  async undoAutomatedAcceptances(
+    @Req() request: AuthenticatedRequest,
+  ): Promise<UndoAutomatedAcceptancesResult> {
+    const { reviewerId } = await this.reviewer(request, "takedown_reviewer");
+    requireTrustRequest(request, validateUndoAutomatedAcceptances);
+    const { matched, takenDown, remaining } = await this.trust.undoAutomatedAcceptances({
+      ...(request.body as UndoAutomatedAcceptancesRequest),
+      reviewerId,
+    });
+    return { matched, takenDown, remaining };
   }
 
   @Post("/cases/:caseId/appeal-resolution")
@@ -3060,6 +3080,7 @@ class CandidateController {
         firstObservedAt: job.firstObservedAt.toISOString(),
         lastVerifiedAt: job.lastVerifiedAt.toISOString(),
         expiresAt: job.expiresAt.toISOString(),
+        ...(job.unconfirmedShare ? { unconfirmedShare: true as const } : {}),
       })),
       ...(page.nextCursor ? { nextCursor: page.nextCursor } : {}),
     };

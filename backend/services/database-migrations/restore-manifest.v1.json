@@ -359,6 +359,10 @@
         {
           "version": "0030_trust_accepted_contributed_page",
           "checksum": "2e097a5ef15e84c83546d6f5a9a2512647e0183e40cb6678dad0950a027ec513"
+        },
+        {
+          "version": "0031_shared_job_safety",
+          "checksum": "15c348a9862df2d038995017d1259696205b999254b6fdee5ee87fc5dd290b69"
         }
       ],
       "relations": [

@@ -110,7 +110,7 @@ describeClient("Jobs queued contribution intake persistence (%s client)", (mode)
       env: { ...process.env, DATABASE_URL: databaseUrl },
     });
     expect(result.stdout.trim()).toBe(
-      "Jobs migrations through 0030_trust_accepted_contributed_page applied and verified.",
+      "Jobs migrations through 0031_shared_job_safety applied and verified.",
     );
     await store.ping();
   });

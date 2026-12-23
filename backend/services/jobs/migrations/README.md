@@ -110,3 +110,7 @@ other service may modify these tables.
 - `0030_trust_accepted_contributed_page.sql` - Adds the evidence kind `trust_accepted_contributed_page`
   for a published contributed page, because a person or the AI may have accepted it (ADR-066). Trust
   records which. Existing rows are unchanged and no table is added. Apply before the D2 release.
+- `0031_shared_job_safety.sql` - ADR-066. Three scam reports from different accounts hide a shared job
+  and open a moderation case; closing it with no action restores the job. A takedown hides the job
+  too, and a reversed one restores it. The public job reader also returns `unconfirmed_share`. No
+  table is added. Apply before the Gateway, public job and D2 releases.
