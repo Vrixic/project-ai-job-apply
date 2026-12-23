@@ -20,8 +20,8 @@
     "watch": "node build.mjs --watch"
   },
   "devDependencies": {
-    "@types/chrome": "0.3.7",
+    "@types/chrome": "0.3.10",
     "esbuild": "0.28.2",
-    "jsdom": "31.0.1"
+    "jsdom": "31.3.0"
   }
 }
