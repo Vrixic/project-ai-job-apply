@@ -8,7 +8,7 @@ describe("history notes in words", () => {
     ]);
     const [education] = historyNote("history:education:missed:1:school-open.degree-match");
     expect(education).toContain(
-      "Education 1: Autofill left School or University (its list did not open or showed no results), Degree (its list had no single match) for you to fill.",
+      "Education 1: Autofill left School or University (its list did not open or showed no results), Degree (its list did not have your saved answer) for you to fill.",
     );
     expect(education).toContain("Bachelor of Science");
     expect(historyNote("history:work:undescribed:1")[0]).toContain("Achievements");

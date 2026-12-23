@@ -277,6 +277,16 @@ const looseName = (text: string) =>
     .replace(/\s+/gu, " ")
     .trim();
 
+/** A school's own words, to search by: "Full Example University" is searched as "Full Example". */
+export function schoolSearch(saved: string): string | undefined {
+  const words = saved
+    .replace(/[^\p{L}\p{N}&' ]+/gu, " ")
+    .split(/\s+/u)
+    .filter((word) => word && !/^(?:the|of|at|university|college|institute|school)$/iu.test(word))
+    .join(" ");
+  return words.length >= 3 && words !== saved.trim() ? words : undefined;
+}
+
 /** A saved degree's level, read from its usual names and abbreviations. */
 const DEGREE_LEVELS: readonly { saved: RegExp; option: RegExp }[] = [
   {
@@ -364,6 +374,8 @@ async function writeChoice(
   near: readonly ((option: string) => boolean)[] = [],
   /** Told why the list was left, as a fixed word. */
   onLeft?: (why: string) => void,
+  /** A shorter search to try when the saved text finds nothing; the same rows are accepted. */
+  shorter?: string,
 ): Promise<boolean> {
   const dropdowns = Array.from(entry.querySelectorAll(workdayDropdownSelector));
   const dropdown = dropdowns[0];
@@ -378,6 +390,10 @@ async function writeChoice(
     const choices: PromptChoice[] = [{ wanted: (row) => row === wanted, search: text }];
     for (const test of near)
       choices.push({ wanted: (row) => test(normalizeOption(row)), search: text });
+    if (shorter) {
+      const same = [...choices];
+      choices.push({ wanted: (row) => same.some((one) => one.wanted(row)), search: shorter });
+    }
     return (await pickWorkdayPrompt(entry, view, choices, hooks, onLeft)) >= 0;
   }
   return writeText(entry, view, text);
@@ -489,6 +505,7 @@ async function fillPanel(
           (word) => {
             why = word;
           },
+          detail.key === "school" ? schoolSearch(value) : undefined,
         );
     } catch {
       if (!hooks.current()) throw new Error("WorkdayHistoryStopped");

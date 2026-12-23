@@ -335,3 +335,7 @@ step and skipped work history and education.
 - The Profile offers specific degrees beside levels, because some employers list only those. A
   level is still never turned into a specific degree.
 - A job without saved achievements is named: its Role Description has nothing to carry.
+- The search-and-pick box is driven as Workday's public page script works (read 2026-12-22): its
+  first load ends before a search is typed; it is closed by a press outside, since Escape does
+  nothing; a school with no result is searched again by its own words ("Full Example"). When the
+  page picks a search's only result by itself and it is not the saved answer, that pick is removed.

@@ -6,7 +6,9 @@
  * One row is picked only when exactly one row is the wanted answer, and only in a widget that
  * holds no pick yet. Anything else leaves the widget as it was found, for the candidate.
  *
- * The element names were read from Workday's public page script, not from an observed application.
+ * The element names and the widget's behaviour were read from Workday's public page script
+ * (2026-12-22): a click loads the list, and a load that ends late replaces whatever is shown; a
+ * search with one result picks it by itself; Escape does not close the list, a press outside does.
  */
 
 type View = Window & typeof globalThis;
@@ -19,7 +21,7 @@ export interface PromptHooks {
 }
 
 /** Why a widget was left: a fixed word for a note, never page content. */
-export type PromptLeft = "input" | "open" | "match" | "take" | "stopped";
+export type PromptLeft = "input" | "open" | "match" | "several" | "take" | "stopped";
 
 export const normalizePrompt = (text: string | null | undefined) =>
   (text ?? "")
@@ -42,9 +44,24 @@ export function workdayPromptPick(entry: Element): string {
   return entry.querySelector(PICKED)?.textContent?.trim() ?? "";
 }
 
+/** This widget's own open popup, where the page names the widget a popup belongs to. */
+function popupsOf(entry: Element): Element[] {
+  const id = entry.querySelector('[data-automation-id="multiSelectContainer"]')?.id;
+  return id
+    ? Array.from(entry.ownerDocument.querySelectorAll("[data-associated-widget]")).filter(
+        (popup) => popup.getAttribute("data-associated-widget") === id,
+      )
+    : [];
+}
+
+const loading = (entry: Element) =>
+  popupsOf(entry).some((popup) => popup.getAttribute("aria-busy") === "true");
+
 /** The rows of the list that is open now: never the picks shown inside a question. */
 function rows(entry: Element): Element[] {
   const document = entry.ownerDocument;
+  const own = popupsOf(entry).flatMap((popup) => Array.from(popup.querySelectorAll(ROW)));
+  if (own.length) return own.filter((row) => row.closest(PICKED) === null);
   const lists = Array.from(document.querySelectorAll('[data-automation-id="activeListContainer"]'));
   const found = lists.length
     ? lists.flatMap((list) => Array.from(list.querySelectorAll(ROW)))
@@ -96,6 +113,16 @@ export async function pickWorkdayPrompt(
     };
     input?.dispatchEvent(new view.KeyboardEvent(type, init));
   };
+  /** Closes this widget's list, so it does not cover or take the focus from the next question. */
+  const close = async () => {
+    const shown = () => rows(entry).length > 0 || loading(entry);
+    if (!shown()) return;
+    key("Escape", "keydown");
+    entry.ownerDocument.body.dispatchEvent(
+      new view.MouseEvent("mousedown", { bubbles: true, cancelable: true }),
+    );
+    await until(() => !shown(), 500).catch(() => false);
+  };
   const leave = async (why: PromptLeft) => {
     onLeft?.(hooks.current() ? why : "stopped");
     // What the run typed to search is taken out again, so the box is left as it was found.
@@ -106,10 +133,7 @@ export async function pickWorkdayPrompt(
       );
       input.dispatchEvent(new view.Event("input", { bubbles: true }));
     }
-    if (rows(entry).length > 0) {
-      key("Escape", "keydown");
-      await until(() => rows(entry).length === 0, 500).catch(() => false);
-    }
+    await close();
     return -1;
   };
   if (workdayPromptAnswered(entry) || !hooks.current()) return -1;
@@ -134,9 +158,12 @@ export async function pickWorkdayPrompt(
   ]) {
     if (!target) continue;
     press(target);
-    if (await until(() => rows(entry).length > 0, 1_200)) break;
+    if (await until(() => rows(entry).length > 0 || loading(entry), 1_200)) break;
     if (!hooks.current()) break;
   }
+  // A long list (every school) loads for seconds. A search typed before it ends would be replaced
+  // by it, and a second press would start another load.
+  await until(() => !loading(entry), 10_000);
   const typed = new Set<string>();
   const found = () => choices.findIndex((choice) => matchOf(choice).length === 1);
   for (const choice of choices) {
@@ -151,16 +178,36 @@ export async function pickWorkdayPrompt(
     input.dispatchEvent(new view.Event("input", { bubbles: true }));
     key("Enter", "keydown");
     key("Enter", "keyup");
-    // A long list (every school) can take several seconds to answer a search.
-    await until(() => matchOf(choice).length > 0 || workdayPromptAnswered(entry), 8_000);
-    // A search with one result may be picked by the page itself: right only when it is the answer.
+    // A long list can take several seconds to answer a search. A widget that shows its loading has
+    // answered once that ends; what it then shows is given a moment to be drawn.
+    let seen = false;
+    const answered = () => matchOf(choice).length > 0 || workdayPromptAnswered(entry);
+    await until(() => {
+      const busy = loading(entry);
+      seen ||= busy;
+      return answered() || (seen && !busy);
+    }, 8_000);
+    if (seen) await until(answered, 500);
+    // A search with one result is picked by the page itself: right only when it is the answer.
     if (workdayPromptAnswered(entry)) {
       const pick = normalizePrompt(workdayPromptPick(entry));
       const index = choices.findIndex((one) => !one.inside?.length && one.wanted(pick));
-      return index >= 0 ? index : leave("match");
+      if (index >= 0) {
+        await close();
+        return index;
+      }
+      // The widget was empty before this search, so this pick is the search's own: taken out again.
+      const remove = entry.querySelector<HTMLElement>('[data-automation-id="DELETE_charm"]');
+      if (remove) press(remove);
+      if (!(await until(() => !workdayPromptAnswered(entry), 1_500))) return leave("match");
     }
   }
-  chosen = Math.max(0, found());
+  chosen = found();
+  if (chosen < 0)
+    chosen = Math.max(
+      0,
+      choices.findIndex((choice) => matchOf(choice).length > 1),
+    );
   if (!hooks.current()) return leave("stopped");
   if (rows(entry).length === 0) return leave("open");
   const steps = [choices[chosen]?.wanted, ...(choices[chosen]?.inside ?? [])];
@@ -170,11 +217,11 @@ export async function pickWorkdayPrompt(
     const found =
       level === 0 ? match() : rows(entry).filter((row) => step?.(normalizePrompt(row.textContent)));
     const row = found[0];
-    if (found.length !== 1 || !row) return leave("match");
+    if (found.length !== 1 || !row) return leave(found.length > 1 ? "several" : "match");
     press(row);
     if (await until(() => workdayPromptAnswered(entry), 1_500)) {
       // A list that stays open after a pick is closed, so it does not cover the page.
-      if (rows(entry).length > 0) key("Escape", "keydown");
+      await close();
       return chosen;
     }
     // The row may have opened a further list (a group with the same name inside it).

@@ -381,34 +381,124 @@ describe("Workday work history and education", () => {
     );
   });
 
-  // The search box as the owner's structure dump showed it on 2026-12-16. The results here come
-  // seconds late and one result is picked by the page itself; both are assumptions.
-  const schoolPanel = (picks: string) => {
+  // SYNTHETIC search box that behaves as Workday's public page script does (read 2026-12-22): a
+  // click loads the whole list and a late load replaces what is shown; Enter searches when it is
+  // released; one result is picked by the page; Escape does nothing; a press outside closes.
+  const schoolBox = (options: {
+    all: string[];
+    loadMs: number;
+    finds: (text: string) => string[];
+  }) => {
     const root = mount(section("education", [panel("education", 1)]), ["Bachelor of Science"]);
     const question = root.querySelector('[data-automation-id="formField-schoolName"]') as Element;
     question.setAttribute("data-automation-id", "formField-school");
     question.innerHTML =
-      '<div data-automation-id="multiSelectContainer" data-uxi-widget-type="multiselect"><input data-uxi-widget-type="selectinput"></div>';
+      '<div data-automation-id="multiSelectContainer" id="school-widget"><div data-automation-id="multiselectInputContainer"><input data-uxi-widget-type="selectinput"></div></div>';
     const input = question.querySelector("input") as HTMLInputElement;
-    input.addEventListener("keydown", (event) => {
-      if (event.keyCode !== 13) return;
-      setTimeout(() => {
-        input.value = "";
-        question.insertAdjacentHTML(
-          "beforeend",
-          `<div data-automation-id="selectedItem"><div data-automation-id="promptOption">${picks}</div></div>`,
-        );
-      }, 50);
+    const state = { loads: 0, searches: [] as string[] };
+    const popup = () => document.querySelector('[data-associated-widget="school-widget"]');
+    const show = (labels: string[] | "loading") => {
+      popup()?.remove();
+      const box = document.createElement("div");
+      box.setAttribute("data-associated-widget", "school-widget");
+      if (labels === "loading") box.setAttribute("aria-busy", "true");
+      else
+        for (const label of labels) {
+          const row = document.createElement("div");
+          row.setAttribute("data-automation-id", "promptOption");
+          row.textContent = label;
+          row.addEventListener("click", () => pick(label));
+          box.append(row);
+        }
+      document.body.append(box);
+    };
+    const pick = (label: string) => {
+      popup()?.remove();
+      input.value = "";
+      question.insertAdjacentHTML(
+        "beforeend",
+        '<div data-automation-id="selectedItem"><span data-automation-id="DELETE_charm"></span><div data-automation-id="promptOption"></div></div>',
+      );
+      const item = question.querySelector('[data-automation-id="selectedItem"]') as Element;
+      (item.lastElementChild as Element).textContent = label;
+      item.firstElementChild?.addEventListener("click", () => item.remove());
+    };
+    input.addEventListener("click", () => {
+      state.loads++;
+      show("loading");
+      setTimeout(() => show(options.all), options.loadMs);
     });
-    return root;
+    input.addEventListener("keyup", (event) => {
+      if (event.key !== "Enter") return;
+      state.searches.push(input.value);
+      show("loading");
+      const found = options.finds(input.value);
+      setTimeout(() => {
+        if (found.length === 1) pick(found[0] as string);
+        else show(found.length ? found : options.all);
+      }, 100);
+    });
+    const outside = (event: Event) => {
+      if (!question.contains(event.target as Node) && !popup()?.contains(event.target as Node))
+        popup()?.remove();
+    };
+    document.addEventListener("mousedown", outside);
+    return {
+      root,
+      question,
+      state,
+      popup,
+      done: () => document.removeEventListener("mousedown", outside),
+    };
   };
-  const SCHOOL = [approved("history.education.1.school", "Test University")];
+  const SCHOOL = [
+    approved("history.education.1.school", "Full Example University"),
+    approved("history.education.1.degree", "Bachelor of Science"),
+  ];
+  const picked = (question: Element) =>
+    question.querySelector('[data-automation-id="selectedItem"]')?.textContent;
 
-  it("counts a school the page picked itself only when it is the saved one", async () => {
-    const right = await fillWorkdayHistory(schoolPanel("Test University"), SCHOOL, hooks());
-    expect(right.outcomes[0]?.left).toEqual([]);
-    const wrong = await fillWorkdayHistory(schoolPanel("Test University East"), SCHOOL, hooks());
-    expect(wrong.notes).toContain("history:education:missed:1:school-match");
+  it("waits for a slow school list before it searches, and loads it once", async () => {
+    const box = schoolBox({
+      all: ["Another College", "Some University"],
+      loadMs: 1_600,
+      finds: () => ["Full Example University", "Full Example University Online"],
+    });
+    const result = await fillWorkdayHistory(box.root, SCHOOL, hooks());
+    box.done();
+    expect(result.outcomes[0]?.left).toEqual([]);
+    expect(picked(box.question)).toBe("Full Example University");
+    expect(box.state).toEqual({ loads: 1, searches: ["Full Example University"] });
+  }, 20_000);
+
+  it("searches by the school's own words, and takes out a wrong pick the page made", async () => {
+    const box = schoolBox({
+      all: ["Another College"],
+      loadMs: 20,
+      finds: (text) =>
+        text === "Full Example" ? ["Full Example University"] : ["Full Example University Online"],
+    });
+    const result = await fillWorkdayHistory(box.root, SCHOOL, hooks());
+    box.done();
+    expect(result.outcomes[0]?.left).toEqual([]);
+    expect(picked(box.question)).toBe("Full Example University");
+    expect(box.state.searches).toEqual(["Full Example University", "Full Example"]);
+  }, 20_000);
+
+  it("closes the school list it could not use, leaves no wrong pick, and still picks the degree", async () => {
+    const box = schoolBox({
+      all: ["Another College"],
+      loadMs: 20,
+      finds: () => ["Full Example University Online"],
+    });
+    const result = await fillWorkdayHistory(box.root, SCHOOL, hooks());
+    box.done();
+    expect(result.outcomes[0]?.left).toEqual(["school"]);
+    expect(picked(box.question)).toBeUndefined();
+    expect(box.popup()).toBeNull();
+    expect(document.getElementById("education-41--degree")?.textContent).toBe(
+      "Bachelor of Science",
+    );
   }, 20_000);
 
   it("matches a school by its name without punctuation, 'the' or '&'", () => {
