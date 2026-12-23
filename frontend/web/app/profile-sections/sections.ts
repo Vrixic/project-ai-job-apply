@@ -66,7 +66,14 @@ export const PROFILE_SECTIONS: Readonly<Record<SectionKey, ProfileSectionConfig>
     empty: "No education saved yet.",
     fields: [
       { name: "school", label: "School", type: "text", required: true, maxLength: 200 },
-      { name: "degree", label: "Degree", type: "select", options: DEGREE_OPTIONS, maxLength: 200 },
+      {
+        name: "degree",
+        label: "Degree",
+        type: "select",
+        options: DEGREE_OPTIONS,
+        maxLength: 200,
+        help: "Choose the specific degree, such as Bachelor of Science, if you can. Some employers list only those.",
+      },
       {
         name: "fieldOfStudy",
         label: "Field of study",
@@ -110,7 +117,7 @@ export const PROFILE_SECTIONS: Readonly<Record<SectionKey, ProfileSectionConfig>
         label: "Achievements",
         type: "bullets",
         maxLength: 500,
-        help: "One per line, up to 20 lines of 500 characters.",
+        help: "One per line, up to 20 lines of 500 characters. Autofill uses these as the job's role description.",
       },
     ],
     summary: (record) => ({

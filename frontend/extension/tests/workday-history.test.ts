@@ -164,7 +164,12 @@ describe("Workday work history and education", () => {
     const result = await fillWorkdayHistory(root, PACKET, hooks(), (entry) =>
       seen.push(`${entry.label}:${entry.status}`),
     );
-    expect(result.notes).toEqual(["history:work:added:2", "history:education:added:1"]);
+    expect(result.notes).toEqual([
+      "history:work:undescribed:1",
+      "history:work:undescribed:2",
+      "history:work:added:2",
+      "history:education:added:1",
+    ]);
     expect(seen).toEqual([
       "Work Experience 1:filling",
       "Work Experience 1:filled",
@@ -204,7 +209,7 @@ describe("Workday work history and education", () => {
     ]);
     expect(result.notes).toEqual([
       "history:work:section",
-      "history:education:missed:1:degree",
+      "history:education:missed:1:degree-match",
       "history:education:added:1",
       "history:education:left:1",
     ]);
@@ -214,7 +219,12 @@ describe("Workday work history and education", () => {
   it("uses an empty panel the page already shows before pressing Add", async () => {
     const root = mount(section("work", [panel("work", 1)]));
     const result = await fillWorkdayHistory(root, PACKET, hooks());
-    expect(result.notes).toEqual(["history:work:added:2", "history:education:section"]);
+    expect(result.notes).toEqual([
+      "history:work:undescribed:1",
+      "history:work:undescribed:2",
+      "history:work:added:2",
+      "history:education:section",
+    ]);
     expect(workdayPanels(root.querySelector("[data-kind]") as Element)).toHaveLength(2);
     expect(box("workExperience-41", "jobTitle")).toBe("Platform Engineer");
   });
@@ -334,9 +344,72 @@ describe("Workday work history and education", () => {
     expect(pick("MBA")).toEqual(["master of business administration"]);
     expect(pick("Ed.M")).toEqual(["master of education (ed.m)"]);
     expect(pick("Ph.D.")).toEqual(["doctor of philosophy"]);
+    expect(pick("Doctor of Philosophy (Ph.D.)")).toEqual(["doctor of philosophy"]);
     // A level alone names no one degree on this list, so nothing is picked.
     expect(pick("Bachelor's Degree")).toEqual([]);
   });
+
+  it("completes the empty details of an earlier run's entries and writes over nothing", async () => {
+    const root = mount(
+      section("work", [panel("work", 1)]) + section("education", [panel("education", 1)]),
+      ["Bachelor of Arts", "Bachelor of Science"],
+    );
+    const set = (id: string, value: string) => {
+      (document.getElementById(id) as HTMLInputElement).value = value;
+    };
+    set("workExperience-41--jobTitle", "Platform Engineer");
+    set("workExperience-41--companyName", "Example Labs");
+    set("workExperience-41--location", "Kept");
+    set("education-41--schoolName", "Test University");
+    const result = await fillWorkdayHistory(
+      root,
+      [
+        ...PACKET.slice(0, 3),
+        approved("history.work.1.location", "Remote"),
+        approved("history.work.1.description", "- Built a synthetic thing"),
+        approved("history.education.1.school", "Test University"),
+        approved("history.education.1.degree", "Bachelor of Science"),
+      ],
+      hooks(),
+    );
+    expect(result.outcomes.map((one) => one.left)).toEqual([[], []]);
+    expect(result.notes).toEqual([]);
+    expect(box("workExperience-41", "location")).toBe("Kept");
+    expect(box("workExperience-41", "roleDescription")).toBe("- Built a synthetic thing");
+    expect(document.getElementById("education-41--degree")?.textContent).toBe(
+      "Bachelor of Science",
+    );
+  });
+
+  // The search box as the owner's structure dump showed it on 2026-12-16. The results here come
+  // seconds late and one result is picked by the page itself; both are assumptions.
+  const schoolPanel = (picks: string) => {
+    const root = mount(section("education", [panel("education", 1)]), ["Bachelor of Science"]);
+    const question = root.querySelector('[data-automation-id="formField-schoolName"]') as Element;
+    question.setAttribute("data-automation-id", "formField-school");
+    question.innerHTML =
+      '<div data-automation-id="multiSelectContainer" data-uxi-widget-type="multiselect"><input data-uxi-widget-type="selectinput"></div>';
+    const input = question.querySelector("input") as HTMLInputElement;
+    input.addEventListener("keydown", (event) => {
+      if (event.keyCode !== 13) return;
+      setTimeout(() => {
+        input.value = "";
+        question.insertAdjacentHTML(
+          "beforeend",
+          `<div data-automation-id="selectedItem"><div data-automation-id="promptOption">${picks}</div></div>`,
+        );
+      }, 50);
+    });
+    return root;
+  };
+  const SCHOOL = [approved("history.education.1.school", "Test University")];
+
+  it("counts a school the page picked itself only when it is the saved one", async () => {
+    const right = await fillWorkdayHistory(schoolPanel("Test University"), SCHOOL, hooks());
+    expect(right.outcomes[0]?.left).toEqual([]);
+    const wrong = await fillWorkdayHistory(schoolPanel("Test University East"), SCHOOL, hooks());
+    expect(wrong.notes).toContain("history:education:missed:1:school-match");
+  }, 20_000);
 
   it("matches a school by its name without punctuation, 'the' or '&'", () => {
     const [school] = NEAR.school?.("The University of Example & Test") ?? [];

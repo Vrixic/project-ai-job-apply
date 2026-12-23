@@ -196,6 +196,7 @@ export function historyLines(application: Application): {
       details: [
         ...(details.get("location") ? [details.get("location") as string] : []),
         ...dates(details, "present"),
+        details.get("description") ? "role description included" : "no role description",
       ],
     })),
     education: lines(entries.education, (details) => ({
