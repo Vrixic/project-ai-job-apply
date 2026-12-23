@@ -3,7 +3,6 @@
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import type { ReactNode } from "react";
-import { CandidateNameProvider } from "../candidate-name-context";
 import { useInboxUnread } from "../use-inbox-unread";
 
 const navItems = [
@@ -74,9 +73,7 @@ export function DashboardShell({
           </Link>
         ))}
       </nav>
-      <div className="dashboard-content">
-        <CandidateNameProvider value={displayName}>{children}</CandidateNameProvider>
-      </div>
+      <div className="dashboard-content">{children}</div>
     </div>
   );
 }

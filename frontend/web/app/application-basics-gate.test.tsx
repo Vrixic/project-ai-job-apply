@@ -24,6 +24,7 @@ const basics = (extra: Partial<ApplicationBasics> = {}): ApplicationBasics => ({
   missing: [],
   answers: {},
   salary: undefined,
+  fullName: "Pat Candidate",
   retry: vi.fn(),
   ...extra,
 });
