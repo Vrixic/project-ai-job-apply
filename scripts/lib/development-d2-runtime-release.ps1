@@ -275,8 +275,18 @@ function Assert-D2RuntimeMigrationInventory {
     trust = '0001_ugc_trust_foundation|0002_candidate_rights|0003_decision_signals|0004_accepted_independent_evidence'
   }
   if ($Inventory.Count -ne $expected.Count) { throw 'D2RuntimeMigrationBoundaryUnsupported' }
+  # The current source set. Its profile list selects it, and then every owner must match in full.
+  $currentProfile = $expected.profile + '|0011_active_candidate_lease|0012_profile_sections|0013_profile_sections_candidate_rights|0014_retire_profile_facts|0015_profile_personal_pronouns_languages'
+  $current = ($Inventory['profile'] -join '|') -ceq $currentProfile
   $modern = ($Inventory['profile'] -join '|') -ceq ($expected.profile + '|0011_active_candidate_lease')
-  if ($modern) {
+  if ($current) {
+    $expected.profile = $currentProfile
+    $expected.jobs += '|0028_workday_job_contributions|0029_contribution_automatic_rejection|0030_trust_accepted_contributed_page|0031_shared_job_safety'
+    $expected.documents += '|0006_cover_letters|0007_cover_letter_work_authorizations|0008_cover_letter_provider_responses|0009_cover_letter_provider_failure|0010_temporary_material_completion|0011_native_material_allocations|0012_native_material_launch_claim|0013_native_material_ready|0014_native_resume_generations|0015_native_resume_observation|0016_native_application_disposal|0017_native_resume_launch_rejection|0018_native_resume_legacy_launch_rejection' +
+      '|0019_native_resume_purge_seals_epoch|0020_resume_purge_reports_native_blockers|0021_resume_purge_settles_absent_native_task|0022_cover_letter_joins_bound_resume|0023_cover_letter_refused_launch_and_retry'
+    $expected.billing += '|0003_metered_usage'
+    $expected.trust += '|0005_development_test_removal|0006_reviewer_checked_public_page|0007_automated_review'
+  } elseif ($modern) {
     $expected.profile += '|0011_active_candidate_lease'
     $expected.documents += '|0006_cover_letters'
     if (($Inventory['documents'] -join '|') -ceq ($expected.documents + '|0007_cover_letter_work_authorizations')) {

@@ -228,7 +228,7 @@ describeWithDatabase("Jobs report retention on actual PostgreSQL", () => {
       ) AS "publicExecute", (SELECT count(*)::text FROM pg_trigger
         WHERE tgrelid = 'jobs.job_reports'::regclass AND NOT tgisinternal AND tgenabled = 'O') AS guards
     `;
-    expect(row).toEqual({ publicExecute: false, guards: "4" });
+    expect(row).toEqual({ publicExecute: false, guards: "5" });
   });
 
   it("lets confirmed candidate deletion immediately erase linked reports without retaining a new aggregate", async () => {

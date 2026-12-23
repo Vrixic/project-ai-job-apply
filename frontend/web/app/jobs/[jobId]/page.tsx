@@ -2,6 +2,7 @@
 import type { PublicJobDetailResponse } from "@ai-job-apply/api-contracts";
 import type { Metadata } from "next";
 import { notFound, redirect } from "next/navigation";
+import { unconfirmedShareLabel } from "../../../lib/job-origin";
 import { getPublicJobDetail } from "../../../lib/public-job-read";
 import { loadPublicWebSettings } from "../../../lib/public-web-origin";
 
@@ -120,6 +121,7 @@ export default async function PublicJobPage({ params }: PublicJobPageProps) {
           <p className="eyebrow">Job posting</p>
           <h1>{job.title}</h1>
           <p className="public-job-company">{job.companyName}</p>
+          {job.unconfirmedShare ? <p>{unconfirmedShareLabel}</p> : null}
         </header>
         <dl className="public-job-facts">
           <div>

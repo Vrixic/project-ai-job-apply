@@ -39,6 +39,7 @@ const migrationVersions = [
   "0028_workday_job_contributions",
   "0029_contribution_automatic_rejection",
   "0030_trust_accepted_contributed_page",
+  "0031_shared_job_safety",
 ] as const;
 const migrations = await Promise.all(
   migrationVersions.map(async (version) => {
@@ -68,7 +69,7 @@ const expectedIngestionTriggerBodies = ingestionTriggerFunctions.map((functionNa
   return match[1];
 });
 const publicReaderMigration = migrations.find(
-  (migration) => migration.version === "0010_public_job_truth_fields",
+  (migration) => migration.version === "0031_shared_job_safety",
 );
 if (!publicReaderMigration) throw new Error("The public reader migration source is missing");
 const publicReaderBodyMatch =
@@ -96,12 +97,18 @@ const reportingTriggerFunctions = [
 const reportingMigration = migrations.find(
   (migration) => migration.version === "0008_job_reporting_and_moderation",
 );
-if (!reportingMigration) throw new Error("The reporting migration source is missing");
+const sharedJobMigration = migrations.find(
+  (migration) => migration.version === "0031_shared_job_safety",
+);
+if (!reportingMigration || !sharedJobMigration)
+  throw new Error("The reporting migration source is missing");
 const expectedReportingTriggerBodies = reportingTriggerFunctions.map((functionName) => {
   const match = new RegExp(
-    `CREATE FUNCTION jobs\\.${functionName}\\(\\)\\s+RETURNS trigger[\\s\\S]*?AS \\$\\$([\\s\\S]*?)\\$\\$;`,
+    `CREATE (?:OR REPLACE )?FUNCTION jobs\\.${functionName}\\(\\)\\s+RETURNS trigger[\\s\\S]*?AS \\$\\$([\\s\\S]*?)\\$\\$;`,
     "u",
-  ).exec(reportingMigration.sql);
+  ).exec(
+    functionName === "guard_moderation_case" ? sharedJobMigration.sql : reportingMigration.sql,
+  );
   if (!match?.[1]) throw new Error(`The ${functionName} trigger function source is invalid`);
   return match[1];
 });
@@ -492,7 +499,7 @@ try {
             AND function_definition.pronargs = 1
             AND pg_get_function_identity_arguments(function_definition.oid) = 'requested_job_id uuid'
             AND pg_get_function_result(function_definition.oid) =
-              'TABLE(id uuid, company_name text, title text, locations jsonb, department text, description text, status text, first_observed_at timestamp with time zone, last_verified_at timestamp with time zone, expires_at timestamp with time zone, valid_through timestamp with time zone, work_mode text, employment_type text, date_posted timestamp with time zone, application_url text, structured_locations jsonb)'
+              'TABLE(id uuid, company_name text, title text, locations jsonb, department text, description text, status text, first_observed_at timestamp with time zone, last_verified_at timestamp with time zone, expires_at timestamp with time zone, valid_through timestamp with time zone, work_mode text, employment_type text, date_posted timestamp with time zone, application_url text, structured_locations jsonb, unconfirmed_share boolean)'
             AND language.lanname = 'sql'
             AND function_definition.provolatile = 's'
             AND function_definition.prosecdef
@@ -1223,6 +1230,34 @@ try {
   }
   if (restorationShape.acceptedPageConstraints !== 2)
     throw new Error("Contributed page evidence shape is invalid");
+  for (const [name, args, language] of [
+    ["hide_shared_job", 3, "plpgsql"],
+    ["restore_shared_job", 3, "plpgsql"],
+    ["hide_scam_reported_job", 0, "plpgsql"],
+    ["job_is_unconfirmed_share", 1, "sql"],
+  ] as const) {
+    const source = new RegExp(
+      `CREATE FUNCTION jobs\\.${name}\\([\\s\\S]*?AS \\$\\$([\\s\\S]*?)\\$\\$;`,
+      "u",
+    ).exec(sharedJobMigration.sql)?.[1];
+    const [actual] = await client<Array<{ body: string }>>`
+      SELECT procedure.prosrc AS body FROM pg_proc AS procedure
+      JOIN pg_namespace AS namespace ON namespace.oid = procedure.pronamespace
+      JOIN pg_language AS language ON language.oid = procedure.prolang
+      WHERE namespace.nspname = 'jobs' AND procedure.proname = ${name}
+        AND procedure.pronargs = ${args} AND language.lanname = ${language}
+        AND NOT procedure.prosecdef
+    `;
+    if (!source || actual?.body !== source)
+      throw new Error("Shared job safety function verification failed");
+  }
+  const [scamTrigger] = await client<Array<{ present: boolean }>>`
+    SELECT EXISTS (SELECT 1 FROM pg_trigger
+      WHERE tgrelid = 'jobs.job_reports'::regclass AND tgname = 'job_reports_scam_hide'
+        AND tgfoid = 'jobs.hide_scam_reported_job()'::regprocedure
+        AND tgenabled = 'O') AS present
+  `;
+  if (!scamTrigger?.present) throw new Error("The scam report trigger is missing");
   const [refreshShape] = await client<
     Array<{
       columns: number;

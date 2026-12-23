@@ -265,7 +265,7 @@ run "d2_activation_requires_and_wires_every_explicit_boundary" {
       aws_lambda_event_source_mapping.d2_trust_signal[0].scaling_config[0].maximum_concurrency == 2 &&
       aws_lambda_event_source_mapping.d2_trust_signal[0].scaling_config[0].maximum_concurrency == aws_lambda_function.d2_trust_signal[0].reserved_concurrent_executions &&
       aws_lambda_function.d2_community_scheduled[0].reserved_concurrent_executions == 1 &&
-      length(aws_apigatewayv2_route.d2_community_protected) == 19 &&
+      length(aws_apigatewayv2_route.d2_community_protected) == 20 &&
       length(aws_apigatewayv2_route.d2_contribution_policy) == 1 &&
       aws_apigatewayv2_route.d2_contribution_policy[0].authorization_type == "NONE" &&
       toset(aws_apigatewayv2_route.d2_community_protected["POST /v1/jobs/contributions"].authorization_scopes) == toset(["jobs:contribute"]) &&
@@ -377,7 +377,7 @@ run "d2_development_contributions_work_without_signatures_or_policy_endpoint" {
     condition = (
       local.d2_development_contributions_enabled &&
       length(aws_apigatewayv2_route.d2_contribution_policy) == 0 &&
-      length(aws_apigatewayv2_route.d2_community_protected) == 19 &&
+      length(aws_apigatewayv2_route.d2_community_protected) == 20 &&
       length(aws_cloudwatch_event_rule.d2_community_schedule) == 1 &&
       aws_lambda_function.gateway[0].environment[0].variables.D2_DEPLOYMENT_ENVIRONMENT == "development" &&
       aws_lambda_function.gateway[0].environment[0].variables.D2_DEVELOPMENT_CONTRIBUTIONS_ENABLED == "true" &&
@@ -1474,7 +1474,7 @@ run "d2_maintenance_pauses_execution_without_changing_the_activated_boundary" {
       length(aws_cloudwatch_event_target.d2_community_schedule) == 1 &&
       length(aws_lambda_permission.d2_community_schedule) == 1 &&
       length(aws_lambda_event_source_mapping.d2_trust_signal) == 1 &&
-      length(aws_apigatewayv2_route.d2_community_protected) == 19 &&
+      length(aws_apigatewayv2_route.d2_community_protected) == 20 &&
       length(aws_apigatewayv2_route.d2_contribution_policy) == 1 &&
       length(aws_nat_gateway.ingestion_provider) == 1 &&
       local.provider_private_egress &&
@@ -1559,7 +1559,7 @@ run "d2_development_maintenance_retains_unsigned_mode_and_provider_selection" {
       aws_lambda_function.d2_trust_signal[0].reserved_concurrent_executions == 0 &&
       aws_cloudwatch_event_rule.d2_community_schedule[0].state == "DISABLED" &&
       !aws_lambda_event_source_mapping.d2_trust_signal[0].enabled &&
-      length(aws_apigatewayv2_route.d2_community_protected) == 19 &&
+      length(aws_apigatewayv2_route.d2_community_protected) == 20 &&
       length(aws_apigatewayv2_route.d2_contribution_policy) == 0 &&
       length(aws_nat_gateway.ingestion_provider) == 1
     )
@@ -1590,7 +1590,7 @@ run "d2_maintenance_false_restores_reviewed_execution_limits" {
       aws_lambda_function.d2_trust_signal[0].environment[0].variables.D2_COMMUNITY_RUNTIME_ENABLED == "true" &&
       aws_lambda_function.gateway[0].environment[0].variables.D2_CONTRIBUTION_ROUTES_ENABLED == "true" &&
       aws_lambda_function.gateway[0].environment[0].variables.D2_TRUST_REVIEWER_ROUTES_ENABLED == "true" &&
-      length(aws_apigatewayv2_route.d2_community_protected) == 19
+      length(aws_apigatewayv2_route.d2_community_protected) == 20
     )
     error_message = "Leaving maintenance must restore exact configured bounds and existing triggers/routes, not hardcoded concurrency defaults."
   }
@@ -2030,5 +2030,124 @@ run "settings_file_moves_only_the_structured_settings_and_pins_the_file" {
   assert {
     condition     = !contains(keys(aws_lambda_function.d2_trust_signal[0].environment[0].variables), "SETTINGS_FILE_SHA256")
     error_message = "Functions without structured settings must not receive a settings file."
+  }
+}
+
+run "d2_shared_job_review_switches_are_off_by_default" {
+  command = plan
+
+  variables {
+    d2_community_runtime = var.d2_active_runtime_fixture
+  }
+
+  assert {
+    condition = (
+      !contains(keys(local.d2_community_scheduled_environment), "SOURCE_VETTING_ENABLED") &&
+      !contains(keys(local.d2_community_scheduled_environment), "OPENAI_API_KEY_SECRET_ID") &&
+      !contains(keys(local.d2_community_scheduled_environment), "D2_COMMUNITY_ANY_EMPLOYER_ENABLED") &&
+      length(aws_secretsmanager_secret.openai_api_key) == 0 &&
+      length([for statement in data.aws_iam_policy_document.d2_community_scheduled[0].statement : statement if statement.sid == "ReadAiReviewProviderKey"]) == 0 &&
+      length(aws_cloudwatch_metric_alarm.d2_community_application_failures) == 5
+    )
+    error_message = "Neither ADR-066 switch may turn on by itself, and the provider key must not exist or be readable without one."
+  }
+}
+
+run "d2_ai_review_reaches_only_the_scheduled_function" {
+  command = plan
+
+  override_resource {
+    target          = aws_secretsmanager_secret.openai_api_key[0]
+    override_during = plan
+    values          = { arn = "arn:aws:secretsmanager:us-east-2:111122223333:secret:synthetic-openai" }
+  }
+  override_resource {
+    target          = aws_iam_role.d2_community_scheduled[0]
+    override_during = plan
+    values          = { arn = "arn:aws:iam::111122223333:role/synthetic-d2-scheduled" }
+  }
+
+  variables {
+    d2_community_runtime = merge(var.d2_active_runtime_fixture, {
+      ai_review_enabled                = true
+      lambda_timeout_seconds           = 120
+      queue_visibility_timeout_seconds = 180
+    })
+  }
+
+  assert {
+    condition = (
+      aws_lambda_function.d2_community_scheduled[0].environment[0].variables.SOURCE_VETTING_ENABLED == "true" &&
+      aws_lambda_function.d2_community_scheduled[0].environment[0].variables.OPENAI_API_KEY_SECRET_ID == "arn:aws:secretsmanager:us-east-2:111122223333:secret:synthetic-openai" &&
+      !contains(keys(aws_lambda_function.d2_community_scheduled[0].environment[0].variables), "D2_COMMUNITY_ANY_EMPLOYER_ENABLED") &&
+      !contains(keys(aws_lambda_function.d2_trust_signal[0].environment[0].variables), "OPENAI_API_KEY_SECRET_ID") &&
+      !contains(keys(local.gateway_environment_complete), "OPENAI_API_KEY_SECRET_ID") &&
+      length(aws_cloudwatch_metric_alarm.d2_community_application_failures) == 7
+    )
+    error_message = "AI review must reach only the scheduled function, with its key reference and failure alarms, and turn on nothing else."
+  }
+
+  assert {
+    condition = (
+      one([for statement in data.aws_iam_policy_document.d2_community_scheduled[0].statement : statement if statement.sid == "ReadAiReviewProviderKey"]).resources == toset(["arn:aws:secretsmanager:us-east-2:111122223333:secret:synthetic-openai"]) &&
+      length([for statement in data.aws_iam_policy_document.d2_trust_signal[0].statement : statement if statement.sid == "ReadAiReviewProviderKey"]) == 0
+    )
+    error_message = "Only the scheduled role may read exactly the provider key."
+  }
+}
+
+run "d2_any_employer_is_a_separate_switch" {
+  command = plan
+
+  variables {
+    d2_community_runtime = merge(var.d2_active_runtime_fixture, {
+      any_employer_enabled                = true
+      processing_retry_delay_milliseconds = [1800000, 1800000]
+    })
+  }
+
+  assert {
+    condition = (
+      aws_lambda_function.d2_community_scheduled[0].environment[0].variables.D2_COMMUNITY_ANY_EMPLOYER_ENABLED == "true" &&
+      !contains(keys(aws_lambda_function.d2_community_scheduled[0].environment[0].variables), "SOURCE_VETTING_ENABLED") &&
+      length(aws_secretsmanager_secret.openai_api_key) == 0
+    )
+    error_message = "Reading unregistered employers must not turn on AI review."
+  }
+}
+
+run "d2_ai_review_rejects_a_short_time_limit" {
+  command = plan
+  variables {
+    d2_community_runtime = merge(var.d2_active_runtime_fixture, { ai_review_enabled = true })
+  }
+  expect_failures = [var.d2_community_runtime]
+}
+
+run "d2_any_employer_rejects_less_than_an_hour_of_retries" {
+  command = plan
+  variables {
+    d2_community_runtime = merge(var.d2_active_runtime_fixture, { any_employer_enabled = true })
+  }
+  expect_failures = [var.d2_community_runtime]
+}
+
+run "d2_shutdown_keeps_the_provider_key_and_stops_the_review" {
+  command = plan
+  variables {
+    d2_community_runtime = merge(var.d2_active_runtime_fixture, {
+      enabled                 = false
+      provider_private_egress = false
+      ai_review_enabled       = true
+      any_employer_enabled    = true
+    })
+  }
+  assert {
+    condition = (
+      length(aws_secretsmanager_secret.openai_api_key) == 1 &&
+      !contains(keys(local.d2_community_scheduled_environment), "SOURCE_VETTING_ENABLED") &&
+      !contains(keys(local.d2_community_scheduled_environment), "D2_COMMUNITY_ANY_EMPLOYER_ENABLED")
+    )
+    error_message = "Shutting the runtime down must stop both features without deleting the provider key."
   }
 }

@@ -106,6 +106,21 @@ policy remain required. The added JSON counts toward the development-only 3,000-
 configuration budget and the complete scheduled environment's 4,096-byte limit. Maintenance
 retains the restriction while pausing execution.
 
+`ai_review_enabled` and `any_employer_enabled` (both default `false`) are the two ADR-066 switches.
+Neither reaches a runtime that is not activated, and each needs a reviewed platform apply of its own;
+the D2 runtime release operator refuses a plan that changes them.
+
+- `ai_review_enabled` runs the AI review in the scheduled function: it sets `SOURCE_VETTING_ENABLED`,
+  lets only that function's role read the OpenAI key, through IAM and the private Secrets Manager
+  endpoint, and adds alarms for a review that cannot run, because a share still undecided after 24
+  hours is rejected. It uses the narrative-answers key and creates that secret when it is absent; put
+  the key there before activation. The switch keeps the secret, so leave it on during a shutdown if
+  narrative answers are off. `lambda_timeout_seconds` must be at least 120, and a schedule shorter
+  than a long run is throttled. Its Jobs and Trust migrations must be applied first.
+- `any_employer_enabled` reads one posting from an employer nobody registered. The processing retry
+  delays must add up to at least one hour, because the last attempt rejects the share for good. It
+  needs the owner's explicit yes (ADR-066 decision 13).
+
 The gateway and reconciler are the only producers for the platform-CMK-encrypted outbox queue.
 The durable orchestrator is outside the VPC and invokes an exact activity version; database
 activity and terminal handlers remain private and retrieve only the database secret. A narrow

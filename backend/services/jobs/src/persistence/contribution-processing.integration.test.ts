@@ -392,8 +392,9 @@ describeWithDatabase("durable contribution processing persistence", () => {
       FROM jobs.canonical_jobs AS job JOIN jobs.job_sources AS source ON source.job_id = job.id
       WHERE job.id = ${jobId} AND source.id = ${sourceId}
     `;
+    // A takedown takes the job out of search but keeps its record, so an appeal can restore it.
     expect(truth).toEqual({
-      jobStatus: "active",
+      jobStatus: "blocked",
       withdrawnAt: null,
       contentHash: sourceContentSha256,
     });
@@ -445,6 +446,11 @@ describeWithDatabase("durable contribution processing persistence", () => {
       occurredAt: appealAt,
     });
     expect(value.ownerState).toBe("published");
+    // This posting's own time ran out while it was hidden, so it comes back closed, not live.
+    const [afterAppeal] = await client<{ status: string; reason: string }[]>`
+      SELECT status, status_reason AS reason FROM jobs.canonical_jobs WHERE id = ${jobId}
+    `;
+    expect(afterAppeal).toEqual({ status: "expired", reason: "shared_job_restored" });
     await expect(intake.get(ownerId, contributionId)).resolves.toMatchObject({
       state: "published",
     });

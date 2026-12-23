@@ -105,6 +105,8 @@ export interface ActiveJobSummaryRecord {
   firstObservedAt: Date;
   lastVerifiedAt: Date;
   expiresAt: Date;
+  /** Every live source is a user's share that no employer system confirmed (ADR-066). */
+  unconfirmedShare?: true;
 }
 
 export interface ActiveJobSearchPage {
@@ -303,6 +305,8 @@ interface ActiveJobSearchRow {
   firstObservedAt: Date | string;
   lastVerifiedAt: Date | string;
   expiresAt: Date | string;
+  /** Read by search only. */
+  unconfirmedShare?: boolean;
   rankKey: string;
 }
 
@@ -1766,6 +1770,7 @@ export class PostgresJobCatalog {
         "firstObservedAt",
         "lastVerifiedAt",
         "expiresAt",
+        jobs.job_is_unconfirmed_share(id) AS "unconfirmedShare",
         rank_key::text AS "rankKey"
       FROM ranked_jobs
       WHERE ${cursorId}::uuid IS NULL
@@ -1818,6 +1823,7 @@ export class PostgresJobCatalog {
           firstObservedAt: row.firstObservedAt,
           lastVerifiedAt: row.lastVerifiedAt,
           expiresAt: row.expiresAt,
+          ...(row.unconfirmedShare ? { unconfirmedShare: true as const } : {}),
         }),
       );
       const last = rows.length > normalized.pageSize ? pageRows.at(-1) : undefined;

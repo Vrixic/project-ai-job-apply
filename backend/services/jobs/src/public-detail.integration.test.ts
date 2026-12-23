@@ -64,10 +64,10 @@ describeWithDatabase("dedicated public job reader boundary", () => {
     const first = await runMigrationVerifier();
     const replay = await runMigrationVerifier();
     expect(first.stdout.trim()).toBe(
-      "Jobs migrations through 0030_trust_accepted_contributed_page applied and verified.",
+      "Jobs migrations through 0031_shared_job_safety applied and verified.",
     );
     expect(replay.stdout.trim()).toBe(
-      "Jobs migrations through 0030_trust_accepted_contributed_page applied and verified.",
+      "Jobs migrations through 0031_shared_job_safety applied and verified.",
     );
 
     const [databaseClock] = await client<Array<{ now: Date }>>`
@@ -187,6 +187,7 @@ describeWithDatabase("dedicated public job reader boundary", () => {
         "status",
         "structured_locations",
         "title",
+        "unconfirmed_share",
         "valid_through",
         "work_mode",
       ].sort(),
@@ -401,7 +402,7 @@ describeWithDatabase("dedicated public job reader boundary", () => {
   it("clears password drift and rejects unexpected direct role membership", async () => {
     await client.unsafe(`ALTER ROLE ${readerRole} PASSWORD 'synthetic-password-drift'`);
     await expect(runMigrationVerifier()).resolves.toMatchObject({
-      stdout: expect.stringContaining("0030_trust_accepted_contributed_page applied and verified"),
+      stdout: expect.stringContaining("0031_shared_job_safety applied and verified"),
     });
     const [afterPasswordRepair] = await client<{ passwordIsNull: boolean }[]>`
       SELECT rolpassword IS NULL AS "passwordIsNull"
@@ -418,7 +419,7 @@ describeWithDatabase("dedicated public job reader boundary", () => {
       await client.unsafe("DROP ROLE public_job_reader_unexpected_group");
     }
     await expect(runMigrationVerifier()).resolves.toMatchObject({
-      stdout: expect.stringContaining("0030_trust_accepted_contributed_page applied and verified"),
+      stdout: expect.stringContaining("0031_shared_job_safety applied and verified"),
     });
 
     await client.unsafe(`GRANT rds_iam TO ${readerRole} WITH ADMIN TRUE, INHERIT FALSE, SET FALSE`);
@@ -430,7 +431,7 @@ describeWithDatabase("dedicated public job reader boundary", () => {
       );
     }
     await expect(runMigrationVerifier()).resolves.toMatchObject({
-      stdout: expect.stringContaining("0030_trust_accepted_contributed_page applied and verified"),
+      stdout: expect.stringContaining("0031_shared_job_safety applied and verified"),
     });
 
     await client.unsafe("CREATE ROLE public_job_reader_secondary_grantor NOLOGIN");
@@ -456,7 +457,7 @@ describeWithDatabase("dedicated public job reader boundary", () => {
       await client.unsafe("DROP ROLE public_job_reader_secondary_grantor");
     }
     await expect(runMigrationVerifier()).resolves.toMatchObject({
-      stdout: expect.stringContaining("0030_trust_accepted_contributed_page applied and verified"),
+      stdout: expect.stringContaining("0031_shared_job_safety applied and verified"),
     });
   });
 
@@ -479,7 +480,7 @@ describeWithDatabase("dedicated public job reader boundary", () => {
       );
     }
     await expect(runMigrationVerifier()).resolves.toMatchObject({
-      stdout: expect.stringContaining("0030_trust_accepted_contributed_page applied and verified"),
+      stdout: expect.stringContaining("0031_shared_job_safety applied and verified"),
     });
   });
 

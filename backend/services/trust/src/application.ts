@@ -158,6 +158,9 @@ export interface TrustApplicationStore {
     expectedVersion: number,
     input: Parameters<PostgresTrustStore["review"]>[2],
   ): Promise<TrustCase>;
+  listAutomatedAcceptances?(
+    ...input: Parameters<PostgresTrustStore["listAutomatedAcceptances"]>
+  ): ReturnType<PostgresTrustStore["listAutomatedAcceptances"]>;
   reviewAutomatically?(
     caseId: string,
     expectedVersion: number,
@@ -277,6 +280,9 @@ const unavailableStore: TrustApplicationStore = {
 
 /** How long AI review may keep trying one share before it is closed (ADR-066). */
 export const automatedReviewWindowMilliseconds = 24 * 60 * 60_000;
+
+/** One undo call stays well inside a request's time limit. */
+const undoBatchSize = 25;
 
 /** Evidence backs an acceptance only when it is exactly dated, not from the future, and under a day old. */
 export function isTrustEvidenceFresh(verifiedAt: unknown, at: Date): boolean {
@@ -683,6 +689,71 @@ export class TrustApplicationService {
         occurredAt: this.occurredAt(),
       }),
     );
+  }
+
+  /**
+   * Undoes a bad batch of AI acceptances (ADR-066 decision 8). Without `confirmMatched` nothing
+   * changes and only the count comes back. With it the count must still be exact. At most 25 are
+   * taken down per call, each through the ordinary takedown with its own case event, so the caller
+   * repeats until none remain. The digest is the one each case was accepted on.
+   */
+  async undoAutomatedAcceptances(input: {
+    reviewerId: string;
+    acceptedFrom: string;
+    acceptedUntil: string;
+    model?: string;
+    promptVersion?: string;
+    reasonCode: Extract<TakedownReasonCode, "credible_safety_risk" | "rights_or_policy_violation">;
+    confirmMatched?: number;
+  }): Promise<{ matched: number; takenDown: number; remaining: number }> {
+    const reviewerId = uuid(input.reviewerId);
+    const occurredAt = this.occurredAt();
+    const acceptedFrom = new Date(input.acceptedFrom);
+    const acceptedUntil = new Date(input.acceptedUntil);
+    if (
+      !Number.isFinite(acceptedFrom.getTime()) ||
+      !Number.isFinite(acceptedUntil.getTime()) ||
+      acceptedFrom >= acceptedUntil ||
+      acceptedUntil > occurredAt ||
+      !["credible_safety_risk", "rights_or_policy_violation"].includes(input.reasonCode) ||
+      (input.confirmMatched !== undefined &&
+        (!Number.isInteger(input.confirmMatched) || input.confirmMatched < 1))
+    )
+      invalidRequest();
+    await this.authorizeReviewer(reviewerId, "takedown_reviewer");
+    const list = this.store.listAutomatedAcceptances?.bind(this.store);
+    if (!list) throw new TrustApplicationError("dependency_unavailable");
+    const batch = {
+      acceptedFrom,
+      acceptedUntil,
+      ...(input.model === undefined ? {} : { model: input.model }),
+      ...(input.promptVersion === undefined ? {} : { promptVersion: input.promptVersion }),
+    };
+    const { matched, cases } = await storeOperation(() => list(batch, undoBatchSize));
+    if (input.confirmMatched === undefined) return { matched, takenDown: 0, remaining: matched };
+    if (input.confirmMatched !== matched) throw new TrustApplicationError("invalid_state");
+    let takenDown = 0;
+    for (const current of cases) {
+      const evidenceDigestSha256 = current.independentEvidenceDigestSha256;
+      if (!evidenceDigestSha256) throw new TrustApplicationError("dependency_unavailable");
+      try {
+        await storeOperation(() =>
+          this.store.takeDown(current.id, current.version, {
+            reviewerId,
+            reasonCode: input.reasonCode,
+            evidenceDigestSha256,
+            occurredAt,
+          }),
+        );
+        takenDown += 1;
+      } catch (error) {
+        // Its owner withdrew it, or another reviewer acted, since it was listed.
+        if (!(error instanceof TrustApplicationError && error.code === "version_conflict"))
+          throw error;
+      }
+    }
+    const after = await storeOperation(() => list(batch, 1));
+    return { matched, takenDown, remaining: after.matched };
   }
 
   async resolveAppeal(input: {

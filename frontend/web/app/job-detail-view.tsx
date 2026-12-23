@@ -3,6 +3,7 @@
 import type { CanonicalJobDetail } from "@ai-job-apply/api-contracts";
 import { useEffect, useId, useRef, useState } from "react";
 import { parseJobDetail } from "../lib/job-detail";
+import { unconfirmedShareLabel } from "../lib/job-origin";
 import { ApplicationsWorkspace } from "./applications-workspace";
 import { JobReportControl } from "./job-report-control";
 import { MatchAssessmentPanel } from "./match-assessment-panel";
@@ -27,7 +28,7 @@ const providerLabels = {
 const provenanceLabels = {
   permitted_api: "From the employer's public job board",
   authorized_fixture: "Test job",
-  explicit_ugc: "Shared by a user, not confirmed with the employer",
+  explicit_ugc: unconfirmedShareLabel,
 } satisfies Record<CanonicalJobDetail["sources"][number]["provenance"], string>;
 
 type DetailScope = { jobId: string; authenticated: boolean };

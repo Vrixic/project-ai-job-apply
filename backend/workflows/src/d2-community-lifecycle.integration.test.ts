@@ -921,9 +921,7 @@ describeWithDatabase("composed PostgreSQL D2 Trust-to-Jobs lifecycle", () => {
       completed: 1,
     });
     expect(await intake.get(ownerUserId, contributionId)).toMatchObject({ state: "removed" });
-    expect((await catalog.getActiveJob(publication.jobId, now()))?.description).toBe(
-      fixture.evidence.providerObservation.description,
-    );
+    expect(await catalog.getActiveJob(publication.jobId, now())).toBeNull();
     expect(await trustStore.readOwnerReputationEvidence(ownerUserId, fixture.caseId)).toEqual([
       expect.objectContaining({ signalCode: "contributor_submission_incorrect" }),
       expect.objectContaining({ signalCode: "adverse_decision_reversed" }),
@@ -1131,5 +1129,29 @@ describeWithDatabase("composed PostgreSQL D2 Trust-to-Jobs lifecycle", () => {
         INNER JOIN jobs.source_verification_evidence AS evidence ON evidence.source_id = source.id
         WHERE source.id = ${published?.publication?.sourceId ?? null}`,
     ).toEqual([{ provenance: "explicit_ugc", kind: "trust_accepted_contributed_page" }]);
+
+    // The whole batch can be undone: counted first, refused on a wrong count or role, then gone.
+    const undo = (extra: object = {}, reviewerId: string = reviewers.initial) =>
+      trust.undoAutomatedAcceptances({
+        reviewerId,
+        acceptedFrom: "2026-01-01T00:00:00.000Z",
+        acceptedUntil: now().toISOString(),
+        model: "gpt-6-luna",
+        reasonCode: "credible_safety_risk",
+        ...extra,
+      });
+    advance();
+    await expect(undo({}, reviewers.appeal)).rejects.toMatchObject({ code: "access_denied" });
+    await expect(undo({ confirmMatched: 2 })).rejects.toMatchObject({ code: "invalid_state" });
+    await expect(
+      undo({ acceptedUntil: new Date(now().getTime() + 60_000).toISOString() }),
+    ).rejects.toMatchObject({ code: "invalid_request" });
+    expect(await undo()).toEqual({ matched: 1, takenDown: 0, remaining: 1 });
+    expect(await undo({ confirmMatched: 1 })).toEqual({ matched: 1, takenDown: 1, remaining: 0 });
+    await settle();
+    expect(
+      (await catalog.searchActiveJobs({ filters: { company: good.posting.companyName } }, now()))
+        .items,
+    ).toEqual([]);
   });
 });

@@ -25,7 +25,7 @@ output "candidate_deletion_recovery_bucket" {
 
 output "narrative_answers_openai_secret_arn" {
   description = "Put the OpenAI API key here as a plain string with `aws secretsmanager put-secret-value`; Terraform never sees it."
-  value       = var.narrative_answers_enabled ? aws_secretsmanager_secret.openai_api_key[0].arn : null
+  value       = local.openai_api_key_required ? aws_secretsmanager_secret.openai_api_key[0].arn : null
 }
 
 output "choice_answers_typesafe_secret_arn" {

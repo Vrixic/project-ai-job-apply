@@ -40,6 +40,7 @@ export interface PublicJobSourceRecord {
   datePosted?: Date;
   applicationUrl?: string;
   structuredLocations?: readonly JobStructuredLocation[];
+  unconfirmedShare?: true;
 }
 
 export interface PublicJobDetail {
@@ -58,6 +59,7 @@ export interface PublicJobDetail {
   datePosted?: string;
   applicationUrl?: string;
   structuredLocations?: readonly JobStructuredLocation[];
+  unconfirmedShare?: true;
 }
 
 export type PublicJobDetailResult =
@@ -265,6 +267,7 @@ function projectPublicJob(record: PublicJobSourceRecord, now: Date): PublicJobPr
       ...(structuredLocations === undefined
         ? {}
         : { structuredLocations: Object.freeze(structuredLocations) }),
+      ...(record.unconfirmedShare === true ? { unconfirmedShare: true as const } : {}),
     }),
   });
 }
@@ -286,6 +289,7 @@ interface PublicJobDetailRow {
   datePosted: Date | null;
   applicationUrl: string | null;
   structuredLocations: JobStructuredLocation[] | null;
+  unconfirmedShare: boolean;
 }
 
 export class PostgresPublicJobDetailReader implements PublicJobDetailReader {
@@ -309,7 +313,8 @@ export class PostgresPublicJobDetailReader implements PublicJobDetailReader {
         employment_type AS "employmentType",
         date_posted AS "datePosted",
         application_url AS "applicationUrl",
-        structured_locations AS "structuredLocations"
+        structured_locations AS "structuredLocations",
+        unconfirmed_share AS "unconfirmedShare"
       FROM jobs_public.read_public_job_detail(${jobId}::uuid)
     `;
     if (rows.length > 1) {
@@ -334,6 +339,7 @@ export class PostgresPublicJobDetailReader implements PublicJobDetailReader {
       ...(row.datePosted === null ? {} : { datePosted: row.datePosted }),
       ...(row.applicationUrl === null ? {} : { applicationUrl: row.applicationUrl }),
       ...(row.structuredLocations === null ? {} : { structuredLocations: row.structuredLocations }),
+      ...(row.unconfirmedShare ? { unconfirmedShare: true as const } : {}),
     };
   }
 }

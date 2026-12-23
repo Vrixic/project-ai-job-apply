@@ -10,6 +10,7 @@ import {
   JobReportLimitError,
   JobReportTargetUnavailableError,
 } from "../reporting.js";
+import { PostgresPublicJobDetailReader } from "../public-detail.js";
 import type { CatalogObservation } from "./catalog.js";
 import { createJobCatalogDatabase, PostgresJobCatalog } from "./catalog.js";
 import { PostgresJobModerationStore, PostgresJobReportStore } from "./reporting.js";
@@ -24,6 +25,7 @@ describeWithDatabase("Jobs reporting and moderation persistence", () => {
   });
   const catalog = new PostgresJobCatalog(client, {
     searchCursorKeys: { active: { id: "reporting-test", key: Buffer.alloc(32, 8) } },
+    acceptedProvenance: new Set(["authorized_fixture", "explicit_ugc"]),
   });
   const reports = new PostgresJobReportStore(client);
   const moderation = new PostgresJobModerationStore(client, {
@@ -57,7 +59,7 @@ describeWithDatabase("Jobs reporting and moderation persistence", () => {
       env: { ...process.env, DATABASE_URL: databaseUrl },
     });
     expect(result.stdout.trim()).toBe(
-      "Jobs migrations through 0030_trust_accepted_contributed_page applied and verified.",
+      "Jobs migrations through 0031_shared_job_safety applied and verified.",
     );
     await reports.ping();
   });
@@ -277,6 +279,81 @@ describeWithDatabase("Jobs reporting and moderation persistence", () => {
         idempotencyKey: "reporting-key-unavailable-1",
       }),
     ).rejects.toBeInstanceOf(JobReportTargetUnavailableError);
+  });
+
+  it("hides a shared job on the third scam report, and only an operator brings it back (ADR-066)", async () => {
+    const shared = await catalog.recordObservation({
+      ...fixture("scam-shared"),
+      provenance: "explicit_ugc",
+    });
+    const official = await catalog.recordObservation(fixture("scam-official"));
+    const scam = (jobId: string, reason: "suspected_scam" | "job_closed" = "suspected_scam") =>
+      reports.create({
+        ownerUserId: uuidv7(),
+        requestedJobId: jobId,
+        reason,
+        idempotencyKey: `scam-${uuidv7()}`,
+      });
+    const visible = async (jobId: string) =>
+      (await catalog.getActiveJob(jobId, new Date())) !== null;
+    const openCase = async () => {
+      const page = await moderation.searchCases({ status: "open", pageSize: 50 });
+      const found = page.items.find(
+        ({ target }) => target.kind === "job" && target.jobId === shared.job.id,
+      );
+      if (!found) throw new Error("Expected an open case for the hidden job");
+      return found;
+    };
+    const close = (caseId: string, resolution: "no_action" | "block_job") =>
+      moderation.resolveCase({
+        caseId,
+        expectedVersion: 0,
+        resolution,
+        operatorId: "operator:moderator",
+        reasonCode: resolution === "no_action" ? "insufficient_evidence" : "report_confirmed",
+      });
+
+    // Search and the public page say which one no employer confirmed.
+    const found = await catalog.searchActiveJobs({
+      filters: { company: `Synthetic Reporting ${runId}` },
+      pageSize: 25,
+    });
+    const label = (jobId: string) => found.items.find(({ id }) => id === jobId)?.unconfirmedShare;
+    expect(label(shared.job.id)).toBe(true);
+    expect(found.items.map(({ id }) => id)).toContain(official.job.id);
+    expect(label(official.job.id)).toBeUndefined();
+    const publicPage = new PostgresPublicJobDetailReader(client);
+    expect((await publicPage.getActiveJob(shared.job.id, now))?.unconfirmedShare).toBe(true);
+    expect((await publicPage.getActiveJob(official.job.id, now))?.unconfirmedShare).toBeUndefined();
+
+    await scam(shared.job.id, "job_closed");
+    await scam(shared.job.id);
+    await scam(shared.job.id);
+    expect(await visible(shared.job.id)).toBe(true);
+    await scam(shared.job.id);
+    expect(await visible(shared.job.id)).toBe(false);
+    const first = await openCase();
+    expect(first).toMatchObject({
+      openedBy: "system:scam-reports",
+      openReasonCode: "candidate_reports",
+    });
+
+    // Closing the case with no action restores the job, and the old reports no longer count.
+    await close(first.id, "no_action");
+    expect(await visible(shared.job.id)).toBe(true);
+    await scam(shared.job.id);
+    await scam(shared.job.id);
+    expect(await visible(shared.job.id)).toBe(true);
+    // Two reports arriving together are still counted one after the other.
+    await Promise.allSettled([scam(shared.job.id), scam(shared.job.id)]);
+    expect(await visible(shared.job.id)).toBe(false);
+    await close((await openCase()).id, "block_job");
+    await client`SELECT jobs.restore_shared_job(${shared.job.id}, 'scam_reports_hidden', now())`;
+    expect(await visible(shared.job.id)).toBe(false);
+
+    // A job from an employer's own board is not hidden by reports alone.
+    for (let index = 0; index < 4; index += 1) await scam(official.job.id);
+    expect(await visible(official.job.id)).toBe(true);
   });
 
   it("records append-only moderation decisions and exposes only an exact source pause", async () => {

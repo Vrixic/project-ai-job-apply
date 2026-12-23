@@ -1000,6 +1000,9 @@ export class PostgresContributionProcessingStore implements ContributionProcessi
           )
         `;
       }
+      await transaction`
+        SELECT jobs.restore_shared_job(${gates.jobId}, 'shared_job_taken_down', ${input.occurredAt})
+      `;
       await insertState(transaction, {
         contributionId: input.contributionId,
         state: "published",
@@ -1336,6 +1339,13 @@ export class PostgresContributionPublicationReconciler
         SET state = 'applied', updated_at = ${now}
         WHERE id = ${command.reconciliationId} AND state = 'prepared'
       `;
+      // A takedown also takes the job out of search. A contributor's own withdrawal does not: that
+      // removes their share, and says nothing against the job.
+      if (command.reason === "taken_down") {
+        await transaction`
+          SELECT jobs.hide_shared_job(${command.jobId}, 'shared_job_taken_down', ${now})
+        `;
+      }
     });
   }
 }

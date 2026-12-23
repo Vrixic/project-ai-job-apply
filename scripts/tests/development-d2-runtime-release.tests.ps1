@@ -281,13 +281,39 @@ $declaredRootNames = @([regex]::Matches($rootVariablesSource,'(?m)^variable "([a
 Assert-True ($declaredRootNames -ccontains 'deploy_applications' -and $declaredRootNames -ccontains 'serverless_runtime_enabled' -and
   $declaredRootNames -ccontains 'deploy_gateway_lambda' -and $declaredRootNames -cnotcontains 'runtime_activation_allowed') 'Fixtures drifted from actual root authority variable shape.'
 $messages = @(Get-D2RuntimeMigrationMessages $repositoryRoot $head)
-Assert-True ($messages.Count -eq 7 -and $messages[1] -ceq 'Jobs migrations through 0027_candidate_report_export_status applied and verified.' -and
-  $messages[5] -cin @('Trust migrations through 0004_accepted_independent_evidence applied and verified.','Trust migrations through 0005_development_test_removal applied and verified.')) 'Actual source is not a supported exact migration boundary.'
+Assert-True ($messages.Count -eq 7 -and $messages[1] -ceq 'Jobs migrations through 0031_shared_job_safety applied and verified.' -and
+  $messages[5] -ceq 'Trust migrations through 0007_automated_review applied and verified.') 'Actual source is not a supported exact migration boundary.'
 $inventory = [ordered]@{}
 foreach ($owner in @('profile','jobs','documents','matching','billing','trust')) {
   $source = @(& git -C $repositoryRoot show "$head`:backend/services/$owner/src/migrate.ts") -join "`n"
   $list = [regex]::Match($source,'(?s)const migrationVersions = \[(.*?)\] as const;').Groups[1].Value
   $inventory[$owner] = @([regex]::Matches($list,'"([0-9]{4}_[a-z][a-z0-9_]{0,99})"') | ForEach-Object { $_.Groups[1].Value })
+}
+Assert-D2RuntimeMigrationInventory $inventory; $passed++
+# The current source set must match exactly for every owner. No older owner list may ride along.
+$currentInventory = $inventory
+$historicalCounts = @{ profile = 11; jobs = 27; documents = 18; matching = 3; billing = 2; trust = 5 }
+$inventory = [ordered]@{}
+foreach ($owner in $currentInventory.Keys) { $inventory[$owner] = @($currentInventory[$owner] | Select-Object -First $historicalCounts[$owner]) }
+foreach ($mutation in @(
+    { param($x) $x.profile = @($inventory.profile) },
+    { param($x) $x.jobs = @($inventory.jobs) },
+    { param($x) $x.documents = @($inventory.documents) },
+    { param($x) $x.billing = @($inventory.billing) },
+    { param($x) $x.trust = @($inventory.trust) },
+    { param($x) $x.jobs = @($x.jobs | Where-Object { $_ -cne '0030_trust_accepted_contributed_page' }) },
+    { param($x) $x.jobs = @($x.jobs | Where-Object { $_ -cne '0031_shared_job_safety' }) },
+    { param($x) $x.jobs[-1] = '0031_unknown_safety' },
+    { param($x) $x.jobs[-2] = '0031_shared_job_safety'; $x.jobs[-1] = '0030_trust_accepted_contributed_page' },
+    { param($x) $x.trust += '0008_unknown_extension' },
+    { param($x) $x.matching += '0004_unknown_extension' },
+    { param($x) $x.Remove('billing') },
+    { param($x) $x['unknown'] = @('0001_unknown_owner') }
+  )) {
+  $badInventory = [ordered]@{}
+  foreach ($owner in $currentInventory.Keys) { $badInventory[$owner] = @($currentInventory[$owner]) }
+  & $mutation $badInventory
+  Assert-Rejected { Assert-D2RuntimeMigrationInventory $badInventory } 'Unknown, incomplete, reordered or mixed current inventory accepted.'
 }
 Assert-D2RuntimeMigrationInventory $inventory; $passed++
 $modern51 = [ordered]@{}

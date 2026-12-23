@@ -36,6 +36,7 @@ const publicJobKeys = new Set([
   "datePosted",
   "applicationUrl",
   "structuredLocations",
+  "unconfirmedShare",
 ]);
 
 type CachedResult = Readonly<{

@@ -7,6 +7,11 @@ locals {
   )
   # Maintenance pauses execution without changing activation, resource identities, or networking.
   d2_community_operational = local.d2_community_enabled && !var.d2_community_runtime.maintenance_mode
+  # ADR-066: each is off unless named, and neither reaches a runtime that is not activated.
+  d2_ai_review_enabled = local.d2_community_enabled && var.d2_community_runtime.ai_review_enabled
+  d2_any_employer_enabled = (
+    local.d2_community_enabled && var.d2_community_runtime.any_employer_enabled
+  )
   d2_development_contributions_enabled = (
     local.d2_community_enabled &&
     var.environment == "development" &&
@@ -54,6 +59,7 @@ locals {
     "GET /v1/admin/trust/cases/{caseId}"                    = ["trust:review"]
     "POST /v1/admin/trust/cases/{caseId}/decision"          = ["trust:review", "trust:case:decide"]
     "POST /v1/admin/trust/cases/{caseId}/takedown"          = ["trust:review", "trust:case:takedown"]
+    "POST /v1/admin/trust/automated-acceptances/undo"       = ["trust:review", "trust:case:takedown"]
     "POST /v1/admin/trust/cases/{caseId}/appeal-resolution" = ["trust:review", "trust:appeal:resolve"]
   }
   d2_protected_routes = merge(
@@ -112,7 +118,12 @@ locals {
     local.d2_community_enabled && !local.d2_development_contributions_enabled ? {
       JOB_CONTRIBUTION_CAPABILITY_POLICY_JSON      = var.d2_community_runtime.signed_policy_json
       JOB_CONTRIBUTION_CAPABILITY_PUBLIC_KEYS_JSON = var.d2_community_runtime.signed_public_keys_json
-    } : {}
+    } : {},
+    local.d2_ai_review_enabled ? {
+      SOURCE_VETTING_ENABLED   = "true"
+      OPENAI_API_KEY_SECRET_ID = aws_secretsmanager_secret.openai_api_key[0].arn
+    } : {},
+    local.d2_any_employer_enabled ? { D2_COMMUNITY_ANY_EMPLOYER_ENABLED = "true" } : {}
   ) : {}
   # Include JSON syntax and escaped nested JSON: key/value byte sums undercount
   # AWS's measured environment size. Base64 arithmetic preserves UTF-8 bytes.
@@ -204,6 +215,16 @@ data "aws_iam_policy_document" "d2_community_scheduled" {
     effect    = "Allow"
     actions   = ["secretsmanager:GetSecretValue"]
     resources = [aws_secretsmanager_secret.database_url.arn]
+  }
+
+  dynamic "statement" {
+    for_each = local.d2_ai_review_enabled ? [1] : []
+    content {
+      sid       = "ReadAiReviewProviderKey"
+      effect    = "Allow"
+      actions   = ["secretsmanager:GetSecretValue"]
+      resources = [aws_secretsmanager_secret.openai_api_key[0].arn]
+    }
   }
 
   statement {
@@ -550,13 +571,16 @@ resource "aws_cloudwatch_metric_alarm" "d2_community_lambda_duration" {
 }
 
 resource "aws_cloudwatch_metric_alarm" "d2_community_application_failures" {
-  for_each = local.d2_community_deployed ? toset([
+  for_each = local.d2_community_deployed ? toset(concat([
     "ScheduledBatchFailed",
     "JobsDead",
     "JobsDeliveryDead",
     "TrustDeliveryDead",
     "TrustSignalFailed"
-  ]) : toset([])
+    ],
+    # A review that cannot run rejects every waiting share after 24 hours, so it must be heard.
+    local.d2_ai_review_enabled ? ["AiReviewUnavailable", "AiReviewQueueFailed"] : []
+  )) : toset([])
 
   alarm_name          = "${var.name}-${var.environment}-d2-${lower(each.value)}"
   comparison_operator = "GreaterThanThreshold"

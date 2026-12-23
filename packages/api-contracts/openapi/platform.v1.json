@@ -4008,6 +4008,62 @@
         }
       }
     },
+    "/admin/trust/automated-acceptances/undo": {
+      "post": {
+        "operationId": "undoAutomatedAcceptances",
+        "security": [
+          {
+            "oidc": ["trust:review", "trust:case:takedown"]
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/UndoAutomatedAcceptancesRequest"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "The matching count, and how many were taken down",
+            "headers": {
+              "Cache-Control": {
+                "required": true,
+                "schema": {
+                  "type": "string",
+                  "enum": ["no-store"]
+                }
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/UndoAutomatedAcceptancesResult"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "409": {
+            "$ref": "#/components/responses/Conflict"
+          },
+          "503": {
+            "$ref": "#/components/responses/ServiceUnavailable"
+          }
+        }
+      }
+    },
     "/admin/trust/cases/{caseId}/appeal-resolution": {
       "post": {
         "operationId": "resolveTrustAppeal",
@@ -9888,6 +9944,11 @@
           "expiresAt": {
             "type": "string",
             "format": "date-time"
+          },
+          "unconfirmedShare": {
+            "type": "boolean",
+            "enum": [true],
+            "description": "Present only when every live source is a page a user shared and no employer system confirmed it. Absent otherwise."
           }
         },
         "additionalProperties": false
@@ -11121,6 +11182,68 @@
         },
         "additionalProperties": false
       },
+      "UndoAutomatedAcceptancesRequest": {
+        "type": "object",
+        "description": "Finds shared jobs the AI accepted in a past time range. Without confirmMatched it only counts them. With it, the count must still match, and up to 25 are taken down per call.",
+        "required": ["acceptedFrom", "acceptedUntil", "reasonCode"],
+        "properties": {
+          "acceptedFrom": {
+            "type": "string",
+            "format": "date-time",
+            "pattern": "^\\d{4}-\\d{2}-\\d{2}T\\d{2}:\\d{2}:\\d{2}\\.\\d{3}Z$"
+          },
+          "acceptedUntil": {
+            "type": "string",
+            "format": "date-time",
+            "pattern": "^\\d{4}-\\d{2}-\\d{2}T\\d{2}:\\d{2}:\\d{2}\\.\\d{3}Z$",
+            "description": "Exclusive, and never in the future."
+          },
+          "model": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 100,
+            "pattern": "^[A-Za-z0-9][A-Za-z0-9._:/-]{0,99}$"
+          },
+          "promptVersion": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 100,
+            "pattern": "^[A-Za-z0-9][A-Za-z0-9._:/-]{0,99}$"
+          },
+          "reasonCode": {
+            "type": "string",
+            "enum": ["credible_safety_risk", "rights_or_policy_violation"]
+          },
+          "confirmMatched": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 2147483647
+          }
+        },
+        "additionalProperties": false
+      },
+      "UndoAutomatedAcceptancesResult": {
+        "type": "object",
+        "required": ["matched", "takenDown", "remaining"],
+        "properties": {
+          "matched": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 2147483647
+          },
+          "takenDown": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 25
+          },
+          "remaining": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 2147483647
+          }
+        },
+        "additionalProperties": false
+      },
       "ResolveTrustAppealRequest": {
         "type": "object",
         "required": ["expectedVersion", "outcome", "evidenceDigestSha256"],
@@ -12155,6 +12278,11 @@
             "items": {
               "$ref": "#/components/schemas/PublicJobStructuredLocation"
             }
+          },
+          "unconfirmedShare": {
+            "type": "boolean",
+            "enum": [true],
+            "description": "Present only when every live source is a page a user shared and no employer system confirmed it. Absent otherwise."
           }
         },
         "additionalProperties": false

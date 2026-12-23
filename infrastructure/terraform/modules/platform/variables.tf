@@ -586,6 +586,8 @@ variable "d2_community_runtime" {
     development_contribution_providers             = optional(list(string), ["greenhouse"])
     development_contribution_domains               = optional(list(string), null)
     development_contributor_self_check_enabled     = optional(bool, false)
+    ai_review_enabled                              = optional(bool, false)
+    any_employer_enabled                           = optional(bool, false)
     artifact_s3_key                                = string
     artifact_s3_object_version                     = string
     artifact_sha256                                = string
@@ -884,6 +886,20 @@ variable "d2_community_runtime" {
       can(regex("^[A-Za-z0-9][A-Za-z0-9._:@/-]{2,255}$", var.d2_community_runtime.release_authority))
     )
     error_message = "Phase 2 activation requires the dark deployment, application gateway, explicit schedule, processing/delivery lease-retry-batch policies, non-empty explicitly authorized provider sources and independent-verification registrations, signed contribution policy unless development contribution mode is explicitly enabled, complete Trust policy/authority, route budgets, runtime activation authority, and accountable release authority."
+  }
+
+  validation {
+    condition = !var.d2_community_runtime.ai_review_enabled || !var.d2_community_runtime.enabled || (
+      var.d2_community_runtime.lambda_timeout_seconds >= 120
+    )
+    error_message = "AI review of shared jobs (ADR-066) starts no review with less than 40 seconds left, after its ordinary batch. Set lambda_timeout_seconds to at least 120."
+  }
+
+  validation {
+    condition = !var.d2_community_runtime.any_employer_enabled || !var.d2_community_runtime.enabled || (
+      sum(concat([0], var.d2_community_runtime.processing_retry_delay_milliseconds)) >= 3600000
+    )
+    error_message = "Reading postings from unregistered employers (ADR-066) rejects a share for good after its last attempt, so processing_retry_delay_milliseconds must add up to at least one hour."
   }
 
   validation {

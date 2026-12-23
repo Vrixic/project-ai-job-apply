@@ -3,6 +3,7 @@ import { getAppealSetupConfig } from "../lib/appeal-setup";
 import { AppealSetupCheck } from "./appeal-setup-check";
 import { ModerationConsole } from "./moderation-console";
 import { TrustConsole } from "./trust-console";
+import { UndoAutomatedAcceptances } from "./undo-automated-acceptances";
 
 export const dynamic = "force-dynamic";
 
@@ -54,6 +55,7 @@ export default async function AdminPage({
           {getAppealSetupConfig() ? <AppealSetupCheck /> : null}
           {!appealOnly ? <ModerationConsole /> : null}
           <TrustConsole appealOnly={appealOnly} />
+          {!appealOnly ? <UndoAutomatedAcceptances /> : null}
         </>
       )}
     </main>

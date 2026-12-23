@@ -128,6 +128,10 @@ export type FileTrustAppealRequest = components["schemas"]["FileTrustAppealReque
 export type OpenTrustCaseRequest = components["schemas"]["OpenTrustCaseRequest"];
 export type DecideTrustCaseRequest = components["schemas"]["DecideTrustCaseRequest"];
 export type TakeDownTrustCaseRequest = components["schemas"]["TakeDownTrustCaseRequest"];
+export type UndoAutomatedAcceptancesRequest =
+  components["schemas"]["UndoAutomatedAcceptancesRequest"];
+export type UndoAutomatedAcceptancesResult =
+  components["schemas"]["UndoAutomatedAcceptancesResult"];
 export type ResolveTrustAppealRequest = components["schemas"]["ResolveTrustAppealRequest"];
 export type GrantUgcContributionConsentRequest =
   components["schemas"]["GrantUgcContributionConsentRequest"];

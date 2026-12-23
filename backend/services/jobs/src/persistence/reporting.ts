@@ -264,7 +264,7 @@ export class PostgresJobReportStore implements JobReportStore {
         AND to_regclass('jobs.source_moderation_pauses') IS NOT NULL
         AND EXISTS (
           SELECT 1 FROM jobs.schema_migrations
-          WHERE version = '0027_candidate_report_export_status'
+          WHERE version = '0031_shared_job_safety'
         )
       ) AS ready
     `;
@@ -302,6 +302,7 @@ export class PostgresJobReportStore implements JobReportStore {
         throw new JobReportLimitError();
       }
 
+      // Reports of one job queue up here, because the third scam report also hides it (ADR-066).
       const [target] = await transaction<{ canonicalJobId: string; occurredAt: Date }[]>`
         WITH RECURSIVE boundary AS (
           SELECT clock_timestamp() AS occurred_at
@@ -329,7 +330,7 @@ export class PostgresJobReportStore implements JobReportStore {
           AND (job.valid_through IS NULL OR job.valid_through > boundary.occurred_at)
           AND job.description IS NOT NULL
           AND btrim(job.description) <> ''
-        FOR SHARE OF job
+        FOR NO KEY UPDATE OF job
       `;
       if (!target) throw new JobReportTargetUnavailableError();
 

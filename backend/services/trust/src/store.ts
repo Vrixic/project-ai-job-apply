@@ -62,6 +62,14 @@ export interface OwnerReputationEvidenceView {
   occurredAt: string;
 }
 
+/** One batch of AI acceptances, by when they were accepted and optionally by model or prompt. */
+export interface AutomatedAcceptanceBatch {
+  acceptedFrom: Date;
+  acceptedUntil: Date;
+  model?: string;
+  promptVersion?: string;
+}
+
 export class TrustVersionConflictError extends Error {
   constructor() {
     super("Trust case version changed");
@@ -333,6 +341,30 @@ export class PostgresTrustStore {
       ORDER BY updated_at, id LIMIT ${input.pageSize + 1}
     `;
     return rows.map(mapCase);
+  }
+
+  /**
+   * Shares the AI accepted and nothing has changed since (ADR-066 decision 8). The review record is
+   * cleared by every later transition, so an accepted case that still has one is the AI's own.
+   */
+  async listAutomatedAcceptances(
+    input: AutomatedAcceptanceBatch,
+    limit: number,
+  ): Promise<{ matched: number; cases: TrustCase[] }> {
+    const rows = await this.client<(CaseRow & { matched: string })[]>`
+      SELECT ${this.client.unsafe(caseSelection)}, count(*) OVER ()::text AS matched
+      FROM trust.contribution_cases
+      WHERE state = 'accepted' AND automated_review IS NOT NULL
+        AND updated_at >= ${input.acceptedFrom.toISOString()}::timestamptz
+        AND updated_at < ${input.acceptedUntil.toISOString()}::timestamptz
+        AND (${input.model ?? null}::text IS NULL
+          OR ${input.model ?? null}::text IN (
+            automated_review->>'model', automated_review->>'modelVersion'))
+        AND (${input.promptVersion ?? null}::text IS NULL
+          OR automated_review->>'promptVersion' = ${input.promptVersion ?? null}::text)
+      ORDER BY updated_at, id LIMIT ${limit}
+    `;
+    return { matched: Number(rows[0]?.matched ?? 0), cases: rows.map(mapCase) };
   }
 
   async recordReputationEvidence(input: {
