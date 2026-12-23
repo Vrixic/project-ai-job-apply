@@ -52,7 +52,20 @@ function exactContribution(value: unknown, id: string): value is JobContribution
   const r = value as Record<string, unknown>;
   return (
     Object.keys(r).sort().join("\0") ===
-      ["id", "state", "submittedAt", "updatedAt"].sort().join("\0") &&
+      [
+        "id",
+        "state",
+        "submittedAt",
+        "updatedAt",
+        ...(r.rejectionReason === undefined ? [] : ["rejectionReason"]),
+      ]
+        .sort()
+        .join("\0") &&
+    // A reason added after this extension was built is accepted here and left out of the receipt.
+    (r.rejectionReason === undefined ||
+      (r.state === "rejected" &&
+        typeof r.rejectionReason === "string" &&
+        /^[a-z_]{1,64}$/u.test(r.rejectionReason))) &&
     r.id === id &&
     typeof r.state === "string" &&
     CONTRIBUTION_STATES.has(r.state) &&
@@ -102,6 +115,8 @@ function headers(token: string, body = false): HeadersInit {
     ...(body ? { "content-type": "application/json" } : {}),
   };
 }
+// A server that does not know this header ignores it and answers without a reason.
+const INCLUDE_REJECTION_REASON = { "x-include-rejection-reason": "true" };
 export const OWNER_ACTION_TIMEOUT_MILLISECONDS = 10_000;
 const MAXIMUM_OWNER_RESPONSE_BYTES = 16_384;
 async function request<T>(
@@ -197,7 +212,7 @@ export function getContributionStatus(
 ) {
   return request(
     new URL(`/v1/jobs/contributions/${encodeURIComponent(id)}`, origin),
-    { headers: headers(token), method: "GET" },
+    { headers: { ...headers(token), ...INCLUDE_REJECTION_REASON }, method: "GET" },
     (value): value is JobContribution => exactContribution(value, id),
     fetcher,
   );
@@ -210,7 +225,7 @@ export function getContributionHistory(
 ) {
   return request(
     new URL("/v1/jobs/contributions", origin),
-    { headers: headers(token), method: "GET" },
+    { headers: { ...headers(token), ...INCLUDE_REJECTION_REASON }, method: "GET" },
     (value): value is JobContributionHistory => {
       if (!value || typeof value !== "object" || Array.isArray(value)) return false;
       const page = value as Record<string, unknown>;

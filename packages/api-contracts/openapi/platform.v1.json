@@ -2935,6 +2935,18 @@
             "oidc": ["jobs:contribute"]
           }
         ],
+        "parameters": [
+          {
+            "description": "Send true to receive rejectionReason on rejected contributions. Clients that do not send it get the original four fields, so older clients that reject unknown fields keep working.",
+            "in": "header",
+            "name": "X-Include-Rejection-Reason",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "const": "true"
+            }
+          }
+        ],
         "responses": {
           "200": {
             "description": "The authenticated owner's bounded contribution history",
@@ -3201,6 +3213,16 @@
           }
         ],
         "parameters": [
+          {
+            "description": "Send true to receive rejectionReason on rejected contributions. Clients that do not send it get the original four fields, so older clients that reject unknown fields keep working.",
+            "in": "header",
+            "name": "X-Include-Rejection-Reason",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "const": "true"
+            }
+          },
           {
             "in": "path",
             "name": "contributionId",
@@ -10524,6 +10546,19 @@
           "updatedAt": {
             "type": "string",
             "format": "date-time"
+          },
+          "rejectionReason": {
+            "type": "string",
+            "description": "Why a rejected contribution was not accepted. Present only when state is rejected, the reason is one of these and the caller asked for it.",
+            "enum": [
+              "duplicate",
+              "previously_removed",
+              "missing_details",
+              "posting_closed",
+              "posting_mismatch",
+              "posting_unconfirmed",
+              "review_rejected"
+            ]
           }
         },
         "additionalProperties": false

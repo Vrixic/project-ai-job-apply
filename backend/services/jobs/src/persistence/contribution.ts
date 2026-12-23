@@ -10,6 +10,7 @@ import {
   type JobContributionState,
   type JobContributionStatus,
   type JobContributionStore,
+  jobContributionRejectionReason,
 } from "../contribution.js";
 
 interface ContributionRow {
@@ -18,6 +19,7 @@ interface ContributionRow {
   requestHash: string;
   submittedAt: Date | string;
   updatedAt: Date | string;
+  reasonCode?: string | null;
 }
 
 type JobContributionStoreStageCode =
@@ -70,11 +72,13 @@ function timestamp(value: Date | string): string {
 }
 
 function status(row: Omit<ContributionRow, "requestHash">): JobContributionStatus {
+  const rejectionReason = jobContributionRejectionReason(row.state, row.reasonCode);
   return Object.freeze({
     id: row.id,
     state: row.state,
     submittedAt: timestamp(row.submittedAt),
     updatedAt: timestamp(row.updatedAt),
+    ...(rejectionReason ? { rejectionReason } : {}),
   });
 }
 
@@ -300,10 +304,11 @@ export class PostgresJobContributionStore implements JobContributionStore {
     const [row] = await this.client<ContributionRow[]>`
       SELECT contribution.id, COALESCE(latest.state, contribution.state) AS state,
         contribution.request_hash AS "requestHash", contribution.created_at AS "submittedAt",
-        COALESCE(latest.occurred_at, contribution.updated_at) AS "updatedAt"
+        COALESCE(latest.occurred_at, contribution.updated_at) AS "updatedAt",
+        latest.reason_code AS "reasonCode"
       FROM jobs.job_contributions AS contribution
       LEFT JOIN LATERAL (
-        SELECT event.state, event.occurred_at
+        SELECT event.state, event.occurred_at, event.reason_code
         FROM jobs.job_contribution_state_events AS event
         WHERE event.contribution_id = contribution.id
         ORDER BY (event.state = 'consent_invalid') DESC, event.occurred_at DESC, event.id DESC LIMIT 1
@@ -317,7 +322,8 @@ export class PostgresJobContributionStore implements JobContributionStore {
     const rows = await this.client<Omit<ContributionRow, "requestHash">[]>`
       SELECT contribution.id, COALESCE(latest.state, contribution.state) AS state,
         contribution.created_at AS "submittedAt",
-        COALESCE(latest.occurred_at, contribution.updated_at) AS "updatedAt"
+        COALESCE(latest.occurred_at, contribution.updated_at) AS "updatedAt",
+        latest.reason_code AS "reasonCode"
       FROM (
         SELECT id, state, created_at, updated_at
         FROM jobs.job_contributions
@@ -325,7 +331,7 @@ export class PostgresJobContributionStore implements JobContributionStore {
         ORDER BY created_at DESC, id DESC LIMIT 25
       ) AS contribution
       LEFT JOIN LATERAL (
-        SELECT event.state, event.occurred_at
+        SELECT event.state, event.occurred_at, event.reason_code
         FROM jobs.job_contribution_state_events AS event
         WHERE event.contribution_id = contribution.id
         ORDER BY (event.state = 'consent_invalid') DESC, event.occurred_at DESC, event.id DESC LIMIT 1

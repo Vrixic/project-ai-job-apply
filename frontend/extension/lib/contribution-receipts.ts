@@ -1,4 +1,5 @@
 import type { JobContribution, OwnerTrustCase } from "@ai-job-apply/api-contracts";
+import { isRejectionReason, type RejectionReason } from "./review-wording";
 
 export const CONTRIBUTION_RECEIPTS_KEY = "d2ContributionReceiptsV1";
 export const MAXIMUM_CONTRIBUTION_RECEIPTS = 25;
@@ -33,6 +34,7 @@ export interface ContributionReceipt {
   state: JobContribution["state"];
   submittedAt: string;
   updatedAt: string;
+  rejectionReason?: RejectionReason;
   trust?: Pick<OwnerTrustCase, "appealDeadlineAt" | "appealed" | "state" | "updatedAt" | "version">;
 }
 
@@ -51,6 +53,7 @@ function parseReceipt(value: unknown): ContributionReceipt | undefined {
     "state",
     "submittedAt",
     "updatedAt",
+    ...(receipt.rejectionReason === undefined ? [] : ["rejectionReason"]),
     ...(receipt.trust === undefined ? [] : ["trust"]),
   ];
   if (
@@ -62,7 +65,9 @@ function parseReceipt(value: unknown): ContributionReceipt | undefined {
     typeof receipt.state !== "string" ||
     !CONTRIBUTION_STATES.has(receipt.state) ||
     !exactInstant(receipt.submittedAt) ||
-    !exactInstant(receipt.updatedAt)
+    !exactInstant(receipt.updatedAt) ||
+    (receipt.rejectionReason !== undefined &&
+      (receipt.state !== "rejected" || !isRejectionReason(receipt.rejectionReason)))
   )
     return undefined;
   let trust: ContributionReceipt["trust"];
@@ -98,6 +103,9 @@ function parseReceipt(value: unknown): ContributionReceipt | undefined {
     state: receipt.state as JobContribution["state"],
     submittedAt: receipt.submittedAt,
     updatedAt: receipt.updatedAt,
+    ...(isRejectionReason(receipt.rejectionReason)
+      ? { rejectionReason: receipt.rejectionReason }
+      : {}),
     ...(trust ? { trust } : {}),
   };
 }
@@ -106,6 +114,15 @@ export function parseContributionReceipts(value: unknown): ContributionReceipt[]
   if (!Array.isArray(value) || value.length > MAXIMUM_CONTRIBUTION_RECEIPTS) return [];
   const parsed = value.map(parseReceipt);
   return parsed.every((receipt): receipt is ContributionReceipt => Boolean(receipt)) ? parsed : [];
+}
+
+/** The reason a rejected job was given, when this extension has words for it. */
+function knownRejectionReason(
+  contribution: JobContribution,
+): Pick<ContributionReceipt, "rejectionReason"> {
+  return contribution.state === "rejected" && isRejectionReason(contribution.rejectionReason)
+    ? { rejectionReason: contribution.rejectionReason }
+    : {};
 }
 
 export function receiptFromContribution(
@@ -118,6 +135,7 @@ export function receiptFromContribution(
     state: contribution.state,
     submittedAt: contribution.submittedAt,
     updatedAt: contribution.updatedAt,
+    ...knownRejectionReason(contribution),
   };
 }
 
@@ -142,6 +160,16 @@ export function receiptsForIdentity(
   return receipts.filter((receipt) => receipt.identityFence === identityFence);
 }
 
+/** A receipt saved before the server gave reasons, for the same recorded rejection. */
+function lacksKnownReason(current: ContributionReceipt, contribution: JobContribution): boolean {
+  return (
+    current.updatedAt === contribution.updatedAt &&
+    current.state === contribution.state &&
+    current.rejectionReason === undefined &&
+    knownRejectionReason(contribution).rejectionReason !== undefined
+  );
+}
+
 export function mergeContributionHistory(
   receipts: readonly ContributionReceipt[],
   contributions: readonly JobContribution[],
@@ -162,7 +190,8 @@ export function mergeContributionHistory(
     owned.set(
       contribution.id,
       current
-        ? Date.parse(contribution.updatedAt) > Date.parse(current.updatedAt)
+        ? Date.parse(contribution.updatedAt) > Date.parse(current.updatedAt) ||
+          lacksKnownReason(current, contribution)
           ? updateContributionStatus(current, contribution)
           : current
         : receiptFromContribution(contribution, identityFence),
@@ -186,7 +215,13 @@ export function updateContributionStatus(
 ): ContributionReceipt {
   if (receipt.contributionId !== contribution.id)
     throw new TypeError("Contribution identity mismatch");
-  return { ...receipt, state: contribution.state, updatedAt: contribution.updatedAt };
+  const { rejectionReason: _previous, ...rest } = receipt;
+  return {
+    ...rest,
+    state: contribution.state,
+    updatedAt: contribution.updatedAt,
+    ...knownRejectionReason(contribution),
+  };
 }
 
 export function updateTrustStatus(

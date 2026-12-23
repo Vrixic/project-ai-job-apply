@@ -27,7 +27,7 @@ const providerLabels = {
 const provenanceLabels = {
   permitted_api: "From the employer's public job board",
   authorized_fixture: "Test job",
-  explicit_ugc: "Added by the community",
+  explicit_ugc: "Shared by a user, not confirmed with the employer",
 } satisfies Record<CanonicalJobDetail["sources"][number]["provenance"], string>;
 
 type DetailScope = { jobId: string; authenticated: boolean };
@@ -245,6 +245,10 @@ export function JobDetailView({
                       ? result.detail.locations.join(" · ")
                       : "Location not provided"}
                   </p>
+                  {result.detail.sources.length > 0 &&
+                  result.detail.sources.every((source) => source.provenance === "explicit_ugc") ? (
+                    <p>{provenanceLabels.explicit_ugc}</p>
+                  ) : null}
                 </div>
                 {applicationsUiEnabled && result.detail.status === "active" ? (
                   <ApplicationsWorkspace

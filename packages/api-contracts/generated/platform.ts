@@ -2390,6 +2390,11 @@ export interface components {
             submittedAt: string;
             /** Format: date-time */
             updatedAt: string;
+            /**
+             * @description Why a rejected contribution was not accepted. Present only when state is rejected, the reason is one of these and the caller asked for it.
+             * @enum {string}
+             */
+            rejectionReason?: "duplicate" | "previously_removed" | "missing_details" | "posting_closed" | "posting_mismatch" | "posting_unconfirmed" | "review_rejected";
         };
         JobContributionHistory: {
             items: components["schemas"]["JobContribution"][];
@@ -5285,7 +5290,10 @@ export interface operations {
     listJobContributions: {
         parameters: {
             query?: never;
-            header?: never;
+            header?: {
+                /** @description Send true to receive rejectionReason on rejected contributions. Clients that do not send it get the original four fields, so older clients that reject unknown fields keep working. */
+                "X-Include-Rejection-Reason"?: "true";
+            };
             path?: never;
             cookie?: never;
         };
@@ -5412,7 +5420,10 @@ export interface operations {
     getJobContribution: {
         parameters: {
             query?: never;
-            header?: never;
+            header?: {
+                /** @description Send true to receive rejectionReason on rejected contributions. Clients that do not send it get the original four fields, so older clients that reject unknown fields keep working. */
+                "X-Include-Rejection-Reason"?: "true";
+            };
             path: {
                 contributionId: string;
             };

@@ -27,6 +27,10 @@ an owner identifier, and return only bounded public snapshots plus `available` o
 The unavailable state intentionally carries no internal lifecycle reason. Saved-job responses,
 including idempotent deletion, are private and declare `Cache-Control: no-store`.
 
+The two contribution status reads return `rejectionReason` on a rejected contribution only when the
+request sends `X-Include-Rejection-Reason: true`. Installed extensions refuse unknown fields, so
+without the header the response keeps its original four fields.
+
 `GET /jobs/{jobId}/match-assessment` is an owner-self, bodyless, queryless read under the existing
 `jobs:read` permission. It returns exactly nine ordered, fixed-code constraint evidence entries,
 binds requested/canonical job identity plus preference and catalog versions, and is always

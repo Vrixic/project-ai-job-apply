@@ -97,6 +97,27 @@ describe("owner contribution transport", () => {
     },
   );
 
+  it("asks for the rejection reason and accepts an answer with or without one", async () => {
+    const rejected = { ...historyItem, state: "rejected" };
+    const read = (body: unknown) =>
+      getContributionStatus(id, "token", "https://api.test", async (_url, init) => {
+        expect(new Headers(init?.headers).get("x-include-rejection-reason")).toBe("true");
+        return response(200, body);
+      });
+    for (const body of [
+      rejected,
+      { ...rejected, rejectionReason: "duplicate" },
+      { ...rejected, rejectionReason: "added_later" },
+    ])
+      expect(await read(body)).toEqual({ outcome: "ok", value: body });
+    for (const body of [
+      { ...historyItem, rejectionReason: "duplicate" },
+      { ...rejected, rejectionReason: "<b>free text</b>" },
+      { ...rejected, rejectionReason: null },
+    ])
+      expect(await read(body)).toEqual({ outcome: "rejected" });
+  });
+
   it.each([401, 403, 404, 429, 503])(
     "does not mistake history HTTP %i for an empty account",
     async (status) => {

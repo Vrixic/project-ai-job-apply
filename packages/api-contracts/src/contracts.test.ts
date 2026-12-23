@@ -183,7 +183,9 @@ describe("Job contribution owner history contract", () => {
   it("declares an owner-authenticated, bodyless no-store read with no caller filters", () => {
     const route = contract.paths["/jobs/contributions"].get;
     expect(route.security).toEqual([{ oidc: ["jobs:contribute"] }]);
-    expect(route).not.toHaveProperty("parameters");
+    expect(route.parameters.map(({ in: location, name }) => ({ location, name }))).toEqual([
+      { location: "header", name: "X-Include-Rejection-Reason" },
+    ]);
     expect(route).not.toHaveProperty("requestBody");
     expect(route.responses["200"].headers["Cache-Control"].schema.enum).toEqual(["no-store"]);
     expect(route.responses).toHaveProperty("503");
