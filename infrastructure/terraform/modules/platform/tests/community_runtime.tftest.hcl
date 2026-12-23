@@ -2032,3 +2032,122 @@ run "settings_file_moves_only_the_structured_settings_and_pins_the_file" {
     error_message = "Functions without structured settings must not receive a settings file."
   }
 }
+
+run "d2_shared_job_review_switches_are_off_by_default" {
+  command = plan
+
+  variables {
+    d2_community_runtime = var.d2_active_runtime_fixture
+  }
+
+  assert {
+    condition = (
+      !contains(keys(local.d2_community_scheduled_environment), "SOURCE_VETTING_ENABLED") &&
+      !contains(keys(local.d2_community_scheduled_environment), "OPENAI_API_KEY_SECRET_ID") &&
+      !contains(keys(local.d2_community_scheduled_environment), "D2_COMMUNITY_ANY_EMPLOYER_ENABLED") &&
+      length(aws_secretsmanager_secret.openai_api_key) == 0 &&
+      length([for statement in data.aws_iam_policy_document.d2_community_scheduled[0].statement : statement if statement.sid == "ReadAiReviewProviderKey"]) == 0 &&
+      length(aws_cloudwatch_metric_alarm.d2_community_application_failures) == 5
+    )
+    error_message = "Neither ADR-066 switch may turn on by itself, and the provider key must not exist or be readable without one."
+  }
+}
+
+run "d2_ai_review_reaches_only_the_scheduled_function" {
+  command = plan
+
+  override_resource {
+    target          = aws_secretsmanager_secret.openai_api_key[0]
+    override_during = plan
+    values          = { arn = "arn:aws:secretsmanager:us-east-2:111122223333:secret:synthetic-openai" }
+  }
+  override_resource {
+    target          = aws_iam_role.d2_community_scheduled[0]
+    override_during = plan
+    values          = { arn = "arn:aws:iam::111122223333:role/synthetic-d2-scheduled" }
+  }
+
+  variables {
+    d2_community_runtime = merge(var.d2_active_runtime_fixture, {
+      ai_review_enabled                = true
+      lambda_timeout_seconds           = 120
+      queue_visibility_timeout_seconds = 180
+    })
+  }
+
+  assert {
+    condition = (
+      aws_lambda_function.d2_community_scheduled[0].environment[0].variables.SOURCE_VETTING_ENABLED == "true" &&
+      aws_lambda_function.d2_community_scheduled[0].environment[0].variables.OPENAI_API_KEY_SECRET_ID == "arn:aws:secretsmanager:us-east-2:111122223333:secret:synthetic-openai" &&
+      !contains(keys(aws_lambda_function.d2_community_scheduled[0].environment[0].variables), "D2_COMMUNITY_ANY_EMPLOYER_ENABLED") &&
+      !contains(keys(aws_lambda_function.d2_trust_signal[0].environment[0].variables), "OPENAI_API_KEY_SECRET_ID") &&
+      !contains(keys(local.gateway_environment_complete), "OPENAI_API_KEY_SECRET_ID") &&
+      length(aws_cloudwatch_metric_alarm.d2_community_application_failures) == 7
+    )
+    error_message = "AI review must reach only the scheduled function, with its key reference and failure alarms, and turn on nothing else."
+  }
+
+  assert {
+    condition = (
+      one([for statement in data.aws_iam_policy_document.d2_community_scheduled[0].statement : statement if statement.sid == "ReadAiReviewProviderKey"]).resources == toset(["arn:aws:secretsmanager:us-east-2:111122223333:secret:synthetic-openai"]) &&
+      length([for statement in data.aws_iam_policy_document.d2_trust_signal[0].statement : statement if statement.sid == "ReadAiReviewProviderKey"]) == 0
+    )
+    error_message = "Only the scheduled role may read exactly the provider key."
+  }
+}
+
+run "d2_any_employer_is_a_separate_switch" {
+  command = plan
+
+  variables {
+    d2_community_runtime = merge(var.d2_active_runtime_fixture, {
+      any_employer_enabled                = true
+      processing_retry_delay_milliseconds = [1800000, 1800000]
+    })
+  }
+
+  assert {
+    condition = (
+      aws_lambda_function.d2_community_scheduled[0].environment[0].variables.D2_COMMUNITY_ANY_EMPLOYER_ENABLED == "true" &&
+      !contains(keys(aws_lambda_function.d2_community_scheduled[0].environment[0].variables), "SOURCE_VETTING_ENABLED") &&
+      length(aws_secretsmanager_secret.openai_api_key) == 0
+    )
+    error_message = "Reading unregistered employers must not turn on AI review."
+  }
+}
+
+run "d2_ai_review_rejects_a_short_time_limit" {
+  command = plan
+  variables {
+    d2_community_runtime = merge(var.d2_active_runtime_fixture, { ai_review_enabled = true })
+  }
+  expect_failures = [var.d2_community_runtime]
+}
+
+run "d2_any_employer_rejects_less_than_an_hour_of_retries" {
+  command = plan
+  variables {
+    d2_community_runtime = merge(var.d2_active_runtime_fixture, { any_employer_enabled = true })
+  }
+  expect_failures = [var.d2_community_runtime]
+}
+
+run "d2_shutdown_keeps_the_provider_key_and_stops_the_review" {
+  command = plan
+  variables {
+    d2_community_runtime = merge(var.d2_active_runtime_fixture, {
+      enabled                 = false
+      provider_private_egress = false
+      ai_review_enabled       = true
+      any_employer_enabled    = true
+    })
+  }
+  assert {
+    condition = (
+      length(aws_secretsmanager_secret.openai_api_key) == 1 &&
+      !contains(keys(local.d2_community_scheduled_environment), "SOURCE_VETTING_ENABLED") &&
+      !contains(keys(local.d2_community_scheduled_environment), "D2_COMMUNITY_ANY_EMPLOYER_ENABLED")
+    )
+    error_message = "Shutting the runtime down must stop both features without deleting the provider key."
+  }
+}

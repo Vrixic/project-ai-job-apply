@@ -1980,6 +1980,25 @@ data "aws_iam_policy_document" "secrets_endpoint" {
   }
 
   dynamic "statement" {
+    for_each = local.d2_ai_review_enabled ? [1] : []
+    content {
+      sid       = "ExactD2AiReviewProviderKey"
+      effect    = "Allow"
+      actions   = ["secretsmanager:GetSecretValue"]
+      resources = [aws_secretsmanager_secret.openai_api_key[0].arn]
+      principals {
+        type        = "*"
+        identifiers = ["*"]
+      }
+      condition {
+        test     = "ArnEquals"
+        variable = "aws:PrincipalArn"
+        values   = [aws_iam_role.d2_community_scheduled[0].arn]
+      }
+    }
+  }
+
+  dynamic "statement" {
     for_each = var.choice_answers_enabled && var.deploy_gateway_lambda ? [1] : []
     content {
       sid       = "ExactGatewayChoiceAnswersProviderKey"

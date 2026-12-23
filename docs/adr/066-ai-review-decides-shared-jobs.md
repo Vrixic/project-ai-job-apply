@@ -77,6 +77,8 @@ The owner's answers to the design questions, 2026-12-23:
     ordinary batch; the rest wait for the next run. It starts none with less than 40 seconds left,
     and passes over shares it cannot decide yet. The AI acts under an identity no sign-in can
     produce, which may read cases and record AI decisions and nothing else. Logs hold counts only.
+    In Terraform the switches are `ai_review_enabled` and `any_employer_enabled`; an alarm sounds when
+    the review cannot run, because its shares would otherwise be rejected after 24 hours unnoticed.
 15. **Published evidence for a contributed page says Trust accepted it**
     (`trust_accepted_contributed_page`), not that a reviewer checked it. The Trust case event says
     whether a person or the AI decided.
