@@ -45,9 +45,9 @@ function stepAction(step: FillProgressStep): string {
     if (step.resumes)
       return step.open === 0
         ? "Everything is answered. Autofill carries on in a moment; if it does not, click outside your last answer."
-        : `${one ? "1 question needs" : `${step.open} questions need`} your answer: AI could not answer ${
+        : `${one ? "1 question needs" : `${step.open} questions need`} your answer: your profile does not answer ${
             one ? "it" : "them"
-          } from your profile. Autofill carries on by itself afterwards.`;
+          }, or only you may. Autofill carries on by itself afterwards.`;
     const go = "then press the page's own button. Autofill carries on from the next page.";
     if (step.names?.length || step.open > 0)
       return `${one ? "1 question needs" : step.open > 1 ? `${step.open} questions need` : "Some answers need"} you. Answer ${

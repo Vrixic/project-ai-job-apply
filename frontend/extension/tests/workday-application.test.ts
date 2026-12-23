@@ -352,7 +352,17 @@ describe("Workday steps", () => {
   });
   it("never reads a step that asks sensitive questions, or the review", () => {
     expect(() => inspectWorkdayApplication(mount(4, DISCLOSURES), URL)).toThrow();
+    expect(() => workdayProvider.inspect(mount(4, DISCLOSURES), URL)).toThrow();
     expect(() => inspectWorkdayApplication(mount(5, REVIEW), URL)).toThrow();
+    // Voluntary Disclosures may be read to propose answers; the other two still may not.
+    const read = workdayProvider.steps?.choices?.proposed?.inspect;
+    expect(read?.(mount(4, DISCLOSURES), URL).form.fields).toHaveLength(2);
+    expect(() => read?.(mount(5, REVIEW), URL)).toThrow();
+    const SELF = DISCLOSURES.replace(
+      "applyFlowVoluntaryDisclosuresPage",
+      "applyFlowSelfIdentifyPage",
+    );
+    expect(() => read?.(mount(4, SELF), URL)).toThrow();
   });
 });
 
@@ -1574,6 +1584,117 @@ describe("Workday stepped run", () => {
       expect((document.getElementById("w2-0") as HTMLInputElement).checked).toBe(false);
       window.history.replaceState(null, "", POSTING);
       await result;
+    });
+  });
+
+  describe("Voluntary Disclosures", () => {
+    // Structure from Workday's public page script (2026-12-22): dropdowns, ethnicity as a group of
+    // boxes, and the terms as one box. Every word is synthetic.
+    const boxes = (id: string, labels: string[]) =>
+      labels
+        .map(
+          (label, at) =>
+            `<div><input type="checkbox" id="${id}-${at}"><label for="${id}-${at}">${label}</label></div>`,
+        )
+        .join("");
+    const PAGE = `<div data-automation-id="applyFlowVoluntaryDisclosuresPage">
+      ${field("gender", "Gender", dropdown("gender"), true)}
+      <div data-automation-id="formField-ethnicityMulti"><fieldset><legend><span>Ethnicity<abbr aria-hidden="true">*</abbr></span></legend>${boxes("eth", ["Group A", "Group B", "Group C"])}</fieldset></div>
+      ${field("veteranStatus", "Veteran Status", dropdown("veteranStatus"), true)}
+      ${field("acceptTermsAndAgreements", "I have read and agree to the terms", '<input type="checkbox" id="terms">', true)}
+    </div>`;
+    type Choices = NonNullable<Parameters<typeof executeSteppedApplication>[0]["choices"]>;
+    const begin = async (decide: Choices["decide"]) => {
+      Object.assign(CHOICES, { veteranStatus: ["I am", "I am not"] });
+      const app = application([
+        { active: 1, html: INFORMATION_ANSWERABLE },
+        { active: 4, html: PAGE },
+        { active: 5, html: REVIEW },
+      ]);
+      const state: { answer?: Parameters<Choices["onAnswer"]>[0] } = {};
+      const events: { kind: string; state?: string; open?: number; names?: string[] }[] = [];
+      const onAnswered = vi.fn();
+      const draft = vi.fn(async () => "left" as const);
+      const started = run({
+        formHash: await formHash(),
+        advanceWaitMs: 500,
+        settleMs: 40,
+        onAnswered,
+        draft,
+        choices: {
+          decide,
+          applied: async () => undefined,
+          onAnswer: (handler) => {
+            state.answer = handler;
+          },
+        },
+        onProgress: (event) => events.push(event),
+      });
+      return { ...started, app, state, events, onAnswered, draft };
+    };
+    const tick = (id: string) => (document.getElementById(id) as HTMLInputElement).click();
+    const ticked = (id: string) => (document.getElementById(id) as HTMLInputElement).checked;
+
+    it("chooses only what the candidate confirms, leaves the terms to them, then goes on", async () => {
+      const decide = vi.fn<Choices["decide"]>(async (questions) => ({
+        // An answer that is not a proposal is never chosen here, whoever sends it.
+        standard: questions.slice(2).map(({ ref, options }) => ({ ref, option: options[0] ?? "" })),
+        proposed: questions.slice(0, 2).map(({ ref }) => ref),
+      }));
+      const { result, app, state, events, onAnswered, draft } = await begin(decide);
+      await until(() => events.some((event) => event.state === "confirming" && event.open === 2));
+      expect(decide).toHaveBeenCalledTimes(1);
+      expect(decide.mock.calls[0]?.[1]).toBe(true);
+      // The terms are never asked about.
+      expect(decide.mock.calls[0]?.[0].map(({ question, options }) => [question, options])).toEqual(
+        [
+          ["Gender", ["Female", "Male"]],
+          ["Ethnicity", ["Group A", "Group B", "Group C"]],
+          ["Veteran Status", ["I am", "I am not"]],
+        ],
+      );
+      expect(shownChoice("gender")).toBe("Select One");
+      expect(ticked("eth-1")).toBe(false);
+      const [gender, ethnicity] = decide.mock.calls[0]?.[0] ?? [];
+      expect(await state.answer?.(gender?.ref ?? "", "Female")).toBe(true);
+      expect(await state.answer?.(ethnicity?.ref ?? "", "Group B")).toBe(true);
+      expect(shownChoice("gender")).toBe("Female");
+      expect([0, 1, 2].map((at) => ticked(`eth-${at}`))).toEqual([false, true, false]);
+      await until(() => events.at(-1)?.state === "waiting");
+      expect(events.at(-1)).toMatchObject({
+        open: 2,
+        names: ["Veteran Status", "I have read and agree to the terms"],
+        resumes: true,
+      });
+      expect(shownChoice("veteranStatus")).toBe("Select One");
+      expect(ticked("terms")).toBe(false);
+      expect(app.pressed).toEqual(["next:1"]);
+
+      const status = document.getElementById("veteranStatus") as HTMLElement;
+      status.setAttribute("value", "i am not");
+      status.textContent = "I am not";
+      tick("terms");
+      expect(await result).toEqual({ kind: "challenge_required" });
+      expect(app.pressed).toEqual(["next:1", "next:4"]);
+      // Nothing the candidate answered here is offered for saving, and nothing is drafted.
+      expect(onAnswered).not.toHaveBeenCalled();
+      expect(draft).not.toHaveBeenCalled();
+    });
+
+    it("goes on when the candidate answers on the page instead of the panel", async () => {
+      const { result, app, events } = await begin(async (questions) => ({
+        standard: [],
+        proposed: questions.map(({ ref }) => ref),
+      }));
+      await until(() => events.some((event) => event.state === "confirming"));
+      for (const id of ["gender", "veteranStatus"])
+        document.getElementById(id)?.setAttribute("value", "own");
+      tick("eth-2");
+      await new Promise((resolve) => setTimeout(resolve, 80));
+      expect(app.pressed).toEqual(["next:1"]);
+      tick("terms");
+      expect(await result).toEqual({ kind: "challenge_required" });
+      expect(app.pressed).toEqual(["next:1", "next:4"]);
     });
   });
 
