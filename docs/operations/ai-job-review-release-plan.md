@@ -1,6 +1,9 @@
 # Release plan: AI review of user-shared jobs
 
-Status: proposed 2026-12-23, awaiting the owner. Nothing here has been run.
+Status: all three approvals were given and carried out on 2026-12-23 and 2026-12-24 UTC. "Today" below
+means before the release. **The live test is not done:** no real job has reached the AI review. AWS was then
+shut down, which turns sharing, the review and any-employer reading off. A later test must switch them on
+again, from the newest live input and not from the file names below, and needs the owner's yes.
 Covers [ADR-066](../adr/066-ai-review-decides-shared-jobs.md) (D7-013), development only.
 
 Based on the repository at `ca89a899`. The running code, settings and network below were read from AWS at
