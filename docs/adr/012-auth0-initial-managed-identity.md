@@ -94,3 +94,18 @@ application documents included), which lands on the signed-out page with a one-l
 `authentication_required` is left to the page, because the account-deletion flow uses it to ask for
 a recent sign-in. The BFF logs the SDK's short error code (never a token or a user) when a token
 cannot be had, so the trigger (a lapsed or reused refresh token) can be told apart next time.
+
+## Amendment: the access token is renewed on its own, once (2026-12-23)
+
+Sessions ended while candidates were working. Two causes were reproduced locally against a simulated
+provider with one-time refresh tokens and a five-second overlap; the live tenant's logs were not
+read. A renewal rode on whichever data request found the token expired, so several ran at once and
+the new cookie arrived only with that request's answer, or never if the page was left. The SDK also
+rewrote the session cookie on every request, so a slower one could put a used refresh token back.
+Either way a later renewal reused a spent token, and reuse detection ended the session.
+
+The signed-in pages now renew through `POST /api/session/renew`, a same-origin route that does
+nothing else and returns only the seconds left. They do it a minute before the token ends, once per
+page and in turn between tabs, and hold their other BFF requests until it is done. The cookie is
+written only at sign-in and at a renewal. Token lifetimes, rotation, overlap and reuse detection are
+unchanged. The BFF still renews an expired token itself when a request arrives without this step.
