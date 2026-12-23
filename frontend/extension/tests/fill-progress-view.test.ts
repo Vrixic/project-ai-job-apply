@@ -54,3 +54,19 @@ it("lists each question left to the candidate once, as a button that leads to it
   expect(buttons().map((button) => button.textContent)).toEqual([B]);
   expect(document.querySelector('li[data-ref="f0"]')?.getAttribute("data-status")).toBe("filled");
 });
+
+it("offers to autofill from the page on screen only while the run waits there", () => {
+  const status = document.createElement("p");
+  document.body.replaceChildren(status);
+  const restart = vi.fn(async () => true);
+  const view = showFillProgress(status, () => undefined, undefined, restart);
+  const again = document.querySelector("button[data-fill-again]") as HTMLButtonElement;
+  view.apply({ kind: "plan", items: [] });
+  expect(again.hidden).toBe(true);
+  view.apply(step(["Why us?"]));
+  expect(again.hidden).toBe(false);
+  again.click();
+  expect(restart).toHaveBeenCalledTimes(1);
+  view.apply({ kind: "end", outcome: "done" });
+  expect(again.hidden).toBe(true);
+});

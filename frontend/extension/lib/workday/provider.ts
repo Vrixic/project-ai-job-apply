@@ -7,6 +7,7 @@ import { dateUnanswered, fillWorkdayHistory } from "./history";
 import {
   describeWorkdayEntry,
   inspectWorkdayApplication,
+  startWorkdayApplication,
   workdayApplicationIdentity,
   workdayChallengePresent,
   workdayDropdownSelector,
@@ -170,6 +171,7 @@ export const workdayProvider: ApplicationProvider = {
         : undefined;
     },
     sameApplication: workdaySameApplication,
+    start: startWorkdayApplication,
     advance(document) {
       const step = workdayStep(document);
       // Sign-in and Review are never moved on from: the first is the candidate's, the last submits.

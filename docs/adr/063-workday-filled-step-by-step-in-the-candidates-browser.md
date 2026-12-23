@@ -435,3 +435,19 @@ candidate had answered. This changes decision 6 and item 4 of the 2026-12-11 ame
   does the same on Self Identify, where nothing is read into a plan, proposed or filled: the
   candidate signs that form.
 - A run waiting for confirmations also goes on when the candidate answers on the page instead.
+
+## Amendment (2026-12-23): Autofill starts from the page on screen
+
+Owner decision. A candidate moves between Workday's pages, and Autofill then starts where they are.
+
+- While a run waits, the panel offers "Autofill from this page". The run starts again from the page on
+  screen and goes on from there, filling later pages again too. This changes "a step is filled at most
+  once per run" (decision 4): the candidate's press is what allows it. Going back to a page without
+  pressing still fills nothing, and a question that holds an answer is never written over.
+- A run can also start on a page nothing is filled on (Voluntary Disclosures, Self Identify, or one the
+  adapter does not know). Only the step's name is bound then. It never starts on sign-in or Review.
+- Leaving the first page while it is being filled no longer ends the run.
+- Another run may follow on the same page load, because a stepped run never submits. Each still needs
+  its own approved attempt: after a run has ended, the candidate says on the website whether they
+  submitted and presses Apply again, as before (decision 7), and the panel now says so.
+- A run of several pages is no longer held back to offer drafts first: it drafts on the way.

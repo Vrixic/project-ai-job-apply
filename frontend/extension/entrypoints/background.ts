@@ -1102,6 +1102,8 @@ chrome.runtime.onMessage.addListener((rawMessage, sender, sendResponse) => {
       if (message.action === "application_native_clear") return { ok: true };
       if (message.action === "application_native_cancel")
         return { ok: nativeTransfer?.cancelRun() === true };
+      if (message.action === "application_native_restart")
+        return { ok: (await nativeTransfer?.restartRun()) === true };
       if (message.action === "application_pending_intent")
         return nativeTransfer?.pendingIntent() ?? { ok: true };
       if (message.action === "application_form_capture")

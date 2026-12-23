@@ -29,6 +29,8 @@ export type ExtensionMessage =
   | { action: "application_native_clear" }
   /** Stops the fill running now; the page keeps what was already filled. */
   | { action: "application_native_cancel" }
+  /** Has the fill running now start again from the page of the application on screen. */
+  | { action: "application_native_restart" }
   | { action: "application_pending_intent" }
   | { action: "application_form_capture"; reviewLink: string }
   | { action: "application_handoff_read"; reviewLink: string }
@@ -154,6 +156,7 @@ export function parseExtensionMessage(value: unknown): ExtensionMessage | undefi
       "application_handoff_clear",
       "application_native_clear",
       "application_native_cancel",
+      "application_native_restart",
       "application_pending_intent",
       "clear_queue",
       "clear_stopped",
