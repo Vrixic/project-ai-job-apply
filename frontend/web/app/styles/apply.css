@@ -172,17 +172,23 @@
   color: var(--text-muted);
 }
 
+/* Shows the top half of a letter page (8.5 x 11); the rest scrolls inside the frame. */
 .apply-flow .resume-pdf {
-  display: grid;
-  gap: 12px;
+  aspect-ratio: 17 / 11;
+  overflow: auto;
+  border: 1px solid var(--line);
+  border-radius: var(--radius-card);
+  background: var(--surface);
 }
 
 .apply-flow .resume-pdf-page {
   display: block;
   width: 100%;
   height: auto;
-  border: 1px solid var(--line);
-  background: white;
+}
+
+.apply-flow .resume-pdf-page + .resume-pdf-page {
+  border-top: 1px solid var(--line);
 }
 
 /* An open job with no list beside it: the resume on the left, the other steps down the right. */
