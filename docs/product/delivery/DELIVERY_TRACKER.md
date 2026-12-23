@@ -32,7 +32,7 @@ The owner answered the open questions in chat. Recorded decisions:
 - **Product:** Pro costs $25 a month and allows 2 stored resumes (Free 1). The price is created in the owner's Stripe account.
 - **Declined or removed:** saved answers for free-text questions (D3.1-013), the remote browser (D4-004 to D4-006; all filling runs in the candidate's own Chrome through the extension), and the mobile client (D6-001 to D6-004, D6-006, D6-009).
 - **Greenhouse and Ashby:** both are to work fully, including the application submit step after the candidate's explicit approval.
-- **Deferred:** Workday waits for authorized sanitized fixtures. ApplyDash stays the provisional product name.
+- **Deferred:** Workday waits for authorized sanitized fixtures (superseded: Workday autofill works in the owner's build since 2026-12-23, see D4). ApplyDash stays the provisional product name.
 
 2026-10-23 owner answers: D3.1 works in the hosted app; the development runtime was shut down again (final snapshot `shutdown-20261023032139`); Stripe waits until it is needed for testing; email and push notifications (D5-002) are to be built now, ahead of search and matching work ([ADR-056](../../adr/056-notification-email-and-push-delivery.md)).
 
@@ -358,7 +358,9 @@ D3.1-003 is complete: the Profile section, answer and import-draft contracts are
 2026-12-22 (D4-002): Workday question pages: the candidate's name and today's date are filled where asked for plainly, never a signature; an empty required date is named. Extension only; tested on synthetic pages, not yet live.
 2026-12-22 (D4-002): the run no longer stops on Workday's Voluntary Disclosures: the candidate's saved equal-employment answers are proposed and confirmed one by one, the terms stay theirs, and it carries on by itself. Extension only; confirmed live by the owner.
 
-2026-12-23 (D4-002): Autofill on Workday starts from the page on screen: a waiting run can be started again from there, and a run can start on any page but sign-in and Review. Extension only; tested on synthetic pages, not yet live.
+2026-12-23 (D4-002): Autofill on Workday starts from the page on screen: a waiting run can be started again from there, and a run can start on any page but sign-in and Review. Extension only; confirmed live by the owner.
+
+2026-12-23 (D4-002): complete. The owner verified Workday autofill live, from the first page to Review, in their own development build. D4 stays in progress: accepted fixtures (D4-012), the tenant matrix (D4-001) and the legal and security approval before any store release (D4-011, in D6) are still open.
 
 ## D5 — Personalized outreach and application notifications
 

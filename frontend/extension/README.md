@@ -418,4 +418,5 @@ autofill is switched off for the site. The owner's own development build uses th
 `d4-012-owner-dev-test-2026-12-11` (ADR-063 amendment 2026-12-11: testing on the owner's accounts
 only, not fixture evidence). The step pages after sign-in were not observed when this was written: the names
 come from Workday's public page script, and `tests/workday-application.test.ts` uses synthetic pages.
-A fill on a real Workday application has not been done.
+The owner verified it live on real Workday applications on 2026-12-23, in their own development build;
+accepted fixtures (D4-012) are still open.
