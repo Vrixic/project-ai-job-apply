@@ -21,7 +21,14 @@ function confirmedAt(application: Application): string | undefined {
 }
 
 /** The candidate's confirmed-submitted applications, with the job details for each. */
-export function AppliedJobsPanel({ authenticated }: { authenticated: boolean }) {
+export function AppliedJobsPanel({
+  authenticated,
+  selectedJobId,
+}: {
+  authenticated: boolean;
+  /** The job open beside this list, to mark its row. */
+  selectedJobId?: string | undefined;
+}) {
   const [rows, setRows] = useState<AppliedJobRow[]>();
   const [loading, setLoading] = useState(authenticated);
   const [message, setMessage] = useState<string>();
@@ -99,6 +106,11 @@ export function AppliedJobsPanel({ authenticated }: { authenticated: boolean }) 
               <li key={application.id}>
                 <JobRow
                   title={job ? job.title : "Posting no longer available"}
+                  href={
+                    job ? `/jobs?job=${encodeURIComponent(application.canonicalJobId)}` : undefined
+                  }
+                  linkId={application.canonicalJobId}
+                  selected={application.canonicalJobId === selectedJobId}
                   company={job?.company.name}
                   department={job?.department}
                   location={

@@ -26,7 +26,9 @@ export function JobsPageClient({
         authenticated={authenticated}
         savedPanel={<SavedJobsPanel authenticated={authenticated} selectedJobId={job?.jobId} />}
         appliedPanel={
-          applicationsUiEnabled ? <AppliedJobsPanel authenticated={authenticated} /> : undefined
+          applicationsUiEnabled ? (
+            <AppliedJobsPanel authenticated={authenticated} selectedJobId={job?.jobId} />
+          ) : undefined
         }
         {...(job
           ? {

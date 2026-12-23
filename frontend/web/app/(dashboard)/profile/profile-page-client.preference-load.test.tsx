@@ -109,18 +109,16 @@ describe("saved-preference load lifecycle", () => {
 
     await act(async () => vi.advanceTimersByTimeAsync(19_999));
     expect(signals[0]?.aborted).toBe(false);
-    expect(container.textContent).not.toContain("Retry loading preferences");
+    expect(container.textContent).not.toContain("Try again");
     await act(async () => vi.advanceTimersByTimeAsync(1));
     expect(signals[0]?.aborted).toBe(true);
-    expect(container.textContent).toContain(
-      "Loading saved preferences timed out. Retry to check your current preferences.",
-    );
+    expect(container.textContent).toContain("Loading saved preferences timed out. Try again.");
     expect(button(container, "Save preferences").disabled).toBe(true);
 
     await act(async () => vi.advanceTimersByTimeAsync(60_000));
     expect(fetchMock).toHaveBeenCalledTimes(1);
 
-    const retry = button(container, "Retry loading preferences");
+    const retry = button(container, "Try again");
     await act(async () => {
       retry.click();
       retry.click();
@@ -156,7 +154,7 @@ describe("saved-preference load lifecycle", () => {
     expect(button(container, "Save preferences").disabled).toBe(true);
 
     await act(async () => {
-      const retry = button(container, "Retry loading preferences");
+      const retry = button(container, "Try again");
       retry.click();
       retry.click();
     });
@@ -195,7 +193,7 @@ describe("saved-preference load lifecycle", () => {
     expect(container.textContent).toContain("Job preferences are temporarily unavailable.");
     expect(container.textContent).not.toContain(privateCanary);
     expect(button(container, "Save preferences").disabled).toBe(true);
-    expect(container.textContent).toContain("Retry loading preferences");
+    expect(container.textContent).toContain("Try again");
   });
 
   it("accepts only the bounded boolean legacy extension and preserves its save refusal", async () => {

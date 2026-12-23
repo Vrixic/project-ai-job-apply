@@ -14,7 +14,7 @@ The D1 job-search panel posts bounded filters through `api/platform/jobs/search`
 active canonical summaries, and follows opaque keyset cursors. Search values never enter the
 gateway URL, and the search request, result ordering, and result inclusion make no
 personalized-match claim. Each result composes the existing owner-self match-evidence panel, which
-does not request private evidence until the candidate explicitly selects `Check match evidence`.
+does not request private evidence until the candidate explicitly selects `Compare with my preferences`.
 The panel does not automatically filter or reorder results, produce a score, or gate saving.
 
 A result's title opens that job (`/jobs?job=<id>`) beside the list, or over it on a phone. It reads

@@ -7,6 +7,8 @@ import {
 import { isPhase0WorkloadConformanceEnabled } from "../../../lib/phase0-workload-conformance";
 import { SettingsPageClient } from "./settings-page-client";
 
+export const metadata = { title: "Settings" };
+
 export const dynamic = "force-dynamic";
 
 export default async function SettingsPage() {

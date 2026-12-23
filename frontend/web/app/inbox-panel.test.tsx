@@ -106,7 +106,7 @@ describe("InboxPanel (ADR-055)", () => {
     const text = container.textContent ?? "";
     expect(text).toContain("Confirm whether it was submitted");
     expect(text).toContain("Needs attention");
-    expect(text).toContain("Application confirmed");
+    expect(text).toContain("Application submitted");
     expect(text).toContain("1 unread");
     expect(text).not.toMatch(/interview|offer|rejected|recruiter|hired/iu);
     // Only an unread item offers Mark as seen.

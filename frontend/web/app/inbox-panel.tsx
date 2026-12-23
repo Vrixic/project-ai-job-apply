@@ -2,6 +2,8 @@
 
 import type { NotificationInboxPage, NotificationItem } from "@ai-job-apply/api-contracts";
 import { useCallback, useEffect, useState } from "react";
+import { applicationsCall } from "../lib/applications-client";
+import { INBOX_CHANGED_EVENT } from "./use-inbox-unread";
 
 const copy: Record<NotificationItem["kind"], { title: string; detail: string }> = {
   application_review_needed: {
@@ -14,8 +16,8 @@ const copy: Record<NotificationItem["kind"], { title: string; detail: string }> 
       "We could not confirm that an application was submitted. Record what happened so it is not sent twice.",
   },
   application_confirmed: {
-    title: "Application confirmed",
-    detail: "The employer confirmed your submission.",
+    title: "Application submitted",
+    detail: "This application is recorded as submitted. Nothing needs doing.",
   },
   test_notification: {
     title: "Test notification",
@@ -48,7 +50,14 @@ function parsePage(value: unknown): NotificationInboxPage | undefined {
 }
 
 /** The candidate's in-app action inbox. Items are derived; acting on one never changes an application. */
-export function InboxPanel({ authenticated }: { authenticated: boolean }) {
+export function InboxPanel({
+  authenticated,
+  navigate = (path) => window.location.assign(path),
+}: {
+  authenticated: boolean;
+  /** Replaceable so tests need not leave the page. */
+  navigate?: (path: string) => void;
+}) {
   const [view, setView] = useState<View>({ status: "loading" });
   const [busy, setBusy] = useState<string>();
 
@@ -85,6 +94,7 @@ export function InboxPanel({ authenticated }: { authenticated: boolean }) {
       });
       const updated: unknown = response.ok ? await response.json() : undefined;
       if (!isItem(updated)) return setView({ status: "error" });
+      window.dispatchEvent(new Event(INBOX_CHANGED_EVENT));
       setView((current) =>
         current.status !== "ready"
           ? current
@@ -105,6 +115,21 @@ export function InboxPanel({ authenticated }: { authenticated: boolean }) {
     } finally {
       setBusy(undefined);
     }
+  }
+
+  /** Opens the job the item is about, with its application, rather than the whole job list. */
+  async function open(item: NotificationItem) {
+    setBusy(item.id);
+    const result = await applicationsCall(
+      "GET",
+      `/api/platform/applications/${item.applicationId}`,
+    );
+    navigate(
+      result.ok
+        ? `/jobs?job=${encodeURIComponent(result.application.canonicalJobId)}&application=${encodeURIComponent(item.applicationId)}`
+        : "/jobs",
+    );
+    setBusy(undefined);
   }
 
   if (!authenticated) return null;
@@ -143,7 +168,15 @@ export function InboxPanel({ authenticated }: { authenticated: boolean }) {
                   <time dateTime={item.createdAt}>{new Date(item.createdAt).toLocaleString()}</time>
                 </p>
                 <div className="inbox-actions">
-                  <a href="/jobs">Open jobs</a>
+                  {item.kind === "test_notification" ? null : (
+                    <button
+                      type="button"
+                      disabled={busy === item.id}
+                      onClick={() => void open(item)}
+                    >
+                      Open application
+                    </button>
+                  )}
                   {item.state === "unread" ? (
                     <button
                       type="button"

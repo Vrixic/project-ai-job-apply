@@ -126,7 +126,7 @@ describe("JobReportControl", () => {
     await act(async () => root.render(<JobReportControl jobId={JOB_ID} />));
     await act(async () => selectValue(container, "job_closed"));
     await act(async () => submit(container));
-    expect(container.textContent).toContain("Retry to safely check the same report");
+    expect(container.textContent).toContain("nothing is reported twice");
     await act(async () => submit(container));
     const firstHeaders = new Headers(fetchMock.mock.calls[0]?.[1]?.headers);
     const retryHeaders = new Headers(fetchMock.mock.calls[1]?.[1]?.headers);
@@ -294,7 +294,7 @@ describe("JobReportControl", () => {
     await act(async () => vi.advanceTimersByTimeAsync(20_000));
     expect(container.textContent).toContain("Reporting timed out");
     await act(async () => submit(container));
-    expect(container.textContent).toContain("Retry to safely check the same report");
+    expect(container.textContent).toContain("nothing is reported twice");
 
     await act(async () =>
       stalledProblem.resolve({
@@ -303,7 +303,7 @@ describe("JobReportControl", () => {
         detail: "private-stale-report-canary",
       }),
     );
-    expect(container.textContent).toContain("Retry to safely check the same report");
+    expect(container.textContent).toContain("nothing is reported twice");
     expect(container.textContent).not.toMatch(/limit reached|private stale|private-stale/i);
 
     await act(async () => submit(container));

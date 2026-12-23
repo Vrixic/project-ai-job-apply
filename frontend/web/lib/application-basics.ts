@@ -8,7 +8,8 @@ export type BasicsSection =
   | "screening"
   | "salary"
   | "workExperience"
-  | "preferences";
+  | "preferences"
+  | "resume";
 
 /** The saved Job preferences an application reads (ADR-062); null when none are saved. */
 export interface BasicsPreferences {
@@ -42,6 +43,8 @@ export function missingBasics(input: {
   workExperienceCount?: number;
   /** The saved Job preferences, or null when none are saved. Undefined skips these checks. */
   preferences?: BasicsPreferences | null;
+  /** Whether an uploaded resume is ready to use. Undefined skips this check. */
+  hasResume?: boolean;
 }): MissingBasic[] {
   const missing: MissingBasic[] = [];
   const words = (input.personal?.fullName ?? "").trim().split(/\s+/u).filter(Boolean);
@@ -53,6 +56,9 @@ export function missingBasics(input: {
     missing.push({ key: "phone", label: "Your phone number", section: "personal" });
   if (!filled(input.personal?.address?.country))
     missing.push({ key: "country", label: "Your country of residence", section: "personal" });
+  // Apply attaches the uploaded resume, and a tailored one is made from it.
+  if (input.hasResume === false)
+    missing.push({ key: "resume", label: "An uploaded resume", section: "resume" });
   const first = [...input.education].sort((a, b) => a.displayOrder - b.displayOrder)[0];
   if (!first || !filled(first.school) || !filled(first.degree) || !filled(first.fieldOfStudy))
     missing.push({

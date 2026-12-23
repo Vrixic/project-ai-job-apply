@@ -1,6 +1,8 @@
 import { getAuth0Client, isAuth0Configured } from "../../../lib/auth0";
 import { ProfilePageClient } from "./profile-page-client";
 
+export const metadata = { title: "Profile" };
+
 export const dynamic = "force-dynamic";
 
 export default async function ProfilePage() {

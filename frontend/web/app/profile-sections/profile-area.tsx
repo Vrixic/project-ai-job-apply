@@ -11,6 +11,7 @@ import {
 } from "react";
 import { ResumeUploadForm } from "../resume-upload-form";
 import { useApplicationBasics } from "../use-application-basics";
+import { useEntitlementSummary } from "../use-entitlement-summary";
 import { loadDrafts } from "./api";
 import { EntrySection } from "./entry-section";
 import { PersonalSection } from "./personal-section";
@@ -62,7 +63,12 @@ export function ProfileArea({
 }) {
   const tabs: readonly Tab[] = ALL_TABS;
   const [active, setActive] = useState<TabId>("personal");
+  // A tab stays in place once opened, so moving between tabs never drops what was typed.
+  const [opened, setOpened] = useState<ReadonlySet<TabId>>(() => new Set(["personal"]));
   const basics = useApplicationBasics(authenticated);
+  const { view: plan } = useEntitlementSummary(authenticated);
+  const maxStoredResumes =
+    plan.status === "ready" ? plan.summary.limits?.maxStoredResumes : undefined;
   const tabRefs = useRef(new Map<TabId, HTMLButtonElement>());
   const stillNeeded = basics.missing.filter((item) => item.section === active);
 
@@ -72,6 +78,9 @@ export function ProfileArea({
     const match = ALL_TABS.find((tab) => tab.id === wanted);
     if (match) setActive(match.id);
   }, []);
+  useEffect(() => {
+    setOpened((current) => (current.has(active) ? current : new Set([...current, active])));
+  }, [active]);
   // On a phone the tabs scroll sideways; the chosen one is brought fully into view.
   useEffect(() => {
     tabRefs.current.get(active)?.scrollIntoView?.({ block: "nearest", inline: "nearest" });
@@ -141,14 +150,27 @@ export function ProfileArea({
       ? draftsFor(id as SectionKey | "personal").length
       : 0;
 
+  const nextToReview = badge(active) > 0 ? undefined : tabs.find((tab) => badge(tab.id) > 0);
+
   return (
     <section aria-label="Profile" className="profile-area">
       {pending > 0 && (
-        <output className="profile-import-banner" aria-live="polite">
-          {pending === 1
-            ? "1 detail found in your resume is waiting for your review."
-            : `${pending} details found in your resume are waiting for your review.`}
-        </output>
+        <div className="profile-import-banner">
+          <output aria-live="polite">
+            {pending === 1
+              ? "1 detail found in your resume is waiting for your review."
+              : `${pending} details found in your resume are waiting for your review.`}
+          </output>
+          {nextToReview && (
+            <button
+              type="button"
+              className="secondary-button"
+              onClick={() => setActive(nextToReview.id)}
+            >
+              Review {nextToReview.label}
+            </button>
+          )}
+        </div>
       )}
       <div role="tablist" aria-label="Profile sections" className="profile-tablist">
         {tabs.map((tab, index) => {
@@ -190,9 +212,9 @@ export function ProfileArea({
           aria-labelledby={`profile-tab-${tab.id}`}
           hidden={active !== tab.id}
         >
-          {active === tab.id && (
+          {(active === tab.id || opened.has(tab.id)) && (
             <>
-              {stillNeeded.length > 0 && (
+              {active === tab.id && stillNeeded.length > 0 && (
                 <output className="profile-import-banner" aria-live="polite">
                   Still needed before you can apply:{" "}
                   {stillNeeded.map((item) => item.label).join("; ")}.
@@ -226,8 +248,15 @@ export function ProfileArea({
                   </p>
                   <ResumeUploadForm
                     authenticated={authenticated}
-                    onDocumentParsed={() => void refreshDrafts()}
-                    onDocumentDeleted={() => void refreshDrafts()}
+                    maxStoredResumes={maxStoredResumes}
+                    onDocumentParsed={() => {
+                      void refreshDrafts();
+                      refreshBasics();
+                    }}
+                    onDocumentDeleted={() => {
+                      void refreshDrafts();
+                      refreshBasics();
+                    }}
                   />
                 </section>
               )}

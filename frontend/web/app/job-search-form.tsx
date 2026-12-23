@@ -2,9 +2,18 @@
 
 import type { CanonicalJobSummary, JobSearchPage } from "@ai-job-apply/api-contracts";
 import Link from "next/link";
-import { type FormEvent, type ReactNode, useEffect, useId, useRef, useState } from "react";
+import {
+  type FormEvent,
+  type ReactNode,
+  useEffect,
+  useId,
+  useRef,
+  useState,
+  useSyncExternalStore,
+} from "react";
 import { APPLICATIONS_CHANGED_EVENT, listAppliedApplications } from "../lib/applications-client";
 import { clearLastJobSearch, readLastJobSearch, saveLastJobSearch } from "../lib/last-job-search";
+import { addSavedJobIds, savedJobIds, subscribeSavedJobIds } from "../lib/saved-job-ids";
 import { JobColumns, JobRow } from "./job-row";
 import {
   appendJobSearchPage,
@@ -27,11 +36,11 @@ const initialFields: JobSearchFields = {
   sort: "relevance",
 };
 
+const noSavedJobs: ReadonlySet<string> = new Set();
 const saveJobTimeoutMilliseconds = 20_000;
 const jobSearchTimeoutMilliseconds = 20_000;
-const saveJobTimeoutMessage = "Saving timed out. Retry to safely check the same saved job.";
-const saveJobFailureMessage =
-  "The job could not be saved. Retry to safely check the same saved job.";
+const saveJobTimeoutMessage = "Saving timed out. Try again; nothing is saved twice.";
+const saveJobFailureMessage = "The job could not be saved. Try again; nothing is saved twice.";
 
 interface SaveJobIntent {
   jobId: string;
@@ -97,6 +106,7 @@ export function JobSearchForm({
   /** Which job `detail` shows, to mark its row and to save it. */
   selectedJobId?: string;
 }) {
+  const knownSaved = useSyncExternalStore(subscribeSavedJobIds, savedJobIds, () => noSavedJobs);
   const [jobsView, setJobsView] = useState<"search" | "saved" | "applied">("search");
   const [filtersOpen, setFiltersOpen] = useState(false);
   const filterFormId = useId();
@@ -113,8 +123,8 @@ export function JobSearchForm({
   const [message, setMessage] = useState<string>();
   const [messageAbout, setMessageAbout] = useState<"search" | "save">("search");
   const authenticatedRef = useRef(authenticated);
-  const keywordsRef = useRef<HTMLInputElement>(null);
-  const restoreKeywordsFocus = useRef(false);
+  /** What had focus when a search started: the filters are disabled while it runs, which drops it. */
+  const focusToRestore = useRef<HTMLElement | undefined>(undefined);
   const sessionGeneration = useRef(0);
   const activeControllers = useRef(new Set<AbortController>());
   const searchChain = useRef<JobSearchChain | undefined>(undefined);
@@ -124,7 +134,7 @@ export function JobSearchForm({
 
   useEffect(() => {
     sessionGeneration.current += 1;
-    restoreKeywordsFocus.current = false;
+    focusToRestore.current = undefined;
     const currentSearch = searchChain.current;
     searchChain.current = undefined;
     window.clearTimeout(currentSearch?.timeout);
@@ -172,10 +182,12 @@ export function JobSearchForm({
   }, [authenticated]);
 
   useEffect(() => {
-    if (!searching && restoreKeywordsFocus.current) {
-      restoreKeywordsFocus.current = false;
-      if (authenticatedRef.current) keywordsRef.current?.focus();
-    }
+    const target = focusToRestore.current;
+    if (searching || !target) return;
+    focusToRestore.current = undefined;
+    // On a touch screen, focusing a text field would open the keyboard over the results.
+    const touch = window.matchMedia?.("(pointer: coarse)").matches === true;
+    if (authenticatedRef.current && !(touch && target instanceof HTMLInputElement)) target.focus();
   }, [searching]);
 
   // Closing a job returns focus to the row it was opened from.
@@ -219,15 +231,22 @@ export function JobSearchForm({
 
   // A job opens on its own page, so coming back restores the search it was opened from. It is held in
   // memory only, never in browser storage.
+  // biome-ignore lint/correctness/useExhaustiveDependencies: runs once, when the page opens
   useEffect(() => {
     if (!authenticatedRef.current) return;
     const saved = readLastJobSearch();
-    if (!saved) return;
+    if (!saved) {
+      // The Jobs page opens on a list, not on an empty screen.
+      if (savedPanel) {
+        setSubmittedFields(initialFields);
+        void search(initialFields);
+      }
+      return;
+    }
     setFields(saved.fields);
     setSubmittedFields(saved.fields);
     setItems(saved.items);
     setCursor(saved.cursor);
-    setMessage(`${saved.items.length} job${saved.items.length === 1 ? "" : "s"} loaded.`);
   }, []);
 
   // The search is kept while it has results, replaced by the next one, and dropped when a search finds
@@ -314,13 +333,13 @@ export function JobSearchForm({
       setMessage(
         page.items.length === 0 && !nextCursor
           ? "No active jobs matched these filters."
-          : `${page.items.length} job${page.items.length === 1 ? "" : "s"} loaded.`,
+          : undefined,
       );
     } catch (error) {
       if (ownsSearch()) {
         setMessage(
           timedOut
-            ? "Job search timed out. Try again after confirming the platform is available."
+            ? "Job search timed out. Try again."
             : error instanceof Error
               ? error.message
               : "Job search could not be completed",
@@ -364,7 +383,6 @@ export function JobSearchForm({
         searchChain.current = undefined;
       }
       if (chain.generation === sessionGeneration.current) {
-        restoreKeywordsFocus.current = !nextCursor;
         setSearching(false);
       }
     }
@@ -373,6 +391,9 @@ export function JobSearchForm({
   async function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     if (!authenticatedRef.current || searchChain.current) return;
+    const focused = document.activeElement;
+    focusToRestore.current =
+      focused instanceof HTMLElement && root.current?.contains(focused) ? focused : undefined;
     const nextFields = { ...fields };
     setSubmittedFields(nextFields);
     setItems([]);
@@ -451,7 +472,8 @@ export function JobSearchForm({
         throw new Error("saved job request rejected");
       }
       saveIntent.current = undefined;
-      setMessage("Job saved to your private list.");
+      addSavedJobIds([attempt.intent.jobId]);
+      setMessage("Job saved. It is in your Saved list.");
       window.dispatchEvent(new Event(SAVED_JOBS_CHANGED_EVENT));
     } catch {
       if (
@@ -489,7 +511,6 @@ export function JobSearchForm({
       <label className="job-filter job-filter-keywords">
         <span>Keywords</span>
         <input
-          ref={keywordsRef}
           type="search"
           maxLength={200}
           placeholder="Title, description, department, or company"
@@ -511,7 +532,7 @@ export function JobSearchForm({
         <span>Title</span>
         <input
           maxLength={200}
-          placeholder="Exact stored title"
+          placeholder="Exact job title"
           value={fields.title}
           onChange={(event) => update("title", event.target.value)}
           disabled={!authenticated || searching}
@@ -582,25 +603,39 @@ export function JobSearchForm({
   // On a narrow screen Search stays out of the way until pressing it would change the results.
   const searchPending =
     !submittedFields || JSON.stringify(fields) !== JSON.stringify(submittedFields);
-  const saveButton = (jobId: string) => (
-    <button
-      className="secondary-button"
-      type="button"
-      onClick={() => void saveJob(jobId)}
-      disabled={!authenticated || Boolean(savingJobId)}
-    >
-      {savingJobId === jobId ? "Saving…" : "Save job"}
-    </button>
-  );
+  const saveButton = (jobId: string) => {
+    const saved = Boolean(savedPanel) && knownSaved.has(jobId);
+    return (
+      <button
+        className="secondary-button"
+        type="button"
+        onClick={() => void saveJob(jobId)}
+        disabled={!authenticated || saved || Boolean(savingJobId)}
+      >
+        {savingJobId === jobId ? "Saving…" : saved ? "Saved" : "Save job"}
+      </button>
+    );
+  };
 
-  const status = message ? (
+  // The count is of what is on screen; jobs already applied to are left out, and it says so.
+  const hiddenApplied = items.length - visibleItems.length;
+  const loaded =
+    submittedFields && !searching && items.length > 0
+      ? `${visibleItems.length} job${visibleItems.length === 1 ? "" : "s"} loaded.${
+          hiddenApplied > 0
+            ? ` ${hiddenApplied} you already applied to ${hiddenApplied === 1 ? "is" : "are"} in Applied.`
+            : ""
+        }`
+      : undefined;
+  const shownMessage = message ?? loaded;
+  const status = shownMessage ? (
     <output
       aria-live="polite"
       className="jobs-message"
-      data-about={messageAbout}
+      data-about={message ? messageAbout : "search"}
       data-rows={visibleItems.length > 0 ? "some" : "none"}
     >
-      {message}
+      {shownMessage}
     </output>
   ) : null;
 
@@ -707,7 +742,7 @@ export function JobSearchForm({
         <div className="jobs-split">
           <div className="jobs-list">
             <div hidden={jobsView !== "search"}>
-              {!message && !searching && visibleItems.length === 0 ? (
+              {!shownMessage && !searching && visibleItems.length === 0 ? (
                 <p className="jobs-hint">Choose any filters you want, then press Search.</p>
               ) : null}
               {searching && visibleItems.length === 0 ? (

@@ -126,7 +126,7 @@ describe("ResumeUploadForm upload ownership", () => {
     expect(vi.getTimerCount()).toBe(0);
 
     const retry = Array.from(container.querySelectorAll("button")).find(
-      (button) => button.textContent === "Retry resume status",
+      (button) => button.textContent === "Try again",
     );
     await act(async () => {
       retry?.click();
@@ -225,7 +225,7 @@ describe("ResumeUploadForm upload ownership", () => {
     await act(async () => submit(form));
     await vi.waitFor(async () => {
       await flushAsyncWork();
-      expect(container.textContent).toContain("Resume uploaded to quarantine");
+      expect(container.textContent).toContain("Resume uploaded");
     });
 
     await act(async () => {
@@ -237,7 +237,7 @@ describe("ResumeUploadForm upload ownership", () => {
     expect(container.textContent).not.toContain("No resumes uploaded yet");
 
     const retry = Array.from(container.querySelectorAll("button")).find(
-      (button) => button.textContent === "Retry resume status",
+      (button) => button.textContent === "Try again",
     );
     await act(async () => retry?.click());
     await flushAsyncWork();
@@ -275,11 +275,11 @@ describe("ResumeUploadForm upload ownership", () => {
     expect(container.textContent).toContain("Loading resume status timed out");
 
     const retry = Array.from(container.querySelectorAll("button")).find(
-      (button) => button.textContent === "Retry resume status",
+      (button) => button.textContent === "Try again",
     );
     await act(async () => retry?.click());
     expect(fetchMock).toHaveBeenCalledTimes(3);
-    expect(container.textContent).toContain("parsed");
+    expect(container.textContent).toContain("Ready");
     expect(container.textContent).not.toContain("timed out");
   });
 
@@ -386,7 +386,7 @@ describe("ResumeUploadForm upload ownership", () => {
 
     await act(async () => pendingStorage.resolve(new Response(null, { status: 204 })));
     expect(container.textContent).toContain("single-flight.pdf");
-    expect(container.textContent).toContain("Resume uploaded to quarantine");
+    expect(container.textContent).toContain("Resume uploaded");
   });
 
   it("settles an abort-ignoring registration fetch at exactly 20 seconds and retries with a fresh chain", async () => {
@@ -431,14 +431,12 @@ describe("ResumeUploadForm upload ownership", () => {
 
     await act(async () => vi.advanceTimersByTimeAsync(19_999));
     expect(firstSignal?.aborted).toBe(false);
-    expect(container.textContent).toContain("Encrypting and uploading");
+    expect(container.textContent).toContain("Uploading");
     expect(container.textContent).not.toContain("registration timed out");
 
     await act(async () => vi.advanceTimersByTimeAsync(1));
     expect(firstSignal?.aborted).toBe(true);
-    expect(container.textContent).toContain(
-      "Resume upload registration timed out. Try again to request a new upload grant.",
-    );
+    expect(container.textContent).toContain("The upload took too long to start. Try again.");
     expect(container.querySelector<HTMLInputElement>('input[type="file"]')?.disabled).toBe(false);
     expect(vi.getTimerCount()).toBe(0);
 
@@ -449,7 +447,7 @@ describe("ResumeUploadForm upload ownership", () => {
     expect(secondKey).not.toBe(firstKey);
     expect(registrations[1]?.signal).not.toBe(firstSignal);
     expect(storageUrls).toEqual(["https://storage.example.test/registration-retry"]);
-    expect(container.textContent).toContain("Resume uploaded to quarantine");
+    expect(container.textContent).toContain("Resume uploaded");
   });
 
   it("settles an abort-ignoring registration body and fences its late result from a newer retry", async () => {
@@ -504,7 +502,7 @@ describe("ResumeUploadForm upload ownership", () => {
       ),
     );
     expect(storageUrls).toHaveLength(0);
-    expect(container.textContent).toContain("Encrypting and uploading");
+    expect(container.textContent).toContain("Uploading");
     expect(container.textContent).not.toContain("registration timed out");
 
     await act(async () =>
@@ -517,7 +515,7 @@ describe("ResumeUploadForm upload ownership", () => {
       ),
     );
     expect(storageUrls).toEqual(["https://storage.example.test/current-registration"]);
-    expect(container.textContent).toContain("Resume uploaded to quarantine");
+    expect(container.textContent).toContain("Resume uploaded");
   });
 
   it("settles a hostile registration problem body without rendering its private values", async () => {
@@ -550,9 +548,7 @@ describe("ResumeUploadForm upload ownership", () => {
 
     await act(async () => vi.advanceTimersByTimeAsync(20_000));
     expect(registrationSignal?.aborted).toBe(true);
-    expect(container.textContent).toContain(
-      "Resume upload registration timed out. Try again to request a new upload grant.",
-    );
+    expect(container.textContent).toContain("The upload took too long to start. Try again.");
     expect(vi.getTimerCount()).toBe(0);
 
     await act(async () =>
@@ -562,7 +558,7 @@ describe("ResumeUploadForm upload ownership", () => {
         title: "private-registration-problem-canary",
       }),
     );
-    expect(container.textContent).toContain("Resume upload registration timed out");
+    expect(container.textContent).toContain("The upload took too long to start");
     expect(container.textContent).not.toContain("private-registration-problem-canary");
   });
 
@@ -612,14 +608,12 @@ describe("ResumeUploadForm upload ownership", () => {
 
     await act(async () => vi.advanceTimersByTimeAsync(59_999));
     expect(firstSignal?.aborted).toBe(false);
-    expect(container.textContent).toContain("Encrypting and uploading");
+    expect(container.textContent).toContain("Uploading");
     expect(container.textContent).not.toContain("file upload timed out");
 
     await act(async () => vi.advanceTimersByTimeAsync(1));
     expect(firstSignal?.aborted).toBe(true);
-    expect(container.textContent).toContain(
-      "Resume file upload timed out. Try again to request a new upload grant.",
-    );
+    expect(container.textContent).toContain("The upload took too long. Try again.");
     expect(vi.getTimerCount()).toBe(0);
 
     await selectFile(container, syntheticFile());
@@ -629,7 +623,7 @@ describe("ResumeUploadForm upload ownership", () => {
     expect(secondKey).not.toBe(firstKey);
     expect(storageCalls[1]?.url).toBe("https://storage.example.test/storage-2");
     expect(storageCalls[1]?.init.signal).not.toBe(firstSignal);
-    expect(container.textContent).toContain("Resume uploaded to quarantine");
+    expect(container.textContent).toContain("Resume uploaded");
   });
 
   it("requires exact storage 204 and redacts an unexpected transport failure on explicit retry", async () => {
@@ -667,17 +661,13 @@ describe("ResumeUploadForm upload ownership", () => {
       syntheticPdf("strict-storage.pdf", async () => new Uint8Array([1, 2, 3]).buffer);
     await selectFile(container, syntheticFile());
     await vi.waitFor(() =>
-      expect(container.textContent).toContain(
-        "The encrypted upload was not accepted. Retry with a new upload grant.",
-      ),
+      expect(container.textContent).toContain("The upload was not accepted. Try again."),
     );
-    expect(container.textContent).not.toContain("Resume uploaded to quarantine");
+    expect(container.textContent).not.toContain("Resume uploaded");
 
     await selectFile(container, syntheticFile());
     await vi.waitFor(() =>
-      expect(container.textContent).toContain(
-        "Could not upload the resume. Try again with a new upload grant.",
-      ),
+      expect(container.textContent).toContain("Could not upload the resume. Try again."),
     );
     expect(container.textContent).not.toContain("private-storage-transport-canary");
     expect(new Headers(registrations[1]?.headers).get("idempotency-key")).not.toBe(
@@ -817,7 +807,7 @@ describe("ResumeUploadForm upload ownership", () => {
 
     expect(container.textContent).toContain("session-b.pdf");
     expect(container.textContent).not.toContain("session-a.pdf");
-    expect(container.textContent).toContain("Resume uploaded to quarantine");
+    expect(container.textContent).toContain("Resume uploaded");
   });
 });
 
@@ -867,17 +857,17 @@ describe("resumeUploadGate (ADR-032)", () => {
     const parsed = resumeDocument({ status: "parsed" });
     expect(gate([parsed], 1)).toEqual({
       blocked: true,
-      message: "Your plan includes 1 stored resume.",
+      message: "Your plan includes 1 resume. Delete one to add another, or upgrade in Settings.",
     });
     expect(gate([parsed], 0)).toEqual({
       blocked: true,
-      message: "Your plan includes 0 stored resumes.",
+      message: "Your plan includes 0 resumes. Delete one to add another.",
     });
     expect(gate([parsed], 2)).toEqual({ blocked: false });
     const second = resumeDocument({ id: "00000000-0000-7000-8000-000000000002" });
     expect(gate([parsed, second], 2)).toEqual({
       blocked: true,
-      message: "Your plan includes 2 stored resumes.",
+      message: "Your plan includes 2 resumes. Delete one to add another.",
     });
   });
 
@@ -943,7 +933,7 @@ describe("ResumeUploadForm upload gate", () => {
     const { input } = controls();
     expect(input?.disabled).toBe(true);
     expect(container.querySelector("form p[role='status']")?.textContent).toBe(
-      "Your plan includes 1 stored resume.",
+      "Your plan includes 1 resume. Delete one to add another, or upgrade in Settings.",
     );
   });
 
@@ -969,7 +959,11 @@ describe("ResumeUploadForm upload gate", () => {
         "resume_upload_in_progress",
         "Your resume is still being processed. You can upload another when it finishes.",
       ],
-      [409, "resume_document_limit", "Your plan's stored resume limit has been reached."],
+      [
+        409,
+        "resume_document_limit",
+        "You have reached your plan's resume limit. Delete a resume, or upgrade in Settings.",
+      ],
       [
         503,
         "entitlement_unavailable",
@@ -1098,7 +1092,7 @@ describe("ResumeUploadForm delete (ADR-033)", () => {
     const calls = await mount([parsed], async () => new Response(null, { status: 204 }));
     await click(button("Delete synthetic-resume.pdf"));
     expect(container.textContent).toContain(
-      "Delete synthetic-resume.pdf? Facts you already reviewed stay in your profile. Suggestions you have not reviewed are removed.",
+      "Delete synthetic-resume.pdf? Details you already saved stay in your profile. Suggestions you have not reviewed are removed.",
     );
     expect(window.document.activeElement?.textContent).toBe("Cancel");
     await click(button("Cancel"));

@@ -520,6 +520,7 @@ export function GeneratedCoverLetterPanel({
   if (expired)
     return (
       <section aria-label="Your cover letter" className="resume-step">
+        <h3>Your cover letter</h3>
         <p role="alert">Your cover letter expired and was deleted. Generate it again.</p>
         {onGenerate ? (
           <button type="button" disabled={busy} onClick={onGenerate}>

@@ -2,6 +2,7 @@
 
 import type { SavedJob, SavedJobPage } from "@ai-job-apply/api-contracts";
 import { useCallback, useEffect, useRef, useState } from "react";
+import { addSavedJobIds, removeSavedJobId, replaceSavedJobIds } from "../lib/saved-job-ids";
 import { JobColumns, JobRow } from "./job-row";
 
 export const SAVED_JOBS_CHANGED_EVENT = "ai-job-apply:saved-jobs-changed";
@@ -9,7 +10,7 @@ export const SAVED_JOBS_CHANGED_EVENT = "ai-job-apply:saved-jobs-changed";
 const savedJobsRequestTimeoutMilliseconds = 20_000;
 const savedJobsLoadTimeoutMessage = "Loading saved jobs timed out. Try again.";
 const savedJobDeleteTimeoutMessage =
-  "Removing the saved job timed out. Retry to safely check the same saved job.";
+  "Removing the saved job timed out. Try again; nothing is saved twice.";
 
 class SavedJobsRequestDeadlineError extends Error {}
 
@@ -122,6 +123,10 @@ export function SavedJobsPanel({
       }
       setItems((current) => (nextCursor ? [...current, ...page.items] : page.items));
       setCursor(page.nextCursor);
+      const pageIds = page.items.map((item) => item.requestedJobId);
+      // Only a list read to its end proves a job is not on it.
+      if (nextCursor || page.nextCursor) addSavedJobIds(pageIds);
+      else replaceSavedJobIds(pageIds);
       setLoadFailed(false);
       setMessage(page.items.length === 0 && !nextCursor ? "No jobs saved yet." : undefined);
       return true;
@@ -168,6 +173,7 @@ export function SavedJobsPanel({
     activeDelete.current?.controller.abort();
     activeDelete.current = undefined;
     if (!authenticated) {
+      replaceSavedJobIds([]);
       setLoading(false);
       return;
     }
@@ -220,6 +226,8 @@ export function SavedJobsPanel({
       ) {
         return;
       }
+      const removed = items.find((item) => item.id === savedJobId);
+      if (removed) removeSavedJobId(removed.requestedJobId);
       setItems((current) => current.filter((item) => item.id !== savedJobId));
       setCursor(undefined);
       setLoading(true);
@@ -298,11 +306,7 @@ export function SavedJobsPanel({
                     company={job.company.name}
                     department={job.department}
                     location={job.locations.join(" · ")}
-                    note={
-                      available
-                        ? undefined
-                        : "This posting is no longer available in the active catalog."
-                    }
+                    note={available ? undefined : "This job is no longer open."}
                     action={
                       <button
                         className="secondary-button"

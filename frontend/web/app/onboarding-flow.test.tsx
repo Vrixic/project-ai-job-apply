@@ -268,7 +268,7 @@ describe("coordinated onboarding flow", () => {
       pendingLoad.resolve(jsonResponse({ documents: [resumeDocument("parsed")] })),
     );
     expect(container.textContent).not.toContain("synthetic-prior-account.pdf");
-    expect(container.textContent).not.toContain("Resume parsing finished");
+    expect(container.textContent).not.toContain("Your resume is ready");
     expect(parsedCallback).not.toHaveBeenCalled();
   });
 
@@ -297,14 +297,14 @@ describe("coordinated onboarding flow", () => {
     expect(pollSignal?.aborted).toBe(true);
     expect(container.textContent).toContain("0 stored");
     expect(container.textContent).not.toContain("synthetic-prior-account.pdf");
-    expect(container.textContent).not.toContain("Resume parsing finished");
+    expect(container.textContent).not.toContain("Your resume is ready");
     expect(container.querySelector<HTMLInputElement>('input[type="file"]')?.disabled).toBe(true);
 
     await act(async () =>
       pendingPoll.resolve(jsonResponse({ documents: [resumeDocument("parsed")] })),
     );
     expect(container.textContent).not.toContain("synthetic-prior-account.pdf");
-    expect(container.textContent).not.toContain("Resume parsing finished");
+    expect(container.textContent).not.toContain("Your resume is ready");
     expect(parsedCallback).not.toHaveBeenCalled();
   });
 
@@ -366,7 +366,7 @@ describe("coordinated onboarding flow", () => {
 
     await act(async () => vi.advanceTimersByTimeAsync(2_000));
     expect(reads).toBe(4);
-    expect(container.textContent).toContain("Resume parsing finished");
+    expect(container.textContent).toContain("Your resume is ready");
     expect(parsedCallback).toHaveBeenCalledTimes(1);
 
     await act(async () =>

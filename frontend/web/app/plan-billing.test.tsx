@@ -81,7 +81,7 @@ describe("PlanBilling", () => {
     );
     const navigate = await render();
     expect(container.textContent).toContain("Stored resumes: up to 1 on Free.");
-    expect(container.textContent).toContain("There are no other tiers");
+    expect(container.textContent).toContain("lets you keep more resumes");
     expect(button(/manage subscription/i)).toBeUndefined();
     await act(async () => button(/upgrade to pro/i)?.click());
     await act(async () => {});
@@ -98,7 +98,7 @@ describe("PlanBilling", () => {
       Response.json({ url: "https://billing.stripe.com/p/session/test" }, { status: 201 }),
     );
     const navigate = await render();
-    expect(container.textContent).toContain("through 2026-11-20");
+    expect(container.textContent).toContain("through Nov 20, 2026");
     expect(container.textContent).toContain("Stored resumes: up to 2 on Pro.");
     expect(button(/upgrade/i)).toBeUndefined();
     await act(async () => button(/manage subscription/i)?.click());

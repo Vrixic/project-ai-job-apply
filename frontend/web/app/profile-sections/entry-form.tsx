@@ -1,6 +1,6 @@
 "use client";
 
-import { type FormEvent, useId, useState } from "react";
+import { type FormEvent, useEffect, useId, useRef, useState } from "react";
 import { type FormValues, type ProfileSectionConfig, validateValues } from "./sections";
 
 /** One add or edit form for a Profile entry; the caller decides what saving means. */
@@ -24,6 +24,12 @@ export function EntryForm({
   const [values, setValues] = useState<FormValues>(initialValues);
   const [localError, setLocalError] = useState<string>();
   const idPrefix = useId();
+  const form = useRef<HTMLFormElement>(null);
+
+  // The form opens below the list, often out of sight of the button that opened it.
+  useEffect(() => {
+    form.current?.querySelector<HTMLElement>("input, select, textarea")?.focus();
+  }, []);
 
   function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
@@ -35,6 +41,7 @@ export function EntryForm({
 
   return (
     <form
+      ref={form}
       className="profile-entry-form"
       aria-label={`${submitLabel} ${section.singular}`}
       onSubmit={submit}
