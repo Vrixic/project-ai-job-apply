@@ -1251,7 +1251,7 @@ export class PostgresContributionPublicationReconciler
           ) VALUES (
             ${row.verificationId}, ${recorded.job.id}, ${sourceId}, ${row.provider},
             ${row.pageVariant},
-            ${contributedPage ? "reviewer_checked_contributed_page" : "independent_positive_verification"},
+            ${contributedPage ? "trust_accepted_contributed_page" : "independent_positive_verification"},
             ${row.evidenceDigestSha256}, ${row.sourcePolicyVersion}, ${row.verifiedAt}, ${now}
           ) ON CONFLICT (id) DO NOTHING
         `;

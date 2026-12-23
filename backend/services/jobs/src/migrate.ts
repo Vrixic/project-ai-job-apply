@@ -38,6 +38,7 @@ const migrationVersions = [
   "0027_candidate_report_export_status",
   "0028_workday_job_contributions",
   "0029_contribution_automatic_rejection",
+  "0030_trust_accepted_contributed_page",
 ] as const;
 const migrations = await Promise.all(
   migrationVersions.map(async (version) => {
@@ -1184,7 +1185,11 @@ try {
   `;
   if (!marker?.present) throw new Error("Trust reprocessing decision marker is missing");
   const [restorationShape] = await client<
-    Array<{ reconciliationConstraints: number; appealReasonConstraint: number }>
+    Array<{
+      reconciliationConstraints: number;
+      appealReasonConstraint: number;
+      acceptedPageConstraints: number;
+    }>
   >`
     SELECT
       (SELECT count(*)::int FROM pg_constraint
@@ -1202,7 +1207,13 @@ try {
           AND pg_get_constraintdef(oid, true) LIKE '%already_in_catalog%'
           AND pg_get_constraintdef(oid, true) LIKE '%removed_from_catalog%'
           AND pg_get_constraintdef(oid, true) LIKE '%required_details_missing%')
-        AS "appealReasonConstraint"
+        AS "appealReasonConstraint",
+      (SELECT count(*)::int FROM pg_constraint
+        WHERE conrelid = 'jobs.source_verification_evidence'::regclass
+          AND conname IN ('source_verification_evidence_kind_ck',
+            'source_verification_evidence_boundary_ck') AND convalidated
+          AND pg_get_constraintdef(oid, true) LIKE '%trust_accepted_contributed_page%')
+        AS "acceptedPageConstraints"
   `;
   if (
     restorationShape?.reconciliationConstraints !== 2 ||
@@ -1210,6 +1221,8 @@ try {
   ) {
     throw new Error("Contribution appeal restoration shape is invalid");
   }
+  if (restorationShape.acceptedPageConstraints !== 2)
+    throw new Error("Contributed page evidence shape is invalid");
   const [refreshShape] = await client<
     Array<{
       columns: number;

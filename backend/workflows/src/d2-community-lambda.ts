@@ -15,10 +15,11 @@ import {
   runContributionProcessingRuntimeBatch,
 } from "@ai-job-apply/jobs-service";
 import type {
+  AutomatedVettingPass,
   TrustDecisionDeliveryBatchMetrics,
   TrustDecisionDeliveryRunner,
 } from "@ai-job-apply/trust-service";
-import type { SQSBatchResponse, SQSEvent, SQSRecord } from "aws-lambda";
+import type { Context, SQSBatchResponse, SQSEvent, SQSRecord } from "aws-lambda";
 import { d2CommunityEmf } from "./d2-community-observability.js";
 import {
   createConfiguredD2CommunityLambdaConfiguration,
@@ -26,6 +27,8 @@ import {
 } from "./d2-community-runtime.js";
 
 const MAXIMUM_NUDGE_BYTES = 4_096;
+/** One AI review can take 30 seconds to time out; never start one that could be cut off. */
+const MINIMUM_REVIEW_MILLISECONDS = 40_000;
 const UUID_PATTERN = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/u;
 const QUEUE_ARN_PATTERN =
   /^arn:(aws|aws-us-gov|aws-cn):sqs:([a-z0-9-]+):([0-9]{12}):[A-Za-z0-9_-]{1,80}$/u;
@@ -60,6 +63,10 @@ interface EnabledD2CommunityLambdaConfiguration {
     workerId: string;
     limit: number;
   }>;
+  /** AI review of waiting shares (ADR-066). Absent unless its own switch is on. */
+  sourceReview?: Readonly<{
+    run(mayContinue: () => boolean): Promise<AutomatedVettingPass>;
+  }>;
   trustSignal: Pick<ContributionTrustDecisionSignalConsumer, "consume">;
   providerRecovery?: {
     inspect(): Promise<ContributionRecoverySnapshot>;
@@ -87,6 +94,29 @@ const zeroJobs = Object.freeze({
   delivery: zeroJobsDelivery,
 });
 const zeroTrustDelivery = Object.freeze({ claimed: 0, published: 0, retried: 0, dead: 0 });
+
+/** Counts only: no case, share or posting reaches a log line. */
+async function runSourceReview(
+  review: NonNullable<EnabledD2CommunityLambdaConfiguration["sourceReview"]>,
+  mayContinue: () => boolean,
+): Promise<Readonly<Record<string, number>>> {
+  let pass: AutomatedVettingPass;
+  try {
+    pass = await review.run(mayContinue);
+  } catch {
+    pass = { examined: 0, results: [], queueUnavailable: true };
+  }
+  const count = (outcome: AutomatedVettingPass["results"][number]["outcome"]) =>
+    pass.results.filter((result) => result.outcome === outcome).length;
+  return Object.freeze({
+    AiReviewAccepted: count("accepted"),
+    AiReviewRejected: count("rejected"),
+    AiReviewExpired: count("expired"),
+    AiReviewWaiting: count("waiting"),
+    AiReviewUnavailable: count("unavailable"),
+    AiReviewQueueFailed: pass.queueUnavailable ? 1 : 0,
+  });
+}
 
 function exactKeys(value: Record<string, unknown>, keys: readonly string[]): boolean {
   return Object.keys(value).sort().join("\0") === [...keys].sort().join("\0");
@@ -264,7 +294,10 @@ export function createD2CommunityLambdaHandlers(
 ) {
   if (configuration.enabled !== true) {
     return Object.freeze({
-      scheduled: async (_event?: unknown): Promise<D2CommunityScheduledMetrics> =>
+      scheduled: async (
+        _event?: unknown,
+        _context?: unknown,
+      ): Promise<D2CommunityScheduledMetrics> =>
         Object.freeze({ enabled: false, jobs: zeroJobs, trustDelivery: zeroTrustDelivery }),
       trustSignal: createD2TrustSignalLambdaHandler(),
     });
@@ -274,6 +307,8 @@ export function createD2CommunityLambdaHandlers(
     typeof configuration.now !== "function" ||
     typeof configuration.logger?.info !== "function" ||
     typeof configuration.trustDelivery.runner?.runBatch !== "function" ||
+    (configuration.sourceReview !== undefined &&
+      typeof configuration.sourceReview.run !== "function") ||
     typeof configuration.trustSignal?.consume !== "function"
   ) {
     throw new TypeError("Every D2 community Lambda dependency must be injected");
@@ -290,6 +325,7 @@ export function createD2CommunityLambdaHandlers(
   return Object.freeze({
     scheduled: async (
       event: unknown,
+      context?: Pick<Context, "getRemainingTimeInMillis">,
     ): Promise<
       D2CommunityScheduledMetrics | ContributionRecoverySnapshot | { requeued: number }
     > => {
@@ -354,9 +390,20 @@ export function createD2CommunityLambdaHandlers(
         );
         throw error;
       }
+      // After the batch, so a share recorded just now is reviewed in this run. Its decision goes out
+      // with the next run's delivery. A failed review never fails work that is already done.
+      const review = configuration.sourceReview
+        ? await runSourceReview(
+            configuration.sourceReview,
+            () =>
+              (context?.getRemainingTimeInMillis() ?? Number.POSITIVE_INFINITY) >=
+              MINIMUM_REVIEW_MILLISECONDS,
+          )
+        : {};
       configuration.logger.info(
         d2CommunityEmf(
           {
+            ...review,
             JobsClaimed: jobs.processing.claimed,
             JobsCompleted: jobs.processing.completed,
             JobsRetried: jobs.processing.retried,
@@ -402,7 +449,8 @@ export function createLazyD2CommunityLambdaHandlers(
     return configured;
   };
   return Object.freeze({
-    scheduled: async (event: unknown) => (await get()).scheduled(event),
+    scheduled: async (event: unknown, context?: Pick<Context, "getRemainingTimeInMillis">) =>
+      (await get()).scheduled(event, context),
     trustSignal: async (event: unknown) => (await get()).trustSignal(event),
   });
 }

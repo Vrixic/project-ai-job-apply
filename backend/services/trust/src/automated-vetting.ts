@@ -57,6 +57,16 @@ export interface AutomatedVettingResult {
   outcome: AutomatedVettingOutcome;
 }
 
+export interface AutomatedVettingPass {
+  examined: number;
+  results: AutomatedVettingResult[];
+  /** The queue itself could not be read, so nothing is known about what is waiting. */
+  queueUnavailable?: true;
+}
+
+/** Cases read in one pass. Cases that cannot be decided yet are passed over, not waited on. */
+const MAXIMUM_PAGES = 4;
+
 export class AutomatedSourceVetting {
   private readonly now: () => Date;
 
@@ -77,7 +87,10 @@ export class AutomatedSourceVetting {
   }
 
   /** Reviews one case. Never throws for an ordinary dependency or policy refusal. */
-  async vet(caseId: string): Promise<AutomatedVettingResult> {
+  async vet(
+    caseId: string,
+    onAsked: () => void = () => undefined,
+  ): Promise<AutomatedVettingResult> {
     if (!this.options.enabled()) return { caseId, outcome: "disabled" };
     const reviewerId = this.options.reviewerId;
     let trustCase: TrustCase;
@@ -98,6 +111,7 @@ export class AutomatedSourceVetting {
     let review: AutomatedReviewRecord | null = null;
     // Evidence too old to accept on is never sent to the model: the answer could not be used.
     if (isTrustEvidenceFresh(evidence.verifiedAt, now)) {
+      onAsked();
       try {
         review = await this.options.assessor.assess({
           provider: evidence.provider,
@@ -138,27 +152,43 @@ export class AutomatedSourceVetting {
     }
   }
 
-  /** One bounded pass over the oldest pending cases. Sequential, so the model sees one at a time. */
-  async vetPending(limit = 10): Promise<{
-    examined: number;
-    results: AutomatedVettingResult[];
-  }> {
+  /**
+   * One bounded pass over the oldest pending cases. Sequential, so the model sees one at a time.
+   * `limit` bounds the questions put to the model. `mayContinue` is asked before every case, so a
+   * host with little time left stops between cases instead of being cut off during one.
+   */
+  async vetPending(
+    limit = 10,
+    mayContinue: () => boolean = () => true,
+  ): Promise<AutomatedVettingPass> {
     if (!this.options.enabled()) return { examined: 0, results: [] };
     const bounded = Math.max(1, Math.min(25, Math.trunc(limit)));
-    let items: TrustCase[];
-    try {
-      ({ items } = await this.options.application.listReviewerCases({
-        reviewerId: this.options.reviewerId,
-        state: "needs_review",
-        pageSize: bounded,
-      }));
-    } catch {
-      return { examined: 0, results: [] };
-    }
     const results: AutomatedVettingResult[] = [];
-    for (const item of items.slice(0, bounded)) {
-      if (!this.options.enabled()) break;
-      results.push(await this.vet(item.id));
+    let asked = 0;
+    let cursor: string | undefined;
+    for (let page = 0; page < MAXIMUM_PAGES; page += 1) {
+      let listed: Awaited<ReturnType<TrustPort["listReviewerCases"]>>;
+      try {
+        listed = await this.options.application.listReviewerCases({
+          reviewerId: this.options.reviewerId,
+          state: "needs_review",
+          pageSize: 25,
+          ...(cursor ? { cursor } : {}),
+        });
+      } catch {
+        return { examined: results.length, results, queueUnavailable: true };
+      }
+      for (const item of listed.items) {
+        if (asked >= bounded || !this.options.enabled() || !mayContinue())
+          return { examined: results.length, results };
+        results.push(
+          await this.vet(item.id, () => {
+            asked += 1;
+          }),
+        );
+      }
+      cursor = listed.nextCursor;
+      if (!cursor) break;
     }
     return { examined: results.length, results };
   }

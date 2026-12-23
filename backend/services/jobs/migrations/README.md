@@ -107,3 +107,6 @@ other service may modify these tables.
 - `0029_contribution_automatic_rejection.sql` - Adds the state-event reasons `already_in_catalog`,
   `removed_from_catalog` and `required_details_missing` for shares rejected by code (ADR-066). No
   table is added. Deploy the export consumer that knows these reasons first.
+- `0030_trust_accepted_contributed_page.sql` - Adds the evidence kind `trust_accepted_contributed_page`
+  for a published contributed page, because a person or the AI may have accepted it (ADR-066). Trust
+  records which. Existing rows are unchanged and no table is added. Apply before the D2 release.

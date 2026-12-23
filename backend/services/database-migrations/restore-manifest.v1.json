@@ -355,6 +355,10 @@
         {
           "version": "0029_contribution_automatic_rejection",
           "checksum": "e3ca96df5dd0a173135dcbe0d2b3e1d5b0d313018671103dff2c11ee28ea1d75"
+        },
+        {
+          "version": "0030_trust_accepted_contributed_page",
+          "checksum": "2e097a5ef15e84c83546d6f5a9a2512647e0183e40cb6678dad0950a027ec513"
         }
       ],
       "relations": [

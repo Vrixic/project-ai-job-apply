@@ -398,6 +398,8 @@ D3.1-003 is complete: the Profile section, answer and import-draft contracts are
 
 2026-12-23 (D7-013): a shared job from an employer nobody registered can be checked on Greenhouse, Lever or Ashby. Built, off, not released.
 
+2026-12-23 (D7-013): the scheduled community function can run the AI review of waiting shares (Jobs migration 0030). Built, off, not released.
+
 2026-10-17: development shutdown is verified (database, NAT, EIP, interface endpoints, routes, rules,
 mappings, tasks and queues all zero; Docker/WSL off; PC on). Final snapshot
 `ai-job-apply-development-shutdown-20261017204046` and its safety snapshot are available/encrypted with
