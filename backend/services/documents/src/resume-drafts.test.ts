@@ -118,6 +118,66 @@ describe("resume drafts (ADR-052, D3.1-006)", () => {
     expect(bySection(drafts, "workExperience")).toEqual([]);
   });
 
+  it("reads a job's location where the resume writes one, and never makes one up", () => {
+    const work = (...lines: string[]) =>
+      bySection(extractResumeDrafts(document(["Experience", ...lines])), "workExperience").map(
+        ({ company, title, location }) => [company, title, location],
+      );
+    const job = ["Example Systems", "Software Engineer"];
+    for (const lines of [
+      ["Software Engineer | Example Systems | Austin, TX | Jan 2020 - Present"],
+      ["Software Engineer, Example Systems, Austin, TX, USA Jan 2020 - Present"],
+      ["Example Systems, Austin, TX", "Software Engineer Jan 2020 - Present"],
+      ["Example Systems | Austin, TX Jan 2020 - Present", "Software Engineer"],
+      ["Example Systems", "Software Engineer, Austin, TX Jan 2020 - Present"],
+      ["Software Engineer | Example Systems | Jan 2020 - Present", "Austin, TX", "• Built."],
+    ])
+      expect(work(...lines), lines.join(" / ")).toEqual([[...job, "Austin, TX"]]);
+    expect(work("Software Engineer | Example Systems | Remote | Jan 2020 - Present")).toEqual([
+      [...job, "Remote"],
+    ]);
+    expect(work("Software Engineer, Example Systems, London, UK Jan 2020 - Present")).toEqual([
+      [...job, "London, UK"],
+    ]);
+    // No place, or a company that only reads like a city.
+    for (const line of [
+      "Software Engineer | Example Systems | Jan 2020 - Present",
+      "Software Engineer, Example Systems, Canada Jan 2020 - Present",
+      "Example Systems, TX | Software Engineer | Jan 2020 - Present",
+    ])
+      expect(work(line), line).toEqual([[...job, undefined]]);
+  });
+
+  it("tells a right-aligned location from the company by the gap between them", () => {
+    const source = document([
+      "Experience",
+      "Example Systems Austin, TX",
+      "Software Engineer Jan 2020 - Present",
+    ]);
+    const work = () => bySection(extractResumeDrafts(source), "workExperience");
+    // Without positions the two cannot be told apart, so the line is read as before.
+    expect(work()).toEqual([
+      { company: "Example Systems Austin", title: "Software Engineer", startDate: "2020-01-01" },
+    ]);
+    const run = (x: number, w: number, text: string) => ({ x, w, size: 11, text });
+    const layouts = [
+      [run(40, 60, "Experience")],
+      [run(40, 90, "Example Systems"), run(500, 55, "Austin, TX")],
+      [run(40, 100, "Software Engineer"), run(470, 85, "Jan 2020 - Present")],
+    ];
+    source.blocks.forEach((block, index) => {
+      block.layout = { y: 40 + index * 14, runs: layouts[index] ?? [] };
+    });
+    expect(work()).toEqual([
+      {
+        company: "Example Systems",
+        title: "Software Engineer",
+        location: "Austin, TX",
+        startDate: "2020-01-01",
+      },
+    ]);
+  });
+
   it("never invents values, personal data from the body, or restricted skills", () => {
     const drafts = extractResumeDrafts(
       document([
@@ -157,7 +217,7 @@ describe("resume drafts (ADR-052, D3.1-006)", () => {
         "Jordan Example",
         "jordan@example.test",
         "Experience",
-        "Software Engineer | Example Systems | Mar 2019 - Present",
+        "Software Engineer | Example Systems | Austin, TX | Mar 2019 - Present",
         "• Built a synthetic pipeline.",
         "Education",
         "Example University, B.S. in Mathematics, 2015 - 2019",
