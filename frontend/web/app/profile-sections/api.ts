@@ -37,6 +37,9 @@ const recordValidators = {
   applicationAnswer: compileComponentValidator("ProfileApplicationAnswer"),
 } as const;
 
+/** Sent after any change to the Profile, so what an application still needs is checked again. */
+export const PROFILE_CHANGED_EVENT = "ai-job-apply:profile-changed";
+
 const unavailable = "Your profile is temporarily unavailable.";
 
 async function send(path: string, init: RequestInit = {}): Promise<Response> {
@@ -60,6 +63,7 @@ async function send(path: string, init: RequestInit = {}): Promise<Response> {
       response.status,
     );
   }
+  if (init.method !== undefined) window.dispatchEvent(new Event(PROFILE_CHANGED_EVENT));
   return response;
 }
 

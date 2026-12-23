@@ -21,6 +21,7 @@ import {
   toggleOrderedChoice,
   type WorkMode,
 } from "../../preference-form-state";
+import { PROFILE_CHANGED_EVENT } from "../../profile-sections/api";
 import { ProfileArea } from "../../profile-sections/profile-area";
 
 const workModeOptions: ReadonlyArray<{ value: WorkMode; label: string }> = [
@@ -541,6 +542,7 @@ export function ProfilePageClient({
       if (!ownsPreferenceSave(owner)) return;
       clearPreferenceSaveIntent(owner);
       replacePreferenceFields(hydrateJobPreferenceFields(response.preferences));
+      window.dispatchEvent(new Event(PROFILE_CHANGED_EVENT));
       try {
         window.sessionStorage.setItem(devConformanceOperationStorageKey, response.operationId);
       } catch {

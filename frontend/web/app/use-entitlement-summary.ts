@@ -81,6 +81,8 @@ export type EntitlementView =
 export function useEntitlementSummary(authenticated: boolean): {
   view: EntitlementView;
   retry: () => void;
+  /** Reads the plan again after something may have changed it. */
+  refresh: () => void;
 } {
   const [view, setView] = useState<EntitlementView>({
     generation: 0,
@@ -168,11 +170,15 @@ export function useEntitlementSummary(authenticated: boolean): {
       : { generation: visibleGeneration, status: "loading" };
 
   const retry = () => {
-    if (requestInFlight.current || visibleView.status !== "unavailable") return;
+    if (visibleView.status === "unavailable") refresh();
+  };
+
+  const refresh = () => {
+    if (requestInFlight.current) return;
     requestInFlight.current = true;
     setView({ generation: requestGeneration.current, status: "loading" });
     setRequestAttempt((attempt) => attempt + 1);
   };
 
-  return { view: visibleView, retry };
+  return { view: visibleView, retry, refresh };
 }

@@ -131,6 +131,12 @@ export function ApplicationsWorkspace({
   );
 }
 
+/** Whether the popup about an unfinished Profile already opened by itself since the page loaded. */
+let basicsAnnounced = false;
+export function resetBasicsAnnouncement(): void {
+  basicsAnnounced = false;
+}
+
 function JobApplicationWorkspace({
   jobId,
   jobTitle,
@@ -145,16 +151,15 @@ function JobApplicationWorkspace({
   const headingId = useId();
   const basics = useApplicationBasics(requireBasics);
   const basicsBlocked = requireBasics && (basics.status !== "ready" || basics.missing.length > 0);
-  // The popup opens by itself once, when the profile check finds something missing, and on Apply.
+  // The popup opens by itself once per visit, not on every job looked at, and always on Apply.
   const [basicsOpen, setBasicsOpen] = useState(false);
-  const basicsAnnounced = useRef(false);
   useEffect(() => {
     if (!requireBasics || basics.status === "loading") return;
     if (!basicsBlocked) {
-      basicsAnnounced.current = false;
+      basicsAnnounced = false;
       setBasicsOpen(false);
-    } else if (!basicsAnnounced.current) {
-      basicsAnnounced.current = true;
+    } else if (!basicsAnnounced) {
+      basicsAnnounced = true;
       setBasicsOpen(true);
     }
   }, [requireBasics, basics.status, basicsBlocked]);

@@ -40,7 +40,7 @@ export function PlanBilling({
   /** Replaceable so tests need not leave the page. */
   navigate?: (url: string) => void;
 }) {
-  const { view, retry } = useEntitlementSummary(authenticated);
+  const { view, retry, refresh } = useEntitlementSummary(authenticated);
   const [pending, setPending] = useState<Action>();
   const [message, setMessage] = useState<string>();
 
@@ -71,7 +71,7 @@ export function PlanBilling({
       });
       const body = (await response.json().catch(() => ({}))) as { changed?: unknown };
       if (response.ok) {
-        retry();
+        refresh();
         setMessage(
           body.changed === true
             ? "Your plan is updated."
@@ -163,7 +163,14 @@ export function PlanBilling({
           </div>
         </>
       )}
-      {view.status === "unavailable" && <p>Plan status is temporarily unavailable.</p>}
+      {view.status === "unavailable" && (
+        <div>
+          <p>Your plan could not be loaded.</p>
+          <button type="button" className="secondary-button" onClick={retry}>
+            Try again
+          </button>
+        </div>
+      )}
       <div aria-live="polite">{message && <p role="status">{message}</p>}</div>
     </section>
   );

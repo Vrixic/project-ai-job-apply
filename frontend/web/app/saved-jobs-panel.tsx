@@ -2,6 +2,7 @@
 
 import type { SavedJob, SavedJobPage } from "@ai-job-apply/api-contracts";
 import { useCallback, useEffect, useRef, useState } from "react";
+import { addSavedJobIds, removeSavedJobId, replaceSavedJobIds } from "../lib/saved-job-ids";
 import { JobColumns, JobRow } from "./job-row";
 
 export const SAVED_JOBS_CHANGED_EVENT = "ai-job-apply:saved-jobs-changed";
@@ -122,6 +123,10 @@ export function SavedJobsPanel({
       }
       setItems((current) => (nextCursor ? [...current, ...page.items] : page.items));
       setCursor(page.nextCursor);
+      const pageIds = page.items.map((item) => item.requestedJobId);
+      // Only a list read to its end proves a job is not on it.
+      if (nextCursor || page.nextCursor) addSavedJobIds(pageIds);
+      else replaceSavedJobIds(pageIds);
       setLoadFailed(false);
       setMessage(page.items.length === 0 && !nextCursor ? "No jobs saved yet." : undefined);
       return true;
@@ -168,6 +173,7 @@ export function SavedJobsPanel({
     activeDelete.current?.controller.abort();
     activeDelete.current = undefined;
     if (!authenticated) {
+      replaceSavedJobIds([]);
       setLoading(false);
       return;
     }
@@ -220,6 +226,8 @@ export function SavedJobsPanel({
       ) {
         return;
       }
+      const removed = items.find((item) => item.id === savedJobId);
+      if (removed) removeSavedJobId(removed.requestedJobId);
       setItems((current) => current.filter((item) => item.id !== savedJobId));
       setCursor(undefined);
       setLoading(true);

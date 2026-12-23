@@ -394,7 +394,7 @@ describe("JobSearchForm", () => {
     await act(async () => root.render(<JobSearchForm authenticated={false} />));
     expect(signal?.aborted).toBe(true);
     await act(async () => save.resolve(jsonResponse({ id: "saved" }, 201)));
-    expect(container.textContent).not.toContain("Job saved to your private list");
+    expect(container.textContent).not.toContain("Job saved. It is in your Saved list.");
     expect(container.textContent).toContain("Sign in to search");
     expect(changed).not.toHaveBeenCalled();
     window.removeEventListener(SAVED_JOBS_CHANGED_EVENT, changed);
@@ -536,7 +536,7 @@ describe("JobSearchForm", () => {
     const [, retryInit] = fetchMock.mock.calls[2] ?? [];
     expect(new Headers(retryInit?.headers).get("idempotency-key")).toBe(firstKey);
     expect(retryInit?.body).toBe(firstInit?.body);
-    expect(container.textContent).toContain("Job saved to your private list.");
+    expect(container.textContent).toContain("Job saved. It is in your Saved list.");
     expect(changed).toHaveBeenCalledTimes(1);
     window.removeEventListener(SAVED_JOBS_CHANGED_EVENT, changed);
   });
@@ -595,7 +595,7 @@ describe("JobSearchForm", () => {
     expect(changed).not.toHaveBeenCalled();
 
     await act(async () => retrySuccess.resolve({ id: "saved" }));
-    expect(container.textContent).toContain("Job saved to your private list.");
+    expect(container.textContent).toContain("Job saved. It is in your Saved list.");
     expect(changed).toHaveBeenCalledTimes(1);
     expect(retrySignal?.aborted).toBe(false);
     expect(vi.getTimerCount()).toBe(0);
@@ -640,7 +640,7 @@ describe("JobSearchForm", () => {
       new Headers(firstInit?.headers).get("idempotency-key"),
     );
     expect(retryInit?.body).toBe(firstInit?.body);
-    expect(container.textContent).toContain("Job saved to your private list.");
+    expect(container.textContent).toContain("Job saved. It is in your Saved list.");
     expect(changed).toHaveBeenCalledTimes(1);
     expect(vi.getTimerCount()).toBe(0);
 
@@ -741,7 +741,7 @@ describe("JobSearchForm", () => {
     const [, retryInit] = fetchMock.mock.calls[2] ?? [];
     expect(new Headers(retryInit?.headers).get("idempotency-key")).not.toBe(rejectedKey);
     expect(retryInit?.body).toBe(rejectedInit?.body);
-    expect(container.textContent).toContain("Job saved to your private list.");
+    expect(container.textContent).toContain("Job saved. It is in your Saved list.");
   });
 
   it("aborts and clears a pending save on unmount without dispatching stale success", async () => {
@@ -802,14 +802,14 @@ describe("JobSearchForm", () => {
     );
     await act(async () => saveButton?.dispatchEvent(new MouseEvent("click", { bubbles: true })));
     expect(container.textContent).toContain(firstJob.title);
-    expect(container.textContent).toContain("Job saved to your private list");
+    expect(container.textContent).toContain("Job saved. It is in your Saved list.");
     expect(keywords?.value).toBe("private candidate query");
 
     await act(async () => root.render(<JobSearchForm authenticated={false} />));
     expect(container.querySelector("form")).toBeNull();
     expect(container.textContent).not.toContain("private candidate query");
     expect(container.textContent).not.toContain(firstJob.title);
-    expect(container.textContent).not.toContain("Job saved to your private list");
+    expect(container.textContent).not.toContain("Job saved. It is in your Saved list.");
     expect(container.textContent).toContain("Sign in to search");
   });
 

@@ -14,7 +14,7 @@ import {
   holdUploadedResume,
   uploadedResumeKey,
 } from "../lib/uploaded-resume-cache";
-import { ApplicationsWorkspace } from "./applications-workspace";
+import { ApplicationsWorkspace, resetBasicsAnnouncement } from "./applications-workspace";
 
 // The viewer needs a canvas that jsdom does not have; it is proven in a real browser separately.
 vi.mock("./resume-pdf-viewer", async () => {
@@ -358,32 +358,18 @@ const profile = (answers: Array<{ question: string; answer: string }>) =>
             phone: "+1 415 555 0100",
             address: { country: "US" },
           }
-        : url.includes("job-preferences")
-          ? { relocation: false, availableStartDate: "2026-12-01" }
-          : url.includes("work-experience-entries")
-            ? {
-                entries: [
-                  {
-                    id: "00000000-0000-7000-8000-000000000051",
-                    company: "Synthetic Studio",
-                    title: "Designer",
-                    startDate: "2020-01-01",
-                    version: 1,
-                    origin: "entered",
-                    createdAt: NOW,
-                    updatedAt: NOW,
-                    displayOrder: 0,
-                  },
-                ],
-              }
-            : url.includes("education-entries")
+        : url.endsWith("/resumes")
+          ? { documents: [{ status: "parsed" }] }
+          : url.includes("job-preferences")
+            ? { relocation: false, availableStartDate: "2026-12-01" }
+            : url.includes("work-experience-entries")
               ? {
                   entries: [
                     {
-                      id: "00000000-0000-7000-8000-000000000031",
-                      school: "Synthetic University",
-                      degree: "Bachelor's Degree",
-                      fieldOfStudy: "Computer Science",
+                      id: "00000000-0000-7000-8000-000000000051",
+                      company: "Synthetic Studio",
+                      title: "Designer",
+                      startDate: "2020-01-01",
                       version: 1,
                       origin: "entered",
                       createdAt: NOW,
@@ -392,17 +378,33 @@ const profile = (answers: Array<{ question: string; answer: string }>) =>
                     },
                   ],
                 }
-              : {
-                  answers: [...REQUIRED_SCREENING, ...answers].map((item, index) => ({
-                    id: `00000000-0000-7000-8000-00000000004${index}`,
-                    ...item,
-                    version: 1,
-                    origin: "entered",
-                    createdAt: NOW,
-                    updatedAt: NOW,
-                    questionKey: item.question.toLowerCase(),
-                  })),
-                };
+              : url.includes("education-entries")
+                ? {
+                    entries: [
+                      {
+                        id: "00000000-0000-7000-8000-000000000031",
+                        school: "Synthetic University",
+                        degree: "Bachelor's Degree",
+                        fieldOfStudy: "Computer Science",
+                        version: 1,
+                        origin: "entered",
+                        createdAt: NOW,
+                        updatedAt: NOW,
+                        displayOrder: 0,
+                      },
+                    ],
+                  }
+                : {
+                    answers: [...REQUIRED_SCREENING, ...answers].map((item, index) => ({
+                      id: `00000000-0000-7000-8000-00000000004${index}`,
+                      ...item,
+                      version: 1,
+                      origin: "entered",
+                      createdAt: NOW,
+                      updatedAt: NOW,
+                      questionKey: item.question.toLowerCase(),
+                    })),
+                  };
       return new Response(JSON.stringify(body), {
         status: 200,
         headers: { "content-type": "application/json" },
@@ -420,6 +422,7 @@ let openedTab: {
 };
 
 beforeEach(() => {
+  resetBasicsAnnouncement();
   vi.stubGlobal("React", React);
   vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
   vi.stubEnv("NEXT_PUBLIC_NATIVE_MATERIAL_UI", "enabled");
@@ -1108,9 +1111,11 @@ describe("ApplicationsWorkspace: Apply", () => {
       vi.fn(async (input: string) =>
         String(input).endsWith("/personal") || String(input).includes("job-preferences")
           ? profileJson({ code: "not_found" }, 404)
-          : String(input).includes("-entries")
-            ? profileJson({ entries: [] })
-            : profileJson({ answers: [] }),
+          : String(input).endsWith("/resumes")
+            ? profileJson({ documents: [] })
+            : String(input).includes("-entries")
+              ? profileJson({ entries: [] })
+              : profileJson({ answers: [] }),
       ),
     );
     try {

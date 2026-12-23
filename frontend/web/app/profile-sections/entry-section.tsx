@@ -73,7 +73,6 @@ export function EntrySection({
               )
             : loaded,
         );
-        setMessage(undefined);
       }
     } catch (error) {
       if (mounted.current) setMessage(errorText(error));
@@ -89,6 +88,7 @@ export function EntrySection({
       return;
     }
     setLoading(true);
+    setMessage(undefined);
     void refresh();
   }, [authenticated, refresh]);
 
@@ -306,6 +306,13 @@ export function EntrySection({
 
       {editing ? (
         <EntryForm
+          key={
+            editing.kind === "new"
+              ? "new"
+              : editing.kind === "record"
+                ? editing.record.id
+                : editing.draft.id
+          }
           section={section}
           initialValues={
             editing.kind === "record"

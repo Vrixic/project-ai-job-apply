@@ -4,6 +4,7 @@ import type {
   JobPreferenceSet,
   ProfileApplicationAnswer,
   ProfileEducationEntry,
+  ResumeDocumentCollection,
 } from "@ai-job-apply/api-contracts";
 import { useCallback, useEffect, useState } from "react";
 import {
@@ -13,7 +14,7 @@ import {
 } from "../lib/application-basics";
 import { savedSalary } from "../lib/salary-expectation";
 import { type ScreeningAnswers, screeningAnswers } from "../lib/screening-questions";
-import { loadEntries, loadPersonal } from "./profile-sections/api";
+import { loadEntries, loadPersonal, PROFILE_CHANGED_EVENT } from "./profile-sections/api";
 import { PROFILE_SECTIONS } from "./profile-sections/sections";
 
 /** The saved Job preferences, or null when none are saved. Throws when they cannot be read. */
@@ -27,6 +28,15 @@ async function loadPreferences(): Promise<BasicsPreferences | null> {
     noticePeriod: saved.noticePeriod,
     availableStartDate: saved.availableStartDate,
   };
+}
+
+/** Whether an uploaded resume is ready to apply with. Throws when that cannot be read. */
+async function loadHasResume(): Promise<boolean> {
+  const response = await fetch("/api/platform/resumes", { cache: "no-store" });
+  if (!response.ok) throw new Error("resumes unavailable");
+  const saved = (await response.json()) as Partial<ResumeDocumentCollection>;
+  if (!Array.isArray(saved.documents)) throw new Error("resumes unavailable");
+  return saved.documents.some((document) => document.status === "parsed");
 }
 
 export interface ApplicationBasics {
@@ -64,12 +74,13 @@ export function useApplicationBasics(enabled: boolean): ApplicationBasics {
     const check = () => {
       void (async () => {
         try {
-          const [personal, entries, saved, work, preferences] = await Promise.all([
+          const [personal, entries, saved, work, preferences, hasResume] = await Promise.all([
             loadPersonal(),
             loadEntries(PROFILE_SECTIONS.education),
             loadEntries(PROFILE_SECTIONS.applicationAnswer),
             loadEntries(PROFILE_SECTIONS.workExperience),
             loadPreferences(),
+            loadHasResume(),
           ]);
           if (!current) return;
           const answers = screeningAnswers(saved as ProfileApplicationAnswer[]);
@@ -87,6 +98,7 @@ export function useApplicationBasics(enabled: boolean): ApplicationBasics {
               salary,
               workExperienceCount: work.length,
               preferences,
+              hasResume,
             }),
           });
         } catch {
@@ -103,9 +115,11 @@ export function useApplicationBasics(enabled: boolean): ApplicationBasics {
     };
     check();
     window.addEventListener("focus", check);
+    window.addEventListener(PROFILE_CHANGED_EVENT, check);
     return () => {
       current = false;
       window.removeEventListener("focus", check);
+      window.removeEventListener(PROFILE_CHANGED_EVENT, check);
     };
   }, [enabled, attempt]);
 
