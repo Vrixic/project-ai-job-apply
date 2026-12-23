@@ -130,7 +130,11 @@ import { v7 as uuidv7 } from "uuid";
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { type NotificationsApi, privacySafeRequestFailure } from "./app.module.js";
 import { createGatewayApplication } from "./application.js";
-import { createApplicationsRuntime, loadFieldDefinitions } from "./applications-runtime.js";
+import {
+  type ApplicationsRuntimeOptions,
+  createApplicationsRuntime,
+  loadFieldDefinitions,
+} from "./applications-runtime.js";
 import {
   type AuthorizedHttpApiEvent,
   createApiGatewayHandler,
@@ -4737,18 +4741,26 @@ const applicationsDatabaseUrl = process.env.DATABASE_URL;
     const tailoringCalls: Array<Record<string, unknown>> = [];
     let app: Awaited<ReturnType<typeof createApp>>["app"];
     let issuer: Awaited<ReturnType<typeof createApp>>["issuer"];
+    let packetProtection: {
+      options: NonNullable<ApplicationsRuntimeOptions["restrictedPackets"]>;
+      destroy(): void;
+    };
 
     beforeAll(async () => {
       const execFileAsync = promisify(execFile);
-      await execFileAsync(
-        process.execPath,
-        [
-          fileURLToPath(
-            new URL("../../services/applications/dist/src/migrate.js", import.meta.url),
-          ),
-        ],
-        { env: { ...process.env, DATABASE_URL: applicationsDatabaseUrl } },
+      // Applications tables reference the Profile owner's identity schema.
+      for (const owner of ["profile", "applications"]) {
+        await execFileAsync(
+          process.execPath,
+          [fileURLToPath(new URL(`../../services/${owner}/dist/src/migrate.js`, import.meta.url))],
+          { env: { ...process.env, DATABASE_URL: applicationsDatabaseUrl } },
+        );
+      }
+      // Packet writes fail closed without restricted-value protection, so compose a synthetic one.
+      const { createSyntheticPacketProtection } = await import(
+        new URL("../../../scripts/tests/d2-recovery/restricted-packets.mjs", import.meta.url).href
       );
+      packetProtection = createSyntheticPacketProtection();
       const taxonomy = JSON.parse(
         await readFile(
           fileURLToPath(
@@ -4760,6 +4772,7 @@ const applicationsDatabaseUrl = process.env.DATABASE_URL;
       const applications = createApplicationsRuntime({
         client,
         definitions: loadFieldDefinitions(taxonomy),
+        restrictedPackets: packetProtection.options,
         profile: {
           async listGroundingFacts() {
             return [
@@ -4867,11 +4880,21 @@ const applicationsDatabaseUrl = process.env.DATABASE_URL;
           },
         },
       });
-      ({ app, issuer } = await createApp({ applications }));
+      const setup = await createApp({ applications });
+      ({ app, issuer } = setup);
+      // The PostgreSQL profile store records each signed-in user, and packet writes require that
+      // active record. The in-memory store does not, so record it here.
+      const resolveUser = setup.store.resolveUser.bind(setup.store);
+      vi.spyOn(setup.store, "resolveUser").mockImplementation(async (principal) => {
+        const user = await resolveUser(principal);
+        await client`INSERT INTO identity.users (id) VALUES (${user.id}) ON CONFLICT DO NOTHING`;
+        return user;
+      });
     }, 60_000);
 
     afterAll(async () => {
       await app.close();
+      packetProtection.destroy();
       await client.end({ timeout: 5 });
     });
 
