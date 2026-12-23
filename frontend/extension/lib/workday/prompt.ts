@@ -8,7 +8,8 @@
  *
  * The element names and the widget's behaviour were read from Workday's public page script
  * (2026-12-22): a click loads the list, and a load that ends late replaces whatever is shown; a
- * search with one result picks it by itself; Escape does not close the list, a press outside does.
+ * search with one result picks it by itself; Escape does not close the list, a press outside does;
+ * a long list draws only the rows near the part in view.
  */
 
 type View = Window & typeof globalThis;
@@ -164,6 +165,23 @@ export async function pickWorkdayPrompt(
   // A long list (every school) loads for seconds. A search typed before it ends would be replaced
   // by it, and a second press would start another load.
   await until(() => !loading(entry), 10_000);
+  /** Scrolls a long list from its top until a row that answers `choice` is drawn. */
+  const scan = async (choice: PromptChoice) => {
+    const scroller = rows(entry)[0]?.closest(
+      '[data-automation-id="activeListContainer"]',
+    )?.parentElement;
+    if (!scroller) return;
+    // Bounded: past this many screens the list is no search result a person would read.
+    for (let screen = 0; screen < 150 && hooks.current(); screen++) {
+      if (matchOf(choice).length > 0 || !scroller.isConnected) return;
+      const before = scroller.scrollTop;
+      if (before + scroller.clientHeight >= scroller.scrollHeight) return;
+      scroller.scrollTop = before + Math.max(scroller.clientHeight, 32);
+      scroller.dispatchEvent(new view.Event("scroll"));
+      if (scroller.scrollTop <= before) return;
+      await hooks.wait(50);
+    }
+  };
   const typed = new Set<string>();
   const found = () => choices.findIndex((choice) => matchOf(choice).length === 1);
   for (const choice of choices) {
@@ -188,6 +206,10 @@ export async function pickWorkdayPrompt(
       return answered() || (seen && !busy);
     }, 8_000);
     if (seen) await until(answered, 500);
+    if (!answered()) {
+      const same = choices.filter((one) => one.search === choice.search);
+      await scan({ ...choice, wanted: (row) => same.some((one) => one.wanted(row)) });
+    }
     // A search with one result is picked by the page itself: right only when it is the answer.
     if (workdayPromptAnswered(entry)) {
       const pick = normalizePrompt(workdayPromptPick(entry));
