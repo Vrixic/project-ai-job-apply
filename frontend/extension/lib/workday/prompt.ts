@@ -78,6 +78,11 @@ export interface PromptChoice {
   wanted: (text: string) => boolean;
   inside?: readonly ((text: string) => boolean)[];
   search: string;
+  /**
+   * Takes the first of several rows when all of them read exactly the same: a school list may hold
+   * one school twice, and nothing shown tells the rows apart.
+   */
+  twins?: boolean;
 }
 
 /**
@@ -142,7 +147,13 @@ export async function pickWorkdayPrompt(
   let chosen = 0;
   const matchOf = (choice: PromptChoice | undefined) =>
     choice ? rows(entry).filter((row) => choice.wanted(normalizePrompt(row.textContent))) : [];
-  const match = () => matchOf(choices[chosen]);
+  /** The rows a choice leaves to pick from: one when it is settled. */
+  const settled = (choice: PromptChoice | undefined) => {
+    const matches = matchOf(choice);
+    const texts = new Set(matches.map((row) => normalizePrompt(row.textContent)));
+    return choice?.twins && texts.size === 1 ? matches.slice(0, 1) : matches;
+  };
+  const match = () => settled(choices[chosen]);
   // The box opens the list on a click; on some pages its frame or its list icon does.
   const press = (target: Element) => {
     for (const type of ["mousedown", "mouseup"])
@@ -183,7 +194,7 @@ export async function pickWorkdayPrompt(
     }
   };
   const typed = new Set<string>();
-  const found = () => choices.findIndex((choice) => matchOf(choice).length === 1);
+  const found = () => choices.findIndex((choice) => settled(choice).length === 1);
   for (const choice of choices) {
     if (found() >= 0 || !hooks.current()) break;
     if (!choice.search || typed.has(choice.search)) continue;

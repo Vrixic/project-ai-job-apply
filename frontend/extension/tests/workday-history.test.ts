@@ -485,6 +485,31 @@ describe("Workday work history and education", () => {
     expect(box.state.searches).toEqual(["Full Example University", "Full Example"]);
   }, 20_000);
 
+  // The result list the owner's page showed on 2026-12-22, with a synthetic school name.
+  it("picks a school the list holds twice under the same name, never a longer name", async () => {
+    const results = [
+      "- Full Example University",
+      "BUSINESS - Full Example University",
+      "Full Example University",
+      "Full Example University",
+      "Full Example University - Online Program",
+    ];
+    const box = schoolBox({ all: ["No Items."], loadMs: 20, finds: () => results });
+    const result = await fillWorkdayHistory(box.root, SCHOOL, hooks());
+    box.done();
+    expect(result.outcomes[0]?.left).toEqual([]);
+    expect(picked(box.question)).toBe("Full Example University");
+    const near = schoolBox({
+      all: ["No Items."],
+      loadMs: 20,
+      finds: () => [results[0], results[1], results[4]] as string[],
+    });
+    await fillWorkdayHistory(near.root, SCHOOL, hooks());
+    near.done();
+    expect(picked(near.question)).not.toBe("BUSINESS - Full Example University");
+    expect(picked(near.question)).not.toBe("Full Example University - Online Program");
+  }, 20_000);
+
   it("scrolls a long result list, which draws only the rows in view, to the saved school", async () => {
     const all = Array.from(
       { length: 400 },
