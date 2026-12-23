@@ -188,7 +188,10 @@ export async function executeSteppedApplication(options: {
       ...(state === "waiting" && names.length
         ? { names: names.slice(0, MAXIMUM_STEP_NAMES).map((name) => name.slice(0, 1000)) }
         : {}),
-      ...(state === "waiting" && open > 0 && resumes(step) ? { resumes: true as const } : {}),
+      // Also once everything is answered, until the run moves on.
+      ...(state === "waiting" && pending.startsWith("waits:") && resumes(step)
+        ? { resumes: true as const }
+        : {}),
       ...(state === "waiting" && stepHalt ? { detail: stepHalt.slice(0, 80) } : {}),
       name: (step.name ?? "").slice(0, 200),
       index: step.index !== undefined && step.index >= 0 ? Math.min(step.index + 1, 50) : 0,
@@ -800,7 +803,7 @@ export async function executeSteppedApplication(options: {
     let onScreen = "";
     /** Since when the page the run waits on has had nothing left open. */
     let settled = 0;
-    let shownOpen = -1;
+    let shownList: string | undefined;
     while (Date.now() < deadline - END_MARGIN_MS) {
       const step = steps.current(document);
       if (step?.kind === "end") {
@@ -864,7 +867,7 @@ export async function executeSteppedApplication(options: {
         }
         if (pending) stops.set(step.key, pending);
         settled = 0;
-        shownOpen = -1;
+        shownList = undefined;
       } else if (step && pending.startsWith("waits:") && resumes(step)) {
         // The questions left to the candidate: the run goes on by itself once they are answered
         // and nobody is typing. Until then the panel names what is still open.
@@ -874,12 +877,14 @@ export async function executeSteppedApplication(options: {
         const typing =
           at instanceof view.HTMLTextAreaElement ||
           (at instanceof view.HTMLInputElement && !["radio", "checkbox"].includes(at.type));
-        if (open !== shownOpen) {
-          if (shownOpen >= 0 && open > 0) {
-            pending = `waits:${code(step)}:${Math.min(open, 999)}`;
+        // Which ones, not only how many: one may be answered as another is cleared.
+        const list = [open, ...(read?.names ?? [])].join("\n");
+        if (list !== shownList) {
+          if (shownList !== undefined) {
+            if (open > 0) pending = `waits:${code(step)}:${Math.min(open, 999)}`;
             showStep(step, "waiting", open, read?.names);
           }
-          shownOpen = open;
+          shownList = list;
         }
         if (open > 0 || !read?.control || typing) settled = 0;
         else if (!settled) settled = Date.now();
@@ -894,7 +899,7 @@ export async function executeSteppedApplication(options: {
           }
           if (pending) stops.set(step.key, pending);
           settled = 0;
-          shownOpen = -1;
+          shownList = undefined;
         }
       }
       mark("wait");

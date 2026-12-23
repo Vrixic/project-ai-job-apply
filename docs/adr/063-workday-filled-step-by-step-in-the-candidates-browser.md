@@ -388,3 +388,7 @@ candidate is told which are theirs.
   the rest of the page, names the open questions in the panel, and moves on by itself once they are
   answered and nobody is typing. It does this on Application Questions only.
 - Dates, uploads, lists of more than 12 options and other numbers stay the candidate's.
+- The panel lists the open questions as buttons. Pressing one scrolls the employer page to it,
+  outlines it and puts the cursor on it; nothing is answered. The worker reaches only the exact
+  document of the latest run, and the page finds the question again by its words. Answered ones are
+  ticked off while the run waits.

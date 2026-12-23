@@ -20,6 +20,7 @@ import type { TransferredNativeFile } from "../lib/native-material-transfer";
 import { applicationExecutionRegistry, providerForUrl } from "../lib/providers";
 import { questionLabels } from "../lib/question-labels";
 import { createStepChoicePage } from "../lib/step-choices";
+import { revealStepQuestion } from "../lib/step-reveal";
 import { executeSteppedApplication } from "../lib/stepped-run";
 
 /** Drafting several questions takes a few seconds each; the whole step is bounded. */
@@ -101,6 +102,11 @@ if (!Object.hasOwn(globalThis, installed)) {
     if (confirmed) {
       void confirmed.then(respond);
       return true;
+    }
+    const revealed = revealStepQuestion(message, document);
+    if (revealed) {
+      respond(revealed);
+      return false;
     }
     if (validateApplicationExecutionCancel(message)) {
       if (active?.nonce === message.nonce && active.attemptId === message.attemptId) {

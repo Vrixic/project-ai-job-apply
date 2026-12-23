@@ -173,14 +173,20 @@ export interface ApplicationProvider {
     /**
      * What stands between the step on screen and the next one (ADR-063 amendment 2026-12-11).
      * `open` counts the required questions that visibly have no answer. `names` are the employer's
-     * words for those, and for questions the page says are wrong. `control` is the one
+     * words for those, and for questions the page says are wrong; `controls` holds the first control
+     * of each, in the same order. `control` is the one
      * control that moves on, present only where pressing it can never submit. Undefined: a step
      * the run never moves on from (sign-in, the last step). Absent: the candidate moves between
      * steps.
      */
-    advance?(
-      document: Document,
-    ): { open: number; names?: readonly string[]; control?: HTMLElement } | undefined;
+    advance?(document: Document):
+      | {
+          open: number;
+          names?: readonly string[];
+          controls?: readonly Element[];
+          control?: HTMLElement;
+        }
+      | undefined;
     /** Whether the page shows that it did not accept the step, after `control` was pressed. */
     advanceRefused?(document: Document): boolean;
     /**

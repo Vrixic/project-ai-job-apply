@@ -140,6 +140,10 @@ describe("extension message boundary", () => {
         accept: true,
       }),
     ).toEqual({ action: "application_native_choice_confirm", reviewLink, ref: "f4", accept: true });
+    const show = { action: "application_native_show_question", index: 2, label: "Why us?" };
+    expect(parseExtensionMessage(show)).toEqual(show);
+    expect(parseExtensionMessage({ ...show, index: -1 })).toBeUndefined();
+    expect(parseExtensionMessage({ ...show, answer: "x" })).toBeUndefined();
     expect(parseExtensionMessage({ action: "application_native_choices", reviewLink })).toEqual({
       action: "application_native_choices",
       reviewLink,

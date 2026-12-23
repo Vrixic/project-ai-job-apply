@@ -21,6 +21,11 @@ export function questionLabel(label: string): string {
     .replace(/\s*\*+$/u, "")
     .trim();
   if (!plain) return "(an unnamed question)";
+  if ([...plain].length > MAXIMUM_LENGTH) {
+    // A long legal text ends in what it actually asks: show that sentence when it fits.
+    const asked = /(?:^|[.!:;?]\s+)([^.!?]{12,118}\?)[^?]*$/u.exec(plain)?.[1];
+    if (asked) return asked;
+  }
   const characters = [...plain];
   return characters.length > MAXIMUM_LENGTH
     ? `${characters.slice(0, MAXIMUM_LENGTH - 1).join("")}…`
