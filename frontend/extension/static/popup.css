@@ -1,17 +1,22 @@
+/* The same colors as the web app (frontend/web/app/styles/base.css): white, mint and emerald. */
 :root {
   color-scheme: light;
-  font-family: "Segoe UI Variable", "Aptos", ui-sans-serif, system-ui, sans-serif;
+  font-family: Outfit, ui-sans-serif, system-ui, -apple-system, "Segoe UI", sans-serif;
   font-synthesis: none;
-  --accent: #185b3b;
-  --accent-strong: #10492f;
-  --canvas: #f1f4ee;
-  --ink: #17211b;
-  --muted: #526057;
-  --line: #dce4dc;
+  --accent: #00734a;
+  --accent-strong: #005c3b;
+  --canvas: #c9efdb;
+  --tint: #e4f7ed;
+  --ink: #0b231a;
+  --muted: #4c5e56;
+  --muted-on-canvas: #355044;
+  --line: #bce1cd;
+  --field-border: #6c7f76;
   --surface: #ffffff;
-  --success: #2f8f5b;
-  --success-soft: #dff3e7;
-  --warning: #a66b00;
+  --danger: #8f1d14;
+  --success: #00734a;
+  --success-soft: #e4f7ed;
+  --warning: #8a4b00;
   --warning-soft: #fbefd6;
 }
 
@@ -64,7 +69,7 @@ html[data-application-state="preparing"] #application-handoff > :not([data-hando
 }
 
 .skip-link:focus-visible {
-  outline: 3px solid #a66b00;
+  outline: 3px solid var(--ink);
   outline-offset: 2px;
   transform: translateY(0);
 }
@@ -81,17 +86,14 @@ header {
 }
 
 .eyebrow {
-  color: #49604f;
+  color: var(--muted-on-canvas);
   font-size: 12px;
-  font-weight: 750;
-  letter-spacing: 0.1em;
-  margin: 0 0 6px;
-  text-transform: uppercase;
+  font-weight: 500;
+  margin: 0 0 4px;
 }
 
 h1 {
-  font-family: Georgia, "Times New Roman", serif;
-  font-size: 28px;
+  font-size: 26px;
   font-weight: 600;
   letter-spacing: -0.02em;
   line-height: 1.1;
@@ -135,6 +137,12 @@ h3 {
   max-width: 38ch;
 }
 
+.lede,
+.inspection-action > p,
+.privacy {
+  color: var(--muted-on-canvas);
+}
+
 .detail {
   margin: 10px 0 0;
 }
@@ -142,13 +150,11 @@ h3 {
 .card,
 .disclosure {
   background: var(--surface);
-  border: 1px solid var(--line);
-  box-shadow: 0 8px 30px rgb(30 51 36 / 6%);
 }
 
 .card {
-  border-radius: 14px;
-  padding: 14px;
+  border-radius: 20px;
+  padding: 18px;
 }
 
 .section-heading {
@@ -164,9 +170,9 @@ h3 {
 }
 
 .status {
-  background: #edf3ed;
+  background: var(--tint);
   border-radius: 999px;
-  color: #385542;
+  color: var(--ink);
   flex: 0 1 auto;
   font-size: 12px;
   font-weight: 700;
@@ -189,7 +195,7 @@ h3 {
 
 button,
 summary {
-  -webkit-tap-highlight-color: rgb(24 91 59 / 16%);
+  -webkit-tap-highlight-color: rgb(0 115 74 / 16%);
   touch-action: manipulation;
 }
 
@@ -203,14 +209,14 @@ summary {
 button {
   background: var(--accent);
   border: 1px solid var(--accent);
-  border-radius: 9px;
+  border-radius: 99px;
   color: #ffffff;
   cursor: pointer;
   font: inherit;
   font-size: 13px;
   font-weight: 700;
-  min-height: 42px;
-  padding: 9px 12px;
+  min-height: 44px;
+  padding: 9px 18px;
   transition:
     background-color 160ms ease,
     border-color 160ms ease,
@@ -231,32 +237,31 @@ button:focus-visible,
 input:focus-visible,
 textarea:focus-visible,
 summary:focus-visible {
-  outline: 3px solid #a66b00;
+  outline: 3px solid var(--ink);
   outline-offset: 2px;
 }
 
 button.secondary {
-  background: #eef4ef;
-  border-color: #aec5b4;
-  color: #244b34;
-  margin: 10px 0;
+  background: var(--surface);
+  border-color: var(--field-border);
+  color: var(--ink);
   width: 100%;
 }
 
 button.secondary:hover:not(:disabled) {
-  background: #dfeae1;
-  border-color: #86a88e;
+  background: var(--tint);
+  border-color: var(--accent);
 }
 
 button.quiet {
   background: transparent;
-  border-color: #aebcb1;
-  color: #3e4f43;
+  border-color: var(--field-border);
+  color: var(--ink);
 }
 
 button.quiet:hover:not(:disabled) {
-  background: #edf3ed;
-  border-color: #819486;
+  background: var(--tint);
+  border-color: var(--accent);
 }
 
 button:disabled {
@@ -266,6 +271,61 @@ button:disabled {
 
 .inspection-action > p {
   margin: 6px 2px 0;
+}
+
+input[type="checkbox"] {
+  accent-color: var(--accent);
+}
+
+input:not([type="checkbox"]),
+textarea {
+  border: 1px solid var(--field-border);
+  border-radius: 6px;
+  color: var(--ink);
+  font: inherit;
+  font-size: 13px;
+  min-height: 44px;
+  padding: 9px 12px;
+  width: 100%;
+}
+
+/* The handoff card: one full-width action per row, with the submitting one standing out. */
+#application-handoff > p {
+  color: var(--muted);
+  font-size: 13px;
+  line-height: 1.48;
+  margin: 8px 0;
+}
+
+#application-handoff > p:empty {
+  display: none;
+}
+
+#application-handoff > label {
+  display: block;
+  font-size: 13px;
+  font-weight: 600;
+  margin: 12px 0 4px;
+}
+
+#application-handoff > button {
+  margin-top: 8px;
+  width: 100%;
+}
+
+#application-handoff > button:not([data-native-apply]) {
+  background: var(--surface);
+  border-color: var(--field-border);
+  color: var(--ink);
+}
+
+#application-handoff > button:not([data-native-apply]):hover:not(:disabled) {
+  background: var(--tint);
+  border-color: var(--accent);
+}
+
+[hidden] {
+  display: none !important;
 }
 
 .primary-action {
@@ -293,16 +353,14 @@ button:disabled {
 }
 
 .field-group-heading {
-  color: #385542;
+  color: var(--ink);
   font-size: 12px;
   font-weight: 700;
-  letter-spacing: 0.04em;
   margin: 0 0 4px;
-  text-transform: uppercase;
 }
 
 .field-row {
-  border-top: 1px solid #e7ece7;
+  border-top: 1px solid var(--line);
   display: grid;
   gap: 10px;
   grid-template-columns: minmax(0, 1fr) auto;
@@ -332,19 +390,19 @@ button:disabled {
 }
 
 .field-label {
-  color: #26362b;
+  color: var(--ink);
   font-size: 13px;
   font-weight: 700;
 }
 
 .field-requirement {
-  color: #617068;
+  color: var(--muted);
   font-size: 12px;
   font-weight: 600;
 }
 
 .field-value {
-  color: #4e5d53;
+  color: var(--muted);
   display: block;
   font-size: 13px;
   line-height: 1.45;
@@ -362,7 +420,7 @@ button:disabled {
 }
 
 .field-value.not-detected {
-  color: #6c776f;
+  color: var(--muted);
   font-style: italic;
 }
 
@@ -390,17 +448,17 @@ button:disabled {
 }
 
 .expand-field:hover:not(:disabled) {
-  background: #edf3ed;
-  border-color: #c8d7cb;
+  background: var(--tint);
+  border-color: var(--line);
 }
 
 .source-details {
-  border-top: 1px solid #e7ece7;
+  border-top: 1px solid var(--line);
   padding-top: 10px;
 }
 
 .source-details > summary {
-  color: #2c4735;
+  color: var(--ink);
   cursor: pointer;
   font-size: 13px;
   font-weight: 700;
@@ -420,7 +478,7 @@ button:disabled {
 }
 
 .delivery-actions {
-  background: #f7f9f6;
+  background: var(--tint);
   border-radius: 10px;
   padding: 12px;
 }
@@ -441,7 +499,7 @@ button:disabled {
 }
 
 .disclosure {
-  border-radius: 12px;
+  border-radius: 20px;
   overflow: clip;
 }
 
@@ -452,11 +510,11 @@ button:disabled {
   gap: 10px;
   justify-content: space-between;
   min-height: 50px;
-  padding: 12px 14px;
+  padding: 12px 18px;
 }
 
 .disclosure > summary:hover {
-  background: #f7f9f6;
+  background: var(--tint);
 }
 
 .disclosure > summary:focus-visible {
@@ -469,7 +527,7 @@ button:disabled {
 }
 
 .summary-status {
-  color: #5a665e;
+  color: var(--muted);
   font-size: 12px;
   font-variant-numeric: tabular-nums;
   margin-left: auto;
@@ -477,8 +535,8 @@ button:disabled {
 }
 
 .disclosure-content {
-  border-top: 1px solid #e7ece7;
-  padding: 0 14px 14px;
+  border-top: 1px solid var(--line);
+  padding: 0 18px 18px;
 }
 
 .disclosure-content > p {
@@ -493,12 +551,12 @@ button:disabled {
 }
 
 button.danger {
-  border-color: #a94a43;
-  color: #7a2f2a;
+  border-color: var(--danger);
+  color: var(--danger);
 }
 
 .contribution-receipt {
-  border-top: 1px solid #e4e9e4;
+  border-top: 1px solid var(--line);
   margin-top: 12px;
   padding-top: 12px;
 }
@@ -514,15 +572,15 @@ button.danger {
 }
 
 dialog {
-  border: 1px solid var(--line);
-  border-radius: 14px;
+  border: 0;
+  border-radius: 20px;
   max-height: calc(100dvh - 32px);
   max-width: min(360px, calc(100vw - 32px));
   overscroll-behavior: contain;
 }
 
 dialog::backdrop {
-  background: rgb(23 33 27 / 45%);
+  background: rgb(11 35 26 / 50%);
 }
 
 #appeal-form p,
@@ -541,7 +599,6 @@ textarea {
 }
 
 .privacy {
-  border-top: 1px solid #d9e0d9;
   font-size: 12px;
   margin: 0;
   padding-top: 12px;
@@ -579,7 +636,7 @@ textarea {
 
 /* The question asked when required open questions can be written by the answer engine. */
 [data-draft-choice] {
-  background: #f4f8f6;
+  background: var(--tint);
   border: 1px solid var(--accent);
   border-radius: 10px;
   display: grid;
@@ -645,7 +702,7 @@ button.fill-progress-again[hidden] {
 }
 
 button.fill-progress-question {
-  align-items: flex-start;
+  align-items: center;
   background: var(--surface);
   border: 1px solid var(--line);
   border-radius: 8px;
