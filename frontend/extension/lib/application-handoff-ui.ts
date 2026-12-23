@@ -168,6 +168,10 @@ function fillNotes(notes: unknown): string {
       parts.push(
         `Autofill stopped part-way on a page (at ${note.slice(5)}): check the fields it did not fill.`,
       );
+    else if (kind === "drafted" && /^[0-9]{1,2}$/u.test(rest))
+      parts.push(
+        `AI wrote ${rest} text answer${rest === "1" ? "" : "s"} from your profile: read ${rest === "1" ? "it" : "them"} before you submit.`,
+      );
     else if (kind === "step_left") parts.push("One page could not be read and was left to you.");
     else if (kind === "history") parts.push(...historyNote(note));
     else if (kind === "assumed" && ASSUMED[rest]) parts.push(ASSUMED[rest]);
@@ -584,6 +588,12 @@ export function mountApplicationHandoff() {
             "ApplyDash lost track of the employer page and could not find it again: open the employer's application tab in this window, then press the button again. Nothing was filled or submitted.";
           return;
         }
+        // The questions the run ended on without an answer, in the employer's own words.
+        const last = fillView?.state.step;
+        const yours =
+          last?.state === "waiting" && last.names?.length
+            ? ` Answer these yourself: ${last.names.map((name) => `"${name}"`).join("; ")}.`
+            : "";
         const where =
           typeof response.stage === "string" && response.stage
             ? ` (stopped at: ${response.stage})`
@@ -605,7 +615,7 @@ export function mountApplicationHandoff() {
         if (shown === "fill") {
           status.textContent =
             response.ok && response.result === "challenge_required"
-              ? `Filled for your review. Nothing was submitted. Check the employer page; submit it yourself or leave it.${draftNote}${fillNotes(response.notes)}${choiceText}${stepChoiceText()}`
+              ? `Filled for your review. Nothing was submitted. Check the employer page; submit it yourself or leave it.${draftNote}${fillNotes(response.notes)}${choiceText}${stepChoiceText()}${yours}`
               : `The page could not be filled completely. Nothing was submitted. Check the employer page and try again.${where}${pageRun}`;
           return;
         }

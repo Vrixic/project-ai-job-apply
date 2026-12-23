@@ -370,3 +370,21 @@ step and skipped work history and education.
 - Open text questions are not choices. They keep the answer icon of ADR-057.
 - A question longer than 300 characters no longer makes its page unreadable. It is never filled from
   a saved answer matched to words inside it; it is asked about, or left to the candidate.
+
+## Amendment (2026-12-22): everything AI can answer, then the candidate's rest by name
+
+Owner decision: AI answers every question it can; one it cannot does not stop the others, and the
+candidate is told which are theirs.
+
+- The question page is read as Workday's public page script draws it: the required star is an `abbr`
+  inside the question's rich text, not hidden text. Before this every dropdown there read as optional,
+  so nothing was asked and the page refused to be left.
+- A question with several answers is asked as one yes or no per answer (2 to 12 answers). A box that
+  stands alone is a statement to sign and stays the candidate's. A number asked in years is a choice
+  of 0 to 10; "more than 10" is never written.
+- Required, empty open text questions are drafted by the engine of ADR-057 into their boxes, unless
+  the employer asks for no AI. The panel says how many to read before submitting.
+- Workday does not let anyone leave a page with a required question open. The run therefore answers
+  the rest of the page, names the open questions in the panel, and moves on by itself once they are
+  answered and nobody is typing. It does this on Application Questions only.
+- Dates, uploads, lists of more than 12 options and other numbers stay the candidate's.

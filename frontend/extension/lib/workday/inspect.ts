@@ -257,14 +257,25 @@ function clean(value: string | null | undefined): string {
   return text;
 }
 
-/** Visible text, without what the page hides from screen readers (its required star). */
+/**
+ * The star of a required question. Most pages hide it from screen readers; the employer's own
+ * questions carry `<abbr title="required" class="requiredAsterisk">*</abbr>` inside their rich
+ * text instead (Workday's public page script, 2026-12-22).
+ */
+const isRequiredMark = (node: Element) =>
+  (node.textContent ?? "").trim() === "*" && node.matches('[aria-hidden="true"], abbr');
+
+/** Visible text, without what the page hides from screen readers and without a required star. */
 function textOf(element: Element | null | undefined): string {
   if (!element) return "";
   const walker = element.ownerDocument.createTreeWalker(element, 4);
   const pieces: string[] = [];
   let node = walker.nextNode();
   while (node) {
-    if (!node.parentElement?.closest('[aria-hidden="true"]')) pieces.push(node.textContent ?? "");
+    const parent = node.parentElement;
+    const abbreviation = parent?.closest("abbr");
+    if (!parent?.closest('[aria-hidden="true"]') && !(abbreviation && isRequiredMark(abbreviation)))
+      pieces.push(node.textContent ?? "");
     node = walker.nextNode();
   }
   return pieces.join(" ").replace(/\s+/gu, " ").trim().slice(0, MAX_LABEL);
@@ -340,8 +351,8 @@ export function describeWorkdayEntry(entry: Element): WorkdayEntry {
   }
   if (options.length > MAX_OPTIONS) throw refused();
   const required =
-    Array.from(heading?.querySelectorAll('[aria-hidden="true"]') ?? []).some(
-      (mark) => (mark.textContent ?? "").trim() === "*",
+    Array.from(heading?.querySelectorAll('[aria-hidden="true"], abbr') ?? []).some(
+      isRequiredMark,
     ) ||
     controls.some(
       (control) =>

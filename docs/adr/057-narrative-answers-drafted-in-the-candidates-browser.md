@@ -141,3 +141,10 @@ Verified in real Chrome on the real Prompt.io form with the answer engine stubbe
 write blocked (the real question named, the draft written into the real box), and on a local synthetic
 board through to a confirmed submission. A real model answer for this question was seen once by the owner
 before this change (the icon); the full path with the live engine is unobserved.
+
+## Amendment (2026-12-22): drafted during a Workday run
+
+On Workday's Application Questions the run itself asks for drafts of required, empty open questions,
+without a separate prompt (owner decision). The engine, its screens and its limits are unchanged, an
+employer's request for no AI is respected, and the run never submits. The page stays bound for drafts
+while the same application changes its address in the same document. See ADR-063.

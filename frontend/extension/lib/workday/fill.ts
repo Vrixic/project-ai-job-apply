@@ -18,7 +18,7 @@ export const workdayAdapterId = "workday-application-v1";
 type View = Window & typeof globalThis;
 
 /** The control must be one the candidate could use; a click target is also hit-tested. */
-function requireActionable(control: Element, view: View, click = false) {
+export function requireActionable(control: Element, view: View, click = false) {
   if (click && isOverlayChoice(control, view)) {
     control.scrollIntoView?.({ block: "center", inline: "nearest" });
   }
