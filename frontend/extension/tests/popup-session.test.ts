@@ -141,6 +141,10 @@ describe("popup retained-session lifecycle", () => {
       button("contribute").click();
       await idle();
       expect(document.querySelector("#detail")?.textContent).toContain(expected);
+      const outcome = document.querySelector<HTMLElement>("#contribute-outcome");
+      expect(outcome?.hidden).toBe(false);
+      expect(outcome?.textContent).toContain(expected);
+      expect(button("contribute").disabled).toBe(true);
       expect(document.body.textContent).not.toContain("3 pending");
       expect(document.body.textContent).not.toContain("Processing: published");
       expect(document.querySelector("#queue-panel")).toBeNull();
@@ -181,6 +185,10 @@ describe("popup retained-session lifecycle", () => {
     await idle();
     expect(document.querySelector("#detail")?.textContent).toBe("The action did not complete.");
     expect(document.querySelector<HTMLElement>("#preview")?.hidden).toBe(false);
+    expect(document.querySelector("#contribute-outcome")?.textContent).toBe(
+      "The action did not complete.",
+    );
+    expect(button("contribute").disabled).toBe(false);
     expect(document.body.textContent).not.toContain("Job received for review");
   });
 
