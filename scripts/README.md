@@ -342,8 +342,8 @@ Both are included in maintained infrastructure and full repository verification.
   `infrastructure/runbooks/deployments/development-document-dark-deployment.md`.
 - `validate-serverless-workflow-infrastructure.mjs` — Enforces the steady-state Lambda durable,
   migration-only container, and retired-path absence policies.
-- `audit-dependencies.mjs` — Audits the complete lockfile and verifies the exact local
-  `image-size@1.2.1`, `braces@3.0.3` and `deepmerge@4.3.1` remediations (patches, lock bindings,
+- `audit-dependencies.mjs` — Audits the complete lockfile, proves the retired `image-size` stays
+  uninstalled, and verifies the exact local `braces@3.0.3` and `deepmerge@4.3.1` remediations (patches, lock bindings,
   installed package bytes) and the exact upstream `node-forge@1.4.4` release (no patch), all on
   mobile-only dependency paths. No vulnerability exception or expiry renewal is used. Unexpected advisories
   and registry/tool failures remain blocking.

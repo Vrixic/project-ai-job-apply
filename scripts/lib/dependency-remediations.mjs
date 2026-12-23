@@ -2,24 +2,10 @@ import { createHash } from "node:crypto";
 import { lstatSync, readdirSync, readFileSync, realpathSync } from "node:fs";
 import path from "node:path";
 
-// Exact reviewed local source remediation, not an expiring vulnerability acceptance.
-export const IMAGE_SIZE_REMEDIATION = Object.freeze({
-  package: "image-size",
-  version: "1.2.1",
-  patchPath: "patches/image-size@1.2.1.patch",
-  patchSha256: "37a40e9556d8c610cb8627de7b5a141d10ae9a78b768915aefda1809f9aed608",
-  lockPatchHash: "37a40e9556d8c610cb8627de7b5a141d10ae9a78b768915aefda1809f9aed608",
-  installedTreeSha256s: Object.freeze([
-    // Legacy Windows/WSL launchers, native Windows launchers, and Linux installation.
-    "69353bb092411adf01d204d8d1d423770834e57af1a15e42b9c7ca4e4a937c07",
-    "9a13c3ef6192f85050c9f83fc9cddb48911a634ea29253fa39b9797d4b03bc3b",
-    "cf10fa4cf9d5f85a86f0db1b29911a4760a810161675f6f745d3631fbabb809d",
-  ]),
-});
-const remediatedAdvisories = new Map([
-  ["CVE-2025-71329", "GHSA-5p2g-fcmc-qvqq"],
-  ["CVE-2025-71330", "GHSA-w3rx-r6r6-pgpr"],
-]);
+// Packages that carried a local patch until every consumer dropped them. They may not come back
+// unnoticed: metro 0.84.5 reads image sizes itself, so image-size (GHSA-5p2g-fcmc-qvqq and
+// GHSA-w3rx-r6r6-pgpr) is no longer installed at all.
+export const RETIRED_PACKAGES = Object.freeze(["image-size"]);
 export const ADDITIONAL_REMEDIATIONS = Object.freeze([
   Object.freeze({
     package: "braces",
@@ -70,13 +56,6 @@ export const UPSTREAM_PINS = Object.freeze([
     firstHops: Object.freeze(["expo", "react-native-auth0"]),
   }),
 ]);
-// The registry reports the affected transitive path from the mobile importer through either of its
-// two direct dependencies that reach metro; both lead to the same reviewed, patched installation
-// that verifyImageSizeRemediation proves. Any other importer or first hop is still rejected.
-const mobileAuditPathPrefixes = Object.freeze([
-  "frontend__mobile>expo>",
-  "frontend__mobile>react-native>",
-]);
 const dependencySections = ["dependencies", "devDependencies", "optionalDependencies"];
 const isRecord = (value) => value !== null && typeof value === "object" && !Array.isArray(value);
 const digest = (bytes) => createHash("sha256").update(bytes).digest("hex");
@@ -103,44 +82,6 @@ export function parseToolJson(result, acceptedStatuses) {
   }
 }
 
-export function imageSizeDependencyPaths(dependencyRoots, repositoryRoot) {
-  if (!Array.isArray(dependencyRoots) || dependencyRoots.length === 0) fail();
-  const matches = [];
-  let visited = 0;
-  function visit(dependencies, trail, root) {
-    if (dependencies === undefined) return;
-    if (!isRecord(dependencies) || trail.length > 64) fail();
-    for (const [name, dependency] of Object.entries(dependencies)) {
-      if (!isRecord(dependency) || ++visited > 50_000) fail();
-      const next = [...trail, { ...dependency, name }];
-      if (name === "image-size" || dependency.from === "image-size") {
-        const names = next.map((entry) => entry.name);
-        if (
-          root.name !== "@ai-job-apply/mobile" ||
-          typeof root.path !== "string" ||
-          path.resolve(root.path) !== path.resolve(repositoryRoot, "frontend/mobile") ||
-          names[0] !== "expo" ||
-          names.at(-2) !== "metro" ||
-          names.at(-1) !== "image-size" ||
-          dependency.version !== IMAGE_SIZE_REMEDIATION.version ||
-          typeof dependency.path !== "string" ||
-          !path.isAbsolute(dependency.path)
-        ) {
-          fail();
-        }
-        matches.push(dependency.path);
-      }
-      for (const section of dependencySections) visit(dependency[section], next, root);
-    }
-  }
-  for (const root of dependencyRoots) {
-    if (!isRecord(root)) fail();
-    for (const section of dependencySections) visit(root[section], [], root);
-  }
-  if (matches.length === 0) fail();
-  return matches;
-}
-
 export function installedPackageTreeSha256(directory) {
   const entries = [];
   let bytes = 0;
@@ -164,61 +105,38 @@ export function installedPackageTreeSha256(directory) {
   return digest(JSON.stringify(entries));
 }
 
-export function verifyImageSizeRemediation({ repositoryRoot, dependencyRoots }) {
-  const remediation = IMAGE_SIZE_REMEDIATION;
-  const rootPackage = JSON.parse(readFileSync(path.join(repositoryRoot, "package.json"), "utf8"));
-  const patch = path.join(repositoryRoot, remediation.patchPath);
-  if (
-    rootPackage.pnpm?.patchedDependencies?.["image-size@1.2.1"] !== remediation.patchPath ||
-    rootPackage.pnpm?.auditConfig !== undefined ||
-    lstatSync(patch).isSymbolicLink() ||
-    digest(readFileSync(patch)) !== remediation.patchSha256
-  ) {
-    fail();
-  }
-  // Verify pnpm's canonical lockfile representation without an extra YAML/runtime dependency.
-  const lock = readFileSync(path.join(repositoryRoot, "pnpm-lock.yaml"), "utf8").replace(
-    /\r\n/gu,
-    "\n",
-  );
-  const expectedPatch = `  image-size@1.2.1:\n    hash: ${remediation.lockPatchHash}\n    path: ${remediation.patchPath}\n`;
-  const patchSection = lock.match(/^patchedDependencies:\n((?:[ \t].*\n|\n)*)/mu)?.[1];
-  const patchedVersion = `1.2.1(patch_hash=${remediation.lockPatchHash})`;
-  const snapshots = lock.split(/^snapshots:\n/mu);
-  if (
-    !patchSection?.includes(expectedPatch) ||
-    [...lock.matchAll(/^patchedDependencies:$/gmu)].length !== 1 ||
-    [...patchSection.matchAll(/^ {2}image-size@/gmu)].length !== 1 ||
-    snapshots.length !== 2 ||
-    JSON.stringify(
-      [...snapshots[1].matchAll(/^ {2}image-size@([^\n:]+):$/gmu)].map((match) => match[1]),
-    ) !== JSON.stringify([patchedVersion]) ||
-    !lock.includes(`      image-size: ${patchedVersion}\n`) ||
-    [...lock.matchAll(/^\s+image-size: (.+)$/gmu)].some((match) => match[1] !== patchedVersion)
-  ) {
-    fail();
-  }
-  const paths = imageSizeDependencyPaths(dependencyRoots, repositoryRoot);
-  const moduleBoundary = realpathSync(path.join(repositoryRoot, "node_modules"));
-  const installations = new Set();
-  for (const directory of paths) {
-    const resolved = realpathSync(directory);
-    const relative = path.relative(moduleBoundary, resolved);
-    if (!relative || relative.startsWith("..") || path.isAbsolute(relative)) fail();
-    installations.add(resolved);
-  }
-  for (const directory of installations) {
-    const metadata = JSON.parse(readFileSync(path.join(directory, "package.json"), "utf8"));
+/** Proves that no retired package is patched, locked or reachable from any workspace. */
+export function verifyRetiredPackages({ repositoryRoot, dependencyRoots }) {
+  if (!Array.isArray(dependencyRoots)) fail();
+  const metadata = JSON.parse(readFileSync(path.join(repositoryRoot, "package.json"), "utf8"));
+  if (metadata.pnpm?.auditConfig !== undefined) fail();
+  const lock = readFileSync(path.join(repositoryRoot, "pnpm-lock.yaml"), "utf8");
+  if (lock.split(/^snapshots:\r?\n/mu).length !== 2) fail();
+  for (const name of RETIRED_PACKAGES) {
     if (
-      metadata.name !== remediation.package ||
-      metadata.version !== remediation.version ||
-      metadata.main !== "dist/index.js" ||
-      !remediation.installedTreeSha256s.includes(installedPackageTreeSha256(directory))
-    ) {
+      Object.keys(metadata.pnpm?.patchedDependencies ?? {}).some((key) =>
+        key.startsWith(`${name}@`),
+      ) ||
+      // A package key ("image-size@1.2.1:"), a reference ("image-size: 1.2.1") or an alias to it.
+      lock.split("\n").some((line) => new RegExp(`(?:^|[\\s'":>])${name}[@:'"]`, "u").test(line))
+    )
       fail();
+  }
+  let visited = 0;
+  function visit(dependencies, depth) {
+    if (dependencies === undefined) return;
+    if (!isRecord(dependencies) || depth > 64) fail();
+    for (const [name, dependency] of Object.entries(dependencies)) {
+      if (!isRecord(dependency) || ++visited > 50_000) fail();
+      if (RETIRED_PACKAGES.includes(name) || RETIRED_PACKAGES.includes(dependency.from)) fail();
+      for (const section of dependencySections) visit(dependency[section], depth + 1);
     }
   }
-  return { dependencyPaths: paths.length, installationsVerified: installations.size };
+  for (const root of dependencyRoots) {
+    if (!isRecord(root)) fail();
+    for (const section of dependencySections) visit(root[section], 0);
+  }
+  return { retiredPackages: RETIRED_PACKAGES.length };
 }
 
 export function verifyAdditionalDependencyRemediations({ repositoryRoot, dependencyRoots }) {
@@ -465,31 +383,7 @@ function evaluateAudit(report, additionalVerified) {
       expectedCounts[additional.severity]++;
       continue;
     }
-    if (
-      !remediatedAdvisories.has(cve) ||
-      observed.has(cve) ||
-      advisory.github_advisory_id !== remediatedAdvisories.get(cve) ||
-      advisory.module_name !== IMAGE_SIZE_REMEDIATION.package ||
-      advisory.severity !== "high" ||
-      advisory.patched_versions !== ">=2.0.3" ||
-      advisory.findings.some(
-        (finding) =>
-          !isRecord(finding) ||
-          finding.version !== IMAGE_SIZE_REMEDIATION.version ||
-          !Array.isArray(finding.paths) ||
-          finding.paths.length === 0 ||
-          finding.paths.some(
-            (entry) =>
-              typeof entry !== "string" ||
-              !mobileAuditPathPrefixes.some((prefix) => entry.startsWith(prefix)) ||
-              !entry.endsWith(">metro>image-size"),
-          ),
-      )
-    ) {
-      fail();
-    }
-    observed.add(cve);
-    expectedCounts.high++;
+    fail();
   }
   for (const severity of severities) {
     if (report.metadata.vulnerabilities[severity] !== expectedCounts[severity]) fail();
@@ -497,8 +391,6 @@ function evaluateAudit(report, additionalVerified) {
   return {
     remediatedAdvisories: observed.size,
     registryOmittedAdvisories:
-      remediatedAdvisories.size +
-      (additionalVerified ? ADDITIONAL_REMEDIATIONS.length : 0) -
-      observed.size,
+      (additionalVerified ? ADDITIONAL_REMEDIATIONS.length : 0) - observed.size,
   };
 }

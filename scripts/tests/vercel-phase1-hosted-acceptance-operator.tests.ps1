@@ -178,10 +178,10 @@ try {
     Assert-Rejected { Assert-ExactVercelIgnoreBoundary $vercelIgnorePath } "missing required frozen-install or frontend dependency upload rule"
   }
   foreach ($changedIgnore in @(
-      $canonicalIgnore.Replace("!patches/image-size@1.2.1.patch", ""),
-      $canonicalIgnore.Replace("!patches/image-size@1.2.1.patch", "!patches/**"),
+      $canonicalIgnore.Replace("!patches/braces@3.0.3.patch", ""),
+      $canonicalIgnore.Replace("!patches/braces@3.0.3.patch", "!patches/**"),
       $canonicalIgnore.Replace("patches/*", ""),
-      $canonicalIgnore.Replace("!patches/image-size@1.2.1.patch", "!patches/../private.patch")
+      $canonicalIgnore.Replace("!patches/braces@3.0.3.patch", "!patches/../private.patch")
     )) {
     [IO.File]::WriteAllText($vercelIgnorePath, $changedIgnore)
     Assert-Rejected { Assert-ExactVercelIgnoreBoundary $vercelIgnorePath } "missing or broadened exact dependency patch upload rule"
@@ -191,11 +191,11 @@ try {
 
   $repositoryRoot = $temporaryRoot
   $patchDirectory = Join-Path $temporaryRoot "patches"
-  $patchPath = Join-Path $patchDirectory "image-size@1.2.1.patch"
+  $patchPath = Join-Path $patchDirectory "braces@3.0.3.patch"
   $manifestPath = Join-Path $temporaryRoot "package.json"
   $lockPath = Join-Path $temporaryRoot "pnpm-lock.yaml"
   $null = New-Item -ItemType Directory -Path $patchDirectory
-  $approvedPatchPaths = @("patches/image-size@1.2.1.patch", "patches/deepmerge@4.3.1.patch", "patches/braces@3.0.3.patch")
+  $approvedPatchPaths = @("patches/braces@3.0.3.patch", "patches/deepmerge@4.3.1.patch")
   foreach ($relative in $approvedPatchPaths) {
     Copy-Item -LiteralPath (Join-Path $originalRepositoryRoot $relative) -Destination (Join-Path $temporaryRoot $relative)
   }
@@ -203,7 +203,7 @@ try {
   Copy-Item -LiteralPath (Join-Path $originalRepositoryRoot "pnpm-lock.yaml") -Destination $lockPath
   $canonicalManifest = Get-Content -LiteralPath $manifestPath -Raw
   $canonicalLock = (Get-Content -LiteralPath $lockPath -Raw).Replace("`r`n", "`n")
-  $trackedPatch = "patches/image-size@1.2.1.patch"
+  $trackedPatch = "patches/braces@3.0.3.patch"
   $trackedPatchOverrides = @{}
   function global:Invoke-GitText {
     param([string[]]$Arguments, [string]$Description)
@@ -212,24 +212,24 @@ try {
       throw "Unexpected Git operation in the generated dependency-patch fixture."
     }
     if ($trackedPatchOverrides.ContainsKey($Arguments[3])) { return @($trackedPatchOverrides[$Arguments[3]]) }
-    if ($Arguments[3] -ceq "patches/image-size@1.2.1.patch") { return @($trackedPatch) }
+    if ($Arguments[3] -ceq "patches/braces@3.0.3.patch") { return @($trackedPatch) }
     return @($Arguments[3])
   }
   Assert-DependencyPatchBoundary | Out-Null
   foreach ($wrongPath in @("patches/../private.patch", "patches/*.patch", "patches/other.patch", "D:/private.patch")) {
     $changedManifest = ConvertFrom-OperatorJson $canonicalManifest "The generated patch manifest"
-    $changedManifest.pnpm.patchedDependencies.'image-size@1.2.1' = $wrongPath
+    $changedManifest.pnpm.patchedDependencies.'braces@3.0.3' = $wrongPath
     [IO.File]::WriteAllText($manifestPath, ($changedManifest | ConvertTo-Json -Depth 20))
     Assert-Rejected { Assert-DependencyPatchBoundary } "dependency patch outside the exact approved path"
   }
   foreach ($mutation in @("missing", "additional", "wrong-version")) {
     $changedManifest = ConvertFrom-OperatorJson $canonicalManifest "The generated patch manifest"
     switch ($mutation) {
-      "missing" { $changedManifest.pnpm.patchedDependencies.PSObject.Properties.Remove('image-size@1.2.1') }
+      "missing" { $changedManifest.pnpm.patchedDependencies.PSObject.Properties.Remove('braces@3.0.3') }
       "additional" { $changedManifest.pnpm.patchedDependencies | Add-Member -NotePropertyName 'future@1.0.0' -NotePropertyValue 'patches/future.patch' }
       "wrong-version" {
-        $changedManifest.pnpm.patchedDependencies.PSObject.Properties.Remove('image-size@1.2.1')
-        $changedManifest.pnpm.patchedDependencies | Add-Member -NotePropertyName 'image-size@1.2.2' -NotePropertyValue 'patches/image-size@1.2.1.patch'
+        $changedManifest.pnpm.patchedDependencies.PSObject.Properties.Remove('braces@3.0.3')
+        $changedManifest.pnpm.patchedDependencies | Add-Member -NotePropertyName 'braces@3.0.4' -NotePropertyValue 'patches/braces@3.0.3.patch'
       }
     }
     [IO.File]::WriteAllText($manifestPath, ($changedManifest | ConvertTo-Json -Depth 20))
@@ -241,20 +241,20 @@ try {
   Assert-Rejected { Assert-DependencyPatchBoundary } "missing dependency patch file"
   [IO.File]::WriteAllText($patchPath, "generated changed patch bytes")
   Assert-Rejected { Assert-DependencyPatchBoundary } "changed dependency patch bytes"
-  Copy-Item -LiteralPath (Join-Path $originalRepositoryRoot "patches/image-size@1.2.1.patch") -Destination $patchPath -Force
+  Copy-Item -LiteralPath (Join-Path $originalRepositoryRoot "patches/braces@3.0.3.patch") -Destination $patchPath -Force
   foreach ($invalidTracking in @("", "patches/other.patch")) {
     $trackedPatch = $invalidTracking
     Assert-Rejected { Assert-DependencyPatchBoundary } "untracked or differently tracked dependency patch"
   }
-  $trackedPatch = "patches/image-size@1.2.1.patch"
+  $trackedPatch = "patches/braces@3.0.3.patch"
   Assert-DependencyPatchBoundary | Out-Null
   $patchSha256 = Get-FileSha256 $patchPath
   foreach ($changedLock in @(
       $canonicalLock.Replace($patchSha256, ("a" * 64)),
-      $canonicalLock.Replace("path: patches/image-size@1.2.1.patch", "path: patches/other.patch"),
+      $canonicalLock.Replace("path: patches/braces@3.0.3.patch", "path: patches/other.patch"),
       $canonicalLock.Replace("patchedDependencies:", "unrelatedDependencies:"),
-      $canonicalLock.Replace("    path: patches/image-size@1.2.1.patch", "    path: patches/image-size@1.2.1.patch`n  future@1.0.0:`n    path: patches/future.patch"),
-      ($canonicalLock + "`npatchedDependencies:`n  image-size@1.2.1:`n    hash: $patchSha256`n    path: patches/image-size@1.2.1.patch`n")
+      $canonicalLock.Replace("    path: patches/braces@3.0.3.patch", "    path: patches/braces@3.0.3.patch`n  future@1.0.0:`n    path: patches/future.patch"),
+      ($canonicalLock + "`npatchedDependencies:`n  braces@3.0.3:`n    hash: $patchSha256`n    path: patches/braces@3.0.3.patch`n")
     )) {
     [IO.File]::WriteAllText($lockPath, $changedLock)
     Assert-Rejected { Assert-DependencyPatchBoundary } "missing, duplicated, or altered lockfile patch binding"
