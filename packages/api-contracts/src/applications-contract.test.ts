@@ -638,6 +638,25 @@ describe("Application command bodies", () => {
       validate({ kind: "user_attested_submitted", observedAt: now, fingerprintSha256: hash }),
     ).toBe(true);
   });
+
+  it("takes the provider's own confirmation page as reconciliation, with a hash and a time only", () => {
+    const validate = compileComponentValidator("ReconcileApplicationAttemptRequest");
+    const confirmation = {
+      kind: "provider_confirmation_page",
+      observedAt: now,
+      fingerprintSha256: hash,
+    };
+    const request = { kind: "provider_confirmation", confirmation };
+    expect(validate(request)).toBe(true);
+    for (const invalid of [
+      { kind: "provider_confirmation" },
+      { ...request, confirmation: { ...confirmation, kind: "user_attested" } },
+      { ...request, confirmation: { ...confirmation, pageText: "Thank you" } },
+      { ...request, acknowledgesDuplicateRisk: true },
+      { kind: "provider_confirmation", observedAt: now, fingerprintSha256: hash },
+    ])
+      expect(validate(invalid)).toBe(false);
+  });
 });
 
 describe("Application history page", () => {

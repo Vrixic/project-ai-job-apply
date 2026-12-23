@@ -283,5 +283,21 @@ export interface ApplicationProvider {
      */
     uploads?(document: Document, control?: Element): readonly ListedUpload[];
   };
+  /**
+   * How to tell that this provider accepted an application the candidate submitted themselves
+   * (ADR-053 amendment 2026-12-23). It only reads the page. Anything short of the provider's own
+   * accepted state (a validation error, a challenge, a changed page) is not accepted, and the
+   * candidate records the outcome.
+   */
+  readonly submission: {
+    /** Whether the address is a page of the same posting, where its form may be submitted. */
+    samePosting(employerUrl: string, currentUrl: string): boolean;
+    /** The controls that submit the application on the page as it is now. None: nothing submits. */
+    submitControls(document: Document): readonly Element[];
+    /** Whether the provider shows its accepted state for this posting at this address. */
+    confirmationUrl(employerUrl: string, currentUrl: string): boolean;
+    /** Whether the page shows the provider's accepted state, and no form any more. */
+    accepted(document: Document): boolean;
+  };
   profile(variantId: string, adapterVersion: string): Readonly<ExecutionProfile> | undefined;
 }

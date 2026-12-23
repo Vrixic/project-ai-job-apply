@@ -23,6 +23,7 @@ import { createStepChoicePage } from "../lib/step-choices";
 import { isStepRestart } from "../lib/step-restart";
 import { revealStepQuestion } from "../lib/step-reveal";
 import { executeSteppedApplication } from "../lib/stepped-run";
+import { SUBMIT_PRESSED } from "../lib/submission-watch-protocol";
 
 /** Drafting several questions takes a few seconds each; the whole step is bounded. */
 const DRAFT_BUDGET_MS = 120_000;
@@ -454,6 +455,7 @@ if (!Object.hasOwn(globalThis, installed)) {
         };
         let ran = "";
         let notes: readonly string[] = [];
+        let pressed = false;
         let total = 0;
         let claimed = false;
         const kinds = new Set<string>();
@@ -565,6 +567,9 @@ if (!Object.hasOwn(globalThis, installed)) {
               attemptId: message.attemptId,
               ...(message.fillOnly ? { fillOnly: true } : {}),
               onProgress,
+              onSubmitPress: () => {
+                pressed = true;
+              },
             });
         progressEnd =
           result.kind === "confirmed" || result.kind === "challenge_required" ? "done" : "stopped";
@@ -573,7 +578,10 @@ if (!Object.hasOwn(globalThis, installed)) {
           nonce: message.nonce,
           attemptId: message.attemptId,
           result,
-          ...(notes.length ? { notes: [...notes] } : {}),
+          // The extension worker reads and removes the last one: the panel never sees it.
+          ...(notes.length || pressed
+            ? { notes: [...notes.slice(0, 19), ...(pressed ? [SUBMIT_PRESSED] : [])] }
+            : {}),
           ...(result.kind !== "confirmed" && result.kind !== "challenge_required" && ran
             ? { stage: ran }
             : {}),

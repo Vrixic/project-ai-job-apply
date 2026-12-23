@@ -1,3 +1,4 @@
+import { oneShownWithText } from "../providers/shown";
 import type { ApplicationProvider } from "../providers/types";
 import { ashbyAdapterId, chooseAshbyOption, fillAshbyFields } from "./fill";
 import {
@@ -113,5 +114,29 @@ export const ashbyProvider: ApplicationProvider = {
     return true;
   },
   controlsSatisfied,
+  // Ashby keeps the address and replaces the form with one of its named containers: success,
+  // failure or blocked. The names are the ones employers style in their own Ashby themes; the
+  // success page itself has not been seen by this project yet. The message is the employer's.
+  submission: {
+    samePosting(employerUrl, currentUrl) {
+      const left = ashbyApplicationIdentity(employerUrl);
+      const right = ashbyApplicationIdentity(currentUrl);
+      return (
+        left !== undefined &&
+        right !== undefined &&
+        left.tenant === right.tenant &&
+        left.jobId === right.jobId
+      );
+    },
+    submitControls: (document) =>
+      Array.from(document.querySelectorAll("button.ashby-application-form-submit-button")),
+    confirmationUrl(employerUrl, currentUrl) {
+      return this.samePosting(employerUrl, currentUrl);
+    },
+    accepted: (document) =>
+      document.querySelector(
+        `${ashbyContainerSelector}, button.ashby-application-form-submit-button, .ashby-application-form-failure-container, .ashby-application-form-blocked-application-container`,
+      ) === null && oneShownWithText(document, ".ashby-application-form-success-container"),
+  },
   profile: ashbyExecutionProfile,
 };

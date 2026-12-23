@@ -1,3 +1,4 @@
+import { oneShownWithText } from "../providers/shown";
 import type { ApplicationProvider } from "../providers/types";
 import { chooseGreenhouseOption, greenhouseUnansweredChoice } from "./choice";
 import { fillGreenhouseFields } from "./fill";
@@ -104,6 +105,29 @@ export const greenhouseProvider: ApplicationProvider = {
     return Array.from(root.querySelectorAll(".file-upload__filename")).some(
       (element) => element.textContent?.includes(fileName) === true,
     );
+  },
+  // Seen on public confirmation pages on 2026-12-23: `/<tenant>/jobs/<id>/confirmation` with the
+  // employer's own message inside `div.confirmation`. The wording is the employer's, so it is not
+  // read. The page also opens without an application, so it counts only after a submit press.
+  submission: {
+    samePosting(employerUrl, currentUrl) {
+      const left = greenhouseApplicationIdentity(employerUrl);
+      const right = greenhouseApplicationIdentity(currentUrl);
+      return (
+        left !== undefined &&
+        right !== undefined &&
+        left.tenant === right.tenant &&
+        left.jobId === right.jobId
+      );
+    },
+    submitControls: (document) =>
+      Array.from(document.querySelectorAll(ROOT)).flatMap((root) =>
+        Array.from(root.querySelectorAll('button[type="submit"], input[type="submit"]')),
+      ),
+    confirmationUrl: isConfirmationUrl,
+    accepted: (document) =>
+      document.querySelector(ROOT) === null &&
+      oneShownWithText(document, "div.confirmation .confirmation__content"),
   },
   profile: greenhouseExecutionProfile,
 };

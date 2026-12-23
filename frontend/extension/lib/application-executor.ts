@@ -25,6 +25,7 @@ import { RECOVERY_BUDGET_MS, runBudgetMs } from "./execution-budget";
 import type { NativeTransferSelection, TransferredNativeFile } from "./native-material-transfer";
 import { sameNativeTransferBinding } from "./native-transfer-binding";
 import { providerForUrl } from "./providers";
+import { SUBMIT_PRESSED } from "./submission-watch-protocol";
 
 const unavailable = () => Error("ApplicationExecutionUnavailable");
 
@@ -46,6 +47,11 @@ export async function executeApprovedApplication(options: {
    * which is recorded like any other result.
    */
   cancel?: AbortSignal;
+  /**
+   * The run is over without a confirmation and its attempt is still open: the candidate may submit
+   * on the employer page. `submitPressed`: the run itself had already pressed submit.
+   */
+  onHandedOver?(attempt: { attemptId: string; submitPressed: boolean }): void;
   owned: {
     files: TransferredNativeFile[];
     signal: AbortSignal;
@@ -332,6 +338,8 @@ export async function executeApprovedApplication(options: {
     notes?: readonly string[],
     own?: { api: ReturnType<typeof applicationExecutionApi>; wrap: typeof bounded },
   ) => {
+    const submitPressed = notes?.includes(SUBMIT_PRESSED) === true;
+    const shownNotes = notes?.filter((note) => note !== SUBMIT_PRESSED);
     const client = own ?? (api ? { api, wrap: bounded } : undefined);
     if (!client || !attempt || resultSent) throw unavailable();
     resultSent = true;
@@ -356,13 +364,15 @@ export async function executeApprovedApplication(options: {
           ))
     )
       throw unavailable();
+    if (resolved.status === "ambiguous" || resolved.status === "taken_over")
+      options.onHandedOver?.({ attemptId: attempt.id, submitPressed });
     return {
       ok: true,
       outcome: result.kind === "confirmed" ? "confirmed" : "review_required",
       // What the page run reported, with no content, so the popup can say whether it filled.
       result: result.kind,
       ...(pageStage ? { pageStage } : {}),
-      ...(notes?.length ? { notes: [...notes] } : {}),
+      ...(shownNotes?.length ? { notes: shownNotes } : {}),
       reviewLink: selection.reviewLink,
     };
   };
@@ -674,7 +684,8 @@ export async function executeApprovedApplication(options: {
           },
         );
       } catch {
-        /* Requires reconciliation. */
+        // Requires reconciliation. The candidate may still submit, so the page is watched.
+        if (attempt) options.onHandedOver?.({ attemptId: attempt.id, submitPressed: false });
       } finally {
         clearTimeout(ownTimer);
         own.abort();

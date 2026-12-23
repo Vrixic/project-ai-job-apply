@@ -75,6 +75,8 @@ export async function executeApplication(options: {
   onNotes?(notes: readonly string[]): void;
   /** Live progress for the candidate: field labels and states only, never any value. */
   onProgress?(event: FillProgressEvent): void;
+  /** The run is about to press the submit control. Called at most once, just before the click. */
+  onSubmitPress?(): void;
 }): Promise<ApplicationSubmissionResultRequest> {
   const { document } = options;
   let where = "";
@@ -485,6 +487,7 @@ export async function executeApplication(options: {
     // Spend synchronously before click. No later code path invokes click again.
     submitted = true;
     const clickedAt = Date.now();
+    options.onSubmitPress?.();
     button.click();
     while (Date.now() < deadline) {
       await fresh();

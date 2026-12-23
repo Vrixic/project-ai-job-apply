@@ -1,3 +1,5 @@
+import { workdayPosting } from "@ai-job-apply/ats-sdk/workday-url";
+import { shownElement } from "../providers/shown";
 import type { ApplicationProvider, ListedUpload } from "../providers/types";
 import { chooseWorkdayOption, workdayAnsweredChoice, workdayUnansweredChoice } from "./choice";
 import { fillWorkdayDetails } from "./details";
@@ -12,6 +14,7 @@ import {
   workdayChallengePresent,
   workdayDropdownSelector,
   workdayEntrySelector,
+  workdayFooterSelector,
   workdayNextControl,
   workdaySameApplication,
   workdayStep,
@@ -235,6 +238,39 @@ export const workdayProvider: ApplicationProvider = {
       }
       return [];
     },
+  },
+  // After Submit on Review, Workday moves to the site's `/jobTasks/completed/application` page and
+  // says "Application Submitted" (public reports of two independent projects, read 2026-12-23; not
+  // seen by this project yet). That address names no posting, so it counts only after a press of
+  // Submit on this posting's own Review step in the same tab. In another language, or with other
+  // words, the candidate records the outcome.
+  submission: {
+    samePosting: workdaySameApplication,
+    submitControls: (document) =>
+      workdayStep(document)?.kind === "end"
+        ? Array.from(document.querySelectorAll(workdayFooterSelector))
+        : [],
+    confirmationUrl(employerUrl, currentUrl) {
+      const posting = workdayPosting(employerUrl);
+      try {
+        const current = new URL(currentUrl);
+        if (!posting || current.origin !== posting.origin || current.username || current.password)
+          return false;
+        const path = current.pathname.split("/").filter(Boolean);
+        if (path[0] !== posting.site) path.shift();
+        return path.join("/") === `${posting.site}/jobTasks/completed/application`;
+      } catch {
+        return false;
+      }
+    },
+    accepted: (document) =>
+      workdayStep(document) === undefined &&
+      Array.from(document.querySelectorAll("h1, h2, h3, h4, p, span, div")).some(
+        (node) =>
+          node.childElementCount === 0 &&
+          /^application submitted[.!]?$/iu.test((node.textContent ?? "").trim()) &&
+          shownElement(node),
+      ),
   },
   profile: workdayExecutionProfile,
 };

@@ -56,6 +56,8 @@ class FakeBff {
   calls: Array<{ method: string; url: string; body?: Record<string, unknown> }> = [];
   material: ApplicationTemporaryMaterial | undefined;
   failPreview = false;
+  /** The extension's report lands just before the candidate's own answer does. */
+  recordedMeanwhile = false;
 
   private packet(
     resume: "generate" | "uploaded",
@@ -291,6 +293,10 @@ class FakeBff {
       return json({ outcome: "started", application: this.app }, 201);
     }
     if (rest.endsWith("/reconciliation") && method === "POST") {
+      if (this.recordedMeanwhile) {
+        this.app = this.base("applied", {});
+        return json({ code: "application_state_conflict" }, 409);
+      }
       this.app =
         body?.kind === "user_attested_not_submitted"
           ? this.base("approved", {
@@ -686,6 +692,100 @@ describe("ApplicationsWorkspace: an interrupted fill", () => {
     );
     expect(posts.some((call) => call.url.endsWith("/manual-submissions"))).toBe(false);
     expect(bff.app?.status).toBe("applied");
+  });
+});
+
+describe("ApplicationsWorkspace: back from the employer's page", () => {
+  type Build = {
+    base(status: Application["status"], extras?: Record<string, unknown>): Application;
+  };
+  const DIALOG = '[role="dialog"]';
+  const CHECKING = "Checking whether your submission was recorded";
+  const handedOver = (bff: FakeBff) =>
+    (bff as unknown as Build).base("takeover", {
+      currentPacket: bff.app?.currentPacket,
+      attempts: [
+        {
+          id: "00000000-0000-7000-8000-000000000012",
+          sequence: 1,
+          status: "taken_over",
+          adapterId: "greenhouse-application-v1",
+          adapterVersion: "1.0.0",
+          startedAt: new Date().toISOString(),
+          dispatchedAt: new Date().toISOString(),
+        },
+      ],
+    });
+  async function look(state: "hidden" | "visible") {
+    Object.defineProperty(document, "visibilityState", { configurable: true, value: state });
+    await act(async () => {
+      document.dispatchEvent(new Event("visibilitychange"));
+    });
+    await settle();
+  }
+  /** Applied here, then went to the employer's tab, where the extension filled the form. */
+  async function away() {
+    vi.useFakeTimers();
+    const bff = new FakeBff();
+    await mount(bff);
+    await click("Apply");
+    await look("hidden");
+    bff.app = handedOver(bff);
+    return bff;
+  }
+  afterEach(() => {
+    vi.useRealTimers();
+    Reflect.deleteProperty(document, "visibilityState");
+  });
+
+  it("shows Submitted and never asks when the extension recorded it while the candidate was away", async () => {
+    const bff = await away();
+    expect(container.querySelector(DIALOG)).toBeNull();
+    bff.app = (bff as unknown as Build).base("applied", {});
+    await look("visible");
+    expect(container.querySelector(DIALOG)).toBeNull();
+    expect(container.textContent).toBe("Submitted");
+    expect(bff.calls.some((call) => call.url.endsWith("/reconciliation"))).toBe(false);
+  });
+
+  it("waits a moment for a report that is still on its way", async () => {
+    const bff = await away();
+    await look("visible");
+    expect(container.querySelector(DIALOG)).toBeNull();
+    expect(container.textContent).toContain(CHECKING);
+    bff.app = (bff as unknown as Build).base("applied", {});
+    await advance(2_000);
+    expect(container.textContent).toBe("Submitted");
+  });
+
+  it("asks when nothing was recorded, and at once when the candidate wants to answer", async () => {
+    const bff = await away();
+    await look("visible");
+    expect(container.querySelector(DIALOG)).toBeNull();
+    await click("Record submission");
+    expect(container.querySelector(DIALOG)).not.toBeNull();
+    await look("hidden");
+    await look("visible");
+    // The candidate opened this one, so nothing takes it away.
+    expect(container.querySelector(DIALOG)).not.toBeNull();
+
+    act(() => root.unmount());
+    root = createRoot(container);
+    await away();
+    await look("visible");
+    await advance(9_000);
+    expect(container.querySelector(DIALOG)).not.toBeNull();
+    expect(container.textContent).not.toContain(CHECKING);
+    expect(bff.app?.status).toBe("takeover");
+  });
+
+  it("treats an answer refused because the extension was first as submitted", async () => {
+    const bff = await away();
+    await look("visible");
+    bff.recordedMeanwhile = true;
+    await click("Record submission");
+    await click("I submitted it");
+    expect(container.textContent).toBe("Submitted");
   });
 });
 

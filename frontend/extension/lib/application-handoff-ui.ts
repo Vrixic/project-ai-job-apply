@@ -671,7 +671,7 @@ export function mountApplicationHandoff() {
         if (shown === "fill") {
           status.textContent =
             response.ok && response.result === "challenge_required"
-              ? `Filled for your review. Nothing was submitted. Check the employer page; submit it yourself or leave it.${draftNote}${fillNotes(response.notes)}${choiceText}${stepChoiceText()}${yours}`
+              ? `Filled for your review. Nothing was submitted. Check the employer page; submit it yourself or leave it. If you submit it and the employer confirms it, ApplyDash records it.${draftNote}${fillNotes(response.notes)}${choiceText}${stepChoiceText()}${yours}`
               : `The page could not be filled completely. Nothing was submitted. Check the employer page and try again.${where}${pageRun}`;
           return;
         }

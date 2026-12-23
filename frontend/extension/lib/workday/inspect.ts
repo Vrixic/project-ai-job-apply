@@ -174,7 +174,7 @@ export function workdayStep(document: Document): WorkdayStep | undefined {
 }
 
 /** The footer button that moves to the next step. On the last step the same button submits. */
-const NEXT_BUTTON =
+export const workdayFooterSelector =
   'button[data-automation-id="pageFooterNextButton"], button[data-automation-id="bottom-navigation-next-button"]';
 /**
  * The only wordings of that button the extension presses. Anything else (Submit, another language,
@@ -201,7 +201,7 @@ export function workdayNextControl(document: Document): HTMLButtonElement | unde
   if (!view || !step || step.kind === "end" || step.id === SIGN_IN_STEP) return undefined;
   if (step.index < 0 || step.total < 2 || step.index >= step.total - 1) return undefined;
   if (workdayChallengePresent(document)) return undefined;
-  const buttons = document.querySelectorAll(NEXT_BUTTON);
+  const buttons = document.querySelectorAll(workdayFooterSelector);
   const button = buttons[0];
   if (
     buttons.length !== 1 ||

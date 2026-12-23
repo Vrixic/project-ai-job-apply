@@ -80,6 +80,7 @@ import {
 } from "../lib/signed-capability-policy";
 import { isStepChoiceMessage } from "../lib/step-choices";
 import { restrictExtensionStorageToTrustedContexts } from "../lib/storage-boundary";
+import { installSubmissionWatch } from "../lib/submission-watch";
 
 const LAST_CAPTURE_KEY = "d2LastJobCaptureV1";
 const RETRY_ALARM = "d2PendingJobIntentRetry";
@@ -291,6 +292,22 @@ async function applicationHandoff(
   }
 }
 let identityTransition: number | undefined;
+/** The signed-in session for one application call, refused while the account is changing. */
+async function applicationIdentity(signal: AbortSignal) {
+  const generation = identityGeneration;
+  assertIdentityGeneration(generation);
+  const session = await authenticatedApiSession();
+  assertIdentityGeneration(generation);
+  if (signal.aborted) throw Error("NativeMaterialTransferUnavailable");
+  return session;
+}
+const submissionWatch =
+  extensionConfiguration.applicationExecutionEnabled && extensionConfiguration.apiOrigin
+    ? installSubmissionWatch({
+        apiOrigin: extensionConfiguration.apiOrigin,
+        identity: applicationIdentity,
+      })
+    : undefined;
 const nativeTransfer =
   extensionConfiguration.applicationExecutionEnabled &&
   extensionConfiguration.applicationHandoffWebOrigin &&
@@ -300,14 +317,8 @@ const nativeTransfer =
         apiOrigin: extensionConfiguration.apiOrigin,
         // Fixture acceptance and accountable live-effect approval remain default dark.
         registry: applicationExecutionRegistry,
-        async identity(signal) {
-          const generation = identityGeneration;
-          assertIdentityGeneration(generation);
-          const session = await authenticatedApiSession();
-          assertIdentityGeneration(generation);
-          if (signal.aborted) throw Error("NativeMaterialTransferUnavailable");
-          return session;
-        },
+        identity: applicationIdentity,
+        onHandedOver: (handedOver) => void submissionWatch?.arm(handedOver),
       })
     : undefined;
 let localMutationTail: Promise<void> = Promise.resolve();

@@ -111,6 +111,10 @@ describe("isolated real extension provider builds", () => {
       expect(manifest.permissions).toContain("activeTab");
       expect(manifest.content_scripts).toBeUndefined();
       expect(manifest.optional_host_permissions).toBeUndefined();
+      // The watch shares a page's global scope with the fill script, so it must define nothing there.
+      const watch = await readFile(join(candidate.root, "dist/submission-watch.js"), "utf8");
+      expect(watch).toMatch(/^(?:\/\/[^\n]*\n)?"use strict";\n\(\(\) => \{/u);
+      expect(watch).not.toMatch(/^(?:async function|function|var|let|const|class) /mu);
 
       delete candidate.environment.EXTENSION_APPLICATION_EXECUTION_PROVIDERS_JSON;
       candidate.build();
