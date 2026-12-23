@@ -5,6 +5,7 @@ import { describe, expect, it, vi } from "vitest";
 import { providerForUrl } from "../lib/providers";
 import { applicationExecutionControls } from "../lib/providers/controls";
 import { applicationImplementationSha256 } from "../lib/providers/implementation";
+import { revealStepQuestion } from "../lib/step-reveal";
 import { executeSteppedApplication } from "../lib/stepped-run";
 import { workdayLinkedInUrl, workdayPhoneNumber } from "../lib/workday/fill";
 import {
@@ -429,6 +430,7 @@ describe("Workday next button", () => {
     expect(workdayProvider.steps?.advance?.(mount(5, DISCLOSURES_OPTIONAL))).toEqual({
       open: 0,
       names: [],
+      controls: [],
     });
   });
   it("reads a step it was not written for as the candidate's, and a refusal the page shows", () => {
@@ -1474,6 +1476,24 @@ describe("Workday stepped run", () => {
       expect(await result).toEqual({ kind: "challenge_required" });
       expect(left).toMatchObject({ w1: "No", w4: "The candidate's own words." });
       expect(app.pressed).toEqual(["next:1", "next:2", "next:3"]);
+    });
+
+    it("takes the candidate to the question they press, and changes nothing", () => {
+      mount(3, PAGE);
+      const box = document.getElementById("w4") as HTMLTextAreaElement;
+      const scrolled = vi.fn();
+      Object.assign(box.closest("body") as HTMLElement, { scrollIntoView: scrolled });
+      Object.assign(box, { scrollIntoView: scrolled });
+      const press = (index: number, label: string) =>
+        revealStepQuestion({ schema: "application-step-reveal.v1", index, label }, document);
+      const before = document.body.innerHTML;
+      // The list has moved up since the panel drew it: the words decide, not the place.
+      expect(press(9, "Why do you want to work on this team?")).toEqual({ shown: true });
+      expect(document.activeElement).toBe(box);
+      expect(scrolled).toHaveBeenCalledTimes(1);
+      expect(document.body.innerHTML).toBe(before);
+      expect(press(0, "A question that is not there")).toEqual({ shown: false });
+      expect(revealStepQuestion({ schema: "something-else" }, document)).toBeUndefined();
     });
 
     it("never ticks a box that stands alone: that is a statement to sign", async () => {

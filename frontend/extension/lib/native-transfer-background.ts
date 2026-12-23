@@ -27,6 +27,8 @@ import {
   openSidePanel,
 } from "./side-panel";
 import { createStepChoiceSession } from "./step-choices";
+import type { StepQuestionPick } from "./step-question-pick";
+import { askToReveal } from "./step-reveal";
 
 const unavailable = () => Error("NativeMaterialTransferUnavailable");
 
@@ -171,6 +173,9 @@ export function installNativeTransferBackground(options: {
     void reply.then(respond, () => respond({ error: "ApplicationStepChoicesUnavailable" }));
     return true;
   });
+
+  /** The exact page of the latest run, so its open questions can be shown after it ended too. */
+  let runPage: { tabId: number; documentId: string } | undefined;
 
   const hexNonce = () => {
     const bytes = crypto.getRandomValues(new Uint8Array(32));
@@ -841,6 +846,10 @@ export function installNativeTransferBackground(options: {
     },
     /** The candidate's answer to one restricted proposal made during the run in progress. */
     confirmStepChoice: stepChoices.confirm,
+    /** Scrolls the page of the latest run to a question the panel names. Answers nothing. */
+    async showStepQuestion(pick: StepQuestionPick) {
+      return { ok: true, shown: runPage !== undefined && (await askToReveal(runPage, pick)) };
+    },
     /** The link the popup may offer after Apply was pressed on the website. No content. */
     async pendingIntent() {
       const pending =
@@ -878,6 +887,7 @@ export function installNativeTransferBackground(options: {
       let unspent = false;
       const cancel = new AbortController();
       running = cancel;
+      runPage = { tabId: owned.selection.tabId, documentId: owned.selection.documentId };
       const endStepChoices = stepChoices.begin(owned.selection);
       // Chrome stops an idle extension worker after about 30 seconds, and a run can wait much
       // longer than that for the candidate on a stepped page. A stopped worker forgets the run, so

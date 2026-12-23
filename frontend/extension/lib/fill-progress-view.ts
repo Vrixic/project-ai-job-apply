@@ -25,35 +25,40 @@ const TITLES: Readonly<Record<FillProgressState["phase"], string>> = {
   cancelled: "Cancelled",
 };
 
-/** Where a run of several pages is, in one sentence. The page name is the employer's own wording. */
-export function stepSentence(step: FillProgressStep): string {
+/** Where a run of several pages is. The page name is the employer's own wording. */
+function stepPlace(step: FillProgressStep): string {
   const place = step.index > 0 && step.total > 0 ? `Page ${step.index} of ${step.total}` : "Page";
-  const page = step.name ? `${place}: ${step.name}.` : `${place}.`;
+  return step.name ? `${place}: ${step.name}` : place;
+}
+
+/** What the run is doing on that page, in a sentence or two. */
+function stepAction(step: FillProgressStep): string {
   if (step.state === "review")
-    return `${page} Autofill stopped here. Read the page and submit it yourself.`;
-  if (step.state === "moving") return `${page} Going to the next page.`;
+    return `Autofill stopped here. Read the page and submit it yourself.`;
+  if (step.state === "moving") return `Going to the next page.`;
   if (step.state === "confirming")
-    return `${page} AI suggests ${
+    return `AI suggests ${
       step.open === 1 ? "an answer to 1 question" : `answers to ${step.open} questions`
     } only you can approve. Confirm or skip ${step.open === 1 ? "it" : "each one"} below; Autofill then carries on.`;
-  if (step.state === "waiting")
-    return `${page} Waiting for you: ${
-      step.open === 1
-        ? "1 required question has no answer. Answer it"
-        : step.open > 1
-          ? `${step.open} required questions have no answer. Answer them`
-          : "check the page"
-    }${
-      step.names?.length
-        ? `: ${step.names.map((name) => `"${name}"`).join("; ")}${step.open > step.names.length ? ` and ${step.open - step.names.length} more` : ""}`
-        : ""
-    }. ${
-      step.resumes
-        ? "Autofill carries on by itself once they are answered and you click outside the last one."
-        : "Then press the page's own button to continue. Autofill carries on from the next page."
-    }${step.detail ? ` (Autofill stopped part-way on this page, at ${step.detail}.)` : ""}`;
-  return `${page} Filling.`;
+  if (step.state === "waiting") {
+    const one = step.open === 1;
+    if (step.resumes)
+      return step.open === 0
+        ? "Everything is answered. Autofill carries on in a moment; if it does not, click outside your last answer."
+        : `${one ? "1 question needs" : `${step.open} questions need`} your answer: AI could not answer ${
+            one ? "it" : "them"
+          } from your profile. Autofill carries on by itself afterwards.`;
+    const go = "then press the page's own button. Autofill carries on from the next page.";
+    if (step.names?.length || step.open > 0)
+      return `${one ? "1 question needs" : step.open > 1 ? `${step.open} questions need` : "Some answers need"} you. Answer ${
+        one ? "it" : "them"
+      }, ${go}`;
+    return `Check the page, ${go}${step.detail ? ` (Autofill stopped part-way, at ${step.detail}.)` : ""}`;
+  }
+  return "Filling.";
 }
+
+export const stepSentence = (step: FillProgressStep) => `${stepPlace(step)}. ${stepAction(step)}`;
 
 export interface FillProgressView {
   /** Applies one progress event from the page run. */
@@ -71,7 +76,12 @@ export interface FillProgressView {
  * optional, with an overall percent and Cancel. Labels are the employer's own wording, set as
  * text only; no value is ever shown.
  */
-export function showFillProgress(before: HTMLElement, onCancel: () => void): FillProgressView {
+export function showFillProgress(
+  before: HTMLElement,
+  onCancel: () => void,
+  /** Shows a question named by the run on the employer page; whether it was found. */
+  onShowQuestion?: (index: number, label: string) => Promise<boolean>,
+): FillProgressView {
   const doc = before.ownerDocument;
   const box = doc.createElement("section");
   box.className = "fill-progress";
@@ -118,16 +128,26 @@ export function showFillProgress(before: HTMLElement, onCancel: () => void): Fil
   announce.dataset.fillAnnounce = "";
 
   // Only a run of several pages names its page.
-  const stepLine = doc.createElement("p");
+  const stepLine = doc.createElement("div");
   stepLine.className = "fill-progress-step";
   stepLine.dataset.fillStep = "";
   stepLine.hidden = true;
+  const stepTitle = doc.createElement("strong");
+  const stepText = doc.createElement("span");
+  stepLine.append(stepTitle, stepText);
+
+  // The questions the run leaves to the candidate. Each one leads to itself on the page.
+  const yours = section("Needs your answer", "yours");
+  const missing = doc.createElement("p");
+  missing.className = "fill-progress-note";
+  missing.setAttribute("role", "status");
+  yours.wrap.append(missing);
 
   const required = section("Required", "required");
   const divider = doc.createElement("hr");
   divider.className = "fill-progress-divider";
   const optional = section("Optional", "optional");
-  box.append(header, bar, stepLine, announce, required.wrap, divider, optional.wrap);
+  box.append(header, bar, stepLine, announce, yours.wrap, required.wrap, divider, optional.wrap);
   before.before(box);
 
   let state: FillProgressState = INITIAL_FILL_PROGRESS;
@@ -163,7 +183,51 @@ export function showFillProgress(before: HTMLElement, onCancel: () => void): Fil
     return entry;
   }
 
+  function question(label: string, index: number) {
+    const entry = doc.createElement("li");
+    entry.dataset.status = "left";
+    const go = doc.createElement("button");
+    go.type = "button";
+    go.className = "fill-progress-question";
+    go.dataset.fillQuestion = String(index);
+    go.title = "Show this question on the page";
+    const icon = doc.createElement("span");
+    icon.className = "fill-progress-icon";
+    icon.setAttribute("aria-hidden", "true");
+    const text = doc.createElement("span");
+    text.className = "fill-progress-label";
+    text.textContent = label;
+    go.append(icon, text);
+    go.addEventListener("click", () => {
+      missing.textContent = "";
+      void Promise.resolve(onShowQuestion?.(index, label))
+        .catch(() => false)
+        .then((shown) => {
+          if (!shown) missing.textContent = "That question is not on the page any more.";
+        });
+    });
+    entry.append(go);
+    return entry;
+  }
+
+  let listed = "";
+  function renderYours() {
+    const step = state.step?.state === "waiting" ? state.step : undefined;
+    const names = step?.names ?? [];
+    yours.wrap.hidden = names.length === 0;
+    // Drawn again only when the list changes, so a question keeps the keyboard focus.
+    const key = JSON.stringify([names, step?.open]);
+    if (key === listed) return names;
+    listed = key;
+    missing.textContent = "";
+    yours.list.replaceChildren(...names.map(question));
+    const more = (step?.open ?? 0) - names.length;
+    if (more > 0) missing.textContent = `And ${more} more on the page.`;
+    return names;
+  }
+
   function render() {
+    const names = renderYours();
     const summary = summarizeFillProgress(state);
     box.dataset.phase = state.phase;
     titleText.textContent =
@@ -175,14 +239,22 @@ export function showFillProgress(before: HTMLElement, onCancel: () => void): Fil
     barFill.style.width = `${summary.percent}%`;
     const running = state.phase === "filling" || state.phase === "idle";
     stepLine.hidden = !state.step;
-    stepLine.textContent = state.step ? stepSentence(state.step) : "";
+    stepTitle.textContent = state.step ? stepPlace(state.step) : "";
+    stepText.textContent = !state.step
+      ? ""
+      : !running && state.step.state === "waiting" && names.length
+        ? // Nothing carries on any more: the page is the candidate's from here.
+          "Autofill has ended on this page. Answer what is left, then continue on the page yourself."
+        : stepAction(state.step);
     if (state.step) box.dataset.stepState = state.step.state;
     else delete box.dataset.stepState;
     cancel.hidden = !running;
     cancel.disabled = cancelRequested;
-    required.list.replaceChildren(...summary.required.map(row));
+    // A question listed as the candidate's is not listed twice.
+    const others = summary.required.filter((item) => !names.includes(item.label));
+    required.list.replaceChildren(...others.map(row));
     optional.list.replaceChildren(...summary.optional.map(row));
-    required.wrap.hidden = summary.required.length === 0;
+    required.wrap.hidden = others.length === 0;
     optional.wrap.hidden = summary.optional.length === 0;
     divider.hidden = required.wrap.hidden || optional.wrap.hidden;
     const sentence = running

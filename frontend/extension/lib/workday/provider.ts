@@ -62,11 +62,12 @@ const ALERT = '[data-automation-id="inputAlert"], [aria-invalid="true"]';
  * itself says whether it is answered when the step is left. Emptiness only, never a value.
  * `names` are the employer's words for them, and for any question the page marks as wrong.
  */
-function openQuestions(root: Element): { open: number; names: string[] } {
+function openQuestions(root: Element): { open: number; names: string[]; controls: Element[] } {
   const view = root.ownerDocument.defaultView;
   const names: string[] = [];
+  const controls: Element[] = [];
   let open = 0;
-  if (!view) return { open, names };
+  if (!view) return { open, names, controls };
   for (const entry of Array.from(root.querySelectorAll(workdayEntrySelector))) {
     if (entry.parentElement?.closest(workdayEntrySelector)) continue;
     const described = describeWorkdayEntry(entry);
@@ -84,9 +85,12 @@ function openQuestions(root: Element): { open: number; names: string[] } {
       described.field.type !== "file" &&
       !controlsSatisfied(described.controls, true);
     if (unanswered) open++;
-    if (unanswered || entry.querySelector(ALERT)) names.push(described.field.label);
+    if (unanswered || entry.querySelector(ALERT)) {
+      names.push(described.field.label);
+      controls.push(first ?? entry);
+    }
   }
-  return { open, names };
+  return { open, names, controls };
 }
 
 /** The files Workday lists as taken, each with its name, whether it failed, and its delete button. */

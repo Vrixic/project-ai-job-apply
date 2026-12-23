@@ -620,8 +620,63 @@ textarea {
 }
 
 .fill-progress-step {
+  display: grid;
   font-size: 13px;
+  gap: 2px;
+  line-height: 1.4;
   margin: 0;
+}
+
+.fill-progress-step[hidden] {
+  display: none;
+}
+
+.fill-progress-step strong {
+  font-size: 14px;
+}
+
+button.fill-progress-question {
+  align-items: flex-start;
+  background: var(--surface);
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  color: var(--ink);
+  display: flex;
+  font-size: 13px;
+  font-weight: 500;
+  gap: 8px;
+  line-height: 1.35;
+  min-height: 40px;
+  padding: 8px 10px;
+  text-align: left;
+  width: 100%;
+}
+
+button.fill-progress-question .fill-progress-label {
+  flex: 1;
+  overflow-wrap: anywhere;
+}
+
+button.fill-progress-question::after {
+  color: var(--muted);
+  content: "\203A";
+  font-size: 16px;
+  line-height: 1.1;
+}
+
+button.fill-progress-question:hover:not(:disabled) {
+  background: var(--warning-soft);
+  border-color: var(--warning);
+}
+
+.fill-progress-note {
+  color: var(--muted);
+  font-size: 12px;
+  margin: 6px 0 0;
+}
+
+.fill-progress-note:empty {
+  display: none;
 }
 
 .fill-progress-header {

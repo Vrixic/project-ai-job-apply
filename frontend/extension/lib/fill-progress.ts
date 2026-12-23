@@ -107,7 +107,7 @@ const setStatus = (
 
 /**
  * The next progress state. Pure: the panel and the tests share it. A filled field never goes back
- * to waiting or left, and once the run has ended only a new plan changes anything.
+ * to waiting, or to left unless the page asks for it again, and once the run has ended only a new plan changes anything.
  */
 export function applyFillProgress(
   state: FillProgressState,
@@ -135,7 +135,20 @@ export function applyFillProgress(
   }
   if (event.kind === "step") {
     const { kind: _kind, ...step } = event;
-    return { ...state, step };
+    // The questions named to the candidate: one that leaves the list has been answered.
+    const before = state.step?.name === step.name ? (state.step.names ?? []) : [];
+    const now = step.state === "waiting" ? (step.names ?? []) : before;
+    return {
+      ...state,
+      step,
+      items: setStatus(state.items, (item) =>
+        now.includes(item.label)
+          ? "left"
+          : item.status === "left" && before.includes(item.label)
+            ? "filled"
+            : item.status,
+      ),
+    };
   }
   if (!state.items.some((item) => item.ref === event.ref)) return state;
   if (event.kind === "field")
@@ -193,7 +206,7 @@ const onlyKeys = (value: Record<string, unknown>, keys: readonly string[]) =>
   Object.keys(value).every((key) => keys.includes(key));
 
 /** At most this many of the questions left to the candidate are named. */
-export const MAXIMUM_STEP_NAMES = 10;
+export const MAXIMUM_STEP_NAMES = 30;
 const isNames = (value: unknown): value is string[] =>
   Array.isArray(value) &&
   value.length <= MAXIMUM_STEP_NAMES &&

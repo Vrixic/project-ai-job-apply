@@ -1,5 +1,6 @@
 import { CAPTURE_FIELDS, type CaptureField } from "./job-capture";
 import type { JobIntentKind } from "./pending-queue";
+import { parseStepQuestionPick, type StepQuestionPick } from "./step-question-pick";
 
 export type ExtensionMessage =
   | { action: "application_native_select"; reviewLink: string; reconnect?: true }
@@ -20,6 +21,8 @@ export type ExtensionMessage =
     }
   /** The candidate's answer to one restricted proposal made during a run of several pages. */
   | { action: "application_native_step_choice"; ref: string; accept: boolean }
+  /** Scrolls the employer page to a question the panel names. */
+  | ({ action: "application_native_show_question" } & StepQuestionPick)
   | { action: "application_native_clear" }
   /** Stops the fill running now; the page keeps what was already filled. */
   | { action: "application_native_cancel" }
@@ -94,6 +97,10 @@ export function parseExtensionMessage(value: unknown): ExtensionMessage | undefi
       record.reviewLink.length <= 1024
       ? { action: record.action, reviewLink: record.reviewLink }
       : undefined;
+  }
+  if (record.action === "application_native_show_question") {
+    const pick = Object.keys(record).length === 3 ? parseStepQuestionPick(record) : undefined;
+    return pick ? { action: record.action, ...pick } : undefined;
   }
   if (record.action === "application_native_step_choice")
     return Object.keys(record).length === 3 &&

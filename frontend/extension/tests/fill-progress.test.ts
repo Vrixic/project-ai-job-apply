@@ -79,6 +79,27 @@ describe("fill progress state", () => {
     expect(statuses(state).f4).toBe("left");
   });
 
+  it("ticks off a question the candidate answered while the run waits", () => {
+    const waiting = (names: string[]) =>
+      ({
+        kind: "step",
+        name: "Questions",
+        index: 3,
+        total: 6,
+        state: "waiting",
+        open: names.length,
+        names,
+      }) as const;
+    const both = run(
+      { kind: "plan", items: PLAN },
+      waiting(["Phone", "Cover letter"]),
+      waiting(["Cover letter"]),
+    );
+    expect(statuses(both)).toMatchObject({ f3: "filled", f4: "left", f0: "waiting" });
+    // Cleared again: it is open again.
+    expect(statuses(applyFillProgress(both, waiting(["Phone"]))).f3).toBe("left");
+  });
+
   it("ignores a field it does not list", () => {
     const before = run({ kind: "plan", items: PLAN });
     expect(applyFillProgress(before, { kind: "field", ref: "f99" })).toBe(before);

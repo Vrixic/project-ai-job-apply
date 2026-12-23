@@ -30,6 +30,14 @@ describe("questionLabels", () => {
     ]);
   });
 
+  it("shows what a long legal text asks, not how it begins", () => {
+    expect(
+      questionLabels([
+        `${"This information is sought for compliance. ".repeat(6)}Are you a resident of a listed country? Answer for yourself only.`,
+      ]),
+    ).toEqual(["Are you a resident of a listed country?"]);
+  });
+
   it("bounds a long label to 120 characters, ending in an ellipsis", () => {
     const [label = ""] = questionLabels(["x".repeat(500)]);
     expect([...label]).toHaveLength(120);

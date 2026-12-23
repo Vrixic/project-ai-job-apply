@@ -309,7 +309,14 @@ export function mountApplicationHandoff() {
       // A run of several pages lists each page afresh and keeps saying which page it is on.
       const step = fillView?.state.step;
       fillView?.dispose();
-      fillView = showFillProgress(status, cancelFill);
+      fillView = showFillProgress(status, cancelFill, async (index, label) => {
+        const answer = await chrome.runtime.sendMessage({
+          action: "application_native_show_question",
+          index,
+          label,
+        });
+        return answer?.ok === true && answer.shown === true;
+      });
       if (cancelRequested) fillView.cancelling();
       fillView.apply(event);
       if (step) fillView.apply({ kind: "step", ...step });
@@ -588,11 +595,11 @@ export function mountApplicationHandoff() {
             "ApplyDash lost track of the employer page and could not find it again: open the employer's application tab in this window, then press the button again. Nothing was filled or submitted.";
           return;
         }
-        // The questions the run ended on without an answer, in the employer's own words.
+        // The questions the run ended on without an answer: the list above names each one.
         const last = fillView?.state.step;
         const yours =
           last?.state === "waiting" && last.names?.length
-            ? ` Answer these yourself: ${last.names.map((name) => `"${name}"`).join("; ")}.`
+            ? " The questions under Needs your answer are yours: press one to go to it."
             : "";
         const where =
           typeof response.stage === "string" && response.stage
