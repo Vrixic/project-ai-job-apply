@@ -19,6 +19,7 @@ import {
   PostgresContributionProcessingStore,
   PostgresContributionPublicationReconciler,
   PostgresContributionReviewEvidenceReader,
+  PostgresContributionDuplicateLookup,
   PostgresJobCatalog,
   PostgresJobContributionStore,
   RoutedContributionVerifier,
@@ -234,6 +235,7 @@ describeWithDatabase("composed PostgreSQL D2 Trust-to-Jobs lifecycle", () => {
       queue,
       new ContributionProcessingService({
         store: processing,
+        duplicates: new PostgresContributionDuplicateLookup(client),
         consent: {
           verifyCurrent: async (binding) => {
             const fixture = fixtures.get(binding.contributionId);
@@ -616,6 +618,157 @@ describeWithDatabase("composed PostgreSQL D2 Trust-to-Jobs lifecycle", () => {
         kind: "reviewer_checked_contributed_page",
       },
     ]);
+  });
+
+  /** Another account shares the job of an existing fixture. */
+  async function shareAgain(
+    original: Fixture,
+    change: Partial<Fixture["evidence"]["providerObservation"]> = {},
+  ) {
+    const contributionId = uuidv7();
+    const ownerUserId = uuidv7();
+    const providerObservation = {
+      ...original.evidence.providerObservation,
+      ...change,
+      observedAt: new Date(Date.now() - 30_000),
+    };
+    const canonical = canonicalizeObservation(providerObservation);
+    const { input } = original.command;
+    fixtures.set(contributionId, {
+      command: {
+        ownerUserId,
+        idempotencyKey: `synthetic-composed-${contributionId}`,
+        input: {
+          ...input,
+          contributionId,
+          source: {
+            ...input.source,
+            sourceUrl: providerObservation.sourceUrl,
+            externalJobId: providerObservation.externalJobId ?? "",
+          },
+          approval: { ...input.approval, consentId: uuidv7() },
+        },
+      },
+      evidence: {
+        ...original.evidence,
+        contributionId,
+        verificationId: uuidv7(),
+        canonicalSourceUrlSha256: canonical.canonicalUrlHash,
+        verifiedContentSha256: canonical.contentHash,
+        evidenceDigestSha256: digest(`verification:${contributionId}`),
+        verifiedAt: providerObservation.observedAt.toISOString(),
+        providerObservation,
+      },
+      reviewDigest: digest(`review:${contributionId}`),
+      appealDigest: digest(`appeal:${contributionId}`),
+    });
+    const fixture = fixtures.get(contributionId);
+    if (!fixture) throw new Error("Expected the generated share");
+    await intake.create(fixture.command);
+    return { ...fixture, contributionId, ownerUserId };
+  }
+
+  async function lastReason(contributionId: string) {
+    if (!client) throw new Error("Expected the isolated database client");
+    const [row] = await client<{ state: string; reason: string; queue: string }[]>`
+      SELECT event.state, event.reason_code AS reason, queue.state AS queue
+      FROM jobs.job_contribution_state_events AS event
+      JOIN jobs.job_contribution_processing_queue AS queue USING (contribution_id)
+      WHERE event.contribution_id = ${contributionId}
+      ORDER BY event.occurred_at DESC, event.id DESC LIMIT 1`;
+    return row;
+  }
+
+  it("rejects a job already in the catalog without opening a review, and lets an expired one return (ADR-066)", async () => {
+    if (!client) throw new Error("Expected the isolated database client");
+    const original = await createFixture();
+    await accept(original);
+    await deliver();
+    const publication = await assertPublished(original);
+
+    const same = await shareAgain(original);
+    const moved = await shareAgain(original, {
+      sourceUrl: `${original.evidence.providerObservation.sourceUrl.slice(0, -1)}z`,
+      externalJobId: `${original.command.input.contributionId.slice(0, -1)}z`,
+    });
+    expect(await processingRunner.runBatch("composed:processing", advance(), 25)).toMatchObject({
+      claimed: 2,
+      completed: 2,
+      parked: 0,
+    });
+    expect(await lastReason(same.contributionId)).toEqual({
+      state: "rejected",
+      reason: "already_in_catalog",
+      queue: "completed",
+    });
+    expect(await lastReason(moved.contributionId)).toEqual({
+      state: "rejected",
+      reason: "provider_probable_duplicate",
+      queue: "completed",
+    });
+    for (const share of [same, moved])
+      await expect(
+        trust.readOwnerCase({
+          contributorUserId: share.ownerUserId,
+          contributionId: share.contributionId,
+        }),
+      ).rejects.toMatchObject({ code: "not_found" });
+
+    await client`UPDATE jobs.canonical_jobs SET status = 'blocked', status_reason = 'synthetic_block'
+      WHERE id = ${publication.jobId}`;
+    const removed = await shareAgain(original);
+    await processingRunner.runBatch("composed:processing", advance(), 25);
+    expect((await lastReason(removed.contributionId))?.reason).toBe("removed_from_catalog");
+
+    await client`UPDATE jobs.canonical_jobs SET status = 'expired', status_reason = 'synthetic_expiry'
+      WHERE id = ${publication.jobId}`;
+    const returning = await shareAgain(original);
+    expect(await processingRunner.runBatch("composed:processing", advance(), 25)).toMatchObject({
+      claimed: 1,
+      parked: 1,
+    });
+    expect((await lastReason(returning.contributionId))?.state).toBe("awaiting_trust");
+    await deliver();
+    await processingRunner.runBatch("composed:processing", advance(), 25);
+  });
+
+  it("publishes one of two shares accepted for the same job and settles the other for good", async () => {
+    const first = await createFixture();
+    const second = await shareAgain(first);
+    await processingRunner.runBatch("composed:processing", advance(), 25);
+    const secondCase = await trust.readOwnerCase({
+      contributorUserId: second.ownerUserId,
+      contributionId: second.contributionId,
+    });
+    await deliver();
+    await processingRunner.runBatch("composed:processing", advance(), 25);
+    await accept(first);
+    await deliver();
+    await assertPublished(first);
+    await accept({ ...second, caseId: secondCase.id }, secondCase.version);
+    await deliver();
+    expect(await processingRunner.runBatch("composed:processing", advance(), 25)).toMatchObject({
+      claimed: 1,
+      completed: 1,
+    });
+    expect(await lastReason(second.contributionId)).toEqual({
+      state: "rejected",
+      reason: "already_in_catalog",
+      queue: "completed",
+    });
+    // The acceptance is dealt with: nothing wakes this share again.
+    expect(await processingRunner.runBatch("composed:processing", advance(), 25)).toMatchObject({
+      claimed: 0,
+    });
+  });
+
+  it("rejects a listing that hides its employer or is past its closing date", async () => {
+    const original = await createFixture();
+    const hidden = await shareAgain(original, { companyName: "Confidential" });
+    const past = await shareAgain(original, { validThrough: new Date(Date.now() - 3_600_000) });
+    await processingRunner.runBatch("composed:processing", advance(), 25);
+    expect((await lastReason(hidden.contributionId))?.reason).toBe("required_details_missing");
+    expect((await lastReason(past.contributionId))?.reason).toBe("provider_posting_closed");
   });
 
   it("keeps rejection unpublished, requires a distinct appeal reviewer, then publishes and reconciles a takedown", async () => {

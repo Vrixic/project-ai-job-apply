@@ -153,7 +153,7 @@ describeWithDatabase("Jobs contribution candidate rights ownership", () => {
       env: { ...process.env, DATABASE_URL: databaseUrl },
     });
     expect(first.stdout.trim()).toBe(
-      "Jobs migrations through 0028_workday_job_contributions applied and verified.",
+      "Jobs migrations through 0029_contribution_automatic_rejection applied and verified.",
     );
     expect(replay.stdout.trim()).toBe(first.stdout.trim());
   });

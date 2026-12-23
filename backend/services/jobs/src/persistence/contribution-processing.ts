@@ -1225,7 +1225,7 @@ export class PostgresContributionPublicationReconciler
         const recorded = await this.catalog.recordObservationInTransaction(
           transaction,
           observation,
-          { rejectProbableDuplicates: true },
+          { rejectLiveProbableDuplicatesAt: now },
         );
         if (recorded.job.status !== "active") {
           throw new Error("Contribution publication reconciliation is not authorized");
@@ -1437,6 +1437,14 @@ export class PostgresContributionProcessingQueueStore implements ContributionPro
                   AND reconciliation.state = 'applied'
                   AND reconciliation.trust_decision_id = decision.id
               )) OR (${input.outcome} = 'rejected' AND decision.status = 'rejected')
+              -- Accepted by Trust, then found to be a duplicate: that acceptance is dealt with.
+              OR (${input.outcome} = 'rejected' AND decision.status = 'accepted' AND EXISTS (
+                SELECT 1 FROM jobs.job_contribution_state_events AS duplicate
+                WHERE duplicate.contribution_id = decision.contribution_id
+                  AND duplicate.state = 'rejected'
+                  AND duplicate.reason_code IN (
+                    'already_in_catalog', 'removed_from_catalog', 'provider_probable_duplicate')
+              ))
               OR (${input.outcome} IN ('withdrawn', 'taken_down') AND decision.status = ${input.outcome})
               OR (${input.outcome} = 'removed' AND decision.status IN ('withdrawn', 'taken_down') AND EXISTS (
                 SELECT 1 FROM jobs.job_contribution_reconciliations AS reconciliation

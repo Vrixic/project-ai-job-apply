@@ -73,10 +73,10 @@ describeWithDatabase("PostgresJobCatalog", () => {
     const first = await runMigrationVerifier();
     const replay = await runMigrationVerifier();
     expect(first.stdout.trim()).toBe(
-      "Jobs migrations through 0028_workday_job_contributions applied and verified.",
+      "Jobs migrations through 0029_contribution_automatic_rejection applied and verified.",
     );
     expect(replay.stdout.trim()).toBe(
-      "Jobs migrations through 0028_workday_job_contributions applied and verified.",
+      "Jobs migrations through 0029_contribution_automatic_rejection applied and verified.",
     );
     await catalog.ping();
   });
@@ -1421,7 +1421,7 @@ describeWithDatabase("PostgresJobCatalog", () => {
     await expect(
       client.begin((transaction) =>
         catalog.recordObservationInTransaction(transaction, probableObservation, {
-          rejectProbableDuplicates: true,
+          rejectLiveProbableDuplicatesAt: new Date(probableObservation.observedAt),
         }),
       ),
     ).rejects.toBeInstanceOf(ProbableDuplicateObservationError);

@@ -57,7 +57,7 @@ describeWithDatabase("Jobs reporting and moderation persistence", () => {
       env: { ...process.env, DATABASE_URL: databaseUrl },
     });
     expect(result.stdout.trim()).toBe(
-      "Jobs migrations through 0028_workday_job_contributions applied and verified.",
+      "Jobs migrations through 0029_contribution_automatic_rejection applied and verified.",
     );
     await reports.ping();
   });

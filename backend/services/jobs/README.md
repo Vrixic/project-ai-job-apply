@@ -280,6 +280,15 @@ is published only after Trust records a person's check of the live address, and 
 `independently_verified` is still recorded for it; clients must read the origin, not the state
 name, to say what was checked. Workday stays off unless a capability policy names it.
 
+Migration `0029_contribution_automatic_rejection` adds the recorded reasons for shares that code
+rejects before Trust or a model is asked (ADR-066): `already_in_catalog`, `removed_from_catalog` and
+`required_details_missing`. A closed or expired posting, one that disagrees with the provider, and
+one that reads the same as a live job are rejected too. An expired copy is not a duplicate, so its
+job can come back. The rejection is final for that share; the page may be shared again. A provider
+that does not answer is asked again on the processing retry timer and then held. Apply the
+migration before releasing code that records these reasons, and deploy the schema-aware export
+consumer before both.
+
 Migration `0009_provider_ingestion_sources` aligns Jobs-owned durable checkpoint persistence with
 the existing bounded source-neutral identifier contract. It permits Greenhouse, Lever, and Ashby
 source IDs without weakening adapter-version, transition, dispatch, aggregate-only, or pause

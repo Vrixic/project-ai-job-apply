@@ -394,6 +394,8 @@ D3.1-003 is complete: the Profile section, answer and import-draft contracts are
 
 2026-12-23 (D7-013): the owner directed that AI review replaces the human reviewer for user-shared jobs (ADR-066). First part built and off: the AI accepts or rejects, and Trust stores its answer with the decision (Trust migration 0007). Not released.
 
+2026-12-23 (D7-013): duplicate, closed, mismatched and incomplete shares are rejected by code before any review (Jobs migration 0029). Not released.
+
 2026-10-17: development shutdown is verified (database, NAT, EIP, interface endpoints, routes, rules,
 mappings, tasks and queues all zero; Docker/WSL off; PC on). Final snapshot
 `ai-job-apply-development-shutdown-20261017204046` and its safety snapshot are available/encrypted with

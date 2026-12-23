@@ -193,14 +193,14 @@ describe("ContributedPageVerifier (ADR-064)", () => {
   });
 
   it("refuses a page without an employer, a description or a location, and a foreign posting id", async () => {
-    for (const contribution of [
-      workdayContribution({ posting: { companyName: "" } }),
-      workdayContribution({ posting: { description: "" } }),
-      workdayContribution({ posting: { locations: [] } }),
-      workdayContribution({ source: { externalJobId: "Another-Posting_JR-9" } }),
-    ]) {
+    for (const [contribution, status] of [
+      [workdayContribution({ posting: { companyName: "" } }), "incomplete"],
+      [workdayContribution({ posting: { description: "" } }), "incomplete"],
+      [workdayContribution({ posting: { locations: [] } }), "incomplete"],
+      [workdayContribution({ source: { externalJobId: "Another-Posting_JR-9" } }), "mismatch"],
+    ] as const) {
       const result = await verifier().verifier.verify(request(contribution));
-      expect(result.status).toBe("mismatch");
+      expect(result.status).toBe(status);
     }
   });
 

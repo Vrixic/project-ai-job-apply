@@ -351,6 +351,10 @@
         {
           "version": "0028_workday_job_contributions",
           "checksum": "e60de9c4904e04b32863f9ef5014c1267b65933badb8f120e354ca830cce90aa"
+        },
+        {
+          "version": "0029_contribution_automatic_rejection",
+          "checksum": "e3ca96df5dd0a173135dcbe0d2b3e1d5b0d313018671103dff2c11ee28ea1d75"
         }
       ],
       "relations": [

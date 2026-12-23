@@ -86,14 +86,13 @@ export class ContributedPageVerifier implements IndependentProviderVerificationP
       normalizeText(posting.atsTenant) !== proposal.provenance.atsTenant ||
       // The posting's identity is its own address segment; a different claimed id is refused.
       (contribution.source.externalJobId !== undefined &&
-        contribution.source.externalJobId !== posting.posting) ||
-      // A catalog job needs an employer, a description and a location; a page without them is
-      // left for the contributor to share again, never filled in.
-      !companyName ||
-      !description ||
-      locations.length === 0
+        contribution.source.externalJobId !== posting.posting)
     )
       return { status: "mismatch", ...base };
+    // A catalog job needs an employer, a description and a location; a page without them is
+    // left for the contributor to share again, never filled in.
+    if (!companyName || !description || locations.length === 0)
+      return { status: "incomplete", ...base };
     try {
       const observedAt = this.#clock();
       if (!Number.isFinite(observedAt.getTime())) throw new TypeError("Invalid verification clock");
