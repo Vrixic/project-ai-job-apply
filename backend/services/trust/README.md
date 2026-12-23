@@ -53,7 +53,14 @@ empty local appeal-queue read pass. Hosted reviewer and actual decision journeys
   the service asks its `reviewerAccount` port which candidate account that sign-in belongs to: a
   reviewer on the contributor's account is the contributor, and a self-check is recorded as the
   contributor's own act. Without that port no contributed page is accepted. `independently_verified` is accepted only for evidence the server read from the
-  provider, so the automated reviewer (ADR-054) can never accept a contributed page.
+  provider.
+- Forward migration `0007_automated_review` lets AI review decide shared jobs (ADR-066).
+  `decideAutomatedReview` takes the model's answer, never an outcome, from the one configured
+  `automatedReviewerId`; no host sets it yet. The answer, model and prompt version are stored on the
+  decision (`automated_review`), and the database refuses an AI acceptance without a clean, confident
+  one. `ai_checked_contributed_page` marks a contributed page only AI checked;
+  `review_window_expired` closes a share that got no usable answer in 24 hours. An AI rejection
+  records no adverse signal against the contributor.
 - Forward migration `0004_accepted_independent_evidence` records the independent provider basis
   separately from reviewer/appeal evidence on cases and immutable events. New initial acceptance
   and appeal reversal require an exact, nonfuture provider proof no more than 24 hours old;

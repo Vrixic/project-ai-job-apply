@@ -37,10 +37,10 @@ vulnerability scan, publish an image, or satisfy the publication/scan/recovery g
 
 The current package boundary is the Phase 3 manifest
 `d3-application-lifecycle-profile-jobs-documents-matching-billing-trust-applications-v1`: eight ordered owners
-(Profile, Jobs, Documents, Matching, Billing, Trust, Applications, and Notifications), thirteen schemas, 105 regular relations, and
-91 exact checksum-bound migrations. The smoke gate also requires the Trust, Applications, and Notifications runners and every
+(Profile, Jobs, Documents, Matching, Billing, Trust, Applications, and Notifications), thirteen schemas, 106 regular relations, and
+99 exact checksum-bound migrations. The smoke gate also requires the Trust, Applications, and Notifications runners and every
 Phase 2/3 migration file, including Jobs `0028`, Documents
-`0021`, Trust `0006_reviewer_checked_public_page`, Profile `0014_retire_profile_facts`,
+`0021`, Trust `0007_automated_review`, Profile `0014_retire_profile_facts`,
 and Applications through `0016_cover_letter_bedrock_notice`,
 before an image can be considered locally buildable.
 Every owner's exact SQL filenames must match the pinned inventory and the validated restore

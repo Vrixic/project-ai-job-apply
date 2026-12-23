@@ -21,12 +21,16 @@ const modelReply = (text: string) =>
   );
 
 function setup(environment: Record<string, string | undefined>, text: string) {
-  const log = vi.fn();
   const fetchSpy = vi.fn<typeof fetch>(async () => modelReply(text));
-  const decide = vi.fn(async () => ({}));
+  const decide = vi.fn(async (_input: unknown) => ({ state: "accepted" }));
   const service = createAutomatedSourceVetting({
     application: {
-      readReviewerCase: async () => ({ id: CASE_ID, contributionId: "c", state: "needs_review" }),
+      readReviewerCase: async () => ({
+        id: CASE_ID,
+        contributionId: "c",
+        state: "needs_review",
+        createdAt: new Date("2026-10-22T00:00:00.000Z"),
+      }),
       readReviewerEvidence: async () => ({
         caseId: CASE_ID,
         caseVersion: 2,
@@ -43,55 +47,54 @@ function setup(environment: Record<string, string | undefined>, text: string) {
           locations: ["Remote"],
         },
       }),
-      decideInitialReview: decide,
+      decideAutomatedReview: decide,
       listReviewerCases: async () => ({ items: [] }),
     } as never,
     reviewerId: REVIEWER,
     environment,
     apiKey: () => "synthetic-key",
-    log,
     fetch: fetchSpy,
+    now: () => new Date("2026-10-22T01:00:00.000Z"),
   });
-  return { service, log, fetchSpy, decide };
+  return { service, fetchSpy, decide };
 }
 
 const clean = JSON.stringify({ decision: "accept", concerns: [], confidence: 0.96 });
 
-describe("createAutomatedSourceVetting (ADR-054)", () => {
+describe("createAutomatedSourceVetting (ADR-066)", () => {
   it.each([undefined, "", "TRUE", "1", "yes", "false"])(
     "stays off unless the switch is exactly true: %j",
     async (value) => {
-      const { service, fetchSpy, decide, log } = setup({ SOURCE_VETTING_ENABLED: value }, clean);
+      const { service, fetchSpy, decide } = setup({ SOURCE_VETTING_ENABLED: value }, clean);
       await expect(service.vet(CASE_ID)).resolves.toEqual({ caseId: CASE_ID, outcome: "disabled" });
       expect(fetchSpy).not.toHaveBeenCalled();
       expect(decide).not.toHaveBeenCalled();
-      expect(log).not.toHaveBeenCalled();
     },
   );
 
-  it("accepts a clean posting end to end through the model port and logs the audit trail", async () => {
-    const { service, fetchSpy, decide, log } = setup({ SOURCE_VETTING_ENABLED: "true" }, clean);
+  it("passes the model's answer with its model and prompt version to Trust", async () => {
+    const { service, fetchSpy, decide } = setup({ SOURCE_VETTING_ENABLED: "true" }, clean);
     await expect(service.vet(CASE_ID)).resolves.toEqual({ caseId: CASE_ID, outcome: "accepted" });
     expect(fetchSpy).toHaveBeenCalledTimes(1);
     const body = JSON.parse((fetchSpy.mock.calls[0]?.[1]?.body as string) ?? "{}");
     expect(body.store).toBe(false);
-    expect(decide).toHaveBeenCalledTimes(1);
-    expect(log.mock.calls.map(([entry]) => [entry.event, entry.kind, entry.outcome])).toEqual([
-      ["trust.source_vetting", "assessed", undefined],
-      ["trust.source_vetting", "outcome", "accepted"],
-    ]);
-    expect(JSON.stringify(log.mock.calls)).not.toContain("Ordinary posting");
-  });
-
-  it("defers when the model reports a concern", async () => {
-    const reply = JSON.stringify({
-      decision: "defer",
-      concerns: ["possible_scam"],
-      confidence: 0.99,
+    expect(body).not.toHaveProperty("tools");
+    expect(decide).toHaveBeenCalledWith({
+      reviewerId: REVIEWER,
+      caseId: CASE_ID,
+      expectedVersion: 2,
+      evidenceDigestSha256: DIGEST,
+      review: {
+        decision: "accept",
+        concerns: [],
+        confidence: 0.96,
+        provider: "openai",
+        model: "gpt-6-luna",
+        modelVersion: "gpt-6-luna",
+        promptId: "source-vetting",
+        promptVersion: "source-vetting-v2",
+      },
     });
-    const { service, decide } = setup({ SOURCE_VETTING_ENABLED: "true" }, reply);
-    await expect(service.vet(CASE_ID)).resolves.toEqual({ caseId: CASE_ID, outcome: "deferred" });
-    expect(decide).not.toHaveBeenCalled();
   });
 
   it("treats a malformed model reply as unavailable and decides nothing", async () => {

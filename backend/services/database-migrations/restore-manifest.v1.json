@@ -561,6 +561,10 @@
         {
           "version": "0006_reviewer_checked_public_page",
           "checksum": "cc5baa4e8ee5caa69df1a3a95086b44a63ea9ff4e8baade0254e307b89b0f3be"
+        },
+        {
+          "version": "0007_automated_review",
+          "checksum": "73da1f3cb2761e62a5cec780416341aa8425d1ca83e348d390f77be3b30dc519"
         }
       ],
       "relations": [

@@ -1,6 +1,7 @@
 import { createHash } from "node:crypto";
 import type postgres from "postgres";
 import {
+  decideAutomatedReview,
   decideContributionReview,
   decideTrustAppeal,
   fileTrustAppeal,
@@ -97,6 +98,8 @@ function reputationEvidenceId(
 }
 
 function contributorSignal(transition: TrustTransition): TrustSignalCode | null {
+  // An AI rejection is not evidence against the person who shared a public page (ADR-066).
+  if (transition.automated && transition.action === "review_rejected") return null;
   if (transition.action === "review_accepted") return "contributor_submission_verified";
   if (transition.action === "appeal_reversed") return "adverse_decision_reversed";
   if (transition.action === "review_rejected") {
@@ -187,7 +190,7 @@ export class PostgresTrustStore {
         AND to_regclass('trust.contribution_decision_outbox') IS NOT NULL
         AND to_regclass('trust.contribution_decision_deliveries') IS NOT NULL
         AND EXISTS (SELECT 1 FROM trust.schema_migrations
-          WHERE version = '0004_accepted_independent_evidence')
+          WHERE version = '0007_automated_review')
       ) AS ready
     `;
     if (!result?.ready) throw new Error("The Trust persistence boundary is unavailable");
@@ -234,6 +237,16 @@ export class PostgresTrustStore {
   ): Promise<TrustCase> {
     return this.transition(caseId, expectedVersion, (current) =>
       decideContributionReview(current, input),
+    );
+  }
+
+  async reviewAutomatically(
+    caseId: string,
+    expectedVersion: number,
+    input: Parameters<typeof decideAutomatedReview>[1],
+  ): Promise<TrustCase> {
+    return this.transition(caseId, expectedVersion, (current) =>
+      decideAutomatedReview(current, input),
     );
   }
 
@@ -426,6 +439,7 @@ export class PostgresTrustStore {
           last_action = ${transition.action}, last_actor_kind = ${transition.actorKind},
           last_actor_id = ${transition.actorId}, last_reason_code = ${transition.reasonCode},
           last_evidence_digest_sha256 = ${transition.evidenceDigestSha256},
+          automated_review = ${transition.automatedReview ? JSON.stringify(transition.automatedReview) : null}::text::jsonb,
           updated_at = ${value.updatedAt.toISOString()}
         WHERE id = ${caseId} AND version = ${expectedVersion}
         RETURNING ${transaction.unsafe(caseSelection)}

@@ -13,6 +13,7 @@ const migrationVersions = [
   "0004_accepted_independent_evidence",
   "0005_development_test_removal",
   "0006_reviewer_checked_public_page",
+  "0007_automated_review",
 ] as const;
 const migrations = await Promise.all(
   migrationVersions.map(async (version) => {
@@ -64,6 +65,8 @@ try {
         independentEvidenceColumnCount: number;
         independentEvidenceFunctionCount: number;
         independentEvidencePublicExecuteViolationCount: number;
+        automatedReviewColumnCount: number;
+        automatedReviewFunctionCount: number;
       }[]
     >`
       SELECT
@@ -81,7 +84,8 @@ try {
             OR (tgname IN ('contribution_decision_outbox_guard',
               'contribution_decision_deliveries_guard',
               'contribution_cases_independent_evidence_guard',
-              'case_events_independent_evidence_guard') AND NOT tgisinternal)
+              'case_events_independent_evidence_guard',
+              'contribution_cases_automated_review_guard') AND NOT tgisinternal)
         ) AS "triggerCount",
         (SELECT count(*)::int FROM pg_indexes WHERE schemaname = 'trust'
           AND indexname IN ('contribution_cases_owner_updated_idx',
@@ -163,10 +167,20 @@ try {
             to_regprocedure('trust.guard_case_event_independent_evidence()')
           ]) AND privilege.grantee = 0 AND privilege.privilege_type = 'EXECUTE'
         ) AS "independentEvidencePublicExecuteViolationCount"
+        ,(SELECT count(*)::int FROM information_schema.columns
+          WHERE table_schema = 'trust' AND table_name IN ('contribution_cases', 'case_events')
+            AND column_name = 'automated_review' AND data_type = 'jsonb' AND is_nullable = 'YES'
+        ) AS "automatedReviewColumnCount"
+        ,(SELECT count(*)::int FROM pg_proc procedure
+          WHERE procedure.oid = ANY(ARRAY[
+            to_regprocedure('trust.valid_automated_review(jsonb)'),
+            to_regprocedure('trust.guard_automated_review()')
+          ]) AND NOT has_function_privilege(0, procedure.oid, 'EXECUTE')
+        ) AS "automatedReviewFunctionCount"
     `;
     if (
       verification?.tableCount !== 6 ||
-      verification.triggerCount !== 11 ||
+      verification.triggerCount !== 12 ||
       verification.indexCount !== 8 ||
       verification.migrationCount !== migrationVersions.length ||
       verification.candidateRightsFunctionCount !== 5 ||
@@ -177,7 +191,9 @@ try {
       verification.decisionSignalPublicExecuteViolationCount !== 0 ||
       verification.independentEvidenceColumnCount !== 2 ||
       verification.independentEvidenceFunctionCount !== 2 ||
-      verification.independentEvidencePublicExecuteViolationCount !== 0
+      verification.independentEvidencePublicExecuteViolationCount !== 0 ||
+      verification.automatedReviewColumnCount !== 2 ||
+      verification.automatedReviewFunctionCount !== 2
     ) {
       throw new Error(`Trust migration verification failed: ${JSON.stringify(verification)}`);
     }
