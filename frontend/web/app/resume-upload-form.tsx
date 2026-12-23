@@ -13,16 +13,13 @@ const MAXIMUM_RESUME_BYTES = 5 * 1024 * 1024;
 const PDF = "application/pdf" as const;
 const DOCX = "application/vnd.openxmlformats-officedocument.wordprocessingml.document" as const;
 const resumeReadTimeoutMilliseconds = 20_000;
-const resumeReadTimeoutMessage = "Loading resume status timed out. Retry to check your resumes.";
+const resumeReadTimeoutMessage = "Loading resume status timed out. Try again.";
 const resumeReadFailureMessage = "Resume processing is temporarily unavailable.";
 const resumeRegistrationTimeoutMilliseconds = 20_000;
-const resumeRegistrationTimeoutMessage =
-  "Resume upload registration timed out. Try again to request a new upload grant.";
+const resumeRegistrationTimeoutMessage = "The upload took too long to start. Try again.";
 const resumeStorageTimeoutMilliseconds = 60_000;
-const resumeStorageTimeoutMessage =
-  "Resume file upload timed out. Try again to request a new upload grant.";
-const resumeUploadFailureMessage =
-  "Could not upload the resume. Try again with a new upload grant.";
+const resumeStorageTimeoutMessage = "The upload took too long. Try again.";
+const resumeUploadFailureMessage = "Could not upload the resume. Try again.";
 const resumeDeleteTimeoutMilliseconds = 20_000;
 const resumeDeleteTimeoutMessage =
   "Deleting the resume timed out. Check your resumes and try again.";
@@ -65,9 +62,7 @@ function approvedMediaType(file: File): typeof PDF | typeof DOCX {
   const lowerName = file.name.toLowerCase();
   if (file.type === PDF && lowerName.endsWith(".pdf")) return PDF;
   if (file.type === DOCX && lowerName.endsWith(".docx")) return DOCX;
-  throw new ResumeUploadCandidateError(
-    "Choose a PDF or DOCX file whose extension and media type agree.",
-  );
+  throw new ResumeUploadCandidateError("Choose a PDF or Word (.docx) file.");
 }
 
 async function sha256(file: File): Promise<string> {
@@ -88,9 +83,22 @@ async function waitForDelay(delay: number, signal: AbortSignal): Promise<void> {
   });
 }
 
-function statusLabel(status: string): string {
-  return status.replaceAll("_", " ");
-}
+const statusLabels: Readonly<Record<ResumeDocument["status"], string>> = {
+  awaiting_upload: "Waiting for the file",
+  scanning: "Checking the file",
+  parsing: "Reading your resume",
+  parsed: "Ready",
+  rejected: "Not accepted",
+  failed: "Could not be read",
+};
+const failureLabels: Readonly<Record<NonNullable<ResumeDocument["failureCode"]>, string>> = {
+  malware_detected: "It did not pass the virus check",
+  scan_unsupported: "It could not be checked for viruses. Save it as a new PDF and try again",
+  scan_failed: "It could not be checked for viruses. Upload it again",
+  object_mismatch: "The upload was incomplete. Upload it again",
+  invalid_document: "It could not be opened. Use a normal PDF or Word (.docx) file",
+  parse_failed: "We could not read its text. Use a PDF whose text you can select",
+};
 
 export function recoverableResumeIds(
   documents: readonly ResumeDocument[],
@@ -127,7 +135,7 @@ export function resumeUploadGate(
     if (stored >= maxStoredResumes) {
       return {
         blocked: true,
-        message: `Your plan includes ${maxStoredResumes} stored resume${maxStoredResumes === 1 ? "" : "s"}.`,
+        message: `Your plan includes ${maxStoredResumes} resume${maxStoredResumes === 1 ? "" : "s"}. Delete one to add another${maxStoredResumes === 1 ? ", or upgrade in Settings" : ""}.`,
       };
     }
   }
@@ -347,12 +355,12 @@ export function ResumeUploadForm({
               }
             }
             if (parsed) {
-              setMessage("Resume parsing finished. Checking for extracted facts to review.");
+              setMessage(
+                "Your resume is ready. Any details we found are waiting for you in the other Profile tabs.",
+              );
               onDocumentParsedRef.current?.();
             } else if (terminalWithoutParsedFacts) {
-              setMessage(
-                "Resume processing finished without parsed facts. Check its status below.",
-              );
+              setMessage("We could not use this resume. The reason is shown next to it.");
             }
             if (pollingTargets.current.roundComplete(round)) {
               completed = true;
@@ -363,7 +371,7 @@ export function ResumeUploadForm({
             pollingTargets.current.expire(round);
             if (sessionIsCurrent(generation, controller.signal)) {
               setMessage(
-                "Processing is taking longer than expected. Refresh later; the upload remains safe in quarantine.",
+                "This is taking longer than usual. Your upload is safe; reload this page later to check.",
               );
             }
           }
@@ -578,7 +586,9 @@ export function ResumeUploadForm({
     }
     try {
       if (selectedFile.size < 1 || selectedFile.size > MAXIMUM_RESUME_BYTES) {
-        throw new ResumeUploadCandidateError("Resume files must be between 1 byte and 5 MiB.");
+        throw new ResumeUploadCandidateError(
+          "Choose a file that is not empty and is no larger than 5 MB.",
+        );
       }
       const mediaType = approvedMediaType(selectedFile);
       const digest = await sha256(selectedFile);
@@ -618,9 +628,7 @@ export function ResumeUploadForm({
       );
       if (!sessionIsCurrent(generation, controller.signal)) return;
       if (uploaded.status !== 204) {
-        throw new ResumeUploadCandidateError(
-          "The encrypted upload was not accepted. Retry with a new upload grant.",
-        );
+        throw new ResumeUploadCandidateError("The upload was not accepted. Try again.");
       }
       setFile(undefined);
       if (fileInput.current) {
@@ -628,7 +636,7 @@ export function ResumeUploadForm({
       }
       documentRevision.current += 1;
       setDocuments((current) => [registered.document, ...current]);
-      setMessage("Resume uploaded to quarantine. It will be scanned before any text is parsed.");
+      setMessage("Resume uploaded. We are checking it and reading it now.");
       void pollUntilTerminal([registered.document.id], generation);
     } catch (error) {
       if (
@@ -677,7 +685,7 @@ export function ResumeUploadForm({
         </span>
         <form className="resume-add" onSubmit={(event) => event.preventDefault()}>
           <label className="resume-add-trigger" htmlFor={resumeFileInputId}>
-            {visibleUploading ? "Encrypting and uploading…" : "+ Add resume"}
+            {visibleUploading ? "Uploading…" : "+ Add resume"}
           </label>
           <input
             ref={fileInput}
@@ -717,18 +725,22 @@ export function ResumeUploadForm({
             <li key={document.id}>
               <div>
                 <strong>{document.fileName}</strong>
-                <span aria-live="polite">{statusLabel(document.status)}</span>
+                <span aria-live="polite">{statusLabels[document.status]}</span>
                 <small>
-                  {(document.sizeBytes / 1024).toFixed(1)} KiB
-                  {document.pageCount ? ` · ${document.pageCount} pages` : ""}
-                  {document.failureCode ? ` · ${statusLabel(document.failureCode)}` : ""}
+                  {(document.sizeBytes / 1024).toFixed(0)} KB
+                  {document.pageCount
+                    ? ` · ${document.pageCount} ${document.pageCount === 1 ? "page" : "pages"}`
+                    : ""}
+                  {document.failureCode
+                    ? ` · ${failureLabels[document.failureCode] ?? "Try another file"}`
+                    : ""}
                 </small>
               </div>
               {isDeletableResume(document) &&
                 (confirmingDeleteId === document.id ? (
                   <fieldset aria-label={`Confirm deleting ${document.fileName}`}>
                     <p>
-                      Delete {document.fileName}? Facts you already reviewed stay in your profile.
+                      Delete {document.fileName}? Details you already saved stay in your profile.
                       Suggestions you have not reviewed are removed.
                     </p>
                     <button
@@ -780,7 +792,7 @@ export function ResumeUploadForm({
             className="secondary-button"
             onClick={() => void loadDocuments(sessionGeneration.current)}
           >
-            Retry resume status
+            Try again
           </button>
         </div>
       )}

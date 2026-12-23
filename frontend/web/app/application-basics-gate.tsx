@@ -58,14 +58,18 @@ export function ApplicationBasicsDialog({
         </>
       ) : (
         <>
-          <h3 id="apply-screening-heading">Complete your screening to apply</h3>
+          <h3 id="apply-screening-heading">Finish your profile to apply</h3>
           <p>
             Every application asks for these. Add them once in your profile and they are used for
             every job.
           </p>
           <ul>
             {basics.missing.map((item) => (
-              <li key={item.key}>{item.label}</li>
+              <li key={item.key}>
+                <a href={profileHrefFor([item])} target="_blank" rel="noopener">
+                  {item.label}
+                </a>
+              </li>
             ))}
           </ul>
           <div className="screening-actions">

@@ -11,7 +11,7 @@ const reasonOptions: readonly Readonly<{ value: JobReportReason; label: string }
   { value: "job_inaccurate", label: "Job details are inaccurate" },
   { value: "suspected_scam", label: "The listing may be a scam" },
   { value: "duplicate_listing", label: "This is a duplicate listing" },
-  { value: "other_catalog_issue", label: "Another catalog issue" },
+  { value: "other_catalog_issue", label: "Something else" },
 ] as const;
 
 interface RetryIntent {
@@ -39,7 +39,7 @@ function messageForProblem(code: string | undefined): string {
     case "job_report_target_unavailable":
       return "This job is no longer available for reporting.";
     case "job_report_limit_reached":
-      return "Your retained job-report limit has been reached.";
+      return "You have reached the limit for job reports.";
     case "authentication_required":
     case "session_expired":
       return "Sign in again to report this job.";
@@ -164,8 +164,8 @@ export function JobReportControl({ jobId }: { jobId: string }) {
       if (mounted.current && activeAttempt.current === attempt) {
         setMessage(
           attempt.timedOut
-            ? "Reporting timed out. Retry to safely check the same report."
-            : "The report could not be submitted. Retry to safely check the same report.",
+            ? "Reporting timed out. Try again; nothing is reported twice."
+            : "The report could not be submitted. Try again; nothing is reported twice.",
         );
       }
     } finally {
@@ -182,7 +182,7 @@ export function JobReportControl({ jobId }: { jobId: string }) {
 
   return (
     <details className="job-report-control">
-      <summary>Report a catalog issue</summary>
+      <summary>Report a problem with this job</summary>
       <form onSubmit={submit}>
         <label htmlFor={reasonId}>
           Issue

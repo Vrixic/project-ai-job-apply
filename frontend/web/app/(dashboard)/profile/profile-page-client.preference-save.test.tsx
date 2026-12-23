@@ -173,9 +173,7 @@ describe("preference save request lifecycle", () => {
     // Flushes a React-scheduler tick that a leaner component tree (no sibling
     // Jobs/Resume/Settings sections) can otherwise leave pending at this instant.
     await act(async () => vi.advanceTimersByTimeAsync(0));
-    expect(container.textContent).toContain(
-      "Preferences saved. Checking optional preference details.",
-    );
+    expect(container.textContent).toContain("Preferences saved.");
     expect(vi.getTimerCount()).toBe(1);
     await act(async () => root.render(renderFoundation(false)));
     expect(vi.getTimerCount()).toBe(0);
@@ -206,7 +204,7 @@ describe("preference save request lifecycle", () => {
     await act(async () => vi.advanceTimersByTimeAsync(1));
     expect(first?.signal?.aborted).toBe(true);
     expect(container.textContent).toContain(
-      "Saving preferences timed out. Retry to safely check the same preference update.",
+      "Saving preferences timed out. Try again; nothing is saved twice.",
     );
     expect(vi.getTimerCount()).toBe(0);
 
@@ -217,9 +215,7 @@ describe("preference save request lifecycle", () => {
     expect(new Headers(requests[1]?.[1]?.headers).get("idempotency-key")).toBe(
       new Headers(first?.headers).get("idempotency-key"),
     );
-    expect(container.textContent).toContain(
-      "Preferences saved. Checking optional preference details.",
-    );
+    expect(container.textContent).toContain("Preferences saved.");
   });
 
   it("retains 5xx and transport-ambiguous intent, then rotates when the body changes", async () => {
@@ -265,9 +261,7 @@ describe("preference save request lifecycle", () => {
     expect(new Headers(third?.headers).get("idempotency-key")).not.toBe(
       new Headers(first?.headers).get("idempotency-key"),
     );
-    expect(container.textContent).toContain(
-      "Preferences saved. Checking optional preference details.",
-    );
+    expect(container.textContent).toContain("Preferences saved.");
   });
 
   it("rotates after definitive rejection, success, and local validation refusal", async () => {
@@ -370,8 +364,6 @@ describe("preference save request lifecycle", () => {
     expect(new Headers(sessionBRetry?.headers).get("idempotency-key")).toBe(
       new Headers(sessionB?.headers).get("idempotency-key"),
     );
-    expect(container.textContent).toContain(
-      "Preferences saved. Checking optional preference details.",
-    );
+    expect(container.textContent).toContain("Preferences saved.");
   });
 });

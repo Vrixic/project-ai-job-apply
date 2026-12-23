@@ -38,7 +38,7 @@ const restartedJob = {
   title: "Restarted Catalog Engineer",
 } as const;
 
-const saveJobTimeoutCopy = "Saving timed out. Retry to safely check the same saved job.";
+const saveJobTimeoutCopy = "Saving timed out. Try again; nothing is saved twice.";
 
 function jsonResponse(body: unknown, status = 200): Response {
   return Response.json(body, { status });
@@ -201,7 +201,7 @@ describe("JobSearchForm", () => {
     ).toHaveLength(2);
     expect(
       Array.from(container.querySelectorAll("button")).filter(
-        (entry) => entry.textContent === "Check match evidence",
+        (entry) => entry.textContent === "Compare with my preferences",
       ),
     ).toHaveLength(0);
     expect(container.querySelectorAll(".job-report-control")).toHaveLength(0);
@@ -465,7 +465,7 @@ describe("JobSearchForm", () => {
     await act(async () => rejectNewSave(new Error("new-session-private-transport-canary")));
 
     expect(container.textContent).toContain(
-      "The job could not be saved. Retry to safely check the same saved job.",
+      "The job could not be saved. Try again; nothing is saved twice.",
     );
     expect(container.textContent).not.toContain("new-session-private-transport-canary");
     await act(async () =>
@@ -524,9 +524,7 @@ describe("JobSearchForm", () => {
 
     expect(firstSaveSignal?.aborted).toBe(true);
     expect(fetchMock).toHaveBeenCalledTimes(2);
-    expect(container.textContent).toContain(
-      "Saving timed out. Retry to safely check the same saved job.",
-    );
+    expect(container.textContent).toContain("Saving timed out. Try again; nothing is saved twice.");
     expect(saveButton?.disabled).toBe(false);
     expect(changed).not.toHaveBeenCalled();
 
@@ -684,7 +682,7 @@ describe("JobSearchForm", () => {
     const [, firstInit] = fetchMock.mock.calls[1] ?? [];
     const firstKey = new Headers(firstInit?.headers).get("idempotency-key");
     expect(container.textContent).toContain(
-      "The job could not be saved. Retry to safely check the same saved job.",
+      "The job could not be saved. Try again; nothing is saved twice.",
     );
     expect(container.textContent).not.toContain("private-transport-canary");
     expect(fetchMock).toHaveBeenCalledTimes(2);

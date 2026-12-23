@@ -4,37 +4,36 @@ type MatchReasonCode = MatchAssessment["evidence"][number]["reasonCode"];
 type MatchGate = MatchAssessment["gate"];
 
 export const matchEvidenceCopy: Readonly<Record<MatchReasonCode, string>> = Object.freeze({
-  work_mode_selected: "The job’s stated work mode is one you selected.",
-  work_mode_conflict: "The job’s stated work mode conflicts with your selections.",
-  work_mode_unavailable: "The job does not provide a usable work-mode value.",
-  employment_type_selected: "The job’s stated employment type is one you selected.",
-  employment_type_conflict: "The job’s stated employment type conflicts with your selections.",
-  employment_type_unavailable: "The job does not provide a usable employment-type value.",
-  target_role_exact_overlap: "The normalized job title exactly overlaps a target role.",
-  target_role_not_established: "A target-role match is not established.",
-  location_exact_overlap: "A normalized job location exactly overlaps a preferred location.",
-  location_not_established: "A location match is not established.",
+  work_mode_selected: "The work mode is one you chose.",
+  work_mode_conflict: "The work mode is not one you chose.",
+  work_mode_unavailable: "The job does not say its work mode.",
+  employment_type_selected: "The employment type is one you chose.",
+  employment_type_conflict: "The employment type is not one you chose.",
+  employment_type_unavailable: "The job does not say its employment type.",
+  target_role_exact_overlap: "The job title matches one of your target roles.",
+  target_role_not_established: "The job title does not exactly match a target role.",
+  location_exact_overlap: "The location matches one of yours.",
+  location_not_established: "The location does not exactly match one of yours.",
   compensation_semantics_unavailable:
-    "Compensation cannot be compared because cadence and base-versus-total meaning are unavailable.",
-  authorization_sponsorship_unavailable:
-    "Authorization and sponsorship are not assessed in this general-preferences boundary.",
-  seniority_semantics_unavailable: "Seniority is not yet represented by a comparable taxonomy.",
-  blocked_company_preferences_unavailable: "Blocked-company preferences are not available.",
-  qualification_evidence_unavailable: "Qualification evidence is not assessed by this baseline.",
+    "Pay is not compared, because the job does not say exactly what its figure covers.",
+  authorization_sponsorship_unavailable: "Work authorization and sponsorship are not checked here.",
+  seniority_semantics_unavailable: "Seniority is not checked yet.",
+  blocked_company_preferences_unavailable: "Companies you want to avoid are not checked yet.",
+  qualification_evidence_unavailable: "Your qualifications are not checked here.",
 });
 
 export const matchGateCopy: Readonly<
   Record<MatchGate, Readonly<{ heading: string; summary: string }>>
 > = Object.freeze({
   excluded: Object.freeze({
-    heading: "Known preference conflict",
-    summary: "At least one exact stated job attribute conflicts with your saved preferences.",
+    heading: "Does not fit your preferences",
+    summary: "At least one thing the job states goes against your saved preferences.",
   }),
   review_required: Object.freeze({
-    heading: "Review the available evidence",
-    summary: "No exact hard conflict was found in the currently comparable attributes.",
+    heading: "No conflict found",
+    summary: "Nothing the job states goes against your saved preferences.",
   }),
 });
 
 export const matchAssessmentNonclaim =
-  "This is deterministic evidence, not a score, eligibility decision, ranking, or application outcome. Unknown evidence never counts as a conflict.";
+  "This only compares the job with your saved preferences. It is not a score, and it does not say whether you qualify. Unknown never counts against a job.";

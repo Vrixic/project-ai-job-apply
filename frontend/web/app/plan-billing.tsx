@@ -26,6 +26,9 @@ const messages: Record<string, string> = {
   platform_unavailable: "Billing is temporarily unavailable. Try again shortly.",
 };
 
+const shortDate = (instant: string) =>
+  new Date(instant).toLocaleDateString("en-US", { dateStyle: "medium", timeZone: "UTC" });
+
 function describeLimit(summary: EntitlementSummary): string | undefined {
   const count = summary.limits?.maxStoredResumes;
   if (count === undefined) return undefined;
@@ -118,14 +121,11 @@ export function PlanBilling({
     <section className="plan-billing" aria-labelledby="plan-billing-heading">
       <div className="section-heading">
         <div>
-          <span className="eyebrow">Plan</span>
-          <h2 id="plan-billing-heading">Pro subscription</h2>
+          <span className="eyebrow">Billing</span>
+          <h2 id="plan-billing-heading">Your plan</h2>
         </div>
       </div>
-      <p>
-        Pro is the one paid plan. It has the same features as Free with a higher stored-resume
-        limit. There are no other tiers.
-      </p>
+      <p>Pro has the same features as Free and lets you keep more resumes.</p>
       {summary && (
         <>
           <p>
@@ -134,10 +134,17 @@ export function PlanBilling({
               <>
                 {" "}
                 through{" "}
-                <time dateTime={summary.accessThrough}>{summary.accessThrough.slice(0, 10)}</time>
+                <time dateTime={summary.accessThrough}>{shortDate(summary.accessThrough)}</time>
               </>
             )}
           </p>
+          {summary.accessState === "grace" && summary.graceThrough && (
+            <p role="alert">
+              You keep Pro until{" "}
+              <time dateTime={summary.graceThrough}>{shortDate(summary.graceThrough)}</time>. Open
+              Manage subscription to check your payment.
+            </p>
+          )}
           {describeLimit(summary) && <p>{describeLimit(summary)}</p>}
           <div className="button-row">
             {summary.plan === "free" ? (

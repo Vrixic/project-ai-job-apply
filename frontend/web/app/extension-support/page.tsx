@@ -7,7 +7,7 @@ const productBrand = resolveProductBrand({
 });
 
 export const metadata: Metadata = {
-  title: `Extension help | ${productBrand.name}`,
+  title: "Extension help",
   description: `Help for the ${productBrand.name} browser extension and its public job contribution controls.`,
 };
 

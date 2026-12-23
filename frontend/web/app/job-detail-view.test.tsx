@@ -127,15 +127,15 @@ describe("JobDetailView", () => {
     expect(container.textContent).toContain("Synthetic Engineer");
     expect(container.textContent).toContain("Job details loaded.");
     expect(document.activeElement?.textContent).toBe("Synthetic Engineer");
-    expect(container.textContent).toContain("Check match evidence");
-    expect(container.textContent).toContain("Report a catalog issue");
+    expect(container.textContent).toContain("Compare with my preferences");
+    expect(container.textContent).toContain("Report a problem with this job");
     expect(container.querySelector("script")).toBeNull();
     expect(container.querySelector(".job-detail-description")?.textContent).toBe(
       detail().description,
     );
-    expect(container.textContent).toContain("Authorized test fixture");
-    expect(container.textContent).toContain("Community contribution");
-    expect(container.textContent).toContain("Source valid through");
+    expect(container.textContent).toContain("Test job");
+    expect(container.textContent).toContain("Added by the community");
+    expect(container.textContent).toContain("Open until");
     expect(container.querySelectorAll("a")).toHaveLength(2);
     for (const link of Array.from(container.querySelectorAll("a"))) {
       expect(link.getAttribute("href")).toMatch(/^https:\/\//);

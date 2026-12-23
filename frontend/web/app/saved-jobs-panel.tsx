@@ -10,7 +10,7 @@ export const SAVED_JOBS_CHANGED_EVENT = "ai-job-apply:saved-jobs-changed";
 const savedJobsRequestTimeoutMilliseconds = 20_000;
 const savedJobsLoadTimeoutMessage = "Loading saved jobs timed out. Try again.";
 const savedJobDeleteTimeoutMessage =
-  "Removing the saved job timed out. Retry to safely check the same saved job.";
+  "Removing the saved job timed out. Try again; nothing is saved twice.";
 
 class SavedJobsRequestDeadlineError extends Error {}
 
@@ -306,11 +306,7 @@ export function SavedJobsPanel({
                     company={job.company.name}
                     department={job.department}
                     location={job.locations.join(" · ")}
-                    note={
-                      available
-                        ? undefined
-                        : "This posting is no longer available in the active catalog."
-                    }
+                    note={available ? undefined : "This job is no longer open."}
                     action={
                       <button
                         className="secondary-button"

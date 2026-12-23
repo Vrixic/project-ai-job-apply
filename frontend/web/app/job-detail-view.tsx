@@ -25,9 +25,9 @@ const providerLabels = {
 } satisfies Record<CanonicalJobDetail["sources"][number]["provider"], string>;
 
 const provenanceLabels = {
-  permitted_api: "Permitted API",
-  authorized_fixture: "Authorized test fixture",
-  explicit_ugc: "Community contribution",
+  permitted_api: "From the employer's public job board",
+  authorized_fixture: "Test job",
+  explicit_ugc: "Added by the community",
 } satisfies Record<CanonicalJobDetail["sources"][number]["provenance"], string>;
 
 type DetailScope = { jobId: string; authenticated: boolean };
@@ -249,8 +249,8 @@ export function JobDetailView({
                 <MatchAssessmentPanel jobId={jobId} />
                 <h3>Description</h3>
                 <p className="job-detail-description">{result.detail.description}</p>
-                <h3>Sources and provenance</h3>
-                <p>Source links open external sites in a new tab.</p>
+                <h3>Where this job was found</h3>
+                <p>Links open in a new tab.</p>
                 <ul className="job-detail-sources">
                   {result.detail.sources.map((source) => (
                     <li key={`${source.provider}-${source.canonicalUrl}`}>
@@ -264,18 +264,18 @@ export function JobDetailView({
                       </a>
                       <p>{provenanceLabels[source.provenance]}</p>
                       <p>
-                        First observed{" "}
+                        First seen{" "}
                         <time dateTime={source.firstObservedAt}>
                           {new Date(source.firstObservedAt).toLocaleDateString()}
                         </time>
-                        {" · "}Last verified{" "}
+                        {" · "}Last checked{" "}
                         <time dateTime={source.lastVerifiedAt}>
                           {new Date(source.lastVerifiedAt).toLocaleDateString()}
                         </time>
                       </p>
                       {source.validThrough && (
                         <p>
-                          Source valid through{" "}
+                          Open until{" "}
                           <time dateTime={source.validThrough}>
                             {new Date(source.validThrough).toLocaleDateString()}
                           </time>

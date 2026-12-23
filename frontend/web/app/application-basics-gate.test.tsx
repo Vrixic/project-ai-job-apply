@@ -53,10 +53,10 @@ describe("ApplicationBasicsDialog", () => {
     const view = show(basics({ missing, retry }));
     const dialog = view.querySelector("dialog") as HTMLDialogElement;
     expect(dialog.hasAttribute("open")).toBe(true);
-    expect(dialog.textContent).toContain("Complete your screening to apply");
+    expect(dialog.textContent).toContain("Finish your profile to apply");
     expect(dialog.textContent).toContain("Your phone number");
     expect(dialog.textContent).toContain("Are you legally authorized to work?");
-    const link = dialog.querySelector("a");
+    const link = dialog.querySelector("a.button-link");
     expect(link?.textContent).toBe("Go to my profile");
     expect(link?.getAttribute("href")).toBe("/profile?tab=personal&from=apply");
     const [again] = Array.from(dialog.querySelectorAll("button"));

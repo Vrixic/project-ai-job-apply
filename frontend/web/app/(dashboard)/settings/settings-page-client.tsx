@@ -3,7 +3,6 @@
 import { useState } from "react";
 import { isIsolationOperationEligible } from "../../../lib/isolation-operation";
 import { CandidateRightsPanel } from "../../candidate-rights-panel";
-import { EntitlementStatus } from "../../entitlement-status";
 import { NotificationSettings } from "../../notification-settings";
 import { PlanBilling } from "../../plan-billing";
 
@@ -219,7 +218,6 @@ export function SettingsPageClient({
         </section>
       )}
 
-      <EntitlementStatus authenticated={authenticated} />
       <PlanBilling authenticated={authenticated} />
       <NotificationSettings authenticated={authenticated} />
       <CandidateRightsPanel authenticated={authenticated} />

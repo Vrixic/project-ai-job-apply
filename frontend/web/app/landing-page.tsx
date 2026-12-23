@@ -8,19 +8,19 @@ const productBrand = resolveProductBrand({
 const CAPABILITIES = [
   {
     title: "Tailored applications",
-    body: "Every application is drafted against the specific role, not a generic template blasted to every listing.",
+    body: "Your resume and cover letter are written for the specific job, using only what is in your own resume and profile.",
   },
   {
-    title: "Conservative matching",
-    body: "We only surface roles when the fit holds up - no inflated match scores to keep you scrolling.",
+    title: "Honest matching",
+    body: "See how a job compares with your preferences, in plain words. No inflated match scores.",
   },
   {
     title: "Works where you already apply",
-    body: "Connects to the ATS platforms employers actually use, including Greenhouse, Lever, and Ashby.",
+    body: "Our Chrome extension fills in application forms on Greenhouse, Lever, Ashby and Workday.",
   },
   {
     title: "You stay in control",
-    body: "Review and confirm every submission yourself. Your data, your export, your call.",
+    body: "Nothing is submitted until you say so. You can download or delete your data at any time.",
   },
 ] as const;
 
@@ -72,8 +72,8 @@ export function LandingPage({ authenticationFailed }: { authenticationFailed: bo
         <div className="landing-hero-copy">
           <h1>No more solo job hunting. Do it with AI.</h1>
           <p className="lede">
-            {productBrand.name} drafts tailored, quality-gated applications for the roles that
-            actually fit you - and stops the moment you&apos;ve confirmed a submission.
+            {productBrand.name} helps you find jobs, tailors your resume and cover letter to each
+            one, and fills in the application form for you.
           </p>
           <a className="landing-cta-button landing-cta-large" href="/auth/login?screen_hint=signup">
             Try it free

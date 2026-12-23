@@ -1177,9 +1177,8 @@ function JobApplicationWorkspace({
           {application && inFlight && !awaitingOutcome ? (
             <section aria-label="Apply" className="apply-action">
               <p role="status">
-                This application is between steps and cannot be recorded yet. The platform clears
-                this on its own within about 15 minutes; then you can say what happened or start
-                over.
+                This application is between steps and cannot be recorded yet. This clears by itself
+                within about 15 minutes. Then you can say what happened or start over.
               </p>
               <button type="button" onClick={() => void refresh(application.id)}>
                 Check again

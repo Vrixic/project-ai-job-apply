@@ -1122,7 +1122,7 @@ describe("ApplicationsWorkspace: Apply", () => {
       await mount(bff, { requireBasics: true });
       const dialog = container.querySelector("dialog");
       expect(dialog?.hasAttribute("open")).toBe(true);
-      expect(dialog?.textContent).toContain("Complete your screening to apply");
+      expect(dialog?.textContent).toContain("Finish your profile to apply");
       expect(dialog?.querySelector("a")?.getAttribute("href")).toBe(
         "/profile?tab=personal&from=apply",
       );

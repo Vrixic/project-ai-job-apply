@@ -162,6 +162,36 @@ export function EntrySection({
     });
   }
 
+  /** Saves every suggestion that still fits. One that is refused, such as a duplicate, is left in the list. */
+  function saveAll() {
+    void run(async () => {
+      let saved = 0;
+      let refused = 0;
+      try {
+        for (const draft of drafts.slice(0, section.limit - entries.length)) {
+          try {
+            await saveDraft(draft.id, {});
+            saved += 1;
+          } catch (error) {
+            const status = error instanceof ProfileSectionRequestError ? error.status : 0;
+            if (![400, 409, 422].includes(status)) throw error;
+            refused += 1;
+          }
+        }
+        setMessage(
+          refused === 0
+            ? `Saved ${saved} from your resume.`
+            : `Saved ${saved} from your resume. ${refused} could not be saved, for example because you already have it. Edit or discard what is left.`,
+        );
+      } finally {
+        if (saved > 0) {
+          onDraftsChanged();
+          await refresh();
+        }
+      }
+    });
+  }
+
   function discard(draft: ProfileImportDraft) {
     void run(async () => {
       await discardDraft(draft.id);
@@ -188,6 +218,11 @@ export function EntrySection({
           <p className="field-help">
             These are suggestions. Nothing is part of your profile until you save it.
           </p>
+          {drafts.length > 1 && (
+            <button type="button" onClick={saveAll} disabled={busy || full}>
+              {busy ? "Saving…" : `Save all ${drafts.length}`}
+            </button>
+          )}
           <ul>
             {drafts.map((draft) => {
               const summary = section.summary(draft.values as Record<string, unknown>);
@@ -209,7 +244,7 @@ export function EntrySection({
                       }}
                       disabled={busy || full}
                     >
-                      Edit and save
+                      Edit first
                     </button>
                     <button type="button" onClick={() => discard(draft)} disabled={busy}>
                       Discard

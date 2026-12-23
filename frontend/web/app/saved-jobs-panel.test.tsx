@@ -76,7 +76,7 @@ describe("SavedJobsPanel", () => {
     await act(async () => root.render(<SavedJobsPanel authenticated />));
     await act(async () => {});
     expect(container.textContent).toContain("Synthetic Engineer");
-    expect(container.textContent).toContain("no longer available");
+    expect(container.textContent).toContain("no longer open");
 
     const remove = Array.from(container.querySelectorAll("button")).find((button) =>
       button.textContent?.includes("Remove"),
@@ -216,7 +216,7 @@ describe("SavedJobsPanel", () => {
     expect(staleDeleteSignal?.aborted).toBe(true);
     expect(container.textContent).toContain("Synthetic Engineer");
     expect(container.textContent).toContain(
-      "Removing the saved job timed out. Retry to safely check the same saved job.",
+      "Removing the saved job timed out. Try again; nothing is saved twice.",
     );
     expect(remove?.disabled).toBe(false);
     expect(vi.getTimerCount()).toBe(0);
@@ -260,7 +260,7 @@ describe("SavedJobsPanel", () => {
     expect(deleteSignal?.aborted).toBe(true);
     expect(container.textContent).toContain(savedJob.snapshot.title);
     expect(container.textContent).toContain(
-      "Removing the saved job timed out. Retry to safely check the same saved job.",
+      "Removing the saved job timed out. Try again; nothing is saved twice.",
     );
     expect(vi.getTimerCount()).toBe(0);
 
@@ -269,7 +269,7 @@ describe("SavedJobsPanel", () => {
     );
     await act(async () => {});
     expect(container.textContent).toContain(
-      "Removing the saved job timed out. Retry to safely check the same saved job.",
+      "Removing the saved job timed out. Try again; nothing is saved twice.",
     );
     expect(container.textContent).not.toContain(privateCanary);
     expect(vi.getTimerCount()).toBe(0);

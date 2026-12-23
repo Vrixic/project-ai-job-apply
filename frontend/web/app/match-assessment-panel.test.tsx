@@ -135,7 +135,7 @@ describe("MatchAssessmentPanel", () => {
     expect(button?.disabled).toBe(true);
 
     await act(async () => pending.resolve(Response.json(assessment())));
-    expect(container.textContent).toContain("No exact hard conflict");
+    expect(container.textContent).toContain("No conflict found");
   });
 
   it("settles an abort-ignoring fetch at the exact deadline without automatic retry", async () => {
@@ -159,21 +159,21 @@ describe("MatchAssessmentPanel", () => {
     expect(firstSignal?.aborted).toBe(false);
     expect(fetchMock).toHaveBeenCalledTimes(1);
     expect(container.querySelector("section")?.getAttribute("aria-busy")).toBe("true");
-    expect(container.textContent).not.toContain("Match evidence request timed out");
+    expect(container.textContent).not.toContain("The comparison timed out");
 
     await act(async () => vi.advanceTimersByTimeAsync(1));
 
     expect(firstSignal?.aborted).toBe(true);
     expect(fetchMock).toHaveBeenCalledTimes(1);
     expect(container.querySelector("section")?.getAttribute("aria-busy")).toBe("false");
-    expect(container.textContent).toContain("Match evidence request timed out. Try again.");
+    expect(container.textContent).toContain("The comparison timed out. Try again.");
     expect(container.querySelector<HTMLButtonElement>("button")?.disabled).toBe(false);
 
     await act(async () =>
       container.querySelector("button")?.dispatchEvent(new MouseEvent("click", { bubbles: true })),
     );
     expect(fetchMock).toHaveBeenCalledTimes(2);
-    expect(container.textContent).toContain("No exact hard conflict");
+    expect(container.textContent).toContain("No conflict found");
   });
 
   it("settles an abort-ignoring body and prevents its late completion from clearing the retry", async () => {
@@ -210,7 +210,7 @@ describe("MatchAssessmentPanel", () => {
     const cancel = maybeResponse.body?.cancel as ReturnType<typeof vi.fn> | undefined;
     expect(cancel).toBeDefined();
     expect(cancel).toHaveBeenCalledTimes(1);
-    expect(container.textContent).toContain("Match evidence request timed out. Try again.");
+    expect(container.textContent).toContain("The comparison timed out. Try again.");
     expect(container.querySelector<HTMLButtonElement>("button")?.disabled).toBe(false);
 
     await act(async () =>
@@ -224,13 +224,13 @@ describe("MatchAssessmentPanel", () => {
 
     expect(container.querySelector("section")?.getAttribute("aria-busy")).toBe("true");
     expect(container.querySelector<HTMLButtonElement>("button")?.disabled).toBe(true);
-    expect(container.textContent).not.toContain("Known preference conflict");
-    expect(container.textContent).not.toContain("Match evidence request timed out");
+    expect(container.textContent).not.toContain("Does not fit your preferences");
+    expect(container.textContent).not.toContain("The comparison timed out");
 
     await act(async () => retryBody.resolve(assessment()));
 
     expect(container.querySelector("section")?.getAttribute("aria-busy")).toBe("false");
-    expect(container.textContent).toContain("No exact hard conflict");
+    expect(container.textContent).toContain("No conflict found");
     expect(retrySignal?.aborted).toBe(false);
     expect(vi.getTimerCount()).toBe(0);
   });
@@ -270,9 +270,9 @@ describe("MatchAssessmentPanel", () => {
       `/api/platform/jobs/${JOB_ID}/match-assessment`,
       expect.objectContaining({ cache: "no-store" }),
     );
-    expect(container.textContent).toContain("No exact hard conflict");
-    expect(container.textContent).toContain("stated work mode is one you selected");
-    expect(container.textContent).toContain("Unknown evidence never counts as a conflict");
+    expect(container.textContent).toContain("No conflict found");
+    expect(container.textContent).toContain("work mode is one you chose");
+    expect(container.textContent).toContain("Unknown never counts against a job");
     expect(container.textContent).toContain(matchGateCopy.review_required.summary);
     expect(container.textContent).toContain(matchEvidenceCopy.work_mode_selected);
     expect(container.textContent).toContain(matchAssessmentNonclaim);
@@ -297,8 +297,8 @@ describe("MatchAssessmentPanel", () => {
       container.querySelector("button")?.dispatchEvent(new MouseEvent("click", { bubbles: true })),
     );
 
-    expect(container.textContent).toContain("Known preference conflict");
-    expect(container.textContent).toContain("stated work mode conflicts");
+    expect(container.textContent).toContain("Does not fit your preferences");
+    expect(container.textContent).toContain("work mode is not one you chose");
     expect(container.querySelectorAll('li[data-state="conflict"]')).toHaveLength(1);
   });
 
@@ -339,15 +339,15 @@ describe("MatchAssessmentPanel", () => {
       container.querySelector("button")?.dispatchEvent(new MouseEvent("click", { bubbles: true })),
     );
     expect(container.querySelector("section")?.getAttribute("aria-busy")).toBe("true");
-    expect(container.textContent).toContain("Checking match evidence");
+    expect(container.textContent).toContain("Comparing with your preferences");
     await act(async () => root.render(<MatchAssessmentPanel jobId={secondJobId} />));
     first.resolve(Response.json(assessment()));
     await act(async () => {});
-    expect(container.textContent).not.toContain("No exact hard conflict");
+    expect(container.textContent).not.toContain("No conflict found");
 
     await act(async () =>
       container.querySelector("button")?.dispatchEvent(new MouseEvent("click", { bubbles: true })),
     );
-    expect(container.textContent).toContain("No exact hard conflict");
+    expect(container.textContent).toContain("No conflict found");
   });
 });

@@ -5,7 +5,7 @@ import { useEffect, useRef, useState } from "react";
 import { matchAssessmentNonclaim, matchEvidenceCopy, matchGateCopy } from "./match-assessment-copy";
 
 const matchAssessmentTimeoutMilliseconds = 20_000;
-const matchAssessmentTimeoutMessage = "Match evidence request timed out. Try again.";
+const matchAssessmentTimeoutMessage = "The comparison timed out. Try again.";
 
 type MatchAssessmentRequest = {
   controller: AbortController;
@@ -34,8 +34,14 @@ function problemMessage(code: unknown): string {
   if (code === "match_job_unavailable" || code === "not_found") {
     return "This posting is no longer available for assessment.";
   }
-  return "Match evidence is temporarily unavailable.";
+  return "The comparison is temporarily unavailable.";
 }
+
+const stateLabels: Readonly<Record<MatchAssessment["evidence"][number]["state"], string>> = {
+  satisfied: "Match",
+  conflict: "Conflict",
+  unknown: "Unknown",
+};
 
 export function MatchAssessmentPanel({ jobId }: { jobId: string }) {
   const [assessment, setAssessment] = useState<MatchAssessment>();
@@ -104,7 +110,7 @@ export function MatchAssessmentPanel({ jobId }: { jobId: string }) {
           }
           const nextAssessment = (await response.json()) as MatchAssessment;
           if (nextAssessment.requestedJobId !== request.jobId) {
-            throw new Error("Match evidence is temporarily unavailable.");
+            throw new Error("The comparison is temporarily unavailable.");
           }
           return nextAssessment;
         })(),
@@ -134,7 +140,7 @@ export function MatchAssessmentPanel({ jobId }: { jobId: string }) {
           ? matchAssessmentTimeoutMessage
           : error instanceof Error
             ? error.message
-            : "Match evidence is unavailable.",
+            : "The comparison is unavailable.",
       );
     } finally {
       if (response?.body) {
@@ -160,10 +166,10 @@ export function MatchAssessmentPanel({ jobId }: { jobId: string }) {
         onClick={() => void load()}
         disabled={loading}
       >
-        {loading ? "Checking…" : assessment ? "Refresh match evidence" : "Check match evidence"}
+        {loading ? "Checking…" : assessment ? "Compare again" : "Compare with my preferences"}
       </button>
       <div aria-live="polite">
-        {loading && <p>Checking match evidence…</p>}
+        {loading && <p>Comparing with your preferences…</p>}
         {message && <p>{message}</p>}
         {assessment && (
           <div className="match-assessment-result">
@@ -172,7 +178,7 @@ export function MatchAssessmentPanel({ jobId }: { jobId: string }) {
             <ul>
               {assessment.evidence.map((entry) => (
                 <li key={entry.constraint} data-state={entry.state}>
-                  <span>{entry.state.replace("_", " ")}</span> {matchEvidenceCopy[entry.reasonCode]}
+                  <span>{stateLabels[entry.state]}</span> {matchEvidenceCopy[entry.reasonCode]}
                 </li>
               ))}
             </ul>

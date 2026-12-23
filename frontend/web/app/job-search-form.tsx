@@ -39,9 +39,8 @@ const initialFields: JobSearchFields = {
 const noSavedJobs: ReadonlySet<string> = new Set();
 const saveJobTimeoutMilliseconds = 20_000;
 const jobSearchTimeoutMilliseconds = 20_000;
-const saveJobTimeoutMessage = "Saving timed out. Retry to safely check the same saved job.";
-const saveJobFailureMessage =
-  "The job could not be saved. Retry to safely check the same saved job.";
+const saveJobTimeoutMessage = "Saving timed out. Try again; nothing is saved twice.";
+const saveJobFailureMessage = "The job could not be saved. Try again; nothing is saved twice.";
 
 interface SaveJobIntent {
   jobId: string;
@@ -340,7 +339,7 @@ export function JobSearchForm({
       if (ownsSearch()) {
         setMessage(
           timedOut
-            ? "Job search timed out. Try again after confirming the platform is available."
+            ? "Job search timed out. Try again."
             : error instanceof Error
               ? error.message
               : "Job search could not be completed",

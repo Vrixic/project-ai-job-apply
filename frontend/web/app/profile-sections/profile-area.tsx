@@ -150,14 +150,27 @@ export function ProfileArea({
       ? draftsFor(id as SectionKey | "personal").length
       : 0;
 
+  const nextToReview = badge(active) > 0 ? undefined : tabs.find((tab) => badge(tab.id) > 0);
+
   return (
     <section aria-label="Profile" className="profile-area">
       {pending > 0 && (
-        <output className="profile-import-banner" aria-live="polite">
-          {pending === 1
-            ? "1 detail found in your resume is waiting for your review."
-            : `${pending} details found in your resume are waiting for your review.`}
-        </output>
+        <div className="profile-import-banner">
+          <output aria-live="polite">
+            {pending === 1
+              ? "1 detail found in your resume is waiting for your review."
+              : `${pending} details found in your resume are waiting for your review.`}
+          </output>
+          {nextToReview && (
+            <button
+              type="button"
+              className="secondary-button"
+              onClick={() => setActive(nextToReview.id)}
+            >
+              Review {nextToReview.label}
+            </button>
+          )}
+        </div>
       )}
       <div role="tablist" aria-label="Profile sections" className="profile-tablist">
         {tabs.map((tab, index) => {
