@@ -3,7 +3,7 @@ import { mountApplicationHandoff } from "../lib/application-handoff-ui";
 import { extensionConfiguration } from "../lib/config";
 import { appealEvidenceDigest } from "../lib/contribution-owner-api";
 import { CAPTURE_FIELDS, type CaptureField, type SanitizedJobCapture } from "../lib/job-capture";
-import { contributionStateText, reviewStepText } from "../lib/review-wording";
+import { contributionStateText, type RejectionReason, reviewStepText } from "../lib/review-wording";
 
 interface AuthStatus {
   apiConfigured: boolean;
@@ -63,6 +63,7 @@ interface ExtensionResponse {
 interface ContributionReceipt {
   contributionId: string;
   state: string;
+  rejectionReason?: RejectionReason;
   trust?: { appealed: boolean; state: string; version: number };
 }
 
@@ -338,7 +339,7 @@ function renderReceipts(
     state.textContent =
       receipt.state === "consent_invalid"
         ? "Contribution authorization ended. It cannot be published under this authorization."
-        : `Processing: ${contributionStateText(receipt.state)}`;
+        : `Processing: ${contributionStateText(receipt.state, receipt.rejectionReason)}`;
     const trust = document.createElement("p");
     trust.textContent = receipt.trust
       ? `Trust: ${receipt.trust.state.replaceAll("_", " ")}${receipt.trust.appealed ? " · appealed" : ""}`

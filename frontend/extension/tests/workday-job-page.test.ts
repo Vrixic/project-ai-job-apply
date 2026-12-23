@@ -413,7 +413,7 @@ describe("Workday delivery", () => {
 
   it("says a reviewer checks a Workday job, and never calls a recorded page verified", () => {
     expect(reviewStepText("workday")).toBe(
-      "A reviewer checks it against the live Workday page before publication.",
+      "We cannot confirm Workday jobs with the employer, so it is reviewed first and labelled as shared by a user.",
     );
     expect(reviewStepText("lever")).toBe("Provider verification happens before publication.");
     expect(contributionStateText("independently_verified")).toBe("recorded, waiting for review");

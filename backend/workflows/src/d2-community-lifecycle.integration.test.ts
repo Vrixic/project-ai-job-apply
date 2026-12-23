@@ -19,11 +19,11 @@ import {
   createJobCatalogDatabase,
   type D2ContributionCapabilityPolicy,
   type IndependentVerificationEvidence,
+  PostgresContributionDuplicateLookup,
   PostgresContributionProcessingQueueStore,
   PostgresContributionProcessingStore,
   PostgresContributionPublicationReconciler,
   PostgresContributionReviewEvidenceReader,
-  PostgresContributionDuplicateLookup,
   PostgresJobCatalog,
   PostgresJobContributionStore,
   RoutedContributionVerifier,
@@ -728,6 +728,10 @@ describeWithDatabase("composed PostgreSQL D2 Trust-to-Jobs lifecycle", () => {
       reason: "provider_probable_duplicate",
       queue: "completed",
     });
+    const intake = new PostgresJobContributionStore(client);
+    const told = await intake.get(same.ownerUserId, same.contributionId);
+    expect(told).toMatchObject({ state: "rejected", rejectionReason: "duplicate" });
+    expect(await intake.list(same.ownerUserId)).toContainEqual(told);
     for (const share of [same, moved])
       await expect(
         trust.readOwnerCase({

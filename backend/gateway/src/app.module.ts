@@ -1508,8 +1508,19 @@ function exactJobContribution(value: unknown): value is JobContribution {
     UUID_V7_PATTERN.test(contribution.id) &&
     exactCanonicalDateTime(contribution.submittedAt) &&
     exactCanonicalDateTime(contribution.updatedAt) &&
-    Date.parse(contribution.updatedAt) >= Date.parse(contribution.submittedAt)
+    Date.parse(contribution.updatedAt) >= Date.parse(contribution.submittedAt) &&
+    (contribution.rejectionReason === undefined || contribution.state === "rejected")
   );
+}
+
+/** Older extensions refuse a response with a field they do not know, so the reason is asked for. */
+function forJobContributionCaller(
+  request: AuthenticatedRequest,
+  contribution: JobContribution,
+): JobContribution {
+  if (request.headers["x-include-rejection-reason"] === "true") return contribution;
+  const { rejectionReason: _rejectionReason, ...original } = contribution;
+  return original;
 }
 
 function exactJobContributionHistory(value: unknown): value is JobContributionHistory {
@@ -2893,7 +2904,7 @@ class CandidateController {
     if (!exactJobContributionHistory(history)) {
       throw new JobContributionUnavailableError("JOB_RESPONSE_CONTRACT");
     }
-    return history;
+    return { items: history.items.map((item) => forJobContributionCaller(request, item)) };
   }
 
   @Get("/jobs/contributions/:contributionId")
@@ -2917,7 +2928,7 @@ class CandidateController {
     if (!exactJobContribution(contribution)) {
       throw new JobContributionUnavailableError("JOB_RESPONSE_CONTRACT");
     }
-    return contribution as JobContribution;
+    return forJobContributionCaller(request, contribution);
   }
 
   @Get("/jobs/:jobId")

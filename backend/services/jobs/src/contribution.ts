@@ -1,5 +1,5 @@
 import { createHash } from "node:crypto";
-import type { CreateJobContributionRequest } from "@ai-job-apply/api-contracts";
+import type { CreateJobContributionRequest, JobContribution } from "@ai-job-apply/api-contracts";
 import {
   expectedJobContributionApprovedFields,
   jobContributionContentDigestInput,
@@ -75,11 +75,37 @@ export const jobContributionStates = [
 ] as const;
 export type JobContributionState = (typeof jobContributionStates)[number];
 
+export type JobContributionRejectionReason = NonNullable<JobContribution["rejectionReason"]>;
+
+/**
+ * What a contributor is told about each recorded rejection. `trust_policy_rejected` covers a review
+ * that said no and one that could not finish in time, and never says what the review objected to: a
+ * precise answer would teach a bad actor what to change. A reason missing here is not shown.
+ */
+const rejectionReasons: ReadonlyMap<string, JobContributionRejectionReason> = new Map([
+  ["already_in_catalog", "duplicate"],
+  ["provider_probable_duplicate", "duplicate"],
+  ["removed_from_catalog", "previously_removed"],
+  ["required_details_missing", "missing_details"],
+  ["provider_posting_closed", "posting_closed"],
+  ["provider_observation_mismatch", "posting_mismatch"],
+  ["provider_temporarily_unavailable", "posting_unconfirmed"],
+  ["trust_policy_rejected", "review_rejected"],
+]);
+
+export function jobContributionRejectionReason(
+  state: JobContributionState,
+  reasonCode: string | null | undefined,
+): JobContributionRejectionReason | undefined {
+  return state === "rejected" && reasonCode ? rejectionReasons.get(reasonCode) : undefined;
+}
+
 export interface JobContributionStatus {
   id: string;
   state: JobContributionState;
   submittedAt: string;
   updatedAt: string;
+  rejectionReason?: JobContributionRejectionReason;
 }
 
 export interface JobContributionStore {

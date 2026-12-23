@@ -4,6 +4,7 @@ import {
   parseContributionReceipts,
   receiptFromContribution,
   receiptsForIdentity,
+  updateContributionStatus,
   updateTrustStatus,
   upsertContributionReceipt,
 } from "../lib/contribution-receipts";
@@ -47,6 +48,25 @@ describe("identifier-only durable contribution receipts", () => {
       appealDeadlineAt: null,
     });
     expect(updated).not.toHaveProperty("trust.policyVersion");
+  });
+  it("keeps a known rejection reason, drops an unknown one and fills in an older receipt", () => {
+    const rejected = {
+      ...contribution,
+      state: "rejected" as const,
+      rejectionReason: "duplicate" as const,
+    };
+    const receipt = receiptFromContribution(rejected, identityFence);
+    expect(receipt.rejectionReason).toBe("duplicate");
+    expect(parseContributionReceipts(JSON.parse(JSON.stringify([receipt])))).toEqual([receipt]);
+    const later = { ...rejected, rejectionReason: "added_later" } as unknown as typeof rejected;
+    expect(receiptFromContribution(later, identityFence)).not.toHaveProperty("rejectionReason");
+    const { rejectionReason: _reason, ...saved } = receipt;
+    expect(parseContributionReceipts([saved])).toEqual([saved]);
+    expect(mergeContributionHistory([saved], [rejected], identityFence)).toEqual([receipt]);
+    expect(
+      updateContributionStatus(receipt, { ...contribution, state: "withdrawn" }),
+    ).not.toHaveProperty("rejectionReason");
+    expect(parseContributionReceipts([{ ...receipt, state: "queued" }])).toEqual([]);
   });
   it("fails closed when local receipt storage is malformed", () => {
     expect(

@@ -2333,6 +2333,45 @@ describe("candidate API", () => {
     expect(foreign.body).not.toContain(expected[0]?.id);
   });
 
+  it("gives a rejection reason only to a caller that asks, so older extensions still work", async () => {
+    const token = await issuer.issue("reason-owner", { scope: "jobs:contribute profile:read" });
+    const headers = { authorization: `Bearer ${token}` };
+    const owner = (await app.inject({ method: "GET", url: "/v1/me", headers })).json();
+    const original = {
+      id: uuidv7(),
+      state: "rejected" as const,
+      submittedAt: "2026-09-01T12:00:00.000Z",
+      updatedAt: "2026-09-01T12:01:00.000Z",
+    };
+    const contribution = { ...original, rejectionReason: "duplicate" as const };
+    jobContributions.records.set(original.id, { ownerUserId: owner.id, contribution });
+    const asking = { ...headers, "x-include-rejection-reason": "true" };
+    const read = async (url: string, sent: Record<string, string>) => {
+      const response = await app.inject({ method: "GET", url, headers: sent });
+      return { status: response.statusCode, body: response.json() };
+    };
+    const one = `/v1/jobs/contributions/${original.id}`;
+    const all = "/v1/jobs/contributions";
+    expect(await read(one, headers)).toEqual({ status: 200, body: original });
+    expect(await read(all, headers)).toEqual({ status: 200, body: { items: [original] } });
+    expect(await read(one, asking)).toEqual({ status: 200, body: contribution });
+    expect(await read(all, asking)).toEqual({ status: 200, body: { items: [contribution] } });
+
+    // An internal code or a reason on a job that was not rejected never leaves the server.
+    for (const malformed of [
+      { ...original, rejectionReason: "trust_policy_rejected" },
+      { ...contribution, state: "published" as const },
+    ]) {
+      jobContributions.records.set(original.id, {
+        ownerUserId: owner.id,
+        contribution: malformed as JobContribution,
+      });
+      expect((await read(one, asking)).status).toBe(503);
+      expect((await read(one, headers)).status).toBe(503);
+    }
+    jobContributions.records.delete(original.id);
+  });
+
   it("rejects history without exact contribution scope or with caller-controlled filters/body", async () => {
     expect((await app.inject({ method: "GET", url: "/v1/jobs/contributions" })).statusCode).toBe(
       401,

@@ -134,7 +134,7 @@ describe("JobDetailView", () => {
       detail().description,
     );
     expect(container.textContent).toContain("Test job");
-    expect(container.textContent).toContain("Added by the community");
+    expect(container.textContent).toContain("Shared by a user, not confirmed with the employer");
     expect(container.textContent).toContain("Open until");
     expect(container.querySelectorAll("a")).toHaveLength(2);
     for (const link of Array.from(container.querySelectorAll("a"))) {

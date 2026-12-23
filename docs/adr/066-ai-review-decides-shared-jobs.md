@@ -80,6 +80,12 @@ The owner's answers to the design questions, 2026-12-23:
 15. **Published evidence for a contributed page says Trust accepted it**
     (`trust_accepted_contributed_page`), not that a reviewer checked it. The Trust case event says
     whether a person or the AI decided.
+16. **A contributor is told why in one of seven plain reasons.** Duplicate, previously removed, not
+    enough information, posting closed, posting did not match, posting could not be confirmed, or did
+    not pass review. The last covers an AI rejection and one that ran out of time, and never says what
+    the review objected to, because that would teach a bad actor what to change. Extensions already
+    installed refuse unknown fields, so the reason is sent only to one that asks with
+    `X-Include-Rejection-Reason: true`.
 
 ## What this replaces
 
@@ -104,5 +110,7 @@ Admin takedown and appeal tools stay.
 - Decision 13's switch needs the owner's explicit yes before it is turned on.
 - A real Lever or Ashby job is rejected when its board address looks nothing like the employer's name
   and its text never introduces the employer.
+- The "not confirmed with the employer" label shows on the signed-in job page. The public job page and
+  search results do not carry where a job came from, so they do not show it yet.
 - An employer that lists Greenhouse jobs only on its own website is not covered: the share must come
   from a Greenhouse, Lever, Ashby or Workday page.
