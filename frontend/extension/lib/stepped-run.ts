@@ -20,6 +20,7 @@ import type {
   StepQuestion,
 } from "./providers/types";
 import { revealControl } from "./reveal";
+import { type GivenAnswer, MAXIMUM_ANSWERS, savableQuestion } from "./saved-answers";
 import {
   askableChoice,
   MAXIMUM_CHOICE_OPTIONS,
@@ -27,6 +28,8 @@ import {
   type StepDecisions,
 } from "./step-choices";
 
+const keyOf = (field: { name: string; type: string; label: string }) =>
+  JSON.stringify([field.name, field.type, field.label]);
 const unavailable = () => Error("ApplicationExecutionUnavailable");
 
 /** The run reports before its lease ends, so its result is recorded and not lost to a timeout. */
@@ -99,6 +102,8 @@ export async function executeSteppedApplication(options: {
       handler: ((ref: string, option: string | undefined) => Promise<boolean>) | undefined,
     ): void;
   };
+  /** The answers the candidate gave to the questions a page left to them, once it is behind. */
+  onAnswered?(answers: readonly GivenAnswer[]): void;
   /** Writes one of the employer's open text questions from the candidate's profile (ADR-057). */
   draft?(control: Element): Promise<"written" | "left" | "limit">;
   /** How long a page the candidate finished must stay unchanged. Tests shorten it. */
@@ -520,6 +525,42 @@ export async function executeSteppedApplication(options: {
     }
   };
 
+  /**
+   * What the candidate answers on a page the run waits on (ADR-063 amendment 2026-12-22): only the
+   * questions the run left open, read while it waits and handed on once the page is behind, for the
+   * panel to offer to save. An answer already there, or given by AI, is never taken for theirs.
+   */
+  const theirs = new Map<string, GivenAnswer | undefined>();
+  const readTheirs = (first: boolean) => {
+    const answered = steps?.choices?.answered;
+    if (!answered || !options.onAnswered) return;
+    try {
+      const inspection = provider.inspect(document, options.employerUrl);
+      try {
+        for (const field of inspection.form.fields) {
+          const key = keyOf(field);
+          if (!field.required || (!first && !theirs.has(key))) continue;
+          const answer = answered(inspection, field.ref);
+          if (first) {
+            if (!answer) theirs.set(key, undefined);
+          } else theirs.set(key, answer ? { question: field.label, answer } : undefined);
+        }
+      } finally {
+        inspection.dispose();
+      }
+    } catch {
+      // The page is changing: it is read again on the next turn.
+    }
+  };
+  const handTheirs = () => {
+    const answers = [...theirs.values()].flatMap((answer) =>
+      // A sensitive answer, or one true for this employer only, never leaves the page.
+      answer && savableQuestion(answer.question) ? [answer] : [],
+    );
+    theirs.clear();
+    if (answers.length) options.onAnswered?.(answers.slice(0, MAXIMUM_ANSWERS));
+  };
+
   let drafted = 0;
   let choiceRefs = 0;
   /**
@@ -533,8 +574,6 @@ export async function executeSteppedApplication(options: {
     const pages = steps?.choices;
     const choices = options.choices;
     if (!pages || !choices || !step.code || !pages.pages.includes(step.code)) return filled;
-    type Field = ApplicationInspection["form"]["fields"][number];
-    const keyOf = (field: Field) => JSON.stringify([field.name, field.type, field.label]);
     const onStep = () => steps.current(document)?.key === step.key;
     const hooks = {
       current: () => {
@@ -758,6 +797,7 @@ export async function executeSteppedApplication(options: {
   };
 
   const takeover = (): ApplicationSubmissionResultRequest => {
+    handTheirs();
     const summary = [
       `steps:${filledSteps}`,
       ...(reachedEnd ? ["review"] : pending ? [pending] : []),
@@ -818,6 +858,7 @@ export async function executeSteppedApplication(options: {
         // run stopped on earlier, shown again, is still theirs: its question count is read again.
         // The questions of the step before leave the panel with it, before anything else is shown.
         if (onScreen) progress({ kind: "plan", items: [] });
+        handTheirs();
         onScreen = step.key;
         pending = stops.get(step.key) ?? "";
         if (pending.startsWith("waits:")) {
@@ -866,11 +907,13 @@ export async function executeSteppedApplication(options: {
           showStep(step, "waiting");
         }
         if (pending) stops.set(step.key, pending);
+        if (pending.startsWith("waits:") && resumes(step)) readTheirs(true);
         settled = 0;
         shownList = undefined;
       } else if (step && pending.startsWith("waits:") && resumes(step)) {
         // The questions left to the candidate: the run goes on by itself once they are answered
         // and nobody is typing. Until then the panel names what is still open.
+        readTheirs(false);
         const read = steps.advance?.(document);
         const open = read?.open ?? 0;
         const at = document.activeElement;

@@ -6,7 +6,8 @@
  */
 export interface ChoiceResult {
   asked: number;
-  applied: ReadonlyArray<{ question: string; option: string }>;
+  /** `saved`: from the candidate's own saved answer to the same question, not decided by AI. */
+  applied: ReadonlyArray<{ question: string; option: string; saved?: boolean }>;
   proposals: ReadonlyArray<{ ref: string; question: string; option: string; probability: number }>;
   left: number;
   /** Why the Gateway could not decide: the questions simply stay the candidate's. */
@@ -70,7 +71,10 @@ export function choiceSummary(
       ? " AI could not answer the choice questions: sign in to the extension and press Fill again."
       : " AI answers for the choice questions are not available right now, so they are yours to answer.";
   const parts: string[] = [];
-  const chosen = result.applied.length + (confirmed?.chosen ?? 0);
+  const saved = result.applied.filter((entry) => entry.saved).length;
+  const chosen = result.applied.length - saved + (confirmed?.chosen ?? 0);
+  if (saved)
+    parts.push(`${saved} ${saved === 1 ? "answer was" : "answers were"} filled from your Profile.`);
   if (chosen)
     parts.push(
       `AI chose ${chosen} ${chosen === 1 ? "answer" : "answers"}: check ${chosen === 1 ? "it" : "them"} on the page and change any that is wrong.`,
@@ -113,12 +117,16 @@ export function showChoiceResults(
 
   if (result.applied.length) {
     const heading = doc.createElement("p");
-    heading.textContent = "Chosen by AI (check them on the page):";
+    heading.textContent = result.applied.every((entry) => entry.saved)
+      ? "From your saved answers (check them on the page):"
+      : "Chosen by AI (check them on the page):";
     const list = doc.createElement("ul");
     for (const entry of result.applied) {
       const item = doc.createElement("li");
       item.dataset.choiceApplied = "";
-      item.textContent = `${shorten(entry.question, 140)}: ${shorten(entry.option, 60)}`;
+      item.textContent = `${shorten(entry.question, 140)}: ${shorten(entry.option, 60)}${
+        entry.saved ? " (your saved answer)" : ""
+      }`;
       list.append(item);
     }
     box.append(heading, list);

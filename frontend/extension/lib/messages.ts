@@ -1,5 +1,6 @@
 import { CAPTURE_FIELDS, type CaptureField } from "./job-capture";
 import type { JobIntentKind } from "./pending-queue";
+import { type AnswerToSave, parseAnswersToSave } from "./saved-answers";
 import { parseStepQuestionPick, type StepQuestionPick } from "./step-question-pick";
 
 export type ExtensionMessage =
@@ -23,6 +24,8 @@ export type ExtensionMessage =
   | { action: "application_native_step_choice"; ref: string; accept: boolean }
   /** Scrolls the employer page to a question the panel names. */
   | ({ action: "application_native_show_question" } & StepQuestionPick)
+  /** Saves answers the candidate gave on the employer page to their Profile, on their press. */
+  | { action: "application_native_save_answers"; answers: AnswerToSave[] }
   | { action: "application_native_clear" }
   /** Stops the fill running now; the page keeps what was already filled. */
   | { action: "application_native_cancel" }
@@ -97,6 +100,10 @@ export function parseExtensionMessage(value: unknown): ExtensionMessage | undefi
       record.reviewLink.length <= 1024
       ? { action: record.action, reviewLink: record.reviewLink }
       : undefined;
+  }
+  if (record.action === "application_native_save_answers") {
+    const answers = Object.keys(record).length === 2 && parseAnswersToSave(record.answers);
+    return answers ? { action: record.action, answers } : undefined;
   }
   if (record.action === "application_native_show_question") {
     const pick = Object.keys(record).length === 3 ? parseStepQuestionPick(record) : undefined;

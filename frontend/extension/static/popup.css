@@ -669,6 +669,81 @@ button.fill-progress-question:hover:not(:disabled) {
   border-color: var(--warning);
 }
 
+.answer-offer {
+  background: var(--surface);
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  display: grid;
+  font-size: 13px;
+  gap: 10px;
+  line-height: 1.4;
+  margin-block: 8px;
+  padding: 12px;
+}
+
+.answer-offer h3,
+.answer-offer p,
+.answer-offer ul {
+  margin: 0;
+}
+
+.answer-offer h3 {
+  font-size: 14px;
+}
+
+.answer-offer ul {
+  display: grid;
+  gap: 10px;
+  list-style: none;
+  padding: 0;
+}
+
+.answer-offer p:empty {
+  display: none;
+}
+
+.answer-offer label {
+  align-items: flex-start;
+  display: flex;
+  font-size: 13px;
+  font-weight: 500;
+  gap: 8px;
+}
+
+.answer-offer label > span {
+  display: grid;
+  flex: 1;
+  overflow-wrap: anywhere;
+}
+
+.answer-offer input[type="checkbox"] {
+  flex: none;
+  height: 16px;
+  margin: 2px 0 0;
+  min-height: 0;
+  padding: 0;
+  width: 16px;
+}
+
+.answer-offer .answer-offer-answer {
+  font-weight: 700;
+}
+
+.answer-offer .answer-offer-note,
+.answer-offer .answer-offer-similar {
+  color: var(--muted);
+}
+
+.answer-offer .answer-offer-similar {
+  margin: 6px 0 0 24px;
+}
+
+.answer-offer-actions {
+  display: grid;
+  gap: 8px;
+  grid-template-columns: 1fr 1fr;
+}
+
 .fill-progress-note {
   color: var(--muted);
   font-size: 12px;

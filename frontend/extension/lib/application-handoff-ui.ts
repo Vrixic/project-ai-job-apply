@@ -1,4 +1,5 @@
 import { followActiveTab } from "./active-tab-follow";
+import { type AnswerOfferView, showAnswerOffer } from "./answer-offer-view";
 import type { ApprovedHandoff } from "./application-handoff";
 import { FORM_CAPTURE_FAILURE, HANDOFF_FAILURE } from "./application-handoff";
 import {
@@ -12,8 +13,9 @@ import { extensionConfiguration } from "./config";
 import { type DraftOffer, offerDrafts } from "./draft-choice";
 import { parseFillProgressMessage } from "./fill-progress";
 import { type FillProgressView, showFillProgress } from "./fill-progress-view";
+import type { AnswerOffer } from "./saved-answers";
 import { isTokenRenewal } from "./session-change";
-import { parseStepChoiceResult } from "./step-choices";
+import { parseStepAnswersOffer, parseStepChoiceResult } from "./step-choices";
 
 /** How often the open panel reaches the worker so the browser does not stop it while idle. */
 const WORKER_HEARTBEAT_MS = 20_000;
@@ -244,6 +246,24 @@ export function mountApplicationHandoff() {
   const stepViews: ChoiceResultsView[] = [];
   let stepResults: ChoiceResult[] = [];
   let stepConfirmed = 0;
+  /** The candidate's own answers from the page, offered to be saved. It outlives the run. */
+  let answerOffer: AnswerOfferView | undefined;
+  const showOffer = (offers: readonly AnswerOffer[]) => {
+    answerOffer ??= showAnswerOffer(
+      status,
+      async (answers) => {
+        const reply = await chrome.runtime.sendMessage({
+          action: "application_native_save_answers",
+          answers,
+        });
+        return reply?.ok === true && typeof reply.saved === "number" ? reply.saved : 0;
+      },
+      () => {
+        answerOffer = undefined;
+      },
+    );
+    answerOffer.add(offers);
+  };
   const clearStepChoices = () => {
     for (const view of stepViews.splice(0)) view.dispose();
     stepResults = [];
@@ -294,6 +314,13 @@ export function mountApplicationHandoff() {
       .catch(() => undefined);
   };
   chrome.runtime.onMessage?.addListener((raw: unknown, sender) => {
+    if (sender.id === chrome.runtime.id && !sender.tab) {
+      const offers = parseStepAnswersOffer(raw);
+      if (offers) {
+        showOffer(offers);
+        return false;
+      }
+    }
     // The extension's own worker, saying what AI answered on a page of the run in progress.
     if (runWaiting && sender.id === chrome.runtime.id && !sender.tab) {
       const result = parseStepChoiceResult(raw);
@@ -997,8 +1024,12 @@ export function mountApplicationHandoff() {
       area === "session" &&
       Object.hasOwn(changes, "auth0Session") &&
       !isTokenRenewal(changes.auth0Session)
-    )
+    ) {
+      // Another account never gets these answers.
+      answerOffer?.dispose();
+      answerOffer = undefined;
       void discard();
+    }
   });
   window.addEventListener("pagehide", () => discard());
   window.addEventListener("focus", expires);

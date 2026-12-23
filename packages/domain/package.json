@@ -8,6 +8,10 @@
       "types": "./dist/index.d.ts",
       "default": "./dist/index.js"
     },
+    "./application-answer": {
+      "types": "./dist/application-answer.d.ts",
+      "default": "./dist/application-answer.js"
+    },
     "./temporary-material": {
       "types": "./dist/temporary-material.d.ts",
       "default": "./dist/temporary-material.js"

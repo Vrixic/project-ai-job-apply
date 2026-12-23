@@ -18,6 +18,7 @@ import {
 } from "./native-material-transfer";
 import { sameNativeTransferBinding } from "./native-transfer-binding";
 import { providerForUrl } from "./providers";
+import { type AnswerToSave, createSavedAnswers } from "./saved-answers";
 import { isTokenRenewal } from "./session-change";
 import {
   isOpenPanelRequest,
@@ -163,9 +164,14 @@ export function installNativeTransferBackground(options: {
   });
 
   // Choice questions a run of several pages meets on its way (ADR-061), for that run's page only.
+  const savedAnswers = createSavedAnswers({
+    apiOrigin: options.apiOrigin,
+    identity: options.identity,
+  });
   const stepChoices = createStepChoiceSession({
     apiOrigin: options.apiOrigin,
     identity: options.identity,
+    savedAnswers,
   });
   chrome.runtime.onMessage.addListener((message: unknown, sender, respond) => {
     const reply = stepChoices.handle(message, sender);
@@ -846,6 +852,10 @@ export function installNativeTransferBackground(options: {
     },
     /** The candidate's answer to one restricted proposal made during the run in progress. */
     confirmStepChoice: stepChoices.confirm,
+    /** The answers the candidate pressed Save for, into their own Profile. */
+    async saveAnswers(answers: readonly AnswerToSave[]) {
+      return { ok: true, ...(await savedAnswers.save(answers)) };
+    },
     /** Scrolls the page of the latest run to a question the panel names. Answers nothing. */
     async showStepQuestion(pick: StepQuestionPick) {
       return { ok: true, shown: runPage !== undefined && (await askToReveal(runPage, pick)) };

@@ -532,6 +532,9 @@ importers:
       '@ai-job-apply/ats-sdk':
         specifier: workspace:*
         version: link:../../packages/ats-sdk
+      '@ai-job-apply/domain':
+        specifier: workspace:*
+        version: link:../../packages/domain
     devDependencies:
       '@types/chrome':
         specifier: 0.3.7
