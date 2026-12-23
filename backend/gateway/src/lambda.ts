@@ -1358,6 +1358,7 @@ async function createConfiguredApplication(
   const choiceAnswers = choiceAnswersFromEnvironment(process.env, {
     catalog,
     quota: (userId) => aiQuota.take(userId, "choice_answer"),
+    report: (counts) => logger.info(counts),
     profile: {
       listGroundingFacts: (userId) => profileSections.listGroundingFacts(userId),
       getPreferences: async (userId) => {
