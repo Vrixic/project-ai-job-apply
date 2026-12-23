@@ -468,12 +468,14 @@ export async function executeApprovedApplication(options: {
     // reconciling. A submit run stops while a question only the candidate can answer is empty. A fill
     // for review never needs the question answered, but offers to have the answer engine write the
     // ones it can, unless the candidate has already chosen.
+    // A run of several pages asks AI on the way and never submits, so nothing holds it back here.
     if (
-      options.fillOnly
+      !stepped &&
+      (options.fillOnly
         ? !options.skipDraftOffer &&
           ((inspection.draftable ?? 0) > 0 ||
             (!options.skipChoices && (inspection.choices?.length ?? 0) > 0))
-        : !inspection.challengePresent && (inspection.needs ?? 0) > 0
+        : !inspection.challengePresent && (inspection.needs ?? 0) > 0)
     ) {
       stage = "page-not-ready";
       return {

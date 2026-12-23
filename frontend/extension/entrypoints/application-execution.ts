@@ -20,6 +20,7 @@ import type { TransferredNativeFile } from "../lib/native-material-transfer";
 import { applicationExecutionRegistry, providerForUrl } from "../lib/providers";
 import { questionLabels } from "../lib/question-labels";
 import { createStepChoicePage } from "../lib/step-choices";
+import { isStepRestart } from "../lib/step-restart";
 import { revealStepQuestion } from "../lib/step-reveal";
 import { executeSteppedApplication } from "../lib/stepped-run";
 
@@ -42,6 +43,8 @@ async function sha256Hex(text: string): Promise<string> {
 const installed = "__applyDashApplicationExecutionV1";
 if (!Object.hasOwn(globalThis, installed)) {
   Object.defineProperty(globalThis, installed, { value: true });
+  // One submitting run for this document, ever. A stepped run never submits, so another may follow
+  // it on the same page: each still needs an attempt of its own from the platform.
   let spent = false;
   let drafting = false;
   let choosing = false;
@@ -55,6 +58,8 @@ if (!Object.hasOwn(globalThis, installed)) {
         payload: ApplicationExecutionCommand;
         /** The candidate pressed Cancel in the panel (through the extension worker). */
         cancelled: boolean;
+        /** The candidate pressed Autofill again on the page now on screen. */
+        restart: boolean;
       }
     | undefined;
   /** Live progress for the panel: field labels and states only, never any value. */
@@ -108,6 +113,11 @@ if (!Object.hasOwn(globalThis, installed)) {
       respond(revealed);
       return false;
     }
+    if (isStepRestart(message)) {
+      if (active) active.restart = true;
+      respond({ restarting: active !== undefined });
+      return false;
+    }
     if (validateApplicationExecutionCancel(message)) {
       if (active?.nonce === message.nonce && active.attemptId === message.attemptId) {
         active.cancelled = true;
@@ -128,7 +138,9 @@ if (!Object.hasOwn(globalThis, installed)) {
           message.deadline > Date.now() + (provider.steps ? STEPPED_BUDGET_MS : FILL_ONLY_BUDGET_MS)
         )
           throw Error("ApplicationExecutionUnavailable");
-        const inspection = provider.inspect(document, message.employerUrl);
+        const inspection = provider.steps?.start
+          ? provider.steps.start(document, message.employerUrl)
+          : provider.inspect(document, message.employerUrl);
         try {
           const encoded = new TextEncoder().encode(inspection.structure);
           const digest = new Uint8Array(await crypto.subtle.digest("SHA-256", encoded));
@@ -417,6 +429,7 @@ if (!Object.hasOwn(globalThis, installed)) {
           files: [],
           payload: message,
           cancelled: false,
+          restart: false,
         };
         active = state;
         const stopped = new Promise<never>((_, reject) => {
@@ -442,6 +455,7 @@ if (!Object.hasOwn(globalThis, installed)) {
         let ran = "";
         let notes: readonly string[] = [];
         let total = 0;
+        let claimed = false;
         const kinds = new Set<string>();
         for (const file of message.files) {
           current();
@@ -505,8 +519,9 @@ if (!Object.hasOwn(globalThis, installed)) {
           signal: controller.signal,
           claim() {
             current();
-            if (spent) return false;
-            spent = true;
+            if (spent || claimed) return false;
+            claimed = true;
+            if (!provider.steps) spent = true;
             return true;
           },
           async revalidateDispatched() {
@@ -535,6 +550,11 @@ if (!Object.hasOwn(globalThis, installed)) {
               ...shared,
               onProgress,
               choices: stepChoices,
+              restarted: () => {
+                const asked = active === state && state?.restart === true;
+                if (state) state.restart = false;
+                return asked;
+              },
               onAnswered: stepChoices.answered,
               draft: draftAnswer,
             })

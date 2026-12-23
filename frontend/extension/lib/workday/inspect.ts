@@ -456,6 +456,38 @@ function capture(document: Document, expectedUrl: string, proposing: boolean) {
 }
 
 /**
+ * Reads the step on screen for a run to start on it. The candidate may be on any page of the
+ * application when they press Autofill, so a step the extension does not fill can be started on
+ * too: it is read as a step with no questions, and only its name is bound. Never sign-in or Review.
+ */
+export function startWorkdayApplication(
+  document: Document,
+  expectedUrl: string,
+): ApplicationInspection {
+  const step = workdayStep(document);
+  if (step?.kind !== "candidate" || step.id === SIGN_IN_STEP)
+    return inspectWorkdayApplication(document, expectedUrl);
+  const identity = workdayApplicationIdentity(expectedUrl);
+  const view = document.defaultView;
+  if (
+    !identity ||
+    !workdaySameApplication(expectedUrl, document.location.href) ||
+    !view ||
+    view.top !== view
+  )
+    throw refused();
+  return {
+    identity,
+    form: { fields: [], challengePresent: workdayChallengePresent(document) },
+    structure: `workday-step.v1\n${step.key}`,
+    resolve() {
+      throw refused();
+    },
+    dispose() {},
+  };
+}
+
+/**
  * Inspect the step on screen of the exact top-frame document. Never enters an iframe or reads
  * entered values. Returned structure is a plan input, not authorization to fill or attach.
  *

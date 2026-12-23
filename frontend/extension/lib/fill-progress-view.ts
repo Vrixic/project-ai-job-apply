@@ -81,6 +81,8 @@ export function showFillProgress(
   onCancel: () => void,
   /** Shows a question named by the run on the employer page; whether it was found. */
   onShowQuestion?: (index: number, label: string) => Promise<boolean>,
+  /** Starts the run again from the page on screen; whether it took it. */
+  onRestart?: () => Promise<boolean>,
 ): FillProgressView {
   const doc = before.ownerDocument;
   const box = doc.createElement("section");
@@ -134,7 +136,21 @@ export function showFillProgress(
   stepLine.hidden = true;
   const stepTitle = doc.createElement("strong");
   const stepText = doc.createElement("span");
-  stepLine.append(stepTitle, stepText);
+  // The candidate may have gone to another page of the application: Autofill starts from there.
+  const again = doc.createElement("button");
+  again.type = "button";
+  again.className = "fill-progress-again";
+  again.dataset.fillAgain = "";
+  again.textContent = "Autofill from this page";
+  again.addEventListener("click", () => {
+    again.disabled = true;
+    void Promise.resolve(onRestart?.())
+      .catch(() => false)
+      .then(() => {
+        again.disabled = false;
+      });
+  });
+  stepLine.append(stepTitle, stepText, again);
 
   // The questions the run leaves to the candidate. Each one leads to itself on the page.
   const yours = section("Needs your answer", "yours");
@@ -246,6 +262,7 @@ export function showFillProgress(
         ? // Nothing carries on any more: the page is the candidate's from here.
           "Autofill has ended on this page. Answer what is left, then continue on the page yourself."
         : stepAction(state.step);
+    again.hidden = !onRestart || !running || cancelRequested || state.step?.state !== "waiting";
     if (state.step) box.dataset.stepState = state.step.state;
     else delete box.dataset.stepState;
     cancel.hidden = !running;

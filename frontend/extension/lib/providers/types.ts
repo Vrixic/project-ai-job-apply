@@ -171,6 +171,12 @@ export interface ApplicationProvider {
         }
       | undefined;
     /**
+     * Reads the step on screen for a run to start on it (ADR-063 amendment 2026-12-23). A step the
+     * extension does not fill is read as one with no questions. Throws where no run may start: the
+     * sign-in step and the last step. Absent: a run starts only where `inspect` reads the page.
+     */
+    start?(document: Document, expectedUrl: string): ApplicationInspection;
+    /**
      * What stands between the step on screen and the next one (ADR-063 amendment 2026-12-11).
      * `open` counts the required questions that visibly have no answer. `names` are the employer's
      * words for those, and for questions the page says are wrong; `controls` holds the first control

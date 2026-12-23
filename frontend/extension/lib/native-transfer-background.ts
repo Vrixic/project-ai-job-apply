@@ -29,6 +29,7 @@ import {
 } from "./side-panel";
 import { createStepChoiceSession } from "./step-choices";
 import type { StepQuestionPick } from "./step-question-pick";
+import { askToRestart } from "./step-restart";
 import { askToReveal } from "./step-reveal";
 
 const unavailable = () => Error("NativeMaterialTransferUnavailable");
@@ -884,6 +885,15 @@ export function installNativeTransferBackground(options: {
       if (!running || running.signal.aborted) return false;
       running.abort();
       return true;
+    },
+    /** Has the run in progress start again from the page on screen; false when none is running. */
+    async restartRun() {
+      return (
+        running !== undefined &&
+        !running.signal.aborted &&
+        runPage !== undefined &&
+        (await askToRestart(runPage))
+      );
     },
     async apply(reviewLink: string, fillOnly = false, skipDraftOffer = false, skipChoices = false) {
       await waitForResume();

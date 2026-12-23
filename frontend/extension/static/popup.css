@@ -635,6 +635,15 @@ textarea {
   font-size: 14px;
 }
 
+button.fill-progress-again {
+  justify-self: start;
+  margin-top: 6px;
+}
+
+button.fill-progress-again[hidden] {
+  display: none;
+}
+
 button.fill-progress-question {
   align-items: flex-start;
   background: var(--surface);

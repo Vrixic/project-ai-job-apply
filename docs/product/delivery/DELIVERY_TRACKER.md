@@ -356,7 +356,9 @@ D3.1-003 is complete: the Profile section, answer and import-draft contracts are
 2026-12-22 (D4-002): questions AI leaves to the candidate are a list of buttons in the panel; pressing one scrolls the Workday page to it. First live run answered one question and left eight the profile says nothing about.
 2026-12-22 (D4-002): the panel offers to save the candidate's own answers from Workday's question pages to their Profile, once per question, and the next run uses them before asking AI. Extension only; tested on synthetic data, not yet live.
 2026-12-22 (D4-002): Workday question pages: the candidate's name and today's date are filled where asked for plainly, never a signature; an empty required date is named. Extension only; tested on synthetic pages, not yet live.
-2026-12-22 (D4-002): the run no longer stops on Workday's Voluntary Disclosures: the candidate's saved equal-employment answers are proposed and confirmed one by one, the terms stay theirs, and it carries on by itself. Extension only; tested on synthetic pages, not yet live.
+2026-12-22 (D4-002): the run no longer stops on Workday's Voluntary Disclosures: the candidate's saved equal-employment answers are proposed and confirmed one by one, the terms stay theirs, and it carries on by itself. Extension only; confirmed live by the owner.
+
+2026-12-23 (D4-002): Autofill on Workday starts from the page on screen: a waiting run can be started again from there, and a run can start on any page but sign-in and Review. Extension only; tested on synthetic pages, not yet live.
 
 ## D5 — Personalized outreach and application notifications
 

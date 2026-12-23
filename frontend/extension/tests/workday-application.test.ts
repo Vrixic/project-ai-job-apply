@@ -10,6 +10,7 @@ import { executeSteppedApplication } from "../lib/stepped-run";
 import { workdayLinkedInUrl, workdayPhoneNumber } from "../lib/workday/fill";
 import {
   inspectWorkdayApplication,
+  startWorkdayApplication,
   workdayApplicationIdentity,
   workdayChallengePresent,
   workdayNextControl,
@@ -1759,6 +1760,102 @@ describe("Workday stepped run", () => {
       expect(pressed).not.toHaveBeenCalled();
       expect(notes).toEqual(["steps:1", "manual:application_questions"]);
     }
+  });
+
+  describe("starting from the page on screen", () => {
+    const startHash = async () => digest(startWorkdayApplication(document, URL).structure);
+    const PAGES = [
+      { active: 1, html: INFORMATION_ANSWERABLE },
+      { active: 2, html: MY_EXPERIENCE },
+      { active: 3, html: QUESTION_ANSWERABLE },
+      { active: 4, html: DISCLOSURES_OPTIONAL },
+      { active: 5, html: REVIEW },
+    ];
+
+    it.each([
+      { from: 2, pressed: ["next:3", "next:4"], steps: "steps:1" },
+      { from: 3, pressed: ["next:4"], steps: "steps:0" },
+    ])("starts a run on page $from and goes on from there", async ({ from, pressed, steps }) => {
+      const app = application(PAGES);
+      app.show(from);
+      const { result, notes } = run({ formHash: await startHash(), advanceWaitMs: 500 });
+      expect(await result).toEqual({ kind: "challenge_required" });
+      expect(app.pressed).toEqual(pressed);
+      expect(notes).toEqual(expect.arrayContaining([steps, "review"]));
+    });
+
+    it("never starts on sign-in or Review", () => {
+      mount(0, SIGN_IN);
+      expect(() => startWorkdayApplication(document, URL)).toThrow();
+      mount(5, REVIEW, "Submit");
+      expect(() => startWorkdayApplication(document, URL)).toThrow();
+    });
+
+    it("starts again from the page the candidate went back to, keeping what it holds", async () => {
+      const uploads = fakeUploads();
+      let asked = false;
+      const left: string[][] = [];
+      const events: { kind: string; state?: string; index?: number }[] = [];
+      const app = application(
+        [
+          { active: 1, html: INFORMATION_ANSWERABLE },
+          { active: 2, html: MY_EXPERIENCE },
+          { active: 3, html: QUESTIONS },
+        ],
+        uploads.wire,
+      );
+      const { result } = run({
+        formHash: await formHash(),
+        advanceWaitMs: 500,
+        restarted: () => {
+          const now = asked;
+          asked = false;
+          return now;
+        },
+        onProgress: (event) => {
+          events.push(event);
+          if (event.kind === "step" && event.state === "moving" && event.index === 2)
+            left.push([value("name--legalName--firstName"), value("name--legalName--lastName")]);
+        },
+      });
+      const waiting = (index: number) => {
+        const last = events.filter((event) => event.kind === "step").at(-1);
+        return last?.state === "waiting" && last.index === index;
+      };
+      await until(() => waiting(4));
+      app.show(0);
+      (document.getElementById("name--legalName--firstName") as HTMLInputElement).value = "Own";
+      // Going back alone fills nothing; the panel shows the page the candidate is on.
+      await until(() => waiting(2));
+      await new Promise((resolve) => setTimeout(resolve, 40));
+      expect(value("name--legalName--lastName")).toBe("");
+      expect(app.pressed).toEqual(["next:1", "next:2"]);
+      asked = true;
+      await until(() => app.pressed.length === 4 && waiting(4));
+      expect(app.pressed).toEqual(["next:1", "next:2", "next:1", "next:2"]);
+      expect(left).toEqual([
+        ["Pat", "Candidate"],
+        ["Own", "Candidate"],
+      ]);
+      window.history.replaceState(null, "", POSTING);
+      expect(await result).toEqual({ kind: "challenge_required" });
+    });
+
+    it("carries on when the candidate leaves the first page while it is being filled", async () => {
+      const app = application(PAGES);
+      let moved = false;
+      const { result } = run({
+        formHash: await formHash(),
+        advanceWaitMs: 500,
+        onProgress: (event) => {
+          if (moved || event.kind !== "field") return;
+          moved = true;
+          app.show(2);
+        },
+      });
+      expect(await result).toEqual({ kind: "challenge_required" });
+      expect(app.pressed).toEqual(["next:3", "next:4"]);
+    });
   });
 
   it("refuses to start on a form other than the one that was read, before any effect", async () => {

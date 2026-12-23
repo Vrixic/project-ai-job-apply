@@ -56,7 +56,8 @@ const DRAFT_LIMIT_WAITS = 5;
  * submits: the provider names the button only where pressing it cannot submit, and the last step
  * is never touched. Every step is read afresh and the approval, job, packet and materials are
  * proved again before it is filled and again before the press. A step is filled, and moved on
- * from, at most once, so a correction the candidate makes is never written over.
+ * from, at most once, unless the candidate presses Autofill on a page: the run then starts again
+ * from that page. A question that holds an answer is never written over either way.
  *
  * A step that needs the candidate (a required question with no answer, an upload the page did not
  * show, a step the page refused to leave, or a step whose button cannot be proved safe) is not
@@ -108,6 +109,8 @@ export async function executeSteppedApplication(options: {
   onAnswered?(answers: readonly GivenAnswer[]): void;
   /** Writes one of the employer's open text questions from the candidate's profile (ADR-057). */
   draft?(control: Element): Promise<"written" | "left" | "limit">;
+  /** Whether the candidate pressed Autofill again since this was last asked. */
+  restarted?(): boolean;
   /** How long a page the candidate finished must stay unchanged. Tests shorten it. */
   settleMs?: number;
   /** How often the run looks for another step. Tests shorten it. */
@@ -167,6 +170,8 @@ export async function executeSteppedApplication(options: {
     file.kind === "cover_letter" ? "documents.cover_letter" : "documents.resume";
   let claimed = false;
   let filledSteps = 0;
+  /** Whether the step the run started on is behind it: from then on no one step ends the run. */
+  let begun = false;
   /** Why the run is waiting on the step on screen, as one note. Cleared when the step changes. */
   let pending = "";
   /** The steps the run stopped on, so one shown again still names why. */
@@ -348,7 +353,7 @@ export async function executeSteppedApplication(options: {
         // The first read decides whether the step is one the run fills at all. Past the run's
         // first step, a step whose questions cannot be read is left to the candidate, but its
         // work history and education are still filled: that pass reads the page on its own.
-        if (pass === 0 && filledSteps === 0) throw error;
+        if (pass === 0 && !begun) throw error;
         if (pass === 0) {
           notes.push("step_left");
           attachedAll = false;
@@ -860,9 +865,11 @@ export async function executeSteppedApplication(options: {
     mark("inspect");
     // The run starts on the step the background read: its structure must be exactly that one.
     const first = steps.current(document);
-    if (first?.kind !== "fill") throw unavailable();
+    if (!first || first.kind === "end") throw unavailable();
     {
-      const inspection = provider.inspect(document, options.employerUrl);
+      const inspection = steps.start
+        ? steps.start(document, options.employerUrl)
+        : provider.inspect(document, options.employerUrl);
       try {
         const bytes = new TextEncoder().encode(inspection.structure);
         const digest = new Uint8Array(
@@ -892,6 +899,15 @@ export async function executeSteppedApplication(options: {
         showStep(step, "review");
         break;
       }
+      if (step && options.restarted?.()) {
+        // From here on, every page is filled again as if the run had started on this one. What
+        // already holds an answer stays, and a copy of the resume is replaced, never added.
+        done.clear();
+        stops.clear();
+        attached.clear();
+        pending = "";
+        stepHalt = "";
+      }
       if (step && step.key !== onScreen) {
         // Whatever the run waited for on the step before is behind the candidate now. A step the
         // run stopped on earlier, shown again, is still theirs: its question count is read again.
@@ -906,7 +922,8 @@ export async function executeSteppedApplication(options: {
             open > 0 ? `waits:${code(step)}:${Math.min(open, 999)}` : `manual:${code(step)}`;
         }
         const read = steps.advance?.(document);
-        if (pending) showStep(step, "waiting", read?.open ?? 0, read?.names);
+        // A page the run is done with, opened again by the candidate, is shown as the one on screen.
+        if (pending || done.has(step.key)) showStep(step, "waiting", read?.open ?? 0, read?.names);
       }
       if (step && !done.has(step.key)) {
         // Spent before the first effect: this step is never filled, or moved on from, twice.
@@ -924,8 +941,9 @@ export async function executeSteppedApplication(options: {
               current();
             }
           } catch {
-            // Past the first step a step that cannot be read or proved is left to the candidate.
-            if (filledSteps === 0) throw unavailable();
+            // Past the first step a step that cannot be read or proved is left to the candidate,
+            // and so is the first one when they went to another page while it was being filled.
+            if (!begun && steps.current(document)?.key === step.key) throw unavailable();
             current();
             notes.push("step_left");
             handled = false;
@@ -953,6 +971,7 @@ export async function executeSteppedApplication(options: {
           pending = `manual:${code(step)}`;
           showStep(step, "waiting");
         }
+        begun = true;
         if (pending) stops.set(step.key, pending);
         // Never on a page of sensitive questions: what the candidate answers there is not read.
         if (step.kind === "fill" && pending.startsWith("waits:") && resumes(step)) readTheirs(true);
@@ -1001,7 +1020,7 @@ export async function executeSteppedApplication(options: {
   } catch (error) {
     // Once a step was filled the application is the candidate's to finish, however the run ended
     // (the page moved on, the lease ran out, the candidate closed the panel).
-    if (filledSteps > 0) return takeover();
+    if (filledSteps > 0 || begun) return takeover();
     // The step, field name and error kind only: never a value.
     const kind =
       error instanceof Error ? error.message.replace(/[^A-Za-z0-9]/gu, "").slice(0, 40) : "";

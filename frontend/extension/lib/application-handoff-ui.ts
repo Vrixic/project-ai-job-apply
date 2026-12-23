@@ -338,14 +338,22 @@ export function mountApplicationHandoff() {
       // A run of several pages lists each page afresh and keeps saying which page it is on.
       const step = fillView?.state.step;
       fillView?.dispose();
-      fillView = showFillProgress(status, cancelFill, async (index, label) => {
-        const answer = await chrome.runtime.sendMessage({
-          action: "application_native_show_question",
-          index,
-          label,
-        });
-        return answer?.ok === true && answer.shown === true;
-      });
+      fillView = showFillProgress(
+        status,
+        cancelFill,
+        async (index, label) => {
+          const answer = await chrome.runtime.sendMessage({
+            action: "application_native_show_question",
+            index,
+            label,
+          });
+          return answer?.ok === true && answer.shown === true;
+        },
+        async () => {
+          const answer = await chrome.runtime.sendMessage({ action: "application_native_restart" });
+          return answer?.ok === true;
+        },
+      );
       if (cancelRequested) fillView.cancelling();
       fillView.apply(event);
       if (step) fillView.apply({ kind: "step", ...step });
@@ -622,6 +630,18 @@ export function mountApplicationHandoff() {
         ) {
           status.textContent =
             "ApplyDash lost track of the employer page and could not find it again: open the employer's application tab in this window, then press the button again. Nothing was filled or submitted.";
+          return;
+        }
+        // The last run used the approval, or it ran out. Only the candidate can say how that ended.
+        if (response.stage === "reconnect>approval" || response.stage === "reconnect>application") {
+          status.textContent =
+            "The last Autofill used this application's approval, or it has run out. On the ApplyDash website, answer whether you submitted, then press Apply again: Autofill then starts from the page you are on. Nothing was filled or submitted.";
+          return;
+        }
+        // Read before any attempt exists: a page no run starts on.
+        if (response.stage === "page-inspect") {
+          status.textContent =
+            "Autofill could not start on this page (stopped at: page-inspect). It may still be loading, or be one Autofill never fills, such as sign-in or Review. Go to the page you want filled, or reload it, then press the button again. Nothing was filled or submitted.";
           return;
         }
         // The questions the run ended on without an answer: the list above names each one.
