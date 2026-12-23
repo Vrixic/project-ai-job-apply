@@ -68,7 +68,7 @@ export function GeneratedResumePanel({
   const headingId = useId();
   const packet = application?.currentPacket;
   return (
-    <section aria-labelledby={headingId} className="resume-step">
+    <section aria-labelledby={headingId} className="resume-step resume-main">
       <h3 id={headingId}>Your resume for this job</h3>
       {view.kind === "idle" ? (
         <>

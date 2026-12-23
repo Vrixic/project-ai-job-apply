@@ -1,6 +1,5 @@
 "use client";
 
-import Link from "next/link";
 import { AppliedJobsPanel } from "../../applied-jobs-panel";
 import { JobDetailView } from "../../job-detail-view";
 import { JobSearchForm } from "../../job-search-form";
@@ -15,32 +14,33 @@ export function JobsPageClient({
   initialJob,
 }: {
   authenticated: boolean;
-  /** One job, opened on its own page, optionally with an application of the candidate's for it. */
+  /** The open job, optionally with an application of the candidate's for it. */
   initialJob?: { jobId: string; applicationId?: string };
 }) {
-  // A link to one job (and, optionally, its application) opens that job's own page, apart from the search.
-  if (authenticated && initialJob) {
-    return (
-      <section aria-label="Job">
-        <p>
-          <Link href="/jobs">Back to jobs</Link>
-        </p>
-        <JobDetailView
-          authenticated
-          jobId={initialJob.jobId}
-          {...(initialJob.applicationId ? { applicationId: initialJob.applicationId } : {})}
-        />
-      </section>
-    );
-  }
+  // A link to one job (and, optionally, its application) opens it over the same search, so the list it
+  // was opened from is still there: beside it on a wide screen, behind it on a narrow one.
+  const job = authenticated ? initialJob : undefined;
   return (
-    <section aria-label="Jobs">
+    <section aria-label="Jobs" className="jobs-page">
       <JobSearchForm
         authenticated={authenticated}
-        savedPanel={<SavedJobsPanel authenticated={authenticated} />}
+        savedPanel={<SavedJobsPanel authenticated={authenticated} selectedJobId={job?.jobId} />}
         appliedPanel={
           applicationsUiEnabled ? <AppliedJobsPanel authenticated={authenticated} /> : undefined
         }
+        {...(job
+          ? {
+              selectedJobId: job.jobId,
+              detail: (
+                <JobDetailView
+                  key={`${job.jobId}:${job.applicationId ?? ""}`}
+                  authenticated
+                  jobId={job.jobId}
+                  {...(job.applicationId ? { applicationId: job.applicationId } : {})}
+                />
+              ),
+            }
+          : {})}
       />
     </section>
   );

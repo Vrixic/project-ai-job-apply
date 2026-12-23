@@ -141,8 +141,8 @@ only in a bounded JSON body to a narrow server-side BFF. Auth0 tokens remain ser
 strings are rejected, and pagination uses the API's opaque cursor. Results are explicitly
 non-personalized and do not use profile facts.
 
-Each active result also offers `View details and sources`, a link to that job's own page
-(`/jobs?job=<id>`; nothing opens in place in the results). The page reads the job as it opens, with the
+Each result links to that job (`/jobs?job=<id>`), which opens beside the list on a wide screen and on
+its own screen on a narrow one. The page reads the job as it opens, with the
 bodyless `GET /api/platform/jobs/[jobId]` BFF, the server-held session's existing `jobs:read`
 permission, and the existing `CanonicalJobDetail` projection. Reversible aliases may resolve to a
 different canonical identifier. The page renders the description as plain text and shows source

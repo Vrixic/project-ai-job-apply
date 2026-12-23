@@ -114,7 +114,7 @@ export function SalarySection({
           }}
         />
       </div>
-      <div className="profile-entry-actions">
+      <div className="button-row">
         <button type="button" disabled={busy || !authenticated} onClick={() => void save()}>
           {busy ? "Saving..." : "Save salary"}
         </button>

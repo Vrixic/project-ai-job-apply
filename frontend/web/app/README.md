@@ -17,7 +17,7 @@ personalized-match claim. Each result composes the existing owner-self match-evi
 does not request private evidence until the candidate explicitly selects `Check match evidence`.
 The panel does not automatically filter or reorder results, produce a score, or gate saving.
 
-The `View details and sources` link opens that job's own page (`/jobs?job=<id>`), which reads
+A result's title opens that job (`/jobs?job=<id>`) beside the list, or over it on a phone. It reads
 `api/platform/jobs/[jobId]` as it opens through the server-held session and existing `jobs:read`
 permission. It accepts the existing canonical detail projection, including an alias resolving to a
 different canonical identifier. Descriptions render literally, while provenance and observation

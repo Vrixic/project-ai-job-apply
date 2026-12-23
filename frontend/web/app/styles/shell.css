@@ -1,0 +1,166 @@
+/* The signed-in frame: a clear top bar, white panels on the mint page, and the floating dock. */
+
+.app-shell {
+  position: relative;
+  min-height: 100vh;
+  /* Room so the dock never covers the end of a page. */
+  padding-bottom: 108px;
+}
+
+/* Keeps a focused control clear of the dock when the page scrolls to it. */
+html:has(.app-shell) {
+  scroll-padding-bottom: 108px;
+}
+
+.app-topbar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  height: 64px;
+  padding: 0 32px;
+}
+
+.app-topbar-brand {
+  margin: 0;
+  font-size: 1.25rem;
+  font-weight: 600;
+  letter-spacing: -0.01em;
+}
+
+.app-topbar-user {
+  max-width: 28ch;
+  overflow: hidden;
+  font-weight: 500;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.dashboard-content {
+  padding: 0 24px;
+}
+
+.dashboard-content > section {
+  max-width: 900px;
+  min-height: calc(100vh - 64px - 108px);
+  margin: 0 auto;
+  padding: 32px;
+  border-radius: var(--radius-panel);
+  background: var(--surface);
+}
+
+.dashboard-content > section > :first-child {
+  margin-top: 0;
+}
+
+/* Dock */
+
+.dashboard-nav {
+  position: fixed;
+  bottom: calc(18px + env(safe-area-inset-bottom));
+  left: 50%;
+  z-index: 40;
+  display: flex;
+  gap: 4px;
+  height: 58px;
+  padding: 6px;
+  border-radius: var(--radius-pill);
+  background: var(--accent);
+  box-shadow: 0 0 0 5px var(--page);
+  transform: translateX(-50%);
+}
+
+.dashboard-nav-item {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 0 18px;
+  border-radius: var(--radius-pill);
+  color: var(--on-accent);
+  font-weight: 500;
+  text-decoration: none;
+  white-space: nowrap;
+}
+
+.dashboard-nav-item:hover {
+  background: var(--accent-hover);
+}
+
+.dashboard-nav-item[aria-current="page"] {
+  background: var(--surface);
+  color: var(--accent);
+}
+
+.dashboard-nav-item:focus-visible {
+  outline-color: var(--on-accent);
+  outline-offset: -4px;
+}
+
+.dashboard-nav-item[aria-current="page"]:focus-visible {
+  outline-color: var(--focus);
+}
+
+.dashboard-nav-icon {
+  width: 20px;
+  height: 20px;
+  fill: none;
+  stroke: currentcolor;
+  stroke-width: 1.8;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+
+@media (max-width: 999px) {
+  .app-topbar {
+    padding: 0 20px;
+  }
+
+  .app-topbar-user {
+    display: none;
+  }
+
+  .dashboard-content {
+    padding: 0;
+  }
+
+  .dashboard-content > section {
+    max-width: none;
+    min-height: calc(100vh - 64px);
+    padding: 24px 20px;
+    border-radius: 24px 24px 0 0;
+  }
+
+  .app-shell {
+    padding-bottom: 0;
+  }
+
+  .dashboard-content > section::after {
+    /* The white sheet runs under the dock, so its last row can still be scrolled clear of it. */
+    display: block;
+    height: calc(84px + env(safe-area-inset-bottom));
+    content: "";
+  }
+
+  .dashboard-nav {
+    right: 10px;
+    bottom: calc(10px + env(safe-area-inset-bottom));
+    left: 10px;
+    justify-content: space-between;
+    gap: 0;
+    max-width: 520px;
+    height: 64px;
+    margin: 0 auto;
+    padding: 5px;
+    transform: none;
+  }
+
+  .dashboard-nav-item {
+    flex: 1 1 0;
+    flex-direction: column;
+    justify-content: center;
+    gap: 2px;
+    min-width: 0;
+    padding: 0 4px;
+    font-size: 0.875rem;
+    line-height: 1.2;
+  }
+}
