@@ -32,9 +32,14 @@ export const normalizePrompt = (text: string | null | undefined) =>
 const PICKED = '[data-automation-id="selectedItem"], [data-automation-id="selectedItemList"] li';
 const ROW = '[data-automation-id="promptOption"]';
 
-/** Whether the widget already shows a pick. What was picked is never read. */
+/** Whether the widget already shows a pick. */
 export function workdayPromptAnswered(entry: Element): boolean {
   return entry.querySelector(PICKED) !== null;
+}
+
+/** The pick the widget shows, to compare on the page with a saved answer; it goes nowhere else. */
+export function workdayPromptPick(entry: Element): string {
+  return entry.querySelector(PICKED)?.textContent?.trim() ?? "";
 }
 
 /** The rows of the list that is open now: never the picks shown inside a question. */
@@ -78,10 +83,19 @@ export async function pickWorkdayPrompt(
   const input = Array.from(entry.querySelectorAll("input")).find(
     (candidate) => candidate.type !== "hidden" && candidate.type !== "checkbox",
   );
-  const key = (name: string, type: string) =>
-    input?.dispatchEvent(
-      new view.KeyboardEvent(type, { key: name, code: name, bubbles: true, cancelable: true }),
-    );
+  // Older widgets read a key by its number, so the number is sent with the name.
+  const key = (name: string, type: string) => {
+    const keyCode = name === "Enter" ? 13 : 27;
+    const init = {
+      key: name,
+      code: name,
+      keyCode,
+      which: keyCode,
+      bubbles: true,
+      cancelable: true,
+    };
+    input?.dispatchEvent(new view.KeyboardEvent(type, init));
+  };
   const leave = async (why: PromptLeft) => {
     onLeft?.(hooks.current() ? why : "stopped");
     // What the run typed to search is taken out again, so the box is left as it was found.
@@ -138,7 +152,13 @@ export async function pickWorkdayPrompt(
     key("Enter", "keydown");
     key("Enter", "keyup");
     // A long list (every school) can take several seconds to answer a search.
-    await until(() => matchOf(choice).length > 0, 8_000);
+    await until(() => matchOf(choice).length > 0 || workdayPromptAnswered(entry), 8_000);
+    // A search with one result may be picked by the page itself: right only when it is the answer.
+    if (workdayPromptAnswered(entry)) {
+      const pick = normalizePrompt(workdayPromptPick(entry));
+      const index = choices.findIndex((one) => !one.inside?.length && one.wanted(pick));
+      return index >= 0 ? index : leave("match");
+    }
   }
   chosen = Math.max(0, found());
   if (!hooks.current()) return leave("stopped");

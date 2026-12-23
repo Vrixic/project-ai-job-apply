@@ -343,6 +343,7 @@ D3.1-003 is complete: the Profile section, answer and import-draft contracts are
 
 2026-12-16 (D4-002): #1006 released to AWS development from 8508d357 (Gateway, NativePreparation, NativeResume; verify plan 0 changes, health 200/200). Not yet tried live.
 2026-12-16 (D4-002): Workday Degree matches its full name from an abbreviation ("B.S." is Bachelor of Science) before its level; a level alone is left to the candidate. School search waits up to 8 s. The run says which details it left for each job and school. Extension only; checked locally.
+2026-12-22 (D4-002): a later Workday run completes the empty details of entries an earlier run left; Profile offers specific degrees; the review card and run notes say when a job has no role description. Extension and web only; checked locally, not tried live.
 
 ## D5 — Personalized outreach and application notifications
 

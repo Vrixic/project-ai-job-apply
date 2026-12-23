@@ -78,6 +78,15 @@ const HISTORY_DETAILS: Record<string, string> = {
   field: "Field of Study",
 };
 
+/** Why a list answer was left, in words. */
+const LIST_LEFT: Record<string, string> = {
+  input: "its search box could not be used",
+  open: "its list did not open or showed no results",
+  options: "its list showed no options",
+  match: "its list had no single match",
+  take: "the page did not keep the choice",
+};
+
 /** A `history:<section>:<what>[:<count>]` note in words (ADR-063 amendment 2026-12-14). */
 export function historyNote(note: string): string[] {
   const [, part = "", what = "", count = "", details = ""] = note.split(":");
@@ -93,17 +102,26 @@ export function historyNote(note: string): string[] {
   // Said entry by entry by the "missed" notes.
   if (what === "left") return [];
   if (what === "missed" && n) {
-    const names = details
-      .split(".")
-      .flatMap((detail) => (HISTORY_DETAILS[detail] ? [HISTORY_DETAILS[detail]] : []));
+    // A list detail may carry why it was left: "school-match".
+    const left = details.split(".").map((detail) => detail.split("-"));
+    const names = left.flatMap(([key = "", why = ""]) => {
+      const name = HISTORY_DETAILS[key];
+      return name ? [LIST_LEFT[why] ? `${name} (${LIST_LEFT[why]})` : name] : [];
+    });
     if (!names.length) return [];
-    const degree = details.split(".").includes("degree")
-      ? " If the Degree list names specific degrees (Bachelor of Science, Bachelor of Arts), pick yours there, or save its full name in your ApplyDash profile."
+    const degree = left.some(([key, why]) => key === "degree" && why === "match")
+      ? " If the Degree list names specific degrees, such as Bachelor of Science, choose yours under Education in your ApplyDash profile and prepare the application again."
       : "";
     return [`${section.name} ${n}: Autofill left ${names.join(", ")} for you to fill.${degree}`];
   }
   if (what === "present")
-    return [`${section.name} already had entries on the page, so Autofill left it as it was.`];
+    return [
+      `${section.name} already had entries on the page, so Autofill only completed the ones that match your profile and added none.`,
+    ];
+  if (what === "undescribed" && n)
+    return [
+      `${section.name} ${n}: this application carries no Role Description for this job. Add Achievements to the job under Experience in your ApplyDash profile, then prepare the application again.`,
+    ];
   if (what === "section")
     return [
       `Autofill did not find the ${section.name} section on the page: add your entries yourself.`,

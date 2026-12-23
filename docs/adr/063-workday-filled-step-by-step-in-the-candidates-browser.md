@@ -323,3 +323,15 @@ step and skipped work history and education.
 - A degree with no option equal to its saved text takes the one option that names only its level
   ("Bachelor of Science" is "Bachelor's Degree", never "Bachelor of Arts"). A school with none
   takes the one option equal to it without punctuation, "the" or "&". Anything else stays empty.
+
+## Amendment 2026-12-22: unfinished entries are completed
+
+- A section that already held anything was left whole, so a second run never filled what the first
+  one missed. Now a panel that is exactly one saved entry (a job by title and company; a school by
+  name, or by degree or field while the name is empty, with nothing that differs) gets its empty
+  details. Nothing held is written over, and no entry is added to such a section. What a panel
+  holds is compared on the page and goes nowhere else.
+- A list left empty is named with why (no results, no single match, not kept), as a fixed word.
+- The Profile offers specific degrees beside levels, because some employers list only those. A
+  level is still never turned into a specific degree.
+- A job without saved achievements is named: its Role Description has nothing to carry.

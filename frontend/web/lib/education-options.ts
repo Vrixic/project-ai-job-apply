@@ -1,12 +1,22 @@
 /**
- * The degree levels and fields of study employer application forms offer. The Profile uses the same
- * lists, so a saved choice is exactly an option the employer's form lists and fills without guessing.
+ * The degrees and fields of study employer application forms offer. Some forms list only levels
+ * ("Bachelor's Degree") and some only specific degrees ("Bachelor of Science"). A specific degree
+ * also fills a form that lists levels; a level cannot fill one that lists specific degrees.
  */
 export const DEGREE_OPTIONS = [
   "High School",
   "Associate's Degree",
+  "Associate of Arts",
+  "Associate of Science",
   "Bachelor's Degree",
+  "Bachelor of Arts",
+  "Bachelor of Science",
+  "Bachelor of Engineering",
+  "Bachelor of Commerce",
   "Master's Degree",
+  "Master of Arts",
+  "Master of Science",
+  "Master of Education",
   "Master of Business Administration (M.B.A.)",
   "Doctor of Philosophy (Ph.D.)",
   "Doctor of Medicine (M.D.)",

@@ -7,6 +7,7 @@ import {
   type PromptChoice,
   pickWorkdayPrompt,
   workdayPromptAnswered,
+  workdayPromptPick,
 } from "./prompt";
 
 /**
@@ -15,10 +16,11 @@ import {
  * candidate's approved work history and education, `history.work.<n>.<detail>` and
  * `history.education.<n>.<detail>`, one panel per saved entry in the candidate's order.
  *
- * A section that already holds anything (the candidate's own entries, or Workday's from the
- * resume) is left as it is. Nothing is deleted or written over. A list answer (a degree, a field
- * of study) is chosen only when exactly one option is the saved text; anything else is left empty
- * and named. The element names were read from Workday's public page script.
+ * In a section that already holds something (an earlier run's entries, the candidate's own, or
+ * Workday's from the resume), a panel that is one of the saved entries gets only its empty details;
+ * nothing is added, deleted or written over. A list answer (a degree, a field of study) is chosen
+ * only when exactly one option is the saved text or passes NEAR; anything else is left empty and
+ * named. The element names were read from Workday's public page script.
  */
 
 type View = Window & typeof globalThis;
@@ -90,7 +92,7 @@ export function workdayPanels(section: Element): Element[] {
   );
 }
 
-/** Whether a panel holds anything at all. What it holds is never read. */
+/** Whether a panel, or one question of it, holds anything at all. */
 function panelHolds(panel: Element): boolean {
   const view = panel.ownerDocument.defaultView;
   if (!view) return true;
@@ -335,7 +337,8 @@ export const NEAR: Record<string, (saved: string) => ((option: string) => boolea
     return name ? [(option) => looseName(option) === name] : [];
   },
   degree: (saved) => {
-    const text = normalizeOption(saved);
+    // The profile's own list writes some as "Doctor of Philosophy (Ph.D.)".
+    const text = optionName(normalizeOption(saved));
     const tests: ((option: string) => boolean)[] = [];
     const base = text
       .replace(
@@ -359,12 +362,14 @@ async function writeChoice(
   text: string,
   hooks: HistoryHooks,
   near: readonly ((option: string) => boolean)[] = [],
+  /** Told why the list was left, as a fixed word. */
+  onLeft?: (why: string) => void,
 ): Promise<boolean> {
   const dropdowns = Array.from(entry.querySelectorAll(workdayDropdownSelector));
   const dropdown = dropdowns[0];
   if (dropdowns.length === 1 && dropdown instanceof view.HTMLButtonElement) {
     if (!workdayDropdownEmpty(dropdown) || !isActionable(dropdown, view)) return false;
-    return (await selectWorkdayOption(dropdown, view, text, hooks, undefined, near)) !== undefined;
+    return (await selectWorkdayOption(dropdown, view, text, hooks, onLeft, near)) !== undefined;
   }
   if (entry.querySelector('[data-uxi-widget-type="selectinput"]')) {
     const wanted = normalizePrompt(text);
@@ -373,7 +378,7 @@ async function writeChoice(
     const choices: PromptChoice[] = [{ wanted: (row) => row === wanted, search: text }];
     for (const test of near)
       choices.push({ wanted: (row) => test(normalizeOption(row)), search: text });
-    return (await pickWorkdayPrompt(entry, view, choices, hooks)) >= 0;
+    return (await pickWorkdayPrompt(entry, view, choices, hooks, onLeft)) >= 0;
   }
   return writeText(entry, view, text);
 }
@@ -413,13 +418,46 @@ function markCurrent(panel: Element, view: View): boolean {
   return box.checked;
 }
 
+/** What a question holds now, to compare on the page with a saved answer; it goes nowhere else. */
+function heldText(question: Element, view: View): string {
+  if (workdayPromptAnswered(question)) return workdayPromptPick(question);
+  const dropdown = question.querySelector(workdayDropdownSelector);
+  if (dropdown) return workdayDropdownEmpty(dropdown) ? "" : (dropdown.textContent ?? "").trim();
+  const box = question.querySelector("input, textarea");
+  return box instanceof view.HTMLInputElement || box instanceof view.HTMLTextAreaElement
+    ? box.value.trim()
+    : "";
+}
+
+/**
+ * Whether a panel that already holds answers is this saved entry, so an earlier run's unfinished
+ * panel can be completed: a job by its title and company; a school by its name, or, while the name
+ * is still empty, by its degree or field. Any of these that differs makes it another entry.
+ */
+function panelIsEntry(panel: Element, entry: HistoryEntry, view: View): boolean {
+  const compare = (key: string): boolean | undefined => {
+    const detail = DETAILS[entry.kind].find((one) => one.key === key);
+    const question = detail ? questionOf(panel, detail.names) : undefined;
+    const held = question ? normalizeOption(heldText(question, view)) : "";
+    if (!held) return undefined;
+    const saved = entry.details.get(key);
+    if (!saved) return false;
+    return held === normalizeOption(saved) || (NEAR[key]?.(saved) ?? []).some((test) => test(held));
+  };
+  if (entry.kind === "work") return compare("title") === true && compare("company") === true;
+  const held = ["school", "degree", "field"].map(compare);
+  return held.includes(true) && !held.includes(false);
+}
+
+type Left = { key: string; why?: string };
+
 async function fillPanel(
   panel: Element,
   entry: HistoryEntry,
   view: View,
   hooks: HistoryHooks,
-): Promise<string[]> {
-  const left: string[] = [];
+): Promise<Left[]> {
+  const left: Left[] = [];
   const current = entry.kind === "work" && !entry.details.has("end_date");
   for (const detail of DETAILS[entry.kind]) {
     if (!hooks.current()) throw new Error("WorkdayHistoryStopped");
@@ -429,31 +467,51 @@ async function fillPanel(
     if (detail.key === "end_date" && current) continue;
     const question = questionOf(panel, detail.names);
     if (!question) {
-      left.push(detail.key);
+      left.push({ key: detail.key });
       continue;
     }
+    // Already answered, by an earlier run or the candidate: never written over.
+    if (panelHolds(question)) continue;
     if (hooks.reveal) await hooks.reveal(question);
     let written = false;
+    let why: string | undefined;
     try {
       if (detail.write === "text") written = writeText(question, view, value);
       // A question that asks for the year alone shows only the year box.
       else if (detail.write === "date") written = await writeDate(question, view, value, hooks);
       else
-        written = await writeChoice(question, view, value, hooks, NEAR[detail.key]?.(value) ?? []);
+        written = await writeChoice(
+          question,
+          view,
+          value,
+          hooks,
+          NEAR[detail.key]?.(value) ?? [],
+          (word) => {
+            why = word;
+          },
+        );
     } catch {
       if (!hooks.current()) throw new Error("WorkdayHistoryStopped");
       written = false;
     }
-    if (!written) left.push(detail.key);
+    if (!written) left.push({ key: detail.key, ...(why ? { why } : {}) });
   }
-  if (current && entry.details.has("start_date") && !markCurrent(panel, view)) left.push("current");
+  const end = current ? questionOf(panel, ["endDate"]) : undefined;
+  if (
+    current &&
+    entry.details.has("start_date") &&
+    !(end && panelHolds(end)) &&
+    !markCurrent(panel, view)
+  )
+    left.push({ key: "current" });
   return left;
 }
 
 /**
  * Fills the Work Experience and Education sections of the step on screen from the approved
  * entries. Each entry gets its own panel: an empty one Workday already shows, else one the Add
- * button makes. A section that already holds anything is left whole.
+ * button makes. In a section that already holds something, a panel that is one of the saved entries
+ * gets only its empty details, and nothing is added or written over.
  */
 export async function fillWorkdayHistory(
   root: Element,
@@ -480,13 +538,67 @@ export async function fillWorkdayHistory(
       continue;
     }
     const { section, add } = found;
+    let leftCount = 0;
+    const fill = async (panel: Element, entry: HistoryEntry, number: number) => {
+      const label = panelLabel(panel, kind, number);
+      onEntry?.({ kind, index: entry.index, label, status: "filling" });
+      // Workday renders a new panel's questions a moment after the panel itself.
+      const ready = Date.now() + 2_000;
+      while (
+        !panel.querySelector('[data-automation-id^="formField-"]') &&
+        Date.now() < ready &&
+        hooks.current()
+      )
+        await hooks.wait(50);
+      const left = await fillPanel(panel, entry, view, hooks);
+      if (left.length) leftCount++;
+      const outcome: HistoryOutcome = {
+        kind,
+        index: entry.index,
+        label,
+        status: left.length ? "left" : "filled",
+        left: left.map((one) => one.key),
+      };
+      result.outcomes.push(outcome);
+      // Which of the entry's details were left and why, by fixed names, never their values.
+      if (left.length)
+        result.notes.push(
+          `history:${kind}:missed:${number}:${left.map(({ key, why }) => (why ? `${key}-${why}` : key)).join(".")}`,
+        );
+      // The page asks what the job was, and the approved application says nothing about it.
+      const role =
+        kind === "work" && !entry.details.has("description")
+          ? questionOf(panel, ["roleDescription", "description"])
+          : undefined;
+      if (role && !panelHolds(role)) result.notes.push(`history:work:undescribed:${number}`);
+      onEntry?.(outcome);
+    };
     const panels = workdayPanels(section);
     if (panels.some(panelHolds)) {
-      result.notes.push(`history:${kind}:present`);
+      // An earlier run, the candidate or Workday was here first. Only a panel that is exactly one
+      // saved entry is completed; the rest of the section stays as it is.
+      const pairs = panels.map((panel) => {
+        const same = panelHolds(panel)
+          ? wanted.filter((entry) => panelIsEntry(panel, entry, view))
+          : [];
+        return same.length === 1 ? same[0] : undefined;
+      });
+      let completed = 0;
+      for (const [position, panel] of panels.entries()) {
+        const entry = pairs[position];
+        if (!entry || pairs.filter((other) => other === entry).length !== 1) continue;
+        if (!hooks.current()) return result;
+        await hooks.revalidate();
+        if (!hooks.current()) return result;
+        await fill(panel, entry, position + 1);
+        completed++;
+      }
+      if (completed < Math.max(panels.length, wanted.length))
+        result.notes.push(`history:${kind}:present`);
+      if (leftCount) result.notes.push(`history:${kind}:left:${leftCount}`);
       continue;
     }
     let added = 0;
-    let leftCount = 0;
     for (const [position, entry] of wanted.entries()) {
       if (!hooks.current()) return result;
       await hooks.revalidate();
@@ -515,31 +627,8 @@ export async function fillWorkdayHistory(
           break;
         }
       }
-      const label = panelLabel(panel, kind, position + 1);
-      onEntry?.({ kind, index: entry.index, label, status: "filling" });
-      // Workday renders a new panel's questions a moment after the panel itself.
-      const ready = Date.now() + 2_000;
-      while (
-        !panel.querySelector('[data-automation-id^="formField-"]') &&
-        Date.now() < ready &&
-        hooks.current()
-      )
-        await hooks.wait(50);
-      const left = await fillPanel(panel, entry, view, hooks);
+      await fill(panel, entry, position + 1);
       added++;
-      if (left.length) leftCount++;
-      const outcome: HistoryOutcome = {
-        kind,
-        index: entry.index,
-        label,
-        status: left.length ? "left" : "filled",
-        left,
-      };
-      result.outcomes.push(outcome);
-      // Which of the entry's details were left, by their fixed names, never their values.
-      if (left.length)
-        result.notes.push(`history:${kind}:missed:${position + 1}:${left.join(".")}`);
-      onEntry?.(outcome);
     }
     if (added) result.notes.push(`history:${kind}:added:${added}`);
     if (leftCount) result.notes.push(`history:${kind}:left:${leftCount}`);

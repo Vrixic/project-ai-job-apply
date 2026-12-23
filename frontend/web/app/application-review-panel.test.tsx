@@ -183,6 +183,7 @@ describe("ApplicationReviewPanel", () => {
         saved("history.work.1.title", "Engineer"),
         saved("history.work.1.company", "Example Labs"),
         saved("history.work.1.start_date", "2021-03-01"),
+        saved("history.work.1.description", "- Built a thing"),
         saved("history.education.1.school", "Test University"),
         saved("history.education.1.degree", "BSc"),
       ]),
@@ -192,8 +193,8 @@ describe("ApplicationReviewPanel", () => {
     expect(
       Array.from(section?.querySelectorAll("li") ?? []).map((item) => item.textContent),
     ).toEqual([
-      "Engineer, Example Labs (2021-03-01 to present)",
-      "Intern, Sample Co",
+      "Engineer, Example Labs (2021-03-01 to present; role description included)",
+      "Intern, Sample Co (no role description)",
       "Test University (BSc)",
     ]);
     expect(section?.textContent).toContain("Education (1 school)");
