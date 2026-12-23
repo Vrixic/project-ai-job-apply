@@ -387,12 +387,13 @@ async function writeChoice(
     const wanted = normalizePrompt(text);
     // The search box shows what it found for the saved text: the saved text itself, else one row
     // that passes the wider test.
-    const choices: PromptChoice[] = [{ wanted: (row) => row === wanted, search: text }];
+    const choices: PromptChoice[] = [
+      { wanted: (row) => row === wanted, search: text, twins: true },
+    ];
     for (const test of near)
       choices.push({ wanted: (row) => test(normalizeOption(row)), search: text });
     if (shorter) {
-      const same = [...choices];
-      choices.push({ wanted: (row) => same.some((one) => one.wanted(row)), search: shorter });
+      for (const one of [...choices]) choices.push({ ...one, search: shorter });
     }
     return (await pickWorkdayPrompt(entry, view, choices, hooks, onLeft)) >= 0;
   }

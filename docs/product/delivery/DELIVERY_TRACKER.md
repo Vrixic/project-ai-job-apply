@@ -347,6 +347,7 @@ D3.1-003 is complete: the Profile section, answer and import-draft contracts are
 2026-12-22 (D4-002): Workday's School search waits for its list, closes it afterwards, retries by the school's own words and removes a wrong automatic pick. Role Description confirmed filled live. Extension only; School and Degree not yet confirmed live.
 2026-12-22 (D4-002): Workday search results are scrolled through, because a long list draws only the rows in view. Extension only; not yet confirmed live.
 2026-12-22 (D4-002): Profile Degree no longer offers the general levels (Associate's, Bachelor's, Master's Degree); a saved one stays until changed. Web only.
+2026-12-22 (D4-002): Workday School filled when the list holds the saved school twice under the same name (cause seen on the live page). Degree confirmed filled live. Extension only; School not yet confirmed live.
 
 ## D5 — Personalized outreach and application notifications
 

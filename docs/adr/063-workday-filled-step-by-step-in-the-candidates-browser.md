@@ -341,3 +341,6 @@ step and skipped work history and education.
   page picks a search's only result by itself and it is not the saved answer, that pick is removed.
 - A long list draws only the rows near the part in view, so a search's results are scrolled
   through before the saved answer is said to be missing.
+- A search may list the saved answer twice under exactly the same name (observed for a school on
+  2026-12-22). Nothing shown tells such rows apart, so the first is picked. Rows that differ in any
+  way still need exactly one match.
