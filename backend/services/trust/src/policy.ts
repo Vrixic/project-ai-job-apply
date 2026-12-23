@@ -15,10 +15,12 @@ export const trustReasonCodes = Object.freeze([
   "independently_verified",
   "reviewer_checked_public_page",
   "reviewer_self_checked_public_page",
+  "ai_checked_contributed_page",
   "insufficient_evidence",
   "content_mismatch",
   "malicious_or_deceptive",
   "license_or_policy_block",
+  "review_window_expired",
   "contributor_withdrawal",
   "verified_requester_takedown",
   "credible_safety_risk",
@@ -88,6 +90,24 @@ export interface TrustTransition {
   actorId: string;
   reasonCode: TrustReasonCode;
   evidenceDigestSha256: string | null;
+  /** Present only on a decision made by AI review (ADR-066); stored with the decision. */
+  automatedReview?: AutomatedReviewRecord;
+  /** True for every AI review decision, including an expired one that has no model answer. */
+  automated?: true;
+}
+
+export const minimumAutomaticAcceptanceConfidence = 0.9;
+
+/** The model's answer and what produced it. Codes and identifiers only, never posting text. */
+export interface AutomatedReviewRecord {
+  decision: "accept" | "reject";
+  concerns: readonly string[];
+  confidence: number;
+  provider: string;
+  model: string;
+  modelVersion: string;
+  promptId: string;
+  promptVersion: string;
 }
 
 export class TrustPolicyError extends Error {
@@ -250,6 +270,126 @@ export function decideContributionReview(
     actorId: reviewerId,
     reasonCode: input.reasonCode,
     evidenceDigestSha256: digest(input.evidenceDigestSha256, "evidenceDigestSha256"),
+  };
+}
+
+const maliciousConcerns: ReadonlySet<string> = new Set([
+  "possible_scam",
+  "requests_payment",
+  "requests_sensitive_personal_data",
+  "directs_applicants_off_site",
+  "unsafe_or_deceptive_content",
+  "embedded_instructions",
+]);
+const mismatchConcerns: ReadonlySet<string> = new Set([
+  "not_a_job_posting",
+  "content_unrelated_to_title",
+]);
+
+function automatedRejectionReason(
+  concerns: readonly string[],
+): Extract<
+  TrustReasonCode,
+  | "malicious_or_deceptive"
+  | "license_or_policy_block"
+  | "content_mismatch"
+  | "insufficient_evidence"
+> {
+  if (concerns.some((concern) => maliciousConcerns.has(concern))) return "malicious_or_deceptive";
+  if (concerns.includes("license_or_rights_concern")) return "license_or_policy_block";
+  if (concerns.some((concern) => mismatchConcerns.has(concern))) return "content_mismatch";
+  return "insufficient_evidence";
+}
+
+function automatedReviewRecord(value: AutomatedReviewRecord): AutomatedReviewRecord {
+  const labels = [
+    value.provider,
+    value.model,
+    value.modelVersion,
+    value.promptId,
+    value.promptVersion,
+  ];
+  if (
+    (value.decision !== "accept" && value.decision !== "reject") ||
+    !Array.isArray(value.concerns) ||
+    value.concerns.some((code) => typeof code !== "string" || !/^[a-z][a-z_]{2,63}$/.test(code)) ||
+    typeof value.confidence !== "number" ||
+    !(value.confidence >= 0 && value.confidence <= 1) ||
+    labels.some(
+      (label) => typeof label !== "string" || !/^[A-Za-z0-9][A-Za-z0-9._:/-]{0,99}$/.test(label),
+    )
+  ) {
+    throw new TrustPolicyError("The automated review record is invalid");
+  }
+  return {
+    decision: value.decision,
+    concerns: [...value.concerns],
+    confidence: value.confidence,
+    provider: value.provider,
+    model: value.model,
+    modelVersion: value.modelVersion,
+    promptId: value.promptId,
+    promptVersion: value.promptVersion,
+  };
+}
+
+/** The whole bar for an AI acceptance. The model advises; this rule decides (ADR-066). */
+export function automatedReviewAccepts(review: AutomatedReviewRecord): boolean {
+  const { decision, concerns, confidence } = automatedReviewRecord(review);
+  return (
+    decision === "accept" &&
+    concerns.length === 0 &&
+    confidence >= minimumAutomaticAcceptanceConfidence
+  );
+}
+
+/**
+ * A decision made by AI review. Anything short of the acceptance bar is a rejection. A null review
+ * means no usable answer arrived inside the review window, which can only ever be a rejection.
+ */
+export function decideAutomatedReview(
+  current: TrustCase,
+  input: {
+    reviewerId: string;
+    review: AutomatedReviewRecord | null;
+    origin: "independent_provider_fetch" | "contributed_page";
+    evidenceDigestSha256: string;
+    occurredAt: Date;
+  },
+): TrustTransition {
+  if (current.state !== "needs_review") {
+    throw new TrustPolicyError("Only a case needing review can receive an initial decision");
+  }
+  const reviewerId = uuid(input.reviewerId, "reviewerId");
+  if (reviewerId === current.contributorUserId) {
+    throw new TrustPolicyError("The automated reviewer cannot be the contributor");
+  }
+  const evidenceDigestSha256 = digest(input.evidenceDigestSha256, "evidenceDigestSha256");
+  const review = input.review ? automatedReviewRecord(input.review) : null;
+  const accepted = review !== null && automatedReviewAccepts(review);
+  const updated = next(current, input.occurredAt);
+  return {
+    trustCase: {
+      ...updated,
+      state: accepted ? "accepted" : "rejected",
+      independentEvidenceDigestSha256: accepted ? evidenceDigestSha256 : null,
+      adverseDecision: accepted
+        ? null
+        : adverse("rejected", reviewerId, updated.updatedAt, current.appealWindowMilliseconds),
+    },
+    action: accepted ? "review_accepted" : "review_rejected",
+    actorKind: "reviewer",
+    actorId: reviewerId,
+    reasonCode: !review
+      ? "review_window_expired"
+      : accepted
+        ? input.origin === "contributed_page"
+          ? "ai_checked_contributed_page"
+          : "independently_verified"
+        : automatedRejectionReason(review.concerns),
+    evidenceDigestSha256,
+    automated: true,
+    ...(review ? { automatedReview: review } : {}),
   };
 }
 

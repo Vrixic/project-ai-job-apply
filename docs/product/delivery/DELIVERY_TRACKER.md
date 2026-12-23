@@ -392,6 +392,8 @@ D3.1-003 is complete: the Profile section, answer and import-draft contracts are
 
 2026-12-07 (EST): development is dormant again after the D3.2 sitting sd29. The connected journey (D3.2-006) did not finish: no resume workflow started (D3.2-R6), so the D3.2-005 browser and ATS check was not run. Shutdown sd30 verified on 2026-12-08 UTC: RDS, NAT, EIP, interface endpoints, ECS tasks, API routes and scheduled rules all zero, queues empty, dormant verify plan 0 changes. Final snapshot `ai-job-apply-development-shutdown-20261208031443` and its `-safety` copy are available and encrypted; the dormant input is archived under `recovery/development-dormancy/20261208031443/`. The sitting tooling now runs on macOS (#928 adds macOS provider checksums).
 
+2026-12-23 (D7-013): the owner directed that AI review replaces the human reviewer for user-shared jobs (ADR-066). First part built and off: the AI accepts or rejects, and Trust stores its answer with the decision (Trust migration 0007). Not released.
+
 2026-10-17: development shutdown is verified (database, NAT, EIP, interface endpoints, routes, rules,
 mappings, tasks and queues all zero; Docker/WSL off; PC on). Final snapshot
 `ai-job-apply-development-shutdown-20261017204046` and its safety snapshot are available/encrypted with

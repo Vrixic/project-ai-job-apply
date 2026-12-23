@@ -1,5 +1,7 @@
 import { createHash } from "node:crypto";
 import {
+  type AutomatedReviewRecord,
+  automatedReviewAccepts,
   type TrustCase,
   type TrustPolicy,
   TrustPolicyError,
@@ -156,6 +158,11 @@ export interface TrustApplicationStore {
     expectedVersion: number,
     input: Parameters<PostgresTrustStore["review"]>[2],
   ): Promise<TrustCase>;
+  reviewAutomatically?(
+    caseId: string,
+    expectedVersion: number,
+    input: Parameters<PostgresTrustStore["reviewAutomatically"]>[2],
+  ): Promise<TrustCase>;
   withdraw(
     caseId: string,
     expectedVersion: number,
@@ -204,6 +211,11 @@ export interface TrustApplicationDependencies {
    * so the owner can test without a second person; the decision records it as a self-check.
    */
   allowContributorSelfCheck?: () => boolean;
+  /**
+   * The one identity that may record AI review decisions (ADR-066). Absent by default, which
+   * refuses every one of them. A host that serves people must never set it.
+   */
+  automatedReviewerId?: string;
   systemActorId?: string;
   now?: () => Date;
 }
@@ -262,6 +274,21 @@ const unavailableStore: TrustApplicationStore = {
     throw new Error("unavailable");
   },
 };
+
+/** How long AI review may keep trying one share before it is closed (ADR-066). */
+export const automatedReviewWindowMilliseconds = 24 * 60 * 60_000;
+
+/** Evidence backs an acceptance only when it is exactly dated, not from the future, and under a day old. */
+export function isTrustEvidenceFresh(verifiedAt: unknown, at: Date): boolean {
+  const parsed = typeof verifiedAt === "string" ? Date.parse(verifiedAt) : Number.NaN;
+  const age = at.getTime() - parsed;
+  return (
+    Number.isFinite(parsed) &&
+    new Date(parsed).toISOString() === verifiedAt &&
+    age >= 0 &&
+    age <= 24 * 60 * 60_000
+  );
+}
 
 function invalidRequest(): never {
   throw new TrustApplicationError("invalid_request");
@@ -324,6 +351,7 @@ export class TrustApplicationService {
   private readonly contributionEvidence: ContributionEligibilityEvidencePort;
   private readonly approvedPolicy: ApprovedTrustPolicyPort;
   private readonly allowContributorSelfCheck: () => boolean;
+  private readonly automatedReviewerId: string | null;
   private readonly systemActorId: string | null;
   private readonly now: () => Date;
 
@@ -341,6 +369,7 @@ export class TrustApplicationService {
       dependencies.contributionEvidence ?? unavailableContributionEvidence;
     this.approvedPolicy = dependencies.approvedPolicy ?? unavailableApprovedPolicy;
     this.allowContributorSelfCheck = dependencies.allowContributorSelfCheck ?? (() => false);
+    this.automatedReviewerId = dependencies.automatedReviewerId ?? null;
     this.systemActorId = dependencies.systemActorId ?? null;
     this.now = dependencies.now ?? (() => new Date());
   }
@@ -560,6 +589,57 @@ export class TrustApplicationService {
     );
   }
 
+  /**
+   * Records an AI review decision (ADR-066). The caller passes the model's answer, never the
+   * outcome: the fixed acceptance bar decides. A null review closes a case whose review window
+   * ended without a usable answer, and can only reject.
+   */
+  async decideAutomatedReview(input: {
+    reviewerId: string;
+    caseId: string;
+    expectedVersion: number;
+    evidenceDigestSha256: string;
+    review: AutomatedReviewRecord | null;
+  }): Promise<TrustCase> {
+    const reviewerId = uuid(input.reviewerId);
+    const caseId = uuid(input.caseId);
+    const expectedVersion = version(input.expectedVersion);
+    const evidenceDigestSha256 = digest(input.evidenceDigestSha256);
+    if (reviewerId !== this.automatedReviewerId) throw new TrustApplicationError("access_denied");
+    const reviewAutomatically = this.store.reviewAutomatically?.bind(this.store);
+    if (!reviewAutomatically) throw new TrustApplicationError("dependency_unavailable");
+    let accepts = false;
+    try {
+      accepts = input.review !== null && automatedReviewAccepts(input.review);
+    } catch {
+      invalidRequest();
+    }
+    const current = await this.requireReviewerCase(caseId, expectedVersion);
+    await this.requireEligibleContribution(current);
+    const occurredAt = this.occurredAt();
+    if (
+      input.review === null &&
+      occurredAt.getTime() - current.createdAt.getTime() < automatedReviewWindowMilliseconds
+    )
+      throw new TrustApplicationError("invalid_state");
+    const proof = await this.freshProof(current, occurredAt, evidenceDigestSha256, accepts);
+    await this.verifyEvidence(
+      current.contributionId,
+      evidenceDigestSha256,
+      "independent_verification",
+      accepts ? occurredAt.toISOString() : undefined,
+    );
+    return storeOperation(() =>
+      reviewAutomatically(caseId, expectedVersion, {
+        reviewerId,
+        review: input.review,
+        origin: proof.origin,
+        evidenceDigestSha256,
+        occurredAt,
+      }),
+    );
+  }
+
   async takeDownAcceptedContribution(input: {
     reviewerId: string;
     caseId: string;
@@ -639,12 +719,13 @@ export class TrustApplicationService {
     );
   }
 
-  private async acceptedProviderBasis(
+  /** The stored evidence, exactly as named, and less than 24 hours old when it must back a decision. */
+  private async freshProof(
     current: TrustCase,
     decisionAt: Date,
-    decision: { reviewerId: string; expectedDigest?: string; reasonCode?: InitialReviewReasonCode },
-  ): Promise<{ evidenceDigestSha256: string; selfCheck: boolean }> {
-    const { expectedDigest } = decision;
+    expectedDigest: string | undefined,
+    requireFresh: boolean,
+  ): Promise<ReviewerContributionEvidence> {
     const read = this.contributionEvidence.readReviewEvidence?.bind(this.contributionEvidence);
     if (!read) throw new TrustApplicationError("dependency_unavailable");
     const proof = await dependency(() =>
@@ -653,22 +734,27 @@ export class TrustApplicationService {
         contributorUserId: current.contributorUserId,
       }),
     );
-    const verifiedAt =
-      typeof proof?.verifiedAt === "string" ? Date.parse(proof.verifiedAt) : Number.NaN;
-    const age = decisionAt.getTime() - verifiedAt;
     if (
       !proof ||
       proof.contributionId !== current.contributionId ||
       typeof proof.evidenceDigestSha256 !== "string" ||
       !SHA256_PATTERN.test(proof.evidenceDigestSha256) ||
       (expectedDigest !== undefined && proof.evidenceDigestSha256 !== expectedDigest) ||
-      !Number.isFinite(verifiedAt) ||
-      new Date(verifiedAt).toISOString() !== proof.verifiedAt ||
-      age < 0 ||
-      age > 24 * 60 * 60_000
+      (requireFresh && !isTrustEvidenceFresh(proof.verifiedAt, decisionAt))
     ) {
       throw new TrustApplicationError("evidence_not_verified");
     }
+    if (proof.origin !== "independent_provider_fetch" && proof.origin !== "contributed_page")
+      throw new TrustApplicationError("evidence_not_verified");
+    return proof;
+  }
+
+  private async acceptedProviderBasis(
+    current: TrustCase,
+    decisionAt: Date,
+    decision: { reviewerId: string; expectedDigest?: string; reasonCode?: InitialReviewReasonCode },
+  ): Promise<{ evidenceDigestSha256: string; selfCheck: boolean }> {
+    const proof = await this.freshProof(current, decisionAt, decision.expectedDigest, true);
     const selfCheck = await this.requireAcceptanceMatchesOrigin(current, proof.origin, decision);
     const independentEvidenceDigestSha256 = proof.evidenceDigestSha256;
     await this.verifyEvidence(

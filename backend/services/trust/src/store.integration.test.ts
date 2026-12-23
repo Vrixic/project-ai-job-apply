@@ -44,7 +44,7 @@ describeWithDatabase("PostgreSQL UGC trust foundation", () => {
       env: { ...process.env, DATABASE_URL: databaseUrl },
     });
     expect(first.stdout.trim()).toBe(
-      "Trust migrations through 0006_reviewer_checked_public_page applied and verified.",
+      "Trust migrations through 0007_automated_review applied and verified.",
     );
     expect(replay.stdout.trim()).toBe(first.stdout.trim());
     await store.ping();
@@ -105,6 +105,93 @@ describeWithDatabase("PostgreSQL UGC trust foundation", () => {
       occurredAt: new Date(base + 4000),
     });
     expect(result).toMatchObject({ state: "accepted", version: 5, appealCount: 1 });
+  });
+
+  it("stores an AI decision with its answer and refuses an AI acceptance without a clean one", async () => {
+    const base = Date.now() - 30_000;
+    const digest = "a".repeat(64);
+    const review = {
+      decision: "accept" as const,
+      concerns: [] as string[],
+      confidence: 0.95,
+      provider: "openai",
+      model: "gpt-6-luna",
+      modelVersion: "gpt-6-luna",
+      promptId: "source-vetting",
+      promptVersion: "source-vetting-v2",
+    };
+    const open = async () => {
+      const caseId = uuidv7();
+      await store.open({
+        caseId,
+        contributionId: uuidv7(),
+        contributorUserId: owner,
+        systemActorId: systemActor,
+        policy: { version: "synthetic-ai-v1", appealWindowMilliseconds: 86_400_000 },
+        occurredAt: new Date(base),
+      });
+      return caseId;
+    };
+    const decide = (caseId: string, value: typeof review | null) =>
+      store.reviewAutomatically(caseId, 1, {
+        reviewerId: firstReviewer,
+        review: value as never,
+        origin: "contributed_page",
+        evidenceDigestSha256: digest,
+        occurredAt: new Date(base + 1_000),
+      });
+
+    const acceptedId = await open();
+    await expect(decide(acceptedId, review)).resolves.toMatchObject({ state: "accepted" });
+    const [event] = await client<{ reason: string; review: unknown }[]>`
+      SELECT reason_code AS reason, automated_review::text AS review FROM trust.case_events
+      WHERE case_id = ${acceptedId} AND case_version = 2`;
+    expect(event?.reason).toBe("ai_checked_contributed_page");
+    expect(JSON.parse(event?.review as string)).toEqual(review);
+
+    const rejectedId = await open();
+    await expect(
+      decide(rejectedId, { ...review, concerns: ["possible_scam"] }),
+    ).resolves.toMatchObject({ state: "rejected" });
+    const [signals] = await client<{ count: number }[]>`
+      SELECT count(*)::int AS count FROM trust.reputation_evidence WHERE case_id = ${rejectedId}`;
+    expect(signals?.count).toBe(0);
+
+    const expiredId = await open();
+    await expect(decide(expiredId, null)).resolves.toMatchObject({ state: "rejected" });
+
+    const [exported] = await client<{ events: { automatedReview: unknown }[] }[]>`
+      SELECT trust.export_candidate_data(${owner}::uuid)->'trust'->'caseEvents' AS events`;
+    expect(exported?.events.map((item) => item.automatedReview)).toContainEqual(review);
+
+    const directId = await open();
+    const accept = (value: unknown, reason = "ai_checked_contributed_page") =>
+      client`UPDATE trust.contribution_cases SET state = 'accepted', version = 2,
+        last_action = 'review_accepted', last_actor_kind = 'reviewer',
+        last_actor_id = ${firstReviewer}, last_reason_code = ${reason},
+        last_evidence_digest_sha256 = ${digest}, independent_evidence_digest_sha256 = ${digest},
+        automated_review = ${value === null ? null : JSON.stringify(value)}::text::jsonb,
+        updated_at = ${new Date(base + 1_000)}
+        WHERE id = ${directId}`;
+    for (const refused of [
+      null,
+      { ...review, decision: "reject" },
+      { ...review, concerns: ["possible_scam"] },
+      { ...review, confidence: 0.89 },
+      { ...review, confidence: 2 },
+      { ...review, confidence: "1" },
+      { ...review, concerns: "none" },
+      { ...review, concerns: [1] },
+      { ...review, model: "" },
+      { ...review, note: "free text" },
+      { decision: "accept", concerns: [], confidence: 1 },
+      "accept",
+      [],
+    ])
+      await expect(accept(refused), JSON.stringify(refused)).rejects.toThrow("trust automated");
+    await expect(accept(review, "reviewer_checked_public_page")).rejects.toThrow("trust automated");
+    expect(await store.readReviewerCase(directId)).toMatchObject({ state: "needs_review" });
+    await expect(accept(review)).resolves.toBeDefined();
   });
 
   it("preserves historical acceptance without manufacturing a basis during the forward migration", async () => {

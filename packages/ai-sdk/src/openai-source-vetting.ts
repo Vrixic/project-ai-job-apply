@@ -9,7 +9,7 @@ const VETTING_SCHEMA = {
   additionalProperties: false,
   required: ["decision", "concerns", "confidence"],
   properties: {
-    decision: { type: "string", enum: ["accept", "defer"] },
+    decision: { type: "string", enum: ["accept", "reject"] },
     concerns: { type: "array", items: { type: "string", enum: [...vettingConcernCodes] } },
     confidence: { type: "number" },
   },
@@ -20,17 +20,19 @@ function requestBody(request: ProviderRequest) {
     model: "gpt-6-luna",
     instructions: request.system,
     input: request.user,
-    // Zero provider retention is requested on every call (ADR-054). Account-level zero data
-    // retention is an owner action the code cannot establish.
+    // Stops stored responses. OpenAI may still keep abuse-monitoring logs for up to 30 days, which
+    // ADR-066 accepts for a public job posting.
     store: false,
     stream: false,
     background: false,
     reasoning: { effort: "low" },
-    max_output_tokens: Math.min(512, request.maxOutputChars),
+    // Reasoning tokens count here too. A tight limit would cut off long postings every time; the
+    // answer itself is bounded by maxOutputChars below.
+    max_output_tokens: 2_048,
     text: {
       format: {
         type: "json_schema",
-        name: "source_vetting_v1",
+        name: "source_vetting_v2",
         strict: true,
         schema: VETTING_SCHEMA,
       },
