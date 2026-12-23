@@ -674,6 +674,50 @@ describe("manual handoff UI", () => {
     expect(text).not.toContain("needs:x");
   });
 
+  it("lists what AI answered during the run, and sends a restricted answer only on the candidate's press", async () => {
+    let finish: (value: unknown) => void = () => undefined;
+    send.mockImplementation((message: { action?: string }) =>
+      message.action === "application_native_apply"
+        ? new Promise((resolve) => {
+            finish = resolve;
+          })
+        : Promise.resolve({ ok: true, applied: true }),
+    );
+    control<HTMLInputElement>("#application-handoff input").value = LINK;
+    control<HTMLButtonElement>("[data-native-fill]").click();
+    await flush();
+    const message = {
+      schema: "application-step-choices-result.v1",
+      result: {
+        asked: 2,
+        applied: [{ question: "<b>Queues?</b>", option: "Yes" }],
+        proposals: [{ ref: "c1", question: "Are you a veteran?", option: "No", probability: 0.95 }],
+        left: 0,
+      },
+    };
+    const say = (sender: unknown) => {
+      for (const listener of runtimeListeners)
+        listener(message, sender as chrome.runtime.MessageSender);
+    };
+    // Not from a page, and not from another extension.
+    say({ id: "extension-id", tab: { id: 3 } });
+    say({ id: "another-extension" });
+    expect(document.querySelector("[data-choice-results]")).toBeNull();
+    say({ id: "extension-id" });
+    expect(control("[data-choice-applied]").textContent).toBe("<b>Queues?</b>: Yes");
+    const steps = () =>
+      send.mock.calls.filter(([sent]) => sent.action === "application_native_step_choice");
+    expect(steps()).toHaveLength(0);
+    control<HTMLButtonElement>('[data-choice-use="c1"]').click();
+    await flush();
+    expect(steps()).toEqual([
+      [{ action: "application_native_step_choice", ref: "c1", accept: true }],
+    ]);
+    finish({ ok: true, result: "challenge_required", notes: ["steps:4", "review"] });
+    await flush();
+    expect(control("[data-handoff-status]").textContent).toContain("AI chose 2 answers");
+  });
+
   it("allows Clear during a pending Apply and blocks duplicate Apply", async () => {
     let finish: (value: unknown) => void = () => undefined;
     send.mockImplementation(async (message) =>

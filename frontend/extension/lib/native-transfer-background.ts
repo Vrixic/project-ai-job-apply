@@ -26,6 +26,7 @@ import {
   OPEN_PANEL_REQUEST,
   openSidePanel,
 } from "./side-panel";
+import { createStepChoiceSession } from "./step-choices";
 
 const unavailable = () => Error("NativeMaterialTransferUnavailable");
 
@@ -156,6 +157,18 @@ export function installNativeTransferBackground(options: {
     const reply = answers.handle(message, sender);
     if (!reply) return false;
     void reply.then(respond, () => respond({ status: "error", reason: "failed" }));
+    return true;
+  });
+
+  // Choice questions a run of several pages meets on its way (ADR-061), for that run's page only.
+  const stepChoices = createStepChoiceSession({
+    apiOrigin: options.apiOrigin,
+    identity: options.identity,
+  });
+  chrome.runtime.onMessage.addListener((message: unknown, sender, respond) => {
+    const reply = stepChoices.handle(message, sender);
+    if (!reply) return false;
+    void reply.then(respond, () => respond({ error: "ApplicationStepChoicesUnavailable" }));
     return true;
   });
 
@@ -821,6 +834,8 @@ export function installNativeTransferBackground(options: {
         clearTimeout(timer);
       }
     },
+    /** The candidate's answer to one restricted proposal made during the run in progress. */
+    confirmStepChoice: stepChoices.confirm,
     /** The link the popup may offer after Apply was pressed on the website. No content. */
     async pendingIntent() {
       const pending =
@@ -858,6 +873,7 @@ export function installNativeTransferBackground(options: {
       let unspent = false;
       const cancel = new AbortController();
       running = cancel;
+      const endStepChoices = stepChoices.begin(owned.selection);
       // Chrome stops an idle extension worker after about 30 seconds, and a run can wait much
       // longer than that for the candidate on a stepped page. A stopped worker forgets the run, so
       // neither its result nor its recovery report would ever be sent. A harmless extension call
@@ -909,6 +925,7 @@ export function installNativeTransferBackground(options: {
         return result;
       } finally {
         clearInterval(awake);
+        endStepChoices();
         if (running === cancel) running = undefined;
         if (unspent) owned.release();
         else owned.dispose();

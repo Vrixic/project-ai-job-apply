@@ -350,3 +350,23 @@ step and skipped work history and education.
   holds a file of any other name, nothing is deleted or added: one such file is kept and named to
   the candidate, and several stop the run on that page.
 - A job without a saved location is named, as one without achievements is.
+
+## Amendment 2026-12-22: the employer's own questions are answered by AI on the way
+
+- Application Questions differ for every employer and come pages after the run starts, while choice
+  answers (ADR-061) were asked for only before a fill and only for the page then on screen. The run
+  now asks once the ordinary fill has left a page of employer questions, for the required radio and
+  dropdown questions that are still open. An empty dropdown is opened, read and closed to learn its
+  options. No other page is asked about: Voluntary Disclosures and Self Identify stay the
+  candidate's.
+- The rules of ADR-061 are unchanged. A standard answer is chosen on the page and listed in the
+  panel to check. A restricted answer is a proposal: the page is told only that one waits, and gets
+  the option when the candidate confirms that one. The run waits for each answer or skip.
+- The requests go through the extension's worker, bound to the tab, document and application of the
+  run in progress, at most ten questions a request and eight requests a run. A question that holds
+  an answer is never changed, and each is asked about once.
+- Questions an answer reveals are filled from the packet first, then asked about. When nothing
+  required is left open the run moves on; otherwise it waits on the page as before.
+- Open text questions are not choices. They keep the answer icon of ADR-057.
+- A question longer than 300 characters no longer makes its page unreadable. It is never filled from
+  a saved answer matched to words inside it; it is asked about, or left to the candidate.

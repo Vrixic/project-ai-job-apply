@@ -24,6 +24,10 @@ export const workdayDropdownSelector = 'button[aria-haspopup="listbox"]';
 const MAX_ENTRIES = 150;
 const MAX_OPTIONS = 50;
 const MAX_TEXT = 300;
+/** A question longer than this is a paragraph, common among an employer's own questions. */
+export const LONG_LABEL = 300;
+/** Question and option text is read up to this length; the rest of a longer one is cut off. */
+const MAX_LABEL = 4_000;
 const MAXIMUM_NODES = 20_000;
 const CREDENTIAL_PROMPT = 'input[autocomplete="one-time-code"], input[type="password"]';
 const CHALLENGE_FRAME =
@@ -263,7 +267,7 @@ function textOf(element: Element | null | undefined): string {
     if (!node.parentElement?.closest('[aria-hidden="true"]')) pieces.push(node.textContent ?? "");
     node = walker.nextNode();
   }
-  return clean(pieces.join(" "));
+  return pieces.join(" ").replace(/\s+/gu, " ").trim().slice(0, MAX_LABEL);
 }
 
 /** The text of one radio choice: the label bound to it, or the label around it. */

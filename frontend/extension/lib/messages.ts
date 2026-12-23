@@ -18,6 +18,8 @@ export type ExtensionMessage =
       ref: string;
       accept: boolean;
     }
+  /** The candidate's answer to one restricted proposal made during a run of several pages. */
+  | { action: "application_native_step_choice"; ref: string; accept: boolean }
   | { action: "application_native_clear" }
   /** Stops the fill running now; the page keeps what was already filled. */
   | { action: "application_native_cancel" }
@@ -93,6 +95,13 @@ export function parseExtensionMessage(value: unknown): ExtensionMessage | undefi
       ? { action: record.action, reviewLink: record.reviewLink }
       : undefined;
   }
+  if (record.action === "application_native_step_choice")
+    return Object.keys(record).length === 3 &&
+      typeof record.ref === "string" &&
+      /^[A-Za-z0-9_-]{1,40}$/u.test(record.ref) &&
+      typeof record.accept === "boolean"
+      ? { action: record.action, ref: record.ref, accept: record.accept }
+      : undefined;
   if (record.action === "application_native_choice_confirm") {
     return Object.keys(record).length === 4 &&
       typeof record.reviewLink === "string" &&

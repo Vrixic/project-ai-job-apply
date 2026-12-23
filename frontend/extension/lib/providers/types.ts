@@ -194,6 +194,26 @@ export interface ApplicationProvider {
         status: "filling" | "filled" | "left";
       }) => void,
     ): Promise<{ notes: readonly string[] }>;
+    /**
+     * The employer's own single-choice questions, which AI may answer once the fill has left them
+     * open (ADR-061). `pages` are the step codes this applies to; no other step is ever asked about.
+     */
+    readonly choices?: {
+      readonly pages: readonly string[];
+      /** The option labels of a required question that has no answer. May open and close its list. */
+      unanswered(
+        inspection: ApplicationInspection,
+        ref: string,
+        hooks: { current(): boolean; wait(ms: number): Promise<void> },
+      ): Promise<readonly string[] | undefined>;
+      /** Chooses one option of a question that is still unanswered; whether the page shows it. */
+      choose(
+        inspection: ApplicationInspection,
+        ref: string,
+        option: string,
+        hooks: { current(): boolean; wait(ms: number): Promise<void> },
+      ): Promise<boolean>;
+    };
     /** Whether `currentUrl` is still a page of the application at `employerUrl`. */
     sameApplication(employerUrl: string, currentUrl: string): boolean;
     /**

@@ -32,6 +32,10 @@ export function stepSentence(step: FillProgressStep): string {
   if (step.state === "review")
     return `${page} Autofill stopped here. Read the page and submit it yourself.`;
   if (step.state === "moving") return `${page} Going to the next page.`;
+  if (step.state === "confirming")
+    return `${page} AI suggests ${
+      step.open === 1 ? "an answer to 1 question" : `answers to ${step.open} questions`
+    } only you can approve. Confirm or skip ${step.open === 1 ? "it" : "each one"} below; Autofill then carries on.`;
   if (step.state === "waiting")
     return `${page} Waiting for you: ${
       step.open === 1

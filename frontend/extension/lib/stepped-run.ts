@@ -18,6 +18,7 @@ import type {
   ExecutionProfile,
 } from "./providers/types";
 import { revealControl } from "./reveal";
+import { askableChoice, MAXIMUM_STEP_QUESTIONS, type StepDecisions } from "./step-choices";
 
 const unavailable = () => Error("ApplicationExecutionUnavailable");
 
@@ -29,6 +30,8 @@ const UPLOAD_WAIT_MS = 15_000;
 const ADVANCE_WAIT_MS = 15_000;
 /** How many times one step is read and filled while the page keeps changing under the fill. */
 const FILL_PASSES = 20;
+/** How many times AI is asked about one step: more than ten questions, or ones an answer reveals. */
+const CHOICE_ROUNDS = 4;
 
 /**
  * One approved attempt on an application that is several steps in one document (ADR-063).
@@ -69,6 +72,21 @@ export async function executeSteppedApplication(options: {
   onNotes?(notes: readonly string[]): void;
   /** Live progress for the candidate: page and field labels and states only, never any value. */
   onProgress?(event: FillProgressEvent): void;
+  /**
+   * Decides the employer's own choice questions the fill left open (ADR-061), on the steps the
+   * provider names. Absent: they are the candidate's.
+   */
+  choices?: {
+    decide(
+      questions: readonly { ref: string; question: string; options: readonly string[] }[],
+    ): Promise<StepDecisions>;
+    /** The answers the page now shows chosen. */
+    applied(refs: readonly string[]): Promise<void>;
+    /** Who acts when the candidate confirms (with the option) or skips a restricted proposal. */
+    onAnswer(
+      handler: ((ref: string, option: string | undefined) => Promise<boolean>) | undefined,
+    ): void;
+  };
   /** How often the run looks for another step. Tests shorten it. */
   pollMs?: number;
   /** How long the page may take to show the next step after the press. Tests shorten it. */
@@ -146,6 +164,8 @@ export async function executeSteppedApplication(options: {
   const code = (step: Step) => (/^[a-z_]{1,40}$/u.test(step.code ?? "") ? step.code : "other");
   /** Where the fill of the step on screen stopped, if it did: `halt:<where>:<field key>`. */
   let stepHalt = "";
+  /** Whether the step on screen took every approved file it asked for. */
+  let attachedStep = true;
   const showStep = (step: Step, state: FillStepState, open = 0) =>
     progress({
       kind: "step",
@@ -428,7 +448,164 @@ export async function executeSteppedApplication(options: {
     // Where the fill stopped, as a fixed word and a field key: never a value.
     if (halt) notes.push(halt);
     stepHalt = halt;
+    attachedStep = attachedAll;
     return attachedAll && !halt;
+  };
+
+  let choiceRefs = 0;
+  /**
+   * Has AI decide the employer's own choice questions this step still leaves open (ADR-061).
+   * Standard answers are chosen on the page and listed for the candidate to check. A restricted one
+   * is chosen only when the candidate confirms that one, and the run waits here for their answer.
+   * Each question is asked about once, is found again on the page before it is answered, and is
+   * never touched when it holds an answer. Answers whether the step is filled through.
+   */
+  const answerChoices = async (step: Step, filled: boolean): Promise<boolean> => {
+    const pages = steps?.choices;
+    const choices = options.choices;
+    if (!pages || !choices || !step.code || !pages.pages.includes(step.code)) return filled;
+    type Field = ApplicationInspection["form"]["fields"][number];
+    const keyOf = (field: Field) => JSON.stringify([field.name, field.type, field.label]);
+    const onStep = () => steps.current(document)?.key === step.key;
+    const hooks = {
+      current: () => {
+        try {
+          current();
+          return onStep();
+        } catch {
+          return false;
+        }
+      },
+      wait: sleep,
+    };
+    const asked = new Set<string>();
+    /** Chooses one answer on the page as it is now: the same question, still open. */
+    const choose = async (key: string, option: string): Promise<boolean> => {
+      await fresh();
+      if (!onStep()) return false;
+      const inspection = provider.inspect(document, options.employerUrl);
+      let ref = "";
+      let chosen = false;
+      try {
+        const matches = inspection.form.fields.filter((field) => keyOf(field) === key);
+        const control = matches[0] ? inspection.resolve(matches[0].ref)[0] : undefined;
+        if (matches.length !== 1 || !matches[0] || !control) return false;
+        ref = matches[0].ref;
+        progress({ kind: "field", ref });
+        await revealControl(control, options.paceMs ?? 0, stopped);
+        current();
+        chosen = await pages.choose(inspection, ref, option, hooks);
+        return chosen;
+      } catch {
+        current();
+        return false;
+      } finally {
+        if (ref) progress({ kind: chosen ? "filled" : "left", ref });
+        inspection.dispose();
+      }
+    };
+    let through = filled;
+    for (let round = 0; round < CHOICE_ROUNDS && hooks.current(); round++) {
+      await fresh();
+      const questions: { ref: string; key: string; question: string; options: string[] }[] = [];
+      const inspection = provider.inspect(document, options.employerUrl);
+      const before = inspection.structure;
+      try {
+        for (const field of inspection.form.fields) {
+          if (questions.length >= MAXIMUM_STEP_QUESTIONS) break;
+          const key = keyOf(field);
+          if (!field.required || asked.has(key)) continue;
+          let labels: readonly string[] | undefined;
+          try {
+            labels = await pages.unanswered(inspection, field.ref, hooks);
+          } catch {
+            current();
+          }
+          if (!labels) continue;
+          asked.add(key);
+          // One the Gateway would not take (too long, too many options) stays the candidate's.
+          if (askableChoice(field.label, labels))
+            questions.push({
+              ref: `c${choiceRefs++}`,
+              key,
+              question: field.label,
+              options: [...labels],
+            });
+        }
+      } finally {
+        inspection.dispose();
+      }
+      if (!questions.length) break;
+      mark(`choices-${done.size}`);
+      const decided = await Promise.race([
+        choices.decide(
+          questions.map(({ ref, question, options: labels }) => ({
+            ref,
+            question,
+            options: labels,
+          })),
+        ),
+        stopped,
+      ]);
+      const keys = new Map(questions.map((question) => [question.ref, question.key]));
+      const applied: string[] = [];
+      const waiting = new Set(decided.proposed.filter((ref) => keys.has(ref)));
+      // Listening before the panel can show the proposals: an answer is never lost.
+      let queue: Promise<unknown> = Promise.resolve();
+      choices.onAnswer((ref, option) => {
+        const work = queue.then(async () => {
+          const key = keys.get(ref);
+          if (!key || !waiting.has(ref)) return false;
+          try {
+            return option !== undefined && (await choose(key, option));
+          } finally {
+            waiting.delete(ref);
+          }
+        });
+        queue = work.catch(() => undefined);
+        return work;
+      });
+      try {
+        // Proposals wait behind the standard answers: one hand on the page at a time.
+        const standard = queue.then(async () => {
+          for (const { ref, option } of decided.standard) {
+            const key = keys.get(ref);
+            if (key && !waiting.has(ref) && (await choose(key, option))) applied.push(ref);
+          }
+        });
+        queue = standard.catch(() => undefined);
+        await standard;
+        await choices.applied(applied);
+        let shownOpen = -1;
+        while (waiting.size && onStep() && Date.now() < deadline - END_MARGIN_MS) {
+          if (waiting.size !== shownOpen) {
+            shownOpen = waiting.size;
+            showStep(step, "confirming", shownOpen);
+          }
+          await sleep(options.pollMs ?? 100);
+          current();
+        }
+      } finally {
+        choices.onAnswer(undefined);
+      }
+      if (!onStep()) return false;
+      showStep(step, "filling");
+      // An answer may show further questions: the packet answers what it can before AI is asked.
+      const after = provider.inspect(document, options.employerUrl);
+      const changed = after.structure !== before;
+      after.dispose();
+      if (changed) through = await fillStep(step);
+    }
+    // A dropdown the saved answer did not fit is no reason to stay once it holds an answer.
+    if (!through && stepHalt.startsWith("halt:dropdown-") && attachedStep) {
+      if (steps.advance?.(document)?.open === 0) {
+        for (let at = notes.length - 1; at >= 0; at--)
+          if (notes[at] === stepHalt) notes.splice(at, 1);
+        stepHalt = "";
+        through = true;
+      }
+    }
+    return through;
   };
 
   /**
@@ -555,6 +732,12 @@ export async function executeSteppedApplication(options: {
           try {
             handled = await fillStep(step);
             filledSteps++;
+            try {
+              handled = await answerChoices(step, handled);
+            } catch {
+              // The questions AI could not be asked about stay the candidate's.
+              current();
+            }
           } catch {
             // Past the first step a step that cannot be read or proved is left to the candidate.
             if (filledSteps === 0) throw unavailable();

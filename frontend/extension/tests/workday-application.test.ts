@@ -1029,9 +1029,9 @@ describe("Workday stepped run", () => {
   }, 20_000);
 
   it("still fills work history on a later page whose questions cannot be read", async () => {
-    // A label longer than the adapter reads makes the page's questions unreadable.
+    // A frame inside the step makes the page's questions unreadable.
     const unreadable = `<div data-automation-id="applyFlowMyExpPage">
-      ${field("long", "x".repeat(400), '<input type="text">')}
+      ${field("framed", "Framed", '<input type="text">')}<iframe></iframe>
     </div>`;
     application([
       { active: 1, html: INFORMATION_ANSWERABLE },
@@ -1175,6 +1175,159 @@ describe("Workday stepped run", () => {
       "halt:dropdown-match:authorization.us_authorized",
     ]);
     expect(app.pressed).not.toContain("submit");
+  });
+
+  describe("employer questions answered by AI", () => {
+    const LONG = `${"This role works with customers across several regions. ".repeat(8)}Can you travel?`;
+    const EMPLOYER_QUESTIONS = `<div data-automation-id="applyFlowPrimaryQuestionsPage">
+      ${field("q1", "Will you now or in the future require sponsorship for employment visa status?", dropdown("q1"), true)}
+      ${field("e1", "Do you have experience with distributed systems?", dropdown("e1"), true)}
+      <div data-automation-id="formField-e2"><fieldset><legend><span>${LONG}<abbr aria-hidden="true">*</abbr></span></legend><div>
+        <input type="radio" name="e2" id="e2-yes"><label for="e2-yes">Yes</label>
+        <input type="radio" name="e2" id="e2-no"><label for="e2-no">No</label></div></fieldset></div>
+      ${field("e3", "Are you subject to a non-compete agreement?", dropdown("e3"), true)}
+      ${field("e4", "Which office do you prefer?", dropdown("e4"))}
+    </div>`;
+    type Decide = NonNullable<
+      NonNullable<Parameters<typeof executeSteppedApplication>[0]["choices"]>["decide"]
+    >;
+    type Answer = (ref: string, option: string | undefined) => Promise<boolean>;
+    const begin = async (decide: Decide, html = EMPLOYER_QUESTIONS) => {
+      const uploads = fakeUploads();
+      Object.assign(CHOICES, { e1: ["Yes", "No"], e3: ["Yes", "No"], e4: ["Remote", "Office"] });
+      const app = application(
+        [
+          { active: 1, html: INFORMATION_ANSWERABLE },
+          { active: 2, html: MY_EXPERIENCE },
+          { active: 3, html },
+          { active: 4, html: DISCLOSURES_OPTIONAL },
+          { active: 5, html: REVIEW },
+        ],
+        uploads.wire,
+      );
+      const state: { answer: Answer | undefined; applied: string[][] } = {
+        answer: undefined,
+        applied: [],
+      };
+      const events: { kind: string; state?: string; open?: number }[] = [];
+      const left: Record<string, string | boolean | null | undefined> = {};
+      const started = run({
+        formHash: await formHash(),
+        advanceWaitMs: 500,
+        choices: {
+          decide,
+          applied: async (refs) => void state.applied.push([...refs]),
+          onAnswer: (handler) => {
+            state.answer = handler;
+          },
+        },
+        onProgress: (event) => {
+          events.push(event);
+          if (event.kind !== "step" || event.state !== "moving" || event.index !== 4) return;
+          for (const id of ["q1", "e1", "e3", "e4"]) left[id] = shownChoice(id);
+          left.e2 = (document.getElementById("e2-yes") as HTMLInputElement | null)?.checked;
+        },
+      });
+      return { ...started, app, state, events, left };
+    };
+
+    it("asks only about open required questions, chooses the answers and moves on", async () => {
+      const decide = vi.fn<Decide>(async (questions) => ({
+        standard: questions.map(({ ref, question }) => ({
+          ref,
+          option: question.startsWith("Are you subject") ? "No" : "Yes",
+        })),
+        proposed: [],
+      }));
+      const { result, notes, app, state, left } = await begin(decide);
+      expect(await result).toEqual({ kind: "challenge_required" });
+      expect(decide).toHaveBeenCalledTimes(1);
+      // Not the one the packet answers, nor the optional one; a list is read by opening it.
+      expect(decide.mock.calls[0]?.[0].map(({ question, options }) => [question, options])).toEqual(
+        [
+          ["Do you have experience with distributed systems?", ["Yes", "No"]],
+          [LONG, ["Yes", "No"]],
+          ["Are you subject to a non-compete agreement?", ["Yes", "No"]],
+        ],
+      );
+      expect(left).toEqual({ q1: "No", e1: "Yes", e2: true, e3: "No", e4: "Select One" });
+      expect(state.applied).toEqual([["c0", "c1", "c2"]]);
+      expect(app.pressed).toEqual(["next:1", "next:2", "next:3", "next:4"]);
+      expect(notes).toContain("review");
+    });
+
+    it("chooses a restricted answer only once the candidate confirms it, then carries on", async () => {
+      const { result, app, state, events, left } = await begin(async (questions) => ({
+        standard: questions.slice(0, 2).map(({ ref }) => ({ ref, option: "Yes" })),
+        proposed: questions.slice(2).map(({ ref }) => ref),
+      }));
+      await until(() => events.some((event) => event.state === "confirming" && event.open === 1));
+      await new Promise((resolve) => setTimeout(resolve, 60));
+      expect(shownChoice("e1")).toBe("Yes");
+      expect(shownChoice("e3")).toBe("Select One");
+      expect(app.pressed).toEqual(["next:1", "next:2"]);
+      expect(await state.answer?.("c2", "No")).toBe(true);
+      expect(await result).toEqual({ kind: "challenge_required" });
+      expect(left.e3).toBe("No");
+      expect(app.pressed).not.toContain("submit");
+    });
+
+    it("leaves the page to the candidate when they skip one or AI does not answer", async () => {
+      const { result, app, state, events, notes } = await begin(async (questions) => ({
+        standard: [],
+        proposed: questions.slice(2).map(({ ref }) => ref),
+      }));
+      await until(() => events.some((event) => event.state === "confirming"));
+      expect(await state.answer?.("c2", undefined)).toBe(false);
+      await until(() => events.some((event) => event.state === "waiting"));
+      expect(shownChoice("e3")).toBe("Select One");
+      expect(events.findLast((event) => event.state === "waiting")?.open).toBe(3);
+      expect(app.pressed).toEqual(["next:1", "next:2"]);
+      window.history.replaceState(null, "", POSTING);
+      await result;
+      expect(notes).toContain("waits:application_questions:3");
+    });
+
+    it("never changes an answer the candidate gave while AI was deciding", async () => {
+      const { result, left } = await begin(async (questions) => {
+        document.getElementById("e1")?.setAttribute("value", "no");
+        (document.getElementById("e1") as HTMLElement).textContent = "No";
+        (document.getElementById("e2-no") as HTMLInputElement).checked = true;
+        return { standard: questions.map(({ ref }) => ({ ref, option: "Yes" })), proposed: [] };
+      });
+      await result;
+      expect(left).toMatchObject({ e1: "No", e2: false, e3: "Yes" });
+    });
+
+    it("moves on once AI answers a dropdown the saved answer did not fit", async () => {
+      const { result, app, notes } = await begin(
+        async (questions) => ({
+          standard: questions.map(({ ref }) => ({ ref, option: "Yes, I am" })),
+          proposed: [],
+        }),
+        `<div data-automation-id="applyFlowPrimaryQuestionsPage">
+          ${field("q2", "Are you legally authorized to work in the United States?", dropdown("q2"), true)}
+        </div>`,
+      );
+      await result;
+      expect(app.pressed).toEqual(["next:1", "next:2", "next:3", "next:4"]);
+      expect(notes.some((note) => note.startsWith("halt:"))).toBe(false);
+    });
+
+    it("does not fill a paragraph-long question from a saved answer matched inside it", async () => {
+      const decide = vi.fn<Decide>(async () => ({ standard: [], proposed: [] }));
+      const { result, events } = await begin(
+        decide,
+        `<div data-automation-id="applyFlowPrimaryQuestionsPage">
+          ${field("q1", `${"Some of our work is subject to export rules. ".repeat(8)}Do you require sponsorship?`, dropdown("q1"), true)}
+        </div>`,
+      );
+      await until(() => events.some((event) => event.state === "waiting"));
+      expect(shownChoice("q1")).toBe("Select One");
+      expect(decide).toHaveBeenCalledTimes(1);
+      window.history.replaceState(null, "", POSTING);
+      await result;
+    });
   });
 
   it("stops on a page Workday does not accept, and on a sensitive page that needs the candidate", async () => {

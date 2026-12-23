@@ -33,9 +33,11 @@ export interface FillProgressItem {
  * - `filling`: the run is filling the page.
  * - `moving`: the run pressed the page's own button to go to the next page.
  * - `waiting`: the page needs the candidate; the run carries on when they move to the next page.
+ * - `confirming`: AI proposed answers to `open` restricted questions; the run carries on by itself
+ *   once the candidate confirms or skips each.
  * - `review`: the last page. The run is over and the candidate submits.
  */
-export type FillStepState = "filling" | "moving" | "waiting" | "review";
+export type FillStepState = "filling" | "moving" | "waiting" | "confirming" | "review";
 
 export interface FillProgressStep {
   /** The employer's own name for the page; empty when the page shows none. */
@@ -81,7 +83,13 @@ export const INITIAL_FILL_PROGRESS: FillProgressState = Object.freeze({ phase: "
 const REF = /^(?:f[0-9]{1,4}|h[0-9]{1,2})$/u;
 const STATUSES: readonly FillItemStatus[] = ["waiting", "filling", "filled", "left"];
 const OUTCOMES: readonly FillEndOutcome[] = ["done", "stopped", "cancelled"];
-const STEP_STATES: readonly FillStepState[] = ["filling", "moving", "waiting", "review"];
+const STEP_STATES: readonly FillStepState[] = [
+  "filling",
+  "moving",
+  "waiting",
+  "confirming",
+  "review",
+];
 const MAXIMUM_STEPS = 50;
 
 const setStatus = (
@@ -285,7 +293,12 @@ export function progressItems(
       status = "waiting";
     else if (field.required) status = "left";
     else continue;
-    items.push({ ref: field.ref, label: field.label, required: field.required, status });
+    items.push({
+      ref: field.ref,
+      label: field.label.slice(0, 1000),
+      required: field.required,
+      status,
+    });
     if (items.length >= MAXIMUM_PROGRESS_ITEMS) break;
   }
   return items;

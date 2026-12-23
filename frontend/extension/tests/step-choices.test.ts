@@ -1,0 +1,164 @@
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import {
+  createStepChoicePage,
+  createStepChoiceSession,
+  parseStepChoiceResult,
+} from "../lib/step-choices";
+
+const APPLICATION = "00000000-0000-7000-8000-000000000001";
+const PAGE = {
+  tabId: 7,
+  documentId: "A".repeat(32),
+  applicationId: APPLICATION,
+  employerUrl:
+    "https://synthetic.wd5.myworkdayjobs.com/en-US/Careers/job/Remote/Engineer_JR-1/apply",
+};
+const sender = (overrides: Record<string, unknown> = {}) =>
+  ({
+    id: "extension-id",
+    url: PAGE.employerUrl,
+    tab: { id: 7, incognito: false },
+    frameId: 0,
+    documentId: PAGE.documentId,
+    documentLifecycle: "active",
+    ...overrides,
+  }) as unknown as chrome.runtime.MessageSender;
+const QUESTIONS = [
+  { ref: "c0", question: "Do you have experience with queues?", options: ["Yes", "No"] },
+  { ref: "c1", question: "Are you a veteran?", options: ["Yes", "No"] },
+  { ref: "c2", question: "Which office suits you?", options: ["North", "South"] },
+];
+const ask = { schema: "application-step-choices.v1", questions: QUESTIONS };
+const decided = (ref: string, option: string, category: string) => ({
+  ref,
+  status: "decided",
+  option,
+  probability: 0.95,
+  confidence: 0.9,
+  category,
+});
+const ANSWERS = {
+  answers: [
+    decided("c0", "Yes", "standard"),
+    decided("c1", "No", "restricted"),
+    { ref: "c2", status: "left_to_candidate", reason: "low_confidence" },
+  ],
+};
+
+const toPanel = vi.fn(async (_message: unknown) => undefined);
+const toPage = vi.fn(async (_tab: number, _message: unknown, _target: unknown) => ({
+  applied: true,
+}));
+const fetchImplementation = vi.fn<typeof fetch>();
+const session = () =>
+  createStepChoiceSession({
+    apiOrigin: "https://api.example.test",
+    identity: async () => ({ accessToken: "synthetic-token", identityFence: "f".repeat(43) }),
+    fetchImplementation,
+  });
+
+beforeEach(() => {
+  vi.stubGlobal("chrome", {
+    runtime: { id: "extension-id", sendMessage: toPanel },
+    tabs: { sendMessage: toPage },
+  });
+  toPanel.mockClear();
+  toPage.mockClear();
+  fetchImplementation.mockReset();
+  fetchImplementation.mockImplementation(
+    async () =>
+      new Response(JSON.stringify(ANSWERS), { headers: { "content-type": "application/json" } }),
+  );
+});
+afterEach(() => vi.unstubAllGlobals());
+
+describe("choice answers during a run of several pages", () => {
+  it("gives the page standard answers only, and a restricted one once the candidate confirms it", async () => {
+    const choices = session();
+    choices.begin(PAGE);
+    const reply = await choices.handle(ask, sender());
+    // The page learns that a restricted proposal exists, never what it is.
+    expect(reply).toEqual({ standard: [{ ref: "c0", option: "Yes" }], proposed: ["c1"] });
+    expect(String(fetchImplementation.mock.calls[0]?.[0])).toBe(
+      `https://api.example.test/v1/applications/${APPLICATION}/choice-answers`,
+    );
+    await choices.handle(
+      { schema: "application-step-choices-applied.v1", applied: ["c0"] },
+      sender(),
+    );
+    expect(parseStepChoiceResult(toPanel.mock.calls[0]?.[0])).toEqual({
+      asked: 3,
+      applied: [{ question: QUESTIONS[0]?.question, option: "Yes" }],
+      proposals: [{ ref: "c1", question: "Are you a veteran?", option: "No", probability: 0.95 }],
+      left: 1,
+    });
+    expect(toPage).not.toHaveBeenCalled();
+    expect(await choices.confirm("c1", true)).toEqual({ ok: true, applied: true });
+    expect(toPage).toHaveBeenCalledWith(
+      7,
+      { schema: "application-step-choice-confirm.v1", ref: "c1", option: "No" },
+      { documentId: PAGE.documentId, frameId: 0 },
+    );
+    // Once only, and only for a proposal that was made.
+    expect(await choices.confirm("c1", true)).toEqual({ ok: true, applied: false });
+    expect(await choices.confirm("c2", true)).toEqual({ ok: true, applied: false });
+    expect(toPage).toHaveBeenCalledTimes(1);
+  });
+
+  it("sends no answer to the page when the candidate skips a proposal", async () => {
+    const choices = session();
+    choices.begin(PAGE);
+    await choices.handle(ask, sender());
+    expect(await choices.confirm("c1", false)).toEqual({ ok: true, applied: false });
+    expect(toPage.mock.calls[0]?.[1]).toEqual({
+      schema: "application-step-choice-confirm.v1",
+      ref: "c1",
+    });
+  });
+
+  it("answers only the page of the run in progress", async () => {
+    const choices = session();
+    const refused = { error: "ApplicationStepChoicesUnavailable" };
+    expect(await choices.handle(ask, sender())).toEqual(refused);
+    const end = choices.begin(PAGE);
+    for (const other of [
+      { tab: { id: 8, incognito: false } },
+      { documentId: "B".repeat(32) },
+      { frameId: 1 },
+      { url: "https://other.wd5.myworkdayjobs.com/x" },
+      { id: "another-extension" },
+    ])
+      expect(await choices.handle(ask, sender(other))).toEqual(refused);
+    expect(await choices.handle({ ...ask, questions: [] }, sender())).toEqual(refused);
+    await choices.handle(ask, sender());
+    end();
+    expect(await choices.handle(ask, sender())).toEqual(refused);
+    expect(await choices.confirm("c1", true)).toEqual({ ok: true, applied: false });
+    expect(fetchImplementation).toHaveBeenCalledTimes(1);
+    expect(choices.handle({ schema: "something-else.v1" }, sender())).toBeUndefined();
+  });
+
+  it("tells the panel why when the Gateway does not answer, and decides nothing", async () => {
+    fetchImplementation.mockImplementation(async () => new Response("{}", { status: 503 }));
+    const choices = session();
+    choices.begin(PAGE);
+    expect(await choices.handle(ask, sender())).toEqual({ standard: [], proposed: [] });
+    expect(parseStepChoiceResult(toPanel.mock.calls[0]?.[0])).toMatchObject({
+      left: 3,
+      unavailable: "unavailable",
+    });
+  });
+
+  it("acts on the page only while the run is waiting for the candidate", async () => {
+    const page = createStepChoicePage();
+    const message = { schema: "application-step-choice-confirm.v1", ref: "c1", option: "No" };
+    expect(await page.handle(message)).toEqual({ applied: false });
+    const answer = vi.fn(async () => true);
+    page.onAnswer(answer);
+    expect(await page.handle(message)).toEqual({ applied: true });
+    expect(answer).toHaveBeenCalledWith("c1", "No");
+    page.onAnswer(undefined);
+    expect(await page.handle(message)).toEqual({ applied: false });
+    expect(page.handle({ schema: "something-else.v1" })).toBeUndefined();
+  });
+});

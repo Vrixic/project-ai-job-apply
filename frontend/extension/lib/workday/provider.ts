@@ -1,4 +1,5 @@
 import type { ApplicationProvider, ListedUpload } from "../providers/types";
+import { chooseWorkdayOption, workdayUnansweredChoice } from "./choice";
 import { workdayDropdownEmpty } from "./dropdown";
 import { fillWorkdayFields, workdayAdapterId, workdaySelectionWritten } from "./fill";
 import { fillWorkdayHistory } from "./history";
@@ -167,10 +168,18 @@ export const workdayProvider: ApplicationProvider = {
     },
     advanceRefused: workdayStepRefused,
     async history(document, packet, hooks, onEntry) {
+      // Only My Experience has these sections; another page is not missing them.
+      if (workdayStep(document)?.code !== "my_experience") return { notes: [] };
       const result = await fillWorkdayHistory(stepRoot(document), packet, hooks, (entry) =>
         onEntry({ id: `${entry.kind}:${entry.index}`, label: entry.label, status: entry.status }),
       );
       return { notes: result.notes };
+    },
+    choices: {
+      // Only the employer's own questions. The pages that ask sensitive ones are never filled.
+      pages: ["application_questions"],
+      unanswered: workdayUnansweredChoice,
+      choose: chooseWorkdayOption,
     },
     uploadSurface(control) {
       // The file input is never shown; the candidate uses the button or the drop zone around it.
