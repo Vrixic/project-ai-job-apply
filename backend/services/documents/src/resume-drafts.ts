@@ -248,11 +248,64 @@ function piecesOf(text: string): string[] {
     .filter(Boolean);
 }
 
+/** State and province codes exactly as a resume writes them after a city: "Austin, TX". */
+const REGION_CODE =
+  /^(?:A[KLRZ]|C[AOT]|D[CE]|FL|GA|HI|I[ADLN]|K[SY]|LA|M[ADEINOST]|N[CDEHJMVY]|O[HKR]|P[AR]|RI|S[CD]|T[NX]|UT|V[AT]|W[AIVY]|AB|BC|MB|N[BLSTU]|ON|PE|QC|SK|YT)$/u;
+const STATE_NAME =
+  /^(?:Alabama|Alaska|Arizona|Arkansas|California|Colorado|Connecticut|Delaware|Florida|Georgia|Hawaii|Idaho|Illinois|Indiana|Iowa|Kansas|Kentucky|Louisiana|Maine|Maryland|Massachusetts|Michigan|Minnesota|Mississippi|Missouri|Montana|Nebraska|Nevada|New Hampshire|New Jersey|New Mexico|New York|North Carolina|North Dakota|Ohio|Oklahoma|Oregon|Pennsylvania|Rhode Island|South Carolina|South Dakota|Tennessee|Texas|Utah|Vermont|Virginia|Washington|West Virginia|Wisconsin|Wyoming|Ontario|Quebec|British Columbia|Alberta)$/u;
+const COUNTRY =
+  /^(?:USA?|U\.S\.(?:A\.)?|United States(?: of America)?|UK|United Kingdom|England|Scotland|Wales|Ireland|Canada|Mexico|Brazil|Argentina|Chile|Colombia|India|Pakistan|Bangladesh|China|Hong Kong|Taiwan|Japan|South Korea|Singapore|Malaysia|Philippines|Indonesia|Thailand|Vietnam|Australia|New Zealand|Germany|France|Spain|Portugal|Italy|Netherlands|Belgium|Switzerland|Austria|Sweden|Norway|Denmark|Finland|Poland|Czech Republic|Romania|Ukraine|Greece|Turkey|Israel|UAE|United Arab Emirates|Saudi Arabia|Egypt|Nigeria|Kenya|South Africa)$/u;
+const CITY = /^\p{Lu}[\p{L}.'\u2019-]*(?: [\p{L}.'\u2019-]+){0,3}$/u;
+const REMOTE = /^(?:fully )?remote$/iu;
+
+/**
+ * Takes the job's place out of a header line: a city with the state, province or country after it,
+ * or "Remote". Only a place the resume writes that way is read; anything else stays a piece, so a
+ * company is not taken for a city. A line that is nothing but a place counts only where `whole`.
+ */
+function takePlace(pieces: readonly string[], whole = false): { pieces: string[]; place?: string } {
+  for (let at = 0; at < pieces.length; at++) {
+    const city = pieces[at] ?? "";
+    if (REMOTE.test(city)) return { pieces: pieces.filter((_, i) => i !== at), place: "Remote" };
+    const region = pieces[at + 1] ?? "";
+    if (!CITY.test(city) || TITLE.test(city)) continue;
+    const coded = REGION_CODE.test(region);
+    if (!coded && !STATE_NAME.test(region) && !COUNTRY.test(region)) continue;
+    const country = !COUNTRY.test(region) && COUNTRY.test(pieces[at + 2] ?? "") ? 1 : 0;
+    const before = pieces.slice(0, at);
+    const after = pieces.slice(at + 2 + country);
+    // "Example Co, Canada" and "Example Co, TX" read like a city too: a city follows something, and
+    // one without a state code follows the company itself.
+    if (whole && before.length + after.length === 0)
+      return { pieces: [], place: `${city}, ${region}` };
+    if (coded ? at === 0 : !before.some((piece) => !TITLE.test(piece))) continue;
+    return { pieces: [...before, ...after], place: `${city}, ${region}` };
+  }
+  return { pieces: [...pieces] };
+}
+
+/**
+ * A header line's text with its wide gaps kept as separators. The text itself has every gap as one
+ * space, so "Example Co" and a right-aligned "Austin, TX" would read as one name.
+ */
+function headerText(block: NormalizedResumeBlock): string {
+  const runs = block.layout?.runs;
+  if (!runs?.length || BULLET.test(block.text)) return block.text;
+  let text = "";
+  let end: number | undefined;
+  for (const run of runs) {
+    if (end !== undefined) text += run.x - end > run.size * 2 ? " | " : " ";
+    text += run.text;
+    end = run.x + run.w;
+  }
+  return text;
+}
+
 function workDrafts(blocks: readonly NormalizedResumeBlock[]): ResumeDraft[] {
   const headers: Array<{ index: number; range: DateRange }> = [];
   blocks.forEach((block, index) => {
     if (BULLET.test(block.text)) return;
-    const range = readRange(block.text);
+    const range = readRange(headerText(block));
     if (range) headers.push({ index, range });
   });
   const headerIndexes = new Set(headers.map((header) => header.index));
@@ -262,27 +315,45 @@ function workDrafts(blocks: readonly NormalizedResumeBlock[]): ResumeDraft[] {
       !BULLET.test(block.text) &&
       !headerIndexes.has(index) &&
       block.text.length <= 200
-      ? block.text
+      ? headerText(block)
+      : undefined;
+  };
+  const readHeader = (header: { index: number; range: DateRange }, places: boolean) => {
+    const read = (text: string, whole = false): { pieces: string[]; place?: string } =>
+      places ? takePlace(piecesOf(text), whole) : { pieces: piecesOf(text) };
+    let { pieces, place } = read(header.range.rest);
+    let bulletsFrom = header.index + 1;
+    const above = plainLine(header.index - 1);
+    if (pieces.length < 2 && above !== undefined) {
+      const taken = read(above);
+      pieces = [...taken.pieces, ...pieces];
+      place ??= taken.place;
+    }
+    const below = plainLine(header.index + 1);
+    if (pieces.length < 2 && below !== undefined) {
+      const taken = read(below);
+      pieces = [...pieces, ...taken.pieces];
+      place ??= taken.place;
+      bulletsFrom = header.index + 2;
+    } else if (below !== undefined) {
+      const taken = read(below, true);
+      if (taken.pieces.length === 0) place ??= taken.place;
+    }
+    const titleLike = pieces.filter((piece) => TITLE.test(piece));
+    const company = clean(pieces.find((piece) => !TITLE.test(piece)) ?? "", 200);
+    const title = clean(titleLike[0] ?? "", 200);
+    return titleLike.length === 1 && company && title
+      ? { company, title, place, bulletsFrom }
       : undefined;
   };
   const drafts: ResumeDraft[] = [];
   for (const [position, header] of headers.entries()) {
     const nextIndex = headers[position + 1]?.index ?? blocks.length;
-    let pieces = piecesOf(header.range.rest);
-    let bulletsFrom = header.index + 1;
-    const above = plainLine(header.index - 1);
-    if (pieces.length < 2 && above !== undefined) pieces = [...piecesOf(above), ...pieces];
-    const below = plainLine(header.index + 1);
-    if (pieces.length < 2 && below !== undefined) {
-      pieces = [...pieces, ...piecesOf(below)];
-      bulletsFrom = header.index + 2;
-    }
-    const titleLike = pieces.filter((piece) => TITLE.test(piece));
-    const company = clean(pieces.find((piece) => !TITLE.test(piece)) ?? "", 200);
-    const title = clean(titleLike[0] ?? "", 200);
-    if (titleLike.length !== 1 || !company || !title || !header.range.startDate) continue;
+    // A place taken out must leave a title and a company; otherwise the line is read as it stands.
+    const job = readHeader(header, true) ?? readHeader(header, false);
+    if (!job || !header.range.startDate) continue;
     const bullets: string[] = [];
-    for (let i = bulletsFrom; i < nextIndex && bullets.length < 20; i++) {
+    for (let i = job.bulletsFrom; i < nextIndex && bullets.length < 20; i++) {
       const block = blocks[i];
       if (!block || !BULLET.test(block.text)) continue;
       const text = unbullet(block.text);
@@ -291,8 +362,9 @@ function workDrafts(blocks: readonly NormalizedResumeBlock[]): ResumeDraft[] {
     drafts.push({
       section: "workExperience",
       values: {
-        company,
-        title,
+        company: job.company,
+        title: job.title,
+        ...(job.place ? { location: job.place } : {}),
         startDate: header.range.startDate,
         ...(header.range.endDate ? { endDate: header.range.endDate } : {}),
         ...(bullets.length > 0 ? { bullets } : {}),

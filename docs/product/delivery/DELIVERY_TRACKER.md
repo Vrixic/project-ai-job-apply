@@ -349,6 +349,7 @@ D3.1-003 is complete: the Profile section, answer and import-draft contracts are
 2026-12-22 (D4-002): Profile Degree no longer offers the general levels (Associate's, Bachelor's, Master's Degree); a saved one stays until changed. Web only.
 2026-12-22 (D4-002): Workday School filled when the list holds the saved school twice under the same name (cause seen on the live page). Degree confirmed filled live. Extension only; School not yet confirmed live.
 2026-12-22 (D4-002): A Workday run leaves one resume: copies an earlier run attached are replaced, and nothing is added beside a file of another name. A job without a saved Location is named. School confirmed filled live. Extension only; not yet confirmed live.
+2026-12-22 (D4-002): Resume import reads each job's location (city with state, province or country, or Remote), including a right-aligned one in a PDF. Merged only; not live until the document processor is released, and a resume must be imported again to use it.
 
 ## D5 — Personalized outreach and application notifications
 
