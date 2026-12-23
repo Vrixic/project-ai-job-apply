@@ -83,7 +83,8 @@ const LIST_LEFT: Record<string, string> = {
   input: "its search box could not be used",
   open: "its list did not open or showed no results",
   options: "its list showed no options",
-  match: "its list had no single match",
+  match: "its list did not have your saved answer",
+  several: "its list had more than one match",
   take: "the page did not keep the choice",
 };
 
