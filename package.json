@@ -19,6 +19,7 @@
       "fastify@<5.12.6": "5.12.7",
       "glob@>=9.0.0 <14.0.6": "14.0.6",
       "js-yaml@>=4.0.0 <4.3.2": "4.3.2",
+      "metro@0.84.4": "0.84.5",
       "minimatch@>=7.0.0 <11.0.10": "11.0.10",
       "minimatch@10.2.6>brace-expansion": "5.0.12",
       "minimatch@5.1.9>brace-expansion": "5.0.12",
@@ -26,6 +27,7 @@
       "next@16.2.12>postcss": "8.5.24",
       "next@16.4.2>sharp": "0.35.5",
       "node-forge@<1.4.4": "1.4.4",
+      "plist@<5.0.1": "5.0.1",
       "qs@<6.16.1": "6.16.1",
       "semver@>=7.0.0 <7.8.6": "7.8.6",
       "shell-quote@<1.11.0": "1.11.0",
@@ -38,7 +40,6 @@
       "zod@<4.6.6": "4.6.6"
     },
     "patchedDependencies": {
-      "image-size@1.2.1": "patches/image-size@1.2.1.patch",
       "braces@3.0.3": "patches/braces@3.0.3.patch",
       "deepmerge@4.3.1": "patches/deepmerge@4.3.1.patch"
     }
@@ -68,7 +69,7 @@
     "lint": "biome lint .",
     "skills:validate": "node scripts/validate-skills.mjs",
     "test": "turbo run test --concurrency=1",
-    "test:dependency-security": "node --test scripts/tests/image-size-security.test.mjs scripts/tests/dependency-remediations.test.mjs scripts/tests/node-forge-security.test.mjs scripts/tests/braces-security.test.mjs scripts/tests/deepmerge-security.test.mjs scripts/tests/additional-dependency-remediations.test.mjs scripts/tests/upstream-pin-remediations.test.mjs",
+    "test:dependency-security": "node --test scripts/tests/dependency-remediations.test.mjs scripts/tests/node-forge-security.test.mjs scripts/tests/braces-security.test.mjs scripts/tests/deepmerge-security.test.mjs scripts/tests/additional-dependency-remediations.test.mjs scripts/tests/upstream-pin-remediations.test.mjs",
     "test:d1-browser-assurance": "node scripts/tests/d1-browser-assurance/run.mjs",
     "test:d1-admin-browser-assurance": "node scripts/tests/d1-admin-browser-assurance/run.mjs",
     "test:d1-public-job-page-assurance": "turbo run build --filter=@ai-job-apply/web && node scripts/tests/d1-public-job-page-assurance/run.mjs",

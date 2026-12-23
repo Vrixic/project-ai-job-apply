@@ -4,7 +4,8 @@ import { fileURLToPath } from "node:url";
 import {
   evaluateInstalledDependencyAudit,
   parseToolJson,
-  verifyImageSizeRemediation,
+  RETIRED_PACKAGES,
+  verifyRetiredPackages,
 } from "./lib/dependency-remediations.mjs";
 
 const repositoryRoot = fileURLToPath(new URL("../", import.meta.url));
@@ -32,8 +33,8 @@ function runPnpm(arguments_, acceptedStatuses) {
 
 try {
   // Always verify the actual installation, including when the registry omits known advisories.
-  const dependencyRoots = runPnpm(["why", "image-size", "--recursive", "--json"], [0]);
-  const remediation = verifyImageSizeRemediation({ repositoryRoot, dependencyRoots });
+  const dependencyRoots = runPnpm(["why", ...RETIRED_PACKAGES, "--recursive", "--json"], [0]);
+  const retired = verifyRetiredPackages({ repositoryRoot, dependencyRoots });
   const report = runPnpm(["audit", "--audit-level", "high", "--json"], [0, 1]);
   const additionalRoots = runPnpm(
     ["why", "node-forge", "braces", "deepmerge", "--recursive", "--json"],
@@ -45,7 +46,7 @@ try {
     report,
   });
   process.stdout.write(
-    `Dependency audit passed: exact local image-size, braces and deepmerge remediation and the exact upstream node-forge release verified across ${remediation.dependencyPaths + result.dependencyPaths} mobile build paths; ${result.remediatedAdvisories} known advisory records remediated, ${result.registryOmittedAdvisories} omitted by the registry. No risk exceptions.\n`,
+    `Dependency audit passed: ${retired.retiredPackages} retired package absent, exact local braces and deepmerge remediation and the exact upstream node-forge release verified across ${result.dependencyPaths} mobile build paths; ${result.remediatedAdvisories} known advisory records remediated, ${result.registryOmittedAdvisories} omitted by the registry. No risk exceptions.\n`,
   );
 } catch {
   process.stderr.write(

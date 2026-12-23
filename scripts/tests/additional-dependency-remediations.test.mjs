@@ -107,7 +107,7 @@ test("registry recognition requires verified installations, not advisory IDs alo
   assert.throws(() => evaluateAuditReport(input.report));
   assert.deepEqual(evaluateInstalledDependencyAudit(input), {
     remediatedAdvisories: 2,
-    registryOmittedAdvisories: 2,
+    registryOmittedAdvisories: 0,
     dependencyPaths: 3,
     installationsVerified: 3,
   });
@@ -115,7 +115,7 @@ test("registry recognition requires verified installations, not advisory IDs alo
   input.report.metadata.vulnerabilities = severityCounts();
   for (const severity of Object.keys(input.report.metadata.vulnerabilities))
     input.report.metadata.vulnerabilities[severity] = 0;
-  assert.equal(evaluateInstalledDependencyAudit(input).registryOmittedAdvisories, 4);
+  assert.equal(evaluateInstalledDependencyAudit(input).registryOmittedAdvisories, 2);
 });
 
 for (const item of ADDITIONAL_REMEDIATIONS) {

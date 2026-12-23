@@ -10,7 +10,6 @@
 
 # The frozen workspace install applies these exact reviewed dependency patches.
 !patches/
-!patches/image-size@1.2.1.patch
 !patches/deepmerge@4.3.1.patch
 !patches/braces@3.0.3.patch
 

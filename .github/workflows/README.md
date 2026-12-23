@@ -20,8 +20,7 @@ and proves read-only access to its encrypted `bootstrap.tfstate`.
 
 The private repository uses the centralized `pnpm audit:dependencies` full-lockfile audit and a
 repository-local Semgrep gate with a pinned scanner and pinned upstream rules. The audit fails at
-High severity except for the two exact, expiring, path-constrained Expo/Metro `image-size`
-exceptions recorded in the [dependency exception register](../../docs/security/dependency-vulnerability-exceptions.md).
+High severity except for advisories fixed by the exact local patches recorded in the [dependency exception register](../../docs/security/dependency-vulnerability-exceptions.md).
 It rejects changed paths/versions, stale exceptions, and every unlisted advisory. GitHub Dependency
 Review and CodeQL uploads are not claimed because GitHub code-security services are not enabled for
 this repository.
