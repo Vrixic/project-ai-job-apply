@@ -484,6 +484,8 @@ resource "aws_lambda_function" "ingestion_runtime" {
   depends_on = [aws_iam_role_policy.ingestion_runtime, aws_vpc_endpoint.secretsmanager, terraform_data.ingestion_activation_guard]
 }
 
+# Every source is dispatched at once each hour. The durable workflow does not retry a throttled
+# invoke, so a lower concurrency fails the run and dead-letters it.
 resource "aws_lambda_function" "ingestion_activity" {
   count                          = var.deploy_ingestion_runtime ? 1 : 0
   function_name                  = "${var.name}-${var.environment}-ingestion-activity"
@@ -494,7 +496,7 @@ resource "aws_lambda_function" "ingestion_activity" {
   handler                        = "index.activity"
   memory_size                    = 512
   timeout                        = 900
-  reserved_concurrent_executions = 1
+  reserved_concurrent_executions = 5
   publish                        = true
   s3_bucket                      = aws_s3_bucket.artifacts.bucket
   s3_key                         = var.ingestion_runtime_artifact_s3_key
