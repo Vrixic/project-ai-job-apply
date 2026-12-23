@@ -13,8 +13,36 @@
   margin: 0;
 }
 
+.apply-flow p {
+  overflow-wrap: anywhere;
+}
+
+/* An empty message line stays for screen readers but takes no room. */
+.apply-flow p[role="status"]:empty {
+  position: absolute;
+}
+
+.apply-flow p > .link-button {
+  min-height: 44px;
+}
+
+/* The link's press area is taller than its words; this keeps the card's bottom edge even. */
+.apply-flow .resume-step > p:last-child:has(> .link-button:only-child) {
+  margin-bottom: -10px;
+}
+
 .apply-flow > h2 {
   font-size: 1.1875rem;
+}
+
+.apply-submitted {
+  width: fit-content;
+  margin: 16px 0 0;
+  padding: 6px 16px;
+  border-radius: var(--radius-pill);
+  background: var(--tint);
+  color: var(--accent);
+  font-weight: 600;
 }
 
 .apply-flow .resume-step,
@@ -22,6 +50,7 @@
 .apply-flow .apply-panel,
 .apply-flow > section {
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
   align-content: start;
   gap: 10px;
   min-width: 0;
@@ -32,6 +61,35 @@
 
 .apply-flow > section button {
   justify-self: start;
+}
+
+/* The step that picks saved answers: each question and its choice form one group. */
+.apply-flow > section > fieldset,
+.apply-flow > section > fieldset > div {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 12px;
+  margin: 0;
+}
+
+.apply-flow > section > fieldset > div {
+  gap: 6px;
+  padding-top: 12px;
+  border-top: 1px solid var(--line);
+}
+
+.apply-flow > section label {
+  margin: 0;
+}
+
+/* Its buttons share a line when there is room; everything else has a line of its own. */
+.apply-flow .apply-panel {
+  display: flex;
+  flex-wrap: wrap;
+}
+
+.apply-flow .apply-panel > :not(button) {
+  flex: 1 1 100%;
 }
 
 /* The one place on a job that carries the full accent color: the step that applies. */
@@ -93,7 +151,7 @@
   display: grid;
   gap: 14px;
   margin: 0;
-  padding-left: 1.4em;
+  padding: 0;
 }
 
 .apply-flow .open-questions li {
@@ -158,13 +216,8 @@
 
 .apply-flow .resume-ready {
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
   gap: 12px;
-}
-
-.apply-flow .resume-ready > p {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 8px;
 }
 
 .apply-flow .resume-ready > .resume-expiry {
@@ -211,6 +264,7 @@
   .jobs[data-list="none"] .apply-flow > h2 ~ .resume-main {
     grid-row: 2 / -1;
     grid-column: 1;
+    align-self: start;
   }
 
   /* With no resume step, such as after applying, the steps use the full width. */
@@ -279,6 +333,10 @@
   .resume-sheet-panel {
     width: 100vw;
     border-radius: 0;
+  }
+
+  .resume-sheet-head h2 {
+    font-size: 1.125rem;
   }
 }
 
@@ -397,14 +455,15 @@
   border-radius: 3px;
   background: var(--danger-tint);
   color: var(--danger);
-  font-size: 11px;
-  line-height: 15px;
+  font-size: 13px;
+  line-height: 17px;
   text-overflow: ellipsis;
   white-space: nowrap;
   transform: translateY(-50%);
 }
 
 .resume-sheet .resume-diff-lists summary {
+  padding: 10px 0;
   font-weight: 600;
   cursor: pointer;
 }

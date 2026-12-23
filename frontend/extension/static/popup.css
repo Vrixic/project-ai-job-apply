@@ -57,6 +57,15 @@ html[data-application-state="preparing"] #application-handoff > :not([data-hando
   display: none;
 }
 
+html[data-application-state="preparing"] #application-handoff > [data-handoff-status] {
+  margin: 0;
+}
+
+/* With every button hidden, the row takes no room. */
+.actions:not(:has(> :not([hidden]))) {
+  display: none;
+}
+
 .skip-link {
   background: var(--surface);
   color: var(--accent);
@@ -158,7 +167,7 @@ h3 {
 }
 
 .section-heading {
-  align-items: flex-start;
+  align-items: center;
   display: flex;
   gap: 10px;
   justify-content: space-between;
@@ -907,8 +916,9 @@ button.fill-progress-cancel:hover:not(:disabled) {
 .fill-progress-section li {
   align-items: flex-start;
   display: flex;
+  font-size: 13px;
   gap: 8px;
-  line-height: 1.35;
+  line-height: 20px;
 }
 
 .fill-progress-section li[data-status="filling"] .fill-progress-label {

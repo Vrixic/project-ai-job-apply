@@ -108,6 +108,8 @@
 }
 
 .landing-how {
+  display: grid;
+  align-content: center;
   padding: clamp(24px, 4vw, 52px) clamp(20px, 3vw, 40px);
   border-radius: 24px;
   background: var(--accent);

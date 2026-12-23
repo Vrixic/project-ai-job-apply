@@ -733,6 +733,7 @@ export function ResumeUploadForm({
                     </p>
                     <button
                       type="button"
+                      className="danger-button"
                       onClick={() => void deleteDocument(document.id)}
                       disabled={deletingId !== undefined}
                     >

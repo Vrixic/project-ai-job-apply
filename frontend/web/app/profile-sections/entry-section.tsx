@@ -272,6 +272,7 @@ export function EntrySection({
                     <>
                       <button
                         type="button"
+                        className="danger-button"
                         aria-label={`Confirm delete ${summary.primary}`}
                         onClick={() => remove(entry)}
                         disabled={busy}

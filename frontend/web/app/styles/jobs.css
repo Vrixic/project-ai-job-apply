@@ -103,9 +103,16 @@
   padding: 0;
   border: 0;
   border-radius: 4px;
-  background: transparent;
+  background-color: transparent;
   font-weight: 500;
   text-overflow: ellipsis;
+}
+
+.job-filter select {
+  padding-right: 20px;
+  background-position:
+    right 8px center,
+    right 3px center;
 }
 
 .job-filter input::placeholder {
@@ -139,14 +146,20 @@
   padding: 32px;
   border-radius: var(--radius-panel);
   background: var(--surface);
-  color: var(--text);
+  color: var(--text-muted);
   font-size: 1rem;
 }
 
-.jobs-hint {
+.jobs-hint,
+.jobs-list section > p:not([class]),
+.jobs-list section > output {
   margin: 0;
   padding: 12px 8px;
   color: var(--text-muted);
+}
+
+.jobs-list section > output {
+  color: var(--text);
 }
 
 /* Lists */
@@ -209,8 +222,10 @@
   outline-offset: -1px;
 }
 
-.job-row:has(h3 a):hover {
-  background: var(--tint);
+@media (min-width: 1000px) {
+  .job-row:has(h3 a):hover {
+    background: var(--tint);
+  }
 }
 
 .job-row-date {
@@ -228,7 +243,7 @@
 }
 
 .jobs-more {
-  margin-top: 16px;
+  margin: 16px 8px 0;
 }
 
 /* The table, while no job is open. */
@@ -498,6 +513,10 @@
   margin: 28px 0 8px;
 }
 
+.job-detail-content h3 + p {
+  margin-top: 0;
+}
+
 .job-detail-description {
   max-width: 72ch;
   margin: 0;
@@ -544,13 +563,19 @@
 
 .match-assessment-result ul {
   display: grid;
-  gap: 6px;
-  padding-left: 20px;
+  grid-template-columns: max-content minmax(0, 1fr);
+  gap: 6px 14px;
+  padding: 0;
+}
+
+.match-assessment-result li {
+  display: grid;
+  grid-template-columns: subgrid;
+  grid-column: 1 / -1;
+  align-items: baseline;
 }
 
 .match-assessment-result li > span {
-  display: inline-block;
-  min-width: 74px;
   color: var(--accent);
   font-size: 0.875rem;
   font-weight: 600;
@@ -662,7 +687,14 @@
     min-height: 48px;
     padding: 0 18px;
     border-radius: var(--radius-pill);
-    background: var(--surface);
+    background-color: var(--surface);
+  }
+
+  .job-filter select {
+    padding-right: 38px;
+    background-position:
+      right 23px center,
+      right 18px center;
   }
 
   /* The keyword field is named by its label, which stays for screen readers. */
@@ -711,14 +743,20 @@
 
   .jobs-message[data-rows="none"][data-about="search"] {
     flex: 1;
-    padding-top: 24px;
+    padding-top: 22px;
   }
 
   .jobs-message[data-rows="none"][data-about="search"] + .jobs-split {
     display: none;
   }
 
-  .jobs-hint {
+  .jobs-more {
+    margin-inline: 0;
+  }
+
+  .jobs-hint,
+  .jobs-list section > p:not([class]),
+  .jobs-list section > output {
     padding: 12px 0;
   }
 
@@ -780,6 +818,11 @@
     display: none;
   }
 
+  /* The top bar is hidden then, so the white reaches the bottom by itself. */
+  .dashboard-content > .jobs-page:has(.jobs[data-job]) {
+    min-height: 100vh;
+  }
+
   .jobs[data-job] .jobs-message[data-about="search"] + .jobs-split {
     display: flex;
   }
@@ -815,6 +858,13 @@
     padding: 6px 20px 4px;
     background: var(--page);
     font-size: 1.75rem;
+  }
+
+  /* Without the facts below it, such as while loading or after an error, the title ends the header. */
+  .job-detail-content:not(:has(.job-detail-facts)) .job-detail-title {
+    margin-bottom: 20px;
+    padding-bottom: 20px;
+    border-radius: 0 0 24px 24px;
   }
 
   .job-detail-facts {

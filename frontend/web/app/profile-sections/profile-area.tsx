@@ -63,6 +63,7 @@ export function ProfileArea({
   const tabs: readonly Tab[] = ALL_TABS;
   const [active, setActive] = useState<TabId>("personal");
   const basics = useApplicationBasics(authenticated);
+  const tabRefs = useRef(new Map<TabId, HTMLButtonElement>());
   const stillNeeded = basics.missing.filter((item) => item.section === active);
 
   // The apply popup links here with the tab that still has something to fill in.
@@ -71,12 +72,15 @@ export function ProfileArea({
     const match = ALL_TABS.find((tab) => tab.id === wanted);
     if (match) setActive(match.id);
   }, []);
+  // On a phone the tabs scroll sideways; the chosen one is brought fully into view.
+  useEffect(() => {
+    tabRefs.current.get(active)?.scrollIntoView?.({ block: "nearest", inline: "nearest" });
+  }, [active]);
   // Coming back to a tab, or saving in one, is when what is still missing can have changed.
   const refreshBasics = basics.retry;
   // biome-ignore lint/correctness/useExhaustiveDependencies: a tab change is the trigger
   useEffect(() => refreshBasics(), [active]);
   const [drafts, setDrafts] = useState<ProfileImportDraft[]>([]);
-  const tabRefs = useRef(new Map<TabId, HTMLButtonElement>());
   const mounted = useRef(true);
 
   useEffect(() => {
@@ -233,7 +237,14 @@ export function ProfileArea({
               {tab.id === "salary" && (
                 <SalarySection authenticated={authenticated} onSaved={refreshBasics} />
               )}
-              {tab.id === "preferences" && preferences}
+              {tab.id === "preferences" && (
+                <>
+                  <div className="section-heading">
+                    <h2>Preferences</h2>
+                  </div>
+                  {preferences}
+                </>
+              )}
               {tab.id === "equalEmployment" && (
                 <EqualEmploymentSection authenticated={authenticated} />
               )}
