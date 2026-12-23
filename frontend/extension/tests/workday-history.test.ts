@@ -485,6 +485,49 @@ describe("Workday work history and education", () => {
     expect(box.state.searches).toEqual(["Full Example University", "Full Example"]);
   }, 20_000);
 
+  it("scrolls a long result list, which draws only the rows in view, to the saved school", async () => {
+    const all = Array.from(
+      { length: 400 },
+      (_, n) => `Example ${String(n).padStart(3, "0")} University`,
+    );
+    all.push("Full Example University");
+    const box = schoolBox({ all: ["Another College"], loadMs: 20, finds: () => all });
+    // Ten rows of 32 px in view and ten more on each side, as the page's list draws them.
+    const draw = new MutationObserver(() => {
+      const popup = box.popup();
+      if (!popup || popup.children.length < 100) return;
+      const drawn = Array.from(popup.children);
+      const scroller = document.createElement("div");
+      const container = document.createElement("div");
+      container.setAttribute("data-automation-id", "activeListContainer");
+      let top = 0;
+      Object.defineProperties(scroller, {
+        clientHeight: { value: 320 },
+        scrollHeight: { value: drawn.length * 32 },
+        scrollTop: {
+          get: () => top,
+          set: (to: number) => {
+            top = Math.min(to, drawn.length * 32 - 320);
+          },
+        },
+      });
+      const show = () => {
+        const first = Math.floor(top / 32);
+        container.replaceChildren(...drawn.slice(Math.max(0, first - 10), first + 20));
+      };
+      scroller.addEventListener("scroll", show);
+      show();
+      scroller.append(container);
+      popup.replaceChildren(scroller);
+    });
+    draw.observe(document.body, { childList: true });
+    const result = await fillWorkdayHistory(box.root, SCHOOL, hooks());
+    draw.disconnect();
+    box.done();
+    expect(result.outcomes[0]?.left).toEqual([]);
+    expect(picked(box.question)).toBe("Full Example University");
+  }, 20_000);
+
   it("closes the school list it could not use, leaves no wrong pick, and still picks the degree", async () => {
     const box = schoolBox({
       all: ["Another College"],

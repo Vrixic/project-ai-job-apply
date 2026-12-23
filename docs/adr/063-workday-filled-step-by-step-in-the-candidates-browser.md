@@ -339,3 +339,5 @@ step and skipped work history and education.
   first load ends before a search is typed; it is closed by a press outside, since Escape does
   nothing; a school with no result is searched again by its own words ("Full Example"). When the
   page picks a search's only result by itself and it is not the saved answer, that pick is removed.
+- A long list draws only the rows near the part in view, so a search's results are scrolled
+  through before the saved answer is said to be missing.
