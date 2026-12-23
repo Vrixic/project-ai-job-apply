@@ -72,7 +72,7 @@ export const PROFILE_SECTIONS: Readonly<Record<SectionKey, ProfileSectionConfig>
         type: "select",
         options: DEGREE_OPTIONS,
         maxLength: 200,
-        help: "Choose the specific degree, such as Bachelor of Science, if you can. Some employers list only those.",
+        help: "Choose the degree on your diploma.",
       },
       {
         name: "fieldOfStudy",

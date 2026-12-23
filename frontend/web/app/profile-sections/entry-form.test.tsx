@@ -51,13 +51,15 @@ describe("the education form", () => {
     expect(container.querySelector('input[name="fieldOfStudy"]')).toBeNull();
     expect(optionTexts("degree")).toEqual(["Choose…", ...DEGREE_OPTIONS]);
     expect(optionTexts("fieldOfStudy")).toEqual(["Choose…", ...FIELD_OF_STUDY_OPTIONS]);
-    expect(DEGREE_OPTIONS).toContain("Bachelor's Degree");
+    expect(DEGREE_OPTIONS).toContain("Bachelor of Science");
+    for (const level of ["Associate's Degree", "Bachelor's Degree", "Master's Degree"])
+      expect(DEGREE_OPTIONS).not.toContain(level);
     expect(FIELD_OF_STUDY_OPTIONS).toContain("Computer Science");
   });
   it("saves the chosen options exactly as listed", () => {
     const onSubmit = render({ school: "Synthetic University" });
     for (const [name, value] of [
-      ["degree", "Bachelor's Degree"],
+      ["degree", "Bachelor of Science"],
       ["fieldOfStudy", "Computer Science"],
     ] as const)
       act(() => {
@@ -70,18 +72,18 @@ describe("the education form", () => {
     expect(onSubmit).toHaveBeenCalledTimes(1);
     expect(createBody(education, onSubmit.mock.calls[0]?.[0])).toMatchObject({
       school: "Synthetic University",
-      degree: "Bachelor's Degree",
+      degree: "Bachelor of Science",
       fieldOfStudy: "Computer Science",
     });
   });
   it("keeps a value saved before the lists existed selectable, and marks it", () => {
     render({
       school: "Synthetic University",
-      degree: "Bachelors",
+      degree: "Bachelor's Degree",
       fieldOfStudy: "Computer Science",
     });
-    expect(select("degree").value).toBe("Bachelors");
-    expect(optionTexts("degree")).toContain("Bachelors (saved)");
+    expect(select("degree").value).toBe("Bachelor's Degree");
+    expect(optionTexts("degree")).toContain("Bachelor's Degree (saved)");
     expect(select("fieldOfStudy").value).toBe("Computer Science");
     expect(optionTexts("fieldOfStudy").some((text) => text?.endsWith("(saved)"))).toBe(false);
   });
