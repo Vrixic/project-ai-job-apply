@@ -1,0 +1,482 @@
+/* Applying: the resume and cover letter for a job, its open questions, and the final step. */
+
+.apply-flow {
+  display: grid;
+  gap: 14px;
+  margin-top: 24px;
+}
+
+.apply-flow h2,
+.apply-flow h3,
+.apply-flow h4,
+.apply-flow p {
+  margin: 0;
+}
+
+.apply-flow p {
+  overflow-wrap: anywhere;
+}
+
+/* An empty message line stays for screen readers but takes no room. */
+.apply-flow p[role="status"]:empty {
+  position: absolute;
+}
+
+.apply-flow p > .link-button {
+  min-height: 44px;
+}
+
+/* The link's press area is taller than its words; this keeps the card's bottom edge even. */
+.apply-flow .resume-step > p:last-child:has(> .link-button:only-child) {
+  margin-bottom: -10px;
+}
+
+.apply-flow > h2 {
+  font-size: 1.1875rem;
+}
+
+.apply-submitted {
+  width: fit-content;
+  margin: 16px 0 0;
+  padding: 6px 16px;
+  border-radius: var(--radius-pill);
+  background: var(--tint);
+  color: var(--accent);
+  font-weight: 600;
+}
+
+.apply-flow .resume-step,
+.apply-flow .apply-action,
+.apply-flow .apply-panel,
+.apply-flow > section {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  align-content: start;
+  gap: 10px;
+  min-width: 0;
+  padding: 18px 20px;
+  border-radius: var(--radius-card);
+  background: var(--tint);
+}
+
+.apply-flow > section button {
+  justify-self: start;
+}
+
+/* The step that picks saved answers: each question and its choice form one group. */
+.apply-flow > section > fieldset,
+.apply-flow > section > fieldset > div {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 12px;
+  margin: 0;
+}
+
+.apply-flow > section > fieldset > div {
+  gap: 6px;
+  padding-top: 12px;
+  border-top: 1px solid var(--line);
+}
+
+.apply-flow > section label {
+  margin: 0;
+}
+
+/* Its buttons share a line when there is room; everything else has a line of its own. */
+.apply-flow .apply-panel {
+  display: flex;
+  flex-wrap: wrap;
+}
+
+.apply-flow .apply-panel > :not(button) {
+  flex: 1 1 100%;
+}
+
+/* The one place on a job that carries the full accent color: the step that applies. */
+.apply-flow .apply-action {
+  background: var(--accent);
+  color: var(--on-accent);
+}
+
+.apply-flow .apply-action > button {
+  justify-self: stretch;
+  border-color: var(--surface);
+  background: var(--surface);
+  color: var(--accent);
+}
+
+.apply-flow .apply-action > button:hover:not(:disabled) {
+  border-color: var(--tint);
+  background: var(--tint);
+}
+
+.apply-flow .apply-action > button:disabled {
+  opacity: 0.65;
+}
+
+.apply-flow .apply-action > ul {
+  margin: 0;
+  padding-left: 20px;
+}
+
+.apply-flow .apply-action .link-action {
+  color: inherit;
+}
+
+.apply-flow .apply-action > button:focus-visible,
+.apply-flow .apply-action .link-action:focus-visible {
+  outline-color: var(--on-accent);
+}
+
+.apply-flow .open-questions {
+  display: grid;
+  gap: 8px;
+  padding: 16px;
+  border-radius: 10px;
+  background: var(--surface);
+  color: var(--text);
+}
+
+.apply-flow .open-questions form {
+  margin: 4px 0 0;
+}
+
+.apply-flow .open-questions fieldset {
+  display: grid;
+  gap: 14px;
+  margin: 0;
+}
+
+.apply-flow .open-questions ol {
+  display: grid;
+  gap: 14px;
+  margin: 0;
+  padding: 0;
+}
+
+.apply-flow .open-questions li {
+  display: grid;
+  gap: 4px;
+}
+
+.apply-flow .open-questions label {
+  margin: 0;
+}
+
+.apply-flow .open-questions button[type="submit"] {
+  justify-self: start;
+}
+
+.apply-flow .apply-panel > button ~ button,
+.modal-actions button ~ button {
+  border-color: var(--field-border);
+  background: var(--surface);
+  color: var(--text);
+}
+
+.apply-flow .apply-panel > button ~ button:hover:not(:disabled),
+.modal-actions button ~ button:hover:not(:disabled) {
+  border-color: var(--accent);
+  background: var(--tint);
+}
+
+.apply-flow .generating {
+  display: grid;
+  gap: 8px;
+}
+
+.apply-flow .generating-line {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  font-weight: 500;
+}
+
+.apply-flow .spinner {
+  flex: none;
+  width: 18px;
+  height: 18px;
+  border: 3px solid var(--line);
+  border-top-color: var(--accent);
+  border-radius: 50%;
+  animation: apply-flow-spin 0.9s linear infinite;
+}
+
+@keyframes apply-flow-spin {
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .apply-flow .spinner {
+    animation-duration: 3s;
+  }
+}
+
+.apply-flow .resume-ready {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 12px;
+}
+
+.apply-flow .resume-ready > .resume-expiry {
+  display: block;
+  color: var(--text-muted);
+}
+
+/* Shows the top half of a letter page (8.5 x 11); the rest scrolls inside the frame. */
+.apply-flow .resume-pdf {
+  aspect-ratio: 17 / 11;
+  overflow: auto;
+  border: 1px solid var(--line);
+  border-radius: var(--radius-card);
+  background: var(--surface);
+}
+
+.apply-flow .resume-pdf-page {
+  display: block;
+  width: 100%;
+  height: auto;
+}
+
+.apply-flow .resume-pdf-page + .resume-pdf-page {
+  border-top: 1px solid var(--line);
+}
+
+/* An open job with no list beside it: the resume on the left, the other steps down the right. */
+@media (min-width: 1200px) {
+  .jobs[data-list="none"] .apply-flow {
+    grid-template-columns: minmax(0, 1fr) 400px;
+    grid-template-rows: repeat(6, auto) 1fr;
+    gap: 0 14px;
+  }
+
+  .jobs[data-list="none"] .apply-flow > * {
+    grid-column: 2;
+    margin-bottom: 14px;
+  }
+
+  .jobs[data-list="none"] .apply-flow > h2 {
+    grid-column: 1 / -1;
+  }
+
+  .jobs[data-list="none"] .apply-flow > h2 ~ .resume-main {
+    grid-row: 2 / -1;
+    grid-column: 1;
+    align-self: start;
+  }
+
+  /* With no resume step, such as after applying, the steps use the full width. */
+  .jobs[data-list="none"] .apply-flow:not(:has(> .resume-main)) > * {
+    grid-column: 1 / -1;
+  }
+}
+
+/* The answers to check and the history a submitted application carried. */
+
+.apply-flow > section ul,
+.apply-flow > section ol {
+  margin: 0;
+}
+
+/*
+ * The resume comparison: a panel that slides in from the right edge over the whole height of the window.
+ * It is rendered outside the apply flow, so its rules are scoped to the panel itself.
+ */
+
+.resume-sheet {
+  position: fixed;
+  inset: 0;
+  z-index: 1000;
+  display: flex;
+  justify-content: flex-end;
+}
+
+.resume-sheet-scrim {
+  position: absolute;
+  inset: 0;
+  background: rgb(11 35 26 / 50%);
+  opacity: 0;
+  transition: opacity 220ms ease;
+}
+
+.resume-sheet-panel {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  width: min(1680px, 94vw);
+  height: 100vh;
+  overflow: hidden;
+  border-radius: var(--radius-panel) 0 0 var(--radius-panel);
+  background: var(--surface);
+  box-shadow: var(--shadow-float);
+  transform: translateX(100%);
+  transition: transform 220ms cubic-bezier(0.2, 0.8, 0.2, 1);
+}
+
+@supports (height: 100dvh) {
+  .resume-sheet-panel {
+    height: 100dvh;
+  }
+}
+
+.resume-sheet[data-state="open"] .resume-sheet-scrim {
+  opacity: 1;
+}
+
+.resume-sheet[data-state="open"] .resume-sheet-panel {
+  transform: none;
+}
+
+@media (max-width: 640px) {
+  .resume-sheet-panel {
+    width: 100vw;
+    border-radius: 0;
+  }
+
+  .resume-sheet-head h2 {
+    font-size: 1.125rem;
+  }
+}
+
+.resume-sheet-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 12px 24px;
+  background: var(--page);
+}
+
+.resume-sheet-head h2 {
+  margin: 0;
+}
+
+.resume-sheet-body {
+  flex: 1;
+  min-height: 0;
+  padding: 16px 24px 32px;
+  overflow: auto;
+}
+
+.resume-sheet .resume-diff {
+  display: grid;
+  gap: 14px;
+}
+
+/* Each status differs in outline style as well as colour, so none depends on colour alone. */
+.resume-sheet .resume-diff-box[data-status="removed"] {
+  border: 2px solid var(--danger);
+  background: rgb(143 29 20 / 16%);
+}
+
+.resume-sheet .resume-diff-box[data-status="changed"] {
+  border: 2px dotted var(--warning);
+  background: rgb(160 90 0 / 16%);
+}
+
+.resume-sheet .resume-diff-box[data-status="added"] {
+  border: 2px double var(--accent);
+  background: rgb(0 115 74 / 16%);
+}
+
+/*
+ * resume-diff-viewer.tsx leaves 48px for this gap and the columns' padding (4 x 8px), from a rounded
+ * width. The 2px to spare keep the two pages side by side when it rounded up.
+ */
+.resume-sheet .resume-diff-columns {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-start;
+  justify-content: center;
+  gap: 14px;
+}
+
+.resume-sheet .resume-diff-column {
+  display: grid;
+  gap: 8px;
+  margin: 0;
+  padding: 8px;
+  border-radius: var(--radius-card);
+  background: var(--tint);
+}
+
+.resume-sheet .resume-diff-column figcaption {
+  font-weight: 600;
+}
+
+.resume-sheet .resume-diff-page {
+  position: relative;
+  background: white;
+  box-shadow: 0 0 0 1px var(--line);
+}
+
+.resume-sheet .resume-diff-canvas {
+  display: block;
+  width: 100%;
+  height: 100%;
+}
+
+.resume-sheet .resume-diff-box {
+  position: absolute;
+  box-sizing: border-box;
+  border-radius: 3px;
+  pointer-events: none;
+}
+
+/* Where a line was cut: a red line across the tailored page and a tag beside it saying what was cut. */
+.resume-sheet .resume-diff-page-wrap {
+  position: relative;
+}
+
+.resume-sheet .resume-diff-cut {
+  position: absolute;
+  left: 0;
+  height: 0;
+}
+
+.resume-sheet .resume-diff-cut-line {
+  position: absolute;
+  top: -1px;
+  right: 0;
+  left: 0;
+  border-top: 2px dashed var(--danger);
+}
+
+.resume-sheet .resume-diff-cut-tag {
+  position: absolute;
+  top: 0;
+  right: 0;
+  box-sizing: border-box;
+  padding: 1px 6px;
+  overflow: hidden;
+  border: 1px solid var(--danger);
+  border-radius: 3px;
+  background: var(--danger-tint);
+  color: var(--danger);
+  font-size: 13px;
+  line-height: 17px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  transform: translateY(-50%);
+}
+
+.resume-sheet .resume-diff-lists summary {
+  padding: 10px 0;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.resume-sheet .resume-diff-removed {
+  text-decoration: line-through;
+}
+
+.resume-sheet .resume-diff-lists ins {
+  background: rgb(0 115 74 / 18%);
+  text-decoration: underline;
+}
+
+.resume-sheet .resume-diff-lists del {
+  background: rgb(143 29 20 / 16%);
+}

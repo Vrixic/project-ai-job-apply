@@ -13,6 +13,25 @@ const navItems = [
   { href: "/settings", label: "Settings" },
 ] as const;
 
+const navIcons: Record<string, ReactNode> = {
+  "/jobs": <path d="M3 8h18v11H3zM9 8V5h6v3M3 13h18" />,
+  "/inbox": <path d="M4 4h16v16H4zM4 14h5l1 2h4l1-2h5" />,
+  "/resume": <path d="M6 3h8l4 4v14H6zM9 12h6M9 16h6" />,
+  "/profile": (
+    <>
+      <circle cx="12" cy="8" r="4" />
+      <path d="M4 21c1-5 4-7 8-7s7 2 8 7" />
+    </>
+  ),
+  "/settings": (
+    <>
+      <path d="M4 7h9M17 7h3M4 17h3M11 17h9" />
+      <circle cx="15" cy="7" r="2" />
+      <circle cx="9" cy="17" r="2" />
+    </>
+  ),
+};
+
 export function DashboardShell({
   brandName,
   displayName,
@@ -39,24 +58,24 @@ export function DashboardShell({
         <p className="app-topbar-brand">{brandName}</p>
         {displayName && <span className="app-topbar-user">{displayName}</span>}
       </header>
-      <div className="dashboard">
-        <aside className="dashboard-sidebar">
-          <nav aria-label="Sections" className="dashboard-nav">
-            {items.map((item) => (
-              <Link
-                key={item.href}
-                href={item.href}
-                className="dashboard-nav-item"
-                aria-current={pathname === item.href ? "page" : undefined}
-              >
-                {item.label}
-              </Link>
-            ))}
-          </nav>
-        </aside>
-        <div className="dashboard-content">
-          <CandidateNameProvider value={displayName}>{children}</CandidateNameProvider>
-        </div>
+      {/* The floating dock: fixed at the bottom of the window on every screen size. */}
+      <nav aria-label="Sections" className="dashboard-nav">
+        {items.map((item) => (
+          <Link
+            key={item.href}
+            href={item.href}
+            className="dashboard-nav-item"
+            aria-current={pathname === item.href ? "page" : undefined}
+          >
+            <svg className="dashboard-nav-icon" viewBox="0 0 24 24" aria-hidden="true">
+              {navIcons[item.href]}
+            </svg>
+            {item.label}
+          </Link>
+        ))}
+      </nav>
+      <div className="dashboard-content">
+        <CandidateNameProvider value={displayName}>{children}</CandidateNameProvider>
       </div>
     </div>
   );

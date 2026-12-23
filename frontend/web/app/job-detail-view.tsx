@@ -4,6 +4,8 @@ import type { CanonicalJobDetail } from "@ai-job-apply/api-contracts";
 import { useEffect, useId, useRef, useState } from "react";
 import { parseJobDetail } from "../lib/job-detail";
 import { ApplicationsWorkspace } from "./applications-workspace";
+import { JobReportControl } from "./job-report-control";
+import { MatchAssessmentPanel } from "./match-assessment-panel";
 
 // Applications is shown only when the deployment turns the surface on at build time; the platform
 // still refuses callers whose token lacks the Applications permissions.
@@ -60,7 +62,7 @@ function failureMessage(status: number): string {
 }
 
 /**
- * A job's own page: its description, its sources, and the apply flow. The details load as soon as the
+ * One open job: the apply flow, its match evidence, its description and its sources. The details load as soon as the
  * page opens (there is nothing to expand), and a job or session change drops whatever was loaded
  * before a late answer can be shown.
  */
@@ -107,7 +109,7 @@ export function JobDetailView({
     };
   }, [scope]);
 
-  // The page shows its details at once, with no toggle.
+  // The view shows its details at once, with no toggle.
   // biome-ignore lint/correctness/useExhaustiveDependencies: load reads the current scope through its ref.
   useEffect(() => {
     if (authenticated) void load();
@@ -203,12 +205,10 @@ export function JobDetailView({
       {!result ? <p role="status">Loading job details…</p> : null}
       {result && (
         <section id={panelId} className="job-detail-content" aria-labelledby={headingId}>
-          <div className="job-detail-heading">
-            <h4 id={headingId} ref={heading} tabIndex={-1}>
-              Job details and sources
-            </h4>
-          </div>
-          <p role="status" aria-live="polite">
+          <h2 id={headingId} className="job-detail-title" ref={heading} tabIndex={-1}>
+            {result.phase === "ready" ? result.detail.title : "Job details"}
+          </h2>
+          <p role="status" aria-live="polite" className={loading ? undefined : "visually-hidden"}>
             {loading
               ? "Loading job details and sources…"
               : result.phase === "ready"
@@ -226,21 +226,30 @@ export function JobDetailView({
             )}
             {result.phase === "ready" && (
               <>
-                <p>
-                  <strong>{result.detail.title}</strong>
-                </p>
-                <p>
-                  {result.detail.company.name}
-                  {result.detail.department ? ` · ${result.detail.department}` : ""}
-                </p>
-                <p>
-                  {result.detail.locations.length
-                    ? result.detail.locations.join(" · ")
-                    : "Location not provided"}
-                </p>
-                <h5>Description</h5>
+                <div className="job-detail-facts">
+                  <p>
+                    {result.detail.company.name}
+                    {result.detail.department ? ` · ${result.detail.department}` : ""}
+                  </p>
+                  <p>
+                    {result.detail.locations.length
+                      ? result.detail.locations.join(" · ")
+                      : "Location not provided"}
+                  </p>
+                </div>
+                {applicationsUiEnabled && result.detail.status === "active" ? (
+                  <ApplicationsWorkspace
+                    jobId={result.detail.id}
+                    jobTitle={result.detail.title}
+                    {...(applicationId ? { applicationId } : {})}
+                    applyUrl={result.detail.sources[0]?.canonicalUrl}
+                    requireBasics
+                  />
+                ) : null}
+                <MatchAssessmentPanel jobId={jobId} />
+                <h3>Description</h3>
                 <p className="job-detail-description">{result.detail.description}</p>
-                <h5>Sources and provenance</h5>
+                <h3>Sources and provenance</h3>
                 <p>Source links open external sites in a new tab.</p>
                 <ul className="job-detail-sources">
                   {result.detail.sources.map((source) => (
@@ -275,15 +284,7 @@ export function JobDetailView({
                     </li>
                   ))}
                 </ul>
-                {applicationsUiEnabled && result.detail.status === "active" ? (
-                  <ApplicationsWorkspace
-                    jobId={result.detail.id}
-                    jobTitle={result.detail.title}
-                    {...(applicationId ? { applicationId } : {})}
-                    applyUrl={result.detail.sources[0]?.canonicalUrl}
-                    requireBasics
-                  />
-                ) : null}
+                <JobReportControl jobId={jobId} />
               </>
             )}
           </div>

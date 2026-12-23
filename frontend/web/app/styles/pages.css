@@ -1,0 +1,740 @@
+/* Resume, profile, inbox, settings and the public pages outside the signed-in app. */
+
+/* Resume */
+
+.resume-intake-header {
+  position: relative;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  margin-bottom: 12px;
+}
+
+.resume-count {
+  font-size: 1.125rem;
+  font-weight: 600;
+}
+
+/* Its parts are laid out by the header, so a message can take a line of its own below the button. */
+.resume-add {
+  display: contents;
+}
+
+.resume-add > p {
+  flex: 1 1 100%;
+  margin: 0;
+}
+
+.resume-add-input {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  min-height: 0;
+  margin: -1px;
+  padding: 0;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+  border: 0;
+}
+
+.resume-add-trigger {
+  display: inline-flex;
+  align-items: center;
+  min-height: 44px;
+  margin: 0;
+  padding: 0 20px;
+  border-radius: var(--radius-pill);
+  background: var(--accent);
+  color: var(--on-accent);
+  font-weight: 600;
+  cursor: pointer;
+  transition: background-color 120ms ease;
+}
+
+.resume-add-trigger:hover {
+  background: var(--accent-hover);
+}
+
+.resume-add:focus-within .resume-add-trigger {
+  outline: 3px solid var(--focus);
+  outline-offset: 2px;
+}
+
+.resume-add:has(input:disabled) .resume-add-trigger {
+  cursor: not-allowed;
+  opacity: 0.5;
+}
+
+.resume-add-filename {
+  color: var(--text-muted);
+  font-size: 0.875rem;
+  overflow-wrap: anywhere;
+}
+
+.fact-list,
+.inbox-list,
+.profile-entry-list,
+.profile-drafts ul {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.fact-list li,
+.profile-entry,
+.inbox-list li {
+  padding: 14px 0;
+  border-top: 1px solid var(--line);
+}
+
+.fact-list li > div:first-child {
+  display: grid;
+  gap: 2px;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.fact-list fieldset {
+  display: flex;
+  flex: 1 1 100%;
+  flex-wrap: wrap;
+  gap: 10px;
+  margin: 0;
+  padding: 14px 16px;
+  border-radius: var(--radius-card);
+  background: var(--tint);
+}
+
+.fact-list fieldset p {
+  flex: 1 1 100%;
+  margin: 0;
+}
+
+/* Profile: sections on the left, the chosen one on the right. */
+
+.profile-area {
+  position: relative;
+}
+
+.profile-import-banner {
+  margin-bottom: 16px;
+  padding: 12px 16px;
+  border-radius: 10px;
+  background: var(--tint);
+}
+
+.profile-area .section-heading {
+  margin-bottom: 14px;
+}
+
+.profile-area section > .field-help {
+  margin: 0 0 18px;
+}
+
+.profile-area section > .button-row,
+.profile-area .button-row + .field-help {
+  margin: 16px 0 0;
+}
+
+.profile-area .preference-form {
+  margin-top: 0;
+}
+
+.profile-area .section-heading + output,
+.profile-area .section-heading ~ .result {
+  margin: 0 0 20px;
+}
+
+.preference-form legend {
+  font-size: 1.125rem;
+}
+
+.profile-tablist {
+  display: flex;
+  gap: 4px;
+}
+
+.profile-tablist [role="tab"] {
+  flex: none;
+  justify-content: flex-start;
+  border-color: transparent;
+  background: transparent;
+  color: var(--text);
+  font-weight: 500;
+  white-space: nowrap;
+}
+
+.profile-tablist [role="tab"]:hover {
+  background: var(--tint);
+}
+
+.profile-tablist [role="tab"][aria-selected="true"] {
+  background: var(--accent);
+  color: var(--on-accent);
+}
+
+.profile-tablist [role="tab"]:focus-visible {
+  outline-offset: -3px;
+}
+
+.profile-tablist [role="tab"][aria-selected="true"]:focus-visible {
+  outline-color: var(--on-accent);
+  outline-offset: -5px;
+}
+
+.profile-tab-count {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 22px;
+  height: 22px;
+  padding: 0 6px;
+  border-radius: 11px;
+  background: var(--page);
+  color: var(--text);
+  font-size: 0.8125rem;
+  font-weight: 600;
+}
+
+.profile-tab-count-label {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
+
+.profile-entry {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px 16px;
+}
+
+.profile-area .profile-entry-list ~ button {
+  margin-top: 12px;
+}
+
+.profile-entry > div:first-child {
+  flex: 1 1 220px;
+  display: grid;
+  gap: 2px;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.profile-entry-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.profile-drafts {
+  margin: 12px 0 20px;
+  padding: 16px 18px;
+  border-radius: var(--radius-card);
+  background: var(--tint);
+}
+
+.profile-drafts li:last-child {
+  padding-bottom: 0;
+}
+
+.profile-drafts h3 {
+  margin: 0 0 4px;
+}
+
+.profile-entry-form {
+  display: grid;
+  gap: 16px;
+  max-width: 640px;
+}
+
+.profile-entry-form fieldset {
+  display: grid;
+  gap: 14px;
+  margin: 16px 0 8px;
+}
+
+.profile-entry-form legend {
+  margin-bottom: 12px;
+  font-size: 1.125rem;
+}
+
+.profile-entry-form fieldset > button {
+  justify-self: start;
+}
+
+.profile-entry-field {
+  display: grid;
+  gap: 6px;
+}
+
+.profile-entry-field .field-help {
+  margin: 0;
+}
+
+.profile-entry-field label,
+.profile-entry-form .paired-fields label {
+  margin: 0;
+}
+
+.preference-form,
+.profile-area section {
+  max-width: 640px;
+}
+
+.preference-form > button {
+  margin: 0 8px 8px 0;
+}
+
+.preference-form textarea {
+  min-height: 44px;
+}
+
+.profile-questions {
+  display: grid;
+  gap: 18px;
+  margin: 16px 0 20px;
+  padding: 0;
+  list-style: none;
+}
+
+.profile-questions li {
+  display: grid;
+  gap: 6px;
+}
+
+.profile-questions > li > label {
+  display: block;
+  margin: 0;
+}
+
+.field-optional {
+  color: var(--text-muted);
+  font-weight: 400;
+}
+
+.country-picker {
+  display: grid;
+  gap: 8px;
+}
+
+.country-chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.country-chips li {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  padding-left: 14px;
+  border-radius: var(--radius-pill);
+  background: var(--tint);
+}
+
+.country-chips button {
+  width: 44px;
+  min-height: 44px;
+  padding: 0;
+  border-color: transparent;
+  background: transparent;
+  color: var(--text);
+  font-size: 1.375rem;
+}
+
+.country-chips button:hover:not(:disabled) {
+  background: var(--line);
+}
+
+@media (min-width: 1000px) {
+  .dashboard-content > .profile-area {
+    display: grid;
+    grid-template-columns: 250px minmax(0, 1fr);
+    align-items: start;
+    gap: 0 14px;
+    max-width: 968px;
+    padding: 0;
+    background: none;
+  }
+
+  .profile-area > .profile-import-banner {
+    grid-column: 1 / -1;
+    background: var(--surface);
+  }
+
+  .profile-tablist {
+    position: sticky;
+    top: 14px;
+    flex-direction: column;
+    padding: 10px;
+    border-radius: var(--radius-panel);
+    background: var(--surface);
+  }
+
+  .profile-tablist [role="tab"] {
+    justify-content: space-between;
+    border-radius: 14px;
+  }
+
+  .profile-area > [role="tabpanel"] {
+    grid-column: 2;
+    min-height: calc(100vh - 64px - 108px);
+    padding: 28px 32px 32px;
+    border-radius: var(--radius-panel);
+    background: var(--surface);
+  }
+
+  .profile-area > [role="tabpanel"] > :first-child {
+    margin-top: 0;
+  }
+}
+
+@media (max-width: 999px) {
+  .profile-tablist {
+    /* Holds the hidden "to review" labels, which would otherwise widen the page. */
+    position: relative;
+    margin: 0 -20px 20px;
+    padding: 0 16px 4px;
+    overflow-x: auto;
+    scroll-padding-inline: 16px;
+    scrollbar-width: none;
+  }
+
+  .profile-tablist::-webkit-scrollbar {
+    display: none;
+  }
+
+  .profile-tablist [role="tab"] {
+    padding: 0 16px;
+  }
+}
+
+/* Inbox */
+
+.inbox > h2 {
+  margin: 0 0 4px;
+}
+
+.inbox > button {
+  margin-top: 14px;
+}
+
+.inbox-list h3 {
+  margin: 0 0 2px;
+}
+
+.inbox-list p {
+  margin: 0;
+}
+
+.inbox-list time {
+  color: var(--text-muted);
+  font-size: 0.875rem;
+}
+
+.inbox-list li[data-state="unread"] h3::before {
+  display: inline-block;
+  width: 9px;
+  height: 9px;
+  margin-right: 8px;
+  border-radius: 50%;
+  background: var(--accent);
+  vertical-align: 1px;
+  content: "";
+}
+
+.inbox-flag {
+  display: inline-block;
+  margin-left: 6px;
+  padding: 2px 10px;
+  border-radius: var(--radius-pill);
+  background: var(--tint);
+  font-size: 0.875rem;
+  font-weight: 500;
+}
+
+@media (max-width: 480px) {
+  .inbox-flag {
+    display: block;
+    width: fit-content;
+    margin: 4px 0;
+  }
+}
+
+.inbox-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 10px;
+  margin-top: 10px;
+}
+
+.inbox-actions a {
+  display: inline-flex;
+  align-items: center;
+  min-height: 44px;
+  margin-right: 6px;
+  font-weight: 500;
+}
+
+/* Settings: one white panel, its parts divided by a line. */
+
+.entitlement-status,
+.plan-billing,
+.notification-settings,
+.candidate-rights,
+.job-search,
+.saved-jobs:not(.jobs .saved-jobs) {
+  padding-bottom: 28px;
+}
+
+:is(.entitlement-status, .plan-billing, .notification-settings, .candidate-rights) ~ section {
+  padding-top: 28px;
+  border-top: 1px solid var(--line);
+}
+
+:is(.plan-billing, .notification-settings, .candidate-rights) > h2 {
+  margin: 0 0 8px;
+}
+
+.notification-settings > .button-row {
+  margin-top: 16px;
+}
+
+/* The last line of a part does not add its own space to the part's. */
+:is(.entitlement-status, .plan-billing, .notification-settings) > :last-child > p:last-child {
+  margin-bottom: 0;
+}
+
+.notification-settings h3 {
+  margin: 24px 0 4px;
+}
+
+/* From and Until side by side, with the note under both. */
+.notification-settings > div:has(> label) {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 0 14px;
+  margin-top: 10px;
+}
+
+.notification-settings > div:has(> label) > p {
+  grid-column: 1 / -1;
+  margin: 0 0 8px;
+}
+
+.entitlement-summary {
+  margin-top: 14px;
+}
+
+.candidate-rights > output {
+  margin-top: 16px;
+}
+
+.entitlement-summary p {
+  margin: 4px 0;
+}
+
+.candidate-rights-card {
+  margin-top: 16px;
+  padding: 18px 20px;
+  border-radius: var(--radius-card);
+  background: var(--tint);
+}
+
+.candidate-rights-card h3,
+.candidate-rights-card p {
+  margin-top: 0;
+}
+
+.candidate-rights a {
+  display: inline-flex;
+  align-items: center;
+  min-height: 44px;
+}
+
+.candidate-rights-actions {
+  display: grid;
+  justify-items: start;
+  gap: 12px;
+}
+
+.danger-zone {
+  border: 1px solid var(--danger);
+  background: var(--danger-tint);
+}
+
+.danger-zone h3 {
+  color: var(--danger);
+}
+
+.danger-zone button {
+  border-color: var(--danger);
+  background: var(--danger);
+  color: #ffffff;
+}
+
+.danger-zone button:hover:not(:disabled) {
+  border-color: #6f130c;
+  background: #6f130c;
+}
+
+.danger-zone .candidate-rights-actions button ~ button {
+  border-color: var(--field-border);
+  background: var(--surface);
+  color: var(--text);
+}
+
+.danger-zone .acknowledgement {
+  margin-bottom: 8px;
+}
+
+/* Development-only checks. */
+.dashboard-content > section > aside button {
+  margin: 0 8px 8px 0;
+}
+
+.settings-logout {
+  width: fit-content;
+  margin-top: 24px;
+  border-color: var(--field-border);
+  background: var(--surface);
+  color: var(--text);
+}
+
+.settings-logout:hover {
+  border-color: var(--accent);
+  background: var(--tint);
+}
+
+/* Public pages: one white panel on the mint page. */
+
+main:not(.landing-page) {
+  width: min(800px, calc(100% - 32px));
+  margin: clamp(16px, 6vw, 56px) auto;
+  padding: clamp(24px, 5vw, 48px);
+  border-radius: 32px;
+  background: var(--surface);
+}
+
+main:not(.landing-page) > a:not([class]) {
+  display: inline-flex;
+  align-items: center;
+  min-height: 44px;
+}
+
+main:not(.landing-page) > :first-child {
+  margin-top: 0;
+}
+
+.public-job-page h1 {
+  overflow-wrap: anywhere;
+}
+
+.public-job-page .eyebrow {
+  margin: 0 0 8px;
+}
+
+.public-job-company {
+  margin: 0;
+  color: var(--text-muted);
+  font-size: 1.125rem;
+}
+
+.public-job-facts {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(160px, 1fr));
+  gap: 14px 28px;
+  margin: 24px 0;
+  padding: 18px 20px;
+  border-radius: var(--radius-card);
+  background: var(--tint);
+}
+
+.public-job-facts dt {
+  color: var(--text-muted);
+  font-size: 0.875rem;
+}
+
+.public-job-facts dd {
+  margin: 0;
+  font-weight: 500;
+}
+
+.public-job-description {
+  overflow-wrap: anywhere;
+  white-space: pre-wrap;
+}
+
+.public-job-notice {
+  margin-top: 28px;
+  padding-top: 18px;
+  border-top: 1px solid var(--line);
+  color: var(--text-muted);
+  font-size: 0.9375rem;
+}
+
+.extension-support-brand {
+  display: inline-flex;
+  align-items: center;
+  min-height: 44px;
+  margin-bottom: 20px;
+  color: var(--text);
+  font-size: 1.25rem;
+  font-weight: 600;
+  text-decoration: none;
+}
+
+.extension-support-header .eyebrow {
+  margin: 0 0 8px;
+}
+
+.extension-support-notice h2,
+.extension-support-section h2 {
+  margin-top: 0;
+}
+
+.extension-support-notice p {
+  margin-bottom: 0;
+}
+
+.extension-support-section {
+  margin-top: 32px;
+  padding-top: 28px;
+  border-top: 1px solid var(--line);
+}
+
+.extension-support-definitions {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 24px;
+}
+
+.extension-support-definitions h3 {
+  margin: 0 0 6px;
+}
+
+.extension-support-definitions p {
+  margin: 0;
+}
+
+.extension-support-action {
+  margin-top: 8px;
+}
+
+@media (max-width: 700px) {
+  .extension-support-definitions {
+    grid-template-columns: 1fr;
+  }
+}

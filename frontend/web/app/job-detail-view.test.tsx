@@ -118,7 +118,7 @@ describe("JobDetailView", () => {
       "Loading job details and sources…",
     );
     expect(container.querySelector('[aria-busy="true"]')).not.toBeNull();
-    expect(document.activeElement).toBe(container.querySelector("h4"));
+    expect(document.activeElement).toBe(container.querySelector("h2"));
     // Rendering the same page again does not read it again.
     await act(async () => root.render(view()));
     expect(fetchMock).toHaveBeenCalledTimes(1);
@@ -126,6 +126,9 @@ describe("JobDetailView", () => {
     await act(async () => pending.resolve(Response.json(detail({ id: OTHER_JOB_ID }))));
     expect(container.textContent).toContain("Synthetic Engineer");
     expect(container.textContent).toContain("Job details loaded.");
+    expect(document.activeElement?.textContent).toBe("Synthetic Engineer");
+    expect(container.textContent).toContain("Check match evidence");
+    expect(container.textContent).toContain("Report a catalog issue");
     expect(container.querySelector("script")).toBeNull();
     expect(container.querySelector(".job-detail-description")?.textContent).toBe(
       detail().description,
@@ -158,7 +161,7 @@ describe("JobDetailView", () => {
     expect(container.querySelector("[aria-expanded]")).toBeNull();
     await act(async () =>
       container
-        .querySelector("h4")
+        .querySelector("h2")
         ?.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true })),
     );
     expect(container.textContent).toContain("Synthetic Engineer");

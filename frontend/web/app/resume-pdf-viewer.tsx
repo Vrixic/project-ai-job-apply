@@ -76,5 +76,14 @@ export function ResumePdfViewer({
     };
   }, [bytes]);
 
-  return <div ref={host} className="resume-pdf" role="img" aria-label={label} />;
+  return (
+    <div
+      ref={host}
+      className="resume-pdf"
+      role="img"
+      aria-label={label}
+      // biome-ignore lint/a11y/noNoninteractiveTabindex: the pages scroll inside this frame, so the keyboard must reach it.
+      tabIndex={0}
+    />
+  );
 }
