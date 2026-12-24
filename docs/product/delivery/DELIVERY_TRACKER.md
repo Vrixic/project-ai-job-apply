@@ -416,6 +416,8 @@ D3.1-003 is complete: the Profile section, answer and import-draft contracts are
 
 2026-12-24 (D7-013): a share refused as a duplicate now says we already have the job and that it may be hidden from search, instead of always saying it is in search.
 
+2026-12-24 (D7-013): the first live share was refused as not matching the employer's posting, before any AI review. Likely cause, reproduced on public boards: Ashby switches jobs without loading a page, so its hidden data still described the job opened before. The extension now reads the posting on screen, and Ashby's own location type instead of a hidden "telecommute" that is also set for hybrid roles.
+
 2026-12-24: the development database shutdown and restore script no longer fails when the job import is deliberately removed; it still stops when the import is expected but missing. Tested locally only, not yet against live AWS (next restore).
 
 2026-10-17: development shutdown is verified (database, NAT, EIP, interface endpoints, routes, rules,
