@@ -40,6 +40,22 @@ function Assert-PrivateArtifact([string]$Path) {
   if (-not $full.StartsWith($allowed, [StringComparison]::OrdinalIgnoreCase)) { throw 'Keep private lifecycle artifacts under this checkout .tmp directory.' }
   return $full
 }
+function Test-IngestionDeploymentRecorded {
+  # This output exists whether or not the job import is deployed, so anything but true or false is unknown, not absent.
+  $recorded = @(& terraform "-chdir=$root" output -no-color -json ingestion_runtime_deployed 2>$null) -join "`n"
+  if ($LASTEXITCODE -ne 0 -or $recorded -cnotin @('true','false')) { throw 'Terraform does not record whether the job import is deployed.' }
+  return $recorded -ceq 'true'
+}
+function Get-DurableFunctionNames {
+  $names = @("$database-profile-readiness-durable", "$database-ingestion-durable")
+  if (Test-IngestionDeploymentRecorded) { return $names }
+  # Recorded as deliberately removed: skip the import only when a credible live listing agrees.
+  $live = @((Read-Aws @('lambda','list-functions')).Functions | ForEach-Object { $_.FunctionName })
+  if ($live -cnotcontains $names[0]) { throw 'The live Lambda listing is incomplete.' }
+  if ($live -ccontains $names[1]) { return $names }
+  if (@($live | Where-Object { $_.StartsWith("$database-ingestion-", [StringComparison]::Ordinal) }).Count) { throw 'The job import is only partly removed.' }
+  return $names[0]
+}
 function Assert-Drained {
   $rules = Read-Aws @('events','list-rules','--name-prefix',$database)
   if (@($rules.Rules | Where-Object State -ne 'DISABLED').Count) { throw 'Application EventBridge rules are enabled.' }
@@ -57,7 +73,7 @@ function Assert-Drained {
       if (@($tasks.taskArns).Count) { throw 'ECS work remains.' }
     }
   }
-  foreach ($name in @("$database-profile-readiness-durable", "$database-ingestion-durable")) {
+  foreach ($name in @(Get-DurableFunctionNames)) {
     $executions = Read-Aws @('lambda','list-durable-executions-by-function','--function-name',$name,'--statuses','RUNNING')
     if (@($executions.DurableExecutions).Count) { throw 'Durable executions remain.' }
   }
