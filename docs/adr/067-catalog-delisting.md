@@ -35,7 +35,8 @@ its title is lost and a started application cannot go on. Deleting the posting d
 
 - The command does not pause ingestion or sharing. While a source is enabled, its postings return at
   its next run.
-- A user who shares a posting that is delisted and still open is told it is already in the catalog.
+- A user who shares a posting that is delisted and still open is told we already have it and that it
+  may be hidden from search.
 - A delisted posting still expires. When it does, it stops opening, as any closed posting does today.
 - The command reads the Matching, Applications and Documents tables to find what must stay. That is
   allowed for this operator command only.
