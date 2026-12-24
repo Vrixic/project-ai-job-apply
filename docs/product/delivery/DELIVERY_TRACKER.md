@@ -412,7 +412,7 @@ D3.1-003 is complete: the Profile section, answer and import-draft contracts are
 
 2026-12-24: the hourly job import was removed from AWS development at the owner's request (`deploy_ingestion_runtime=false`): its schedule, functions, queues, roles and alarms are deleted, including 6 dead-letter messages. The code and the reviewed sources stay, so a release can bring it back. The provider subnets and NAT stay because job sharing uses them.
 
-2026-12-24 (D7-013): the AI review was released to AWS development on 2026-12-23 and switched on with sharing and any-employer reading (Trust 0007, Jobs 0029 to 0031). The live test is NOT done: the only real share, an Ashby job, could not be read while any-employer reading was still off, so no real job has reached the AI review. AWS shutdown was ordered the same night, which turns all three off.
+2026-12-24 (D7-013): the AI review was released to AWS development on 2026-12-23 and switched on with sharing and any-employer reading (Trust 0007, Jobs 0029 to 0031). The live test is NOT done: the only real share, an Ashby job, could not be read while any-employer reading was still off, so no real job has reached the AI review. AWS development was then shut down, so all three are off.
 
 2026-10-17: development shutdown is verified (database, NAT, EIP, interface endpoints, routes, rules,
 mappings, tasks and queues all zero; Docker/WSL off; PC on). Final snapshot
