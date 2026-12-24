@@ -506,11 +506,6 @@ textarea {
   margin: 10px 0 0;
 }
 
-/* Focus only moves here so a screen reader reads the answer; there is nothing to operate. */
-.contribute-outcome:focus {
-  outline: none;
-}
-
 .supporting-copy {
   margin: 4px 0 10px;
 }
