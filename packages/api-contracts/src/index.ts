@@ -182,6 +182,7 @@ export type ApplicationExecutionProofResult =
 export type ApplicationExecutionResult = components["schemas"]["ApplicationExecutionResult"];
 export type ApplicationExecutionCancel = components["schemas"]["ApplicationExecutionCancel"];
 export type Application = components["schemas"]["Application"];
+export type ApplicationJobCopy = components["schemas"]["ApplicationJobCopy"];
 export type ApplicationPage = components["schemas"]["ApplicationPage"];
 export type ApplicationHistoryEntry = components["schemas"]["ApplicationHistoryEntry"];
 export type ApplicationHistoryPage = components["schemas"]["ApplicationHistoryPage"];

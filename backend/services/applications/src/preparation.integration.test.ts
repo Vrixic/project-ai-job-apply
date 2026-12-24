@@ -601,7 +601,7 @@ const startTime = new Date("2026-10-02T12:00:00.000Z");
           },
         },
         bindings: { resolve: async () => ({ jobRevision: HASH_A, formHash: null }) },
-        jobs: { isActive: async () => true },
+        jobs: { activeJob: async () => ({ title: "Engineer", company: "Synthetic Co" }) },
         coverLetters: {
           context: async () => {
             contextReads++;

@@ -119,6 +119,12 @@ export interface ApplicationRecord {
   updatedAt: Date;
 }
 
+/** The job's title and company as they were when the application was started (ADR-068). */
+export interface ApplicationJobCopy {
+  title: string;
+  company: string;
+}
+
 export interface ApprovalRecord extends PacketApproval {
   id: string;
   invalidatedAt?: Date;
@@ -289,6 +295,14 @@ export function requestsResumeGeneration(
     command.resume !== "uploaded" &&
     !command.packet.temporaryMaterials?.some((item) => item.kind === "tailored_resume")
   );
+}
+
+/** Fits the stored limits. A job that cannot be named must not stop the application. */
+function jobCopy(job: ApplicationJobCopy | undefined): ApplicationJobCopy | undefined {
+  const fit = (value: string) => Array.from(value.trim()).slice(0, 240).join("").trim();
+  const title = fit(job?.title ?? "");
+  const company = fit(job?.company ?? "");
+  return title && company ? { title, company } : undefined;
 }
 
 function toApplication(row: ApplicationRow): ApplicationRecord {
@@ -708,8 +722,11 @@ export class PostgresApplicationStore {
   async createApplication(command: {
     ownerUserId: string;
     canonicalJobId: string;
+    /** Not part of the request hash: a replay keeps the first copy. */
+    job?: ApplicationJobCopy;
     idempotencyKey: string;
   }): Promise<CommandResult> {
+    const job = jobCopy(command.job);
     const requestHash = canonicalHash({
       operation: "create_application",
       canonicalJobId: command.canonicalJobId,
@@ -735,8 +752,9 @@ export class PostgresApplicationStore {
         try {
           await tx`
             INSERT INTO applications.applications
-              (id, owner_user_id, canonical_job_id, status, revision, created_at, updated_at)
-            VALUES (${id}, ${command.ownerUserId}, ${command.canonicalJobId}, 'preparing', 1, ${now}, ${now})
+              (id, owner_user_id, canonical_job_id, job_title, job_company, status, revision, created_at, updated_at)
+            VALUES (${id}, ${command.ownerUserId}, ${command.canonicalJobId}, ${job?.title ?? null},
+              ${job?.company ?? null}, 'preparing', 1, ${now}, ${now})
           `;
         } catch (error) {
           if (isUniqueViolation(error, "applications_owner_job_live_uq")) {
@@ -1425,12 +1443,17 @@ export class PostgresApplicationStore {
       after?: { updatedAt: Date; id: string };
       canonicalJobId?: string;
     } = {},
-  ): Promise<{ items: ApplicationView[]; hasMore: boolean }> {
+  ): Promise<{
+    items: ApplicationView[];
+    /** By application. An application from before the copy existed may have none. */
+    jobs: Map<string, ApplicationJobCopy>;
+    hasMore: boolean;
+  }> {
     const limit = Math.min(Math.max(page.limit ?? 25, 1), MAX_LIST_PAGE);
     return this.client.begin("READ ONLY", async (tx) => {
       const after = page.after;
-      const rows = await tx<ApplicationRow[]>`
-        SELECT id, owner_user_id, canonical_job_id, status, revision, current_packet_id, created_at, updated_at
+      const rows = await tx<{ id: string; job_title: string | null; job_company: string | null }[]>`
+        SELECT id, job_title, job_company
         FROM applications.applications
         WHERE owner_user_id = ${ownerUserId}
           ${page.canonicalJobId ? tx`AND canonical_job_id = ${page.canonicalJobId}` : tx``}
@@ -1439,10 +1462,14 @@ export class PostgresApplicationStore {
         LIMIT ${limit + 1}
       `;
       const items: ApplicationView[] = [];
+      const jobs = new Map<string, ApplicationJobCopy>();
       for (const row of rows.slice(0, limit)) {
         items.push(await this.readView(tx, ownerUserId, row.id));
+        if (row.job_title && row.job_company) {
+          jobs.set(row.id, { title: row.job_title, company: row.job_company });
+        }
       }
-      return { items, hasMore: rows.length > limit };
+      return { items, jobs, hasMore: rows.length > limit };
     });
   }
 

@@ -1,5 +1,6 @@
 import type {
   Application,
+  ApplicationJobCopy,
   ApplicationResumeFile,
   ApplicationResumePreview,
   ApplicationSubmissionStart,
@@ -207,11 +208,18 @@ const appliedApplicationsPageSize = 50;
  * the confirmed ones. `ok: false` means the lookup itself failed and the caller must not assume
  * there are none.
  */
-export async function listAppliedApplications(
-  options: ApplicationsCallOptions = {},
-): Promise<{ ok: true; applications: Application[] } | { ok: false }> {
+export async function listAppliedApplications(options: ApplicationsCallOptions = {}): Promise<
+  | {
+      ok: true;
+      applications: Application[];
+      /** By application: the job as it was when the application was started. */
+      jobs: ReadonlyMap<string, ApplicationJobCopy>;
+    }
+  | { ok: false }
+> {
   const send = options.fetch ?? fetch;
   const applications: Application[] = [];
+  const jobs = new Map<string, ApplicationJobCopy>();
   const seenCursors = new Set<string>();
   let cursor: string | undefined;
   for (let page = 0; page < appliedApplicationsMaxPages; page += 1) {
@@ -240,6 +248,10 @@ export async function listAppliedApplications(
         applications.push(item as Application);
       }
     }
+    const copies = (value as { jobs?: unknown }).jobs;
+    for (const copy of Array.isArray(copies) ? (copies as ApplicationJobCopy[]) : []) {
+      jobs.set(copy.applicationId, copy);
+    }
     const nextCursor = (value as { nextCursor?: unknown } | undefined)?.nextCursor;
     if (typeof nextCursor !== "string" || nextCursor.length === 0) break;
     if (seenCursors.has(nextCursor) || page === appliedApplicationsMaxPages - 1)
@@ -247,7 +259,7 @@ export async function listAppliedApplications(
     seenCursors.add(nextCursor);
     cursor = nextCursor;
   }
-  return { ok: true, applications };
+  return { ok: true, applications, jobs };
 }
 
 /**

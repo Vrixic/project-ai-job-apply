@@ -2029,6 +2029,16 @@
         "canonicalJobId": {
           "$ref": "#/$defs/uuid"
         },
+        "jobTitle": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 240
+        },
+        "jobCompany": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 240
+        },
         "status": {
           "$ref": "#/$defs/applicationsStatus"
         },

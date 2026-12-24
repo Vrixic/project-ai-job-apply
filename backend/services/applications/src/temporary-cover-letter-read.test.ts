@@ -130,7 +130,7 @@ function fixture() {
         throw Error();
       },
     },
-    jobs: { isActive: async () => true },
+    jobs: { activeJob: async () => ({ title: "Engineer", company: "Synthetic Co" }) },
     bindings: {
       resolve: async () => {
         throw Error();

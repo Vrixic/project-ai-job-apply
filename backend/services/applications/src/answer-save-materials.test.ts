@@ -128,7 +128,7 @@ function setup(clock: Date) {
     } as unknown as ApplicationStorePort,
     packets,
     bindings: { resolve: async () => ({ jobRevision: HASH_A, formHash: null }) },
-    jobs: { isActive: async () => true },
+    jobs: { activeJob: async () => ({ title: "Engineer", company: "Synthetic Co" }) },
     clock: () => clock,
   });
   return { service, createPacket };

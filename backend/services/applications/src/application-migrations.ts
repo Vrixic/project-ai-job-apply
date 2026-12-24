@@ -20,6 +20,7 @@ export const migrationVersions = [
   "0015_legacy_receipt_archive",
   "0016_cover_letter_bedrock_notice",
   "0017_resume_refused_while_cover_letter_active",
+  "0018_application_job_copy",
 ] as const;
 export async function loadApplicationMigrations() {
   return Promise.all(

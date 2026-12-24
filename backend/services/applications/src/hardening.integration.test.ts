@@ -40,7 +40,7 @@ describeWithDatabase("D3-011 Applications hardening over PostgreSQL", () => {
         return { jobRevision: HASH_A, formHash, resumeHash: HASH_C };
       },
     },
-    jobs: { isActive: async () => true },
+    jobs: { activeJob: async () => ({ title: "Engineer", company: "Synthetic Co" }) },
   });
 
   beforeAll(async () => {

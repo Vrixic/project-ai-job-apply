@@ -13042,6 +13042,16 @@
         },
         "additionalProperties": false
       },
+      "ApplicationJobCopy": {
+        "type": "object",
+        "required": ["applicationId", "title", "company"],
+        "properties": {
+          "applicationId": { "type": "string", "format": "uuid" },
+          "title": { "type": "string", "minLength": 1, "maxLength": 240 },
+          "company": { "type": "string", "minLength": 1, "maxLength": 240 }
+        },
+        "additionalProperties": false
+      },
       "ApplicationPage": {
         "type": "object",
         "required": ["items"],
@@ -13052,6 +13062,12 @@
             "items": {
               "$ref": "#/components/schemas/Application"
             }
+          },
+          "jobs": {
+            "type": "array",
+            "maxItems": 50,
+            "description": "The job each application was started for, as it was then. An application may have none.",
+            "items": { "$ref": "#/components/schemas/ApplicationJobCopy" }
           },
           "nextCursor": {
             "type": "string",

@@ -1,6 +1,6 @@
 # ADR-067: A posting can leave the catalog and still open from a candidate's records
 
-Status: Accepted by the owner's direction 2026-12-23; built, not released
+Status: Accepted by the owner's direction 2026-12-23; released and run in AWS development 2026-12-24
 Date: 2026-12-23
 
 ## Context

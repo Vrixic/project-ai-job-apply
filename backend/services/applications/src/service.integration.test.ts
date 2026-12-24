@@ -62,7 +62,10 @@ describeWithDatabase("ApplicationsService over PostgreSQL", () => {
       return { jobRevision: liveJobRevision, formHash, resumeHash: HASH_C };
     },
   };
-  const jobs: ApplicationJobGate = { isActive: async (jobId) => activeJobs.has(jobId) };
+  const jobs: ApplicationJobGate = {
+    activeJob: async (jobId) =>
+      activeJobs.has(jobId) ? { title: "Engineer", company: "Synthetic Co" } : null,
+  };
   const service = createIntegrationApplicationsService({ store, packets, bindings, jobs });
 
   beforeAll(async () => {

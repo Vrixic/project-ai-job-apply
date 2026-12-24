@@ -57,7 +57,7 @@ describeWithDatabase("D3-014 Applications candidate rights ownership", () => {
         return { jobRevision: HASH_A, formHash, resumeHash: HASH_C };
       },
     },
-    jobs: { isActive: async () => true },
+    jobs: { activeJob: async () => ({ title: "Engineer", company: "Synthetic Co" }) },
   });
   const tables = [
     "outbox",
@@ -82,7 +82,7 @@ describeWithDatabase("D3-014 Applications candidate rights ownership", () => {
     const first = await execFileAsync(process.execPath, [executable], { env });
     const replay = await execFileAsync(process.execPath, [executable], { env });
     const expected =
-      "Applications migrations through 0017_resume_refused_while_cover_letter_active applied and verified.";
+      "Applications migrations through 0018_application_job_copy applied and verified.";
     expect(first.stdout.trim()).toBe(expected);
     expect(replay.stdout.trim()).toBe(expected);
   });

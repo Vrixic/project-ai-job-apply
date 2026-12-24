@@ -74,6 +74,10 @@
         {
           "version": "0017_resume_refused_while_cover_letter_active",
           "checksum": "68b99376bf014e91b9b334f9147b1c5c7e8e547aff5914f130adad07f721db4c"
+        },
+        {
+          "version": "0018_application_job_copy",
+          "checksum": "397a98eec14969cd6d72c26c90791a97d0a517346dd1a9869cbb42d49bbbd418"
         }
       ],
       "relations": [

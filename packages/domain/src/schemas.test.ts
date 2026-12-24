@@ -1213,6 +1213,8 @@ describe("domain schema registry", () => {
         {
           id: id("b0"),
           canonicalJobId: id("b1"),
+          jobTitle: "Synthetic Engineer",
+          jobCompany: "Synthetic Co",
           status: "applied",
           revision: 7,
           currentPacketId: id("b2"),

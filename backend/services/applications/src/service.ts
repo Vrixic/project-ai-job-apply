@@ -58,6 +58,7 @@ import type { PreparationContext, PreparationRecord, PreparationRequest } from "
 import type { RestrictedPacketPlaintext } from "./restricted-packet-cipher.js";
 import { type ResumePreviewSource, tailoredFileName, withPacketMatch } from "./resume-preview.js";
 import type {
+  ApplicationJobCopy,
   ApplicationRecord,
   ApplicationView,
   AttemptRecord,
@@ -171,7 +172,8 @@ export interface LiveBindingsSource {
 
 /** Confirms an explicitly chosen job is a live canonical job before an application starts. */
 export interface ApplicationJobGate {
-  isActive(jobId: string, at: Date): Promise<boolean>;
+  /** The open job, or null when it cannot be applied to. */
+  activeJob(jobId: string, at: Date): Promise<ApplicationJobCopy | null>;
 }
 
 export class ApplicationJobUnavailableError extends Error {
@@ -540,12 +542,12 @@ export class ApplicationsService implements ApplicationsApi {
   }
 
   async create(ownerUserId: string, jobId: string, idempotencyKey: string): Promise<Application> {
-    if (!(await this.dependencies.jobs.isActive(jobId, this.clock()))) {
-      throw new ApplicationJobUnavailableError();
-    }
+    const job = await this.dependencies.jobs.activeJob(jobId, this.clock());
+    if (!job) throw new ApplicationJobUnavailableError();
     const result = await this.dependencies.store.createApplication({
       ownerUserId,
       canonicalJobId: jobId,
+      job,
       idempotencyKey,
     });
     if (!result.replayed) this.funnel("created");
@@ -565,8 +567,10 @@ export class ApplicationsService implements ApplicationsApi {
     const last = page.items.at(-1)?.application;
     const items: Application[] = [];
     for (const view of page.items) items.push(await this.present(ownerUserId, view));
+    const jobs = [...page.jobs].map(([applicationId, job]) => ({ applicationId, ...job }));
     return {
       items,
+      ...(jobs.length ? { jobs } : {}),
       ...(page.hasMore && last ? { nextCursor: encodeCursor(last) } : {}),
     };
   }

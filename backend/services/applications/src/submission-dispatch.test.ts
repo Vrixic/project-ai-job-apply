@@ -78,7 +78,7 @@ function fixture() {
         throw Error("SyntheticUnexpectedPreparation");
       },
     },
-    jobs: { isActive: async () => true },
+    jobs: { activeJob: async () => ({ title: "Engineer", company: "Synthetic Co" }) },
   });
   return { service, getApplication, dispatchAttempt, resolve, view };
 }

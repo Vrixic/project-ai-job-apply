@@ -40,7 +40,10 @@ describeWithDatabase("ApplicationEventOutbox over PostgreSQL", () => {
       return { jobRevision: HASH_A, formHash, resumeHash: HASH_C };
     },
   };
-  const jobs: ApplicationJobGate = { isActive: async (jobId) => activeJobs.has(jobId) };
+  const jobs: ApplicationJobGate = {
+    activeJob: async (jobId) =>
+      activeJobs.has(jobId) ? { title: "Engineer", company: "Synthetic Co" } : null,
+  };
   const service = createIntegrationApplicationsService({ store, packets, bindings, jobs });
   const outbox = new ApplicationEventOutbox(client, 5_000);
 
