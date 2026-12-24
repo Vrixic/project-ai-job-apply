@@ -25,6 +25,7 @@ const migrationVersions = [
   "0015_legacy_receipt_archive",
   "0016_cover_letter_bedrock_notice",
   "0017_resume_refused_while_cover_letter_active",
+  "0018_application_job_copy",
 ] as const;
 const migrations = await Promise.all(
   migrationVersions.map(async (version) => {
@@ -86,6 +87,7 @@ try {
         legacyArchiveGuardCount: number;
         legacyArchiveConstraintCount: number;
         legacyArchiveDeleteBodyCount: number;
+        jobCopyCount: number;
       }[]
     >`
       SELECT
@@ -209,7 +211,15 @@ try {
           AS "legacyArchiveConstraintCount",
         (SELECT count(*)::int FROM pg_proc WHERE oid=to_regprocedure('applications.delete_candidate_data(uuid,uuid)')
           AND prosecdef AND pg_get_functiondef(oid) LIKE '%DELETE FROM applications_restricted.legacy_receipts%')
-          AS "legacyArchiveDeleteBodyCount"
+          AS "legacyArchiveDeleteBodyCount",
+        ((SELECT count(*)::int FROM pg_constraint WHERE conrelid='applications.applications'::regclass
+          AND convalidated AND conname='applications_job_copy_ck') +
+         (SELECT count(*)::int FROM pg_trigger WHERE tgrelid='applications.applications'::regclass
+          AND tgenabled='O' AND tgname='applications_transition_guard') +
+         (SELECT count(*)::int FROM pg_proc WHERE (oid=to_regprocedure('applications.guard_application_transition()')
+          AND prosrc LIKE '%NEW.job_title IS DISTINCT FROM OLD.job_title%')
+          OR (oid=to_regprocedure('applications.export_candidate_data(uuid)') AND prosrc LIKE '%application.job_title%')))
+          AS "jobCopyCount"
     `;
     if (
       verification?.relationCount !== 14 ||
@@ -232,7 +242,8 @@ try {
       verification.resumeRequestTriggerCount !== 1 ||
       verification.legacyArchiveGuardCount !== 5 ||
       verification.legacyArchiveConstraintCount !== 2 ||
-      verification.legacyArchiveDeleteBodyCount !== 1
+      verification.legacyArchiveDeleteBodyCount !== 1 ||
+      verification.jobCopyCount !== 4
     ) {
       throw new Error(
         `Applications migration verification failed: ${JSON.stringify(verification)}`,

@@ -3091,8 +3091,16 @@ export interface components {
             /** Format: date-time */
             updatedAt: string;
         };
+        ApplicationJobCopy: {
+            /** Format: uuid */
+            applicationId: string;
+            title: string;
+            company: string;
+        };
         ApplicationPage: {
             items: components["schemas"]["Application"][];
+            /** @description The job each application was started for, as it was then. An application may have none. */
+            jobs?: components["schemas"]["ApplicationJobCopy"][];
             nextCursor?: string;
         };
         ApplicationHistoryEntry: {

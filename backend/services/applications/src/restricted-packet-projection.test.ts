@@ -152,7 +152,7 @@ describe("withdrawn selected-value metadata recovery", () => {
     const api = new ApplicationsService({
       store: {
         getApplication: async () => view,
-        listApplications: async () => ({ items: [view], hasMore: false }),
+        listApplications: async () => ({ items: [view], hasMore: false, jobs: new Map() }),
       },
       restrictedPackets: { readCurrentPacketValues: read },
     } as unknown as ApplicationsServiceDependencies);

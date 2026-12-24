@@ -1,6 +1,10 @@
 "use client";
 
-import type { Application, CanonicalJobDetail } from "@ai-job-apply/api-contracts";
+import type {
+  Application,
+  ApplicationJobCopy,
+  CanonicalJobDetail,
+} from "@ai-job-apply/api-contracts";
 import { useEffect, useRef, useState } from "react";
 import { APPLICATIONS_CHANGED_EVENT, listAppliedApplications } from "../lib/applications-client";
 import { JobColumns, JobRow } from "./job-row";
@@ -10,6 +14,8 @@ const loadFailureMessage = "Applied jobs are temporarily unavailable.";
 interface AppliedJobRow {
   application: Application;
   job: CanonicalJobDetail | undefined;
+  /** Names the job when its posting can no longer be read. */
+  copy: ApplicationJobCopy | undefined;
 }
 
 function confirmedAt(application: Application): string | undefined {
@@ -68,15 +74,16 @@ export function AppliedJobsPanel({
       }
       const resolved = await Promise.all(
         result.applications.map(async (application): Promise<AppliedJobRow> => {
+          const copy = result.jobs.get(application.id);
           try {
             const response = await fetch(`/api/platform/jobs/${application.canonicalJobId}`, {
               cache: "no-store",
               signal: controller.signal,
             });
-            if (!response.ok) return { application, job: undefined };
-            return { application, job: (await response.json()) as CanonicalJobDetail };
+            if (!response.ok) return { application, copy, job: undefined };
+            return { application, copy, job: (await response.json()) as CanonicalJobDetail };
           } catch {
-            return { application, job: undefined };
+            return { application, copy, job: undefined };
           }
         }),
       );
@@ -102,16 +109,16 @@ export function AppliedJobsPanel({
         <>
           <JobColumns date="Applied" />
           <ol className="job-results" aria-label="Applied jobs">
-            {rows.map(({ application, job }) => (
+            {rows.map(({ application, copy, job }) => (
               <li key={application.id}>
                 <JobRow
-                  title={job ? job.title : "Posting no longer available"}
+                  title={job?.title ?? copy?.title ?? "Posting no longer available"}
                   href={
                     job ? `/jobs?job=${encodeURIComponent(application.canonicalJobId)}` : undefined
                   }
                   linkId={application.canonicalJobId}
                   selected={application.canonicalJobId === selectedJobId}
-                  company={job?.company.name}
+                  company={job?.company.name ?? copy?.company}
                   department={job?.department}
                   location={
                     job

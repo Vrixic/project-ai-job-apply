@@ -169,8 +169,6 @@ const execute = promisify(execFile);
       [fileURLToPath(new URL("../dist/src/migrate.js", import.meta.url))],
       { env: { ...process.env, DATABASE_URL: databaseUrl } },
     );
-    expect(replay.stdout).toContain(
-      "through 0017_resume_refused_while_cover_letter_active applied and verified",
-    );
+    expect(replay.stdout).toContain("through 0018_application_job_copy applied and verified");
   });
 });

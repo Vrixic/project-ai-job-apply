@@ -349,9 +349,10 @@ export function createApplicationsRuntime(options: ApplicationsRuntimeOptions): 
   };
 
   const jobs: ApplicationJobGate = {
-    async isActive(jobId, at) {
+    async activeJob(jobId, at) {
       const resolved = await options.catalog.resolveActiveJobSummaries([jobId], at);
-      return resolved.items.some((candidate) => candidate.requestedJobId === jobId);
+      const job = resolved.items.find((candidate) => candidate.requestedJobId === jobId)?.job;
+      return job ? { title: job.title, company: job.company.name } : null;
     },
   };
 

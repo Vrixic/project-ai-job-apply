@@ -173,6 +173,28 @@ describe("AppliedJobsPanel", () => {
     expect(container.textContent).toContain("This job can no longer be viewed.");
   });
 
+  it("names the job from the application's own copy when its posting is gone", async () => {
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async (input: RequestInfo | URL) =>
+        String(input).endsWith("/search")
+          ? respond({
+              items: [application(), application({ id: APP_2, canonicalJobId: JOB_2 })],
+              jobs: [{ applicationId: APP_1, title: "Platform Engineer", company: "Meridian" }],
+            })
+          : respond({ code: "not_found" }, 404),
+      ),
+    );
+    act(() => root.render(<AppliedJobsPanel authenticated />));
+    await flush();
+    const [named, unnamed] = Array.from(container.querySelectorAll("li"), (row) => row.textContent);
+    expect(named).toContain("Platform Engineer");
+    expect(named).toContain("Meridian");
+    expect(named).toContain("This job can no longer be viewed.");
+    expect(unnamed).toContain("Posting no longer available");
+    expect(container.querySelector("a")).toBeNull();
+  });
+
   it("follows nextCursor to collect every confirmed application", async () => {
     const fetchMock = vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
       const url = String(input);

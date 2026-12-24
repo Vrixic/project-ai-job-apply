@@ -159,7 +159,7 @@ suite("restricted packet owned PostgreSQL boundary (offline cipher)", () => {
     for (let index = 0; index < 2; index++) {
       const result = await run(process.execPath, [executable], { env });
       expect(result.stdout.trim()).toBe(
-        "Applications migrations through 0017_resume_refused_while_cover_letter_active applied and verified.",
+        "Applications migrations through 0018_application_job_copy applied and verified.",
       );
     }
   });
@@ -346,7 +346,7 @@ suite("restricted packet owned PostgreSQL boundary (offline cipher)", () => {
       bindings: {
         resolve: async () => ({ jobRevision: HASH_A, formHash: HASH_B, resumeHash: HASH_C }),
       },
-      jobs: { isActive: async () => true },
+      jobs: { activeJob: async () => ({ title: "Engineer", company: "Synthetic Co" }) },
     });
     const api = await service.get(target.ownerUserId, target.applicationId);
     const validate = compileComponentValidator("Application");

@@ -263,7 +263,7 @@ function service(view: ApplicationView, uploaded?: UploadedResumeSource, now: Da
         throw Error();
       },
     },
-    jobs: { isActive: async () => true },
+    jobs: { activeJob: async () => ({ title: "Engineer", company: "Synthetic Co" }) },
     bindings: {
       resolve: async () => {
         throw Error();

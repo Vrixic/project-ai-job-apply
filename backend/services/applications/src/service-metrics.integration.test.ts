@@ -53,7 +53,7 @@ describeWithDatabase("Applications measurement over PostgreSQL", () => {
         return { jobRevision: HASH_A, formHash, resumeHash: HASH_C };
       },
     },
-    jobs: { isActive: async () => true },
+    jobs: { activeJob: async () => ({ title: "Engineer", company: "Synthetic Co" }) },
     metrics: sink,
   });
 

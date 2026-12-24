@@ -406,7 +406,9 @@ D3.1-003 is complete: the Profile section, answer and import-draft contracts are
 
 2026-12-23 (D7-013): three scam reports hide a shared job, an operator can undo a bad batch of AI acceptances, and unconfirmed shares are labelled on the public page and in search (Jobs migration 0031). Not released.
 
-2026-12-23 (ADR-067): a posting can be taken out of search and the public pages and still open from saved jobs and applications, and one planned command empties a development catalog (Jobs migration 0032). Not released.
+2026-12-23 (ADR-067): a posting can be taken out of search and the public pages and still open from saved jobs and applications, and one planned command empties a development catalog (Jobs migration 0032). Released 2026-12-24 from `f8b7ceb8` (Gateway 238); the catalog was emptied (54 deleted, 24 delisted), saved jobs and applications unchanged, hourly import paused.
+
+2026-12-23 (ADR-068): an application keeps its own copy of the job title and company, so the Applied list still names the job after its posting closes (Applications migration 0018). Not released.
 
 2026-10-17: development shutdown is verified (database, NAT, EIP, interface endpoints, routes, rules,
 mappings, tasks and queues all zero; Docker/WSL off; PC on). Final snapshot

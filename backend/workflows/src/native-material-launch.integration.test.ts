@@ -1350,7 +1350,7 @@ describe.runIf(requested)(
               throw Error("SyntheticBindingsForbidden");
             },
           },
-          jobs: { isActive: async () => false },
+          jobs: { activeJob: async () => null },
           nativeReadAuthorizationsEnabled: () => true,
           nativeMaterialLocations: {
             resolve: createNativeMaterialLocationReader({
