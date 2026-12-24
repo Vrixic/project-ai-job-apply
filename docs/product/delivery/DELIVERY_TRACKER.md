@@ -408,7 +408,9 @@ D3.1-003 is complete: the Profile section, answer and import-draft contracts are
 
 2026-12-23 (ADR-067): a posting can be taken out of search and the public pages and still open from saved jobs and applications, and one planned command empties a development catalog (Jobs migration 0032). Released 2026-12-24 from `f8b7ceb8` (Gateway 238); the catalog was emptied (54 deleted, 24 delisted), saved jobs and applications unchanged, hourly import paused.
 
-2026-12-23 (ADR-068): an application keeps its own copy of the job title and company, so the Applied list still names the job after its posting closes (Applications migration 0018). Not released.
+2026-12-23 (ADR-068): an application keeps its own copy of the job title and company, so the Applied list still names the job after its posting closes (Applications migration 0018). Released 2026-12-24 from `68c0dff8` (export reader, migration, Gateway 239), 0-change plans after each step.
+
+2026-12-24: the hourly job import was removed from AWS development at the owner's request (`deploy_ingestion_runtime=false`): its schedule, functions, queues, roles and alarms are deleted, including 6 dead-letter messages. The code and the reviewed sources stay, so a release can bring it back. The provider subnets and NAT stay because job sharing uses them.
 
 2026-10-17: development shutdown is verified (database, NAT, EIP, interface endpoints, routes, rules,
 mappings, tasks and queues all zero; Docker/WSL off; PC on). Final snapshot

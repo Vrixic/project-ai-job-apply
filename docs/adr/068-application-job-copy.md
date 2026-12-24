@@ -1,6 +1,6 @@
 # ADR-068: An application keeps its own copy of the job's title and company
 
-Status: Accepted by the owner 2026-12-23; built, not released
+Status: Accepted by the owner 2026-12-23; released to AWS development 2026-12-24
 Date: 2026-12-23
 
 ## Context
