@@ -114,3 +114,6 @@ other service may modify these tables.
   and open a moderation case; closing it with no action restores the job. A takedown hides the job
   too, and a reversed one restores it. The public job reader also returns `unconfirmed_share`. No
   table is added. Apply before the Gateway, public job and D2 releases.
+- `0032_catalog_delisting.sql` - ADR-067. Adds `canonical_jobs.delisted_at`. The public job and sitemap readers leave out
+  delisted postings; status does not change, so a saved job or an application still opens. No table is
+  added. Apply before the Gateway release that reads the column.

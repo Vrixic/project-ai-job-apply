@@ -281,7 +281,7 @@ $declaredRootNames = @([regex]::Matches($rootVariablesSource,'(?m)^variable "([a
 Assert-True ($declaredRootNames -ccontains 'deploy_applications' -and $declaredRootNames -ccontains 'serverless_runtime_enabled' -and
   $declaredRootNames -ccontains 'deploy_gateway_lambda' -and $declaredRootNames -cnotcontains 'runtime_activation_allowed') 'Fixtures drifted from actual root authority variable shape.'
 $messages = @(Get-D2RuntimeMigrationMessages $repositoryRoot $head)
-Assert-True ($messages.Count -eq 7 -and $messages[1] -ceq 'Jobs migrations through 0031_shared_job_safety applied and verified.' -and
+Assert-True ($messages.Count -eq 7 -and $messages[1] -ceq 'Jobs migrations through 0032_catalog_delisting applied and verified.' -and
   $messages[5] -ceq 'Trust migrations through 0007_automated_review applied and verified.') 'Actual source is not a supported exact migration boundary.'
 $inventory = [ordered]@{}
 foreach ($owner in @('profile','jobs','documents','matching','billing','trust')) {
@@ -302,9 +302,9 @@ foreach ($mutation in @(
     { param($x) $x.billing = @($inventory.billing) },
     { param($x) $x.trust = @($inventory.trust) },
     { param($x) $x.jobs = @($x.jobs | Where-Object { $_ -cne '0030_trust_accepted_contributed_page' }) },
-    { param($x) $x.jobs = @($x.jobs | Where-Object { $_ -cne '0031_shared_job_safety' }) },
-    { param($x) $x.jobs[-1] = '0031_unknown_safety' },
-    { param($x) $x.jobs[-2] = '0031_shared_job_safety'; $x.jobs[-1] = '0030_trust_accepted_contributed_page' },
+    { param($x) $x.jobs = @($x.jobs | Where-Object { $_ -cne '0032_catalog_delisting' }) },
+    { param($x) $x.jobs[-1] = '0032_unknown_delisting' },
+    { param($x) $x.jobs[-2] = '0032_catalog_delisting'; $x.jobs[-1] = '0031_shared_job_safety' },
     { param($x) $x.trust += '0008_unknown_extension' },
     { param($x) $x.matching += '0004_unknown_extension' },
     { param($x) $x.Remove('billing') },

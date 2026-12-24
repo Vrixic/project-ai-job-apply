@@ -40,6 +40,7 @@ const migrationVersions = [
   "0029_contribution_automatic_rejection",
   "0030_trust_accepted_contributed_page",
   "0031_shared_job_safety",
+  "0032_catalog_delisting",
 ] as const;
 const migrations = await Promise.all(
   migrationVersions.map(async (version) => {
@@ -69,21 +70,21 @@ const expectedIngestionTriggerBodies = ingestionTriggerFunctions.map((functionNa
   return match[1];
 });
 const publicReaderMigration = migrations.find(
-  (migration) => migration.version === "0031_shared_job_safety",
+  (migration) => migration.version === "0032_catalog_delisting",
 );
 if (!publicReaderMigration) throw new Error("The public reader migration source is missing");
 const publicReaderBodyMatch =
-  /CREATE FUNCTION jobs_public\.read_public_job_detail\(requested_job_id uuid\)[\s\S]*?AS \$function\$([\s\S]*?)\$function\$;/u.exec(
+  /CREATE OR REPLACE FUNCTION jobs_public\.read_public_job_detail\(requested_job_id uuid\)[\s\S]*?AS \$function\$([\s\S]*?)\$function\$;/u.exec(
     publicReaderMigration.sql,
   );
 if (!publicReaderBodyMatch?.[1]) throw new Error("The public reader function source is invalid");
 const expectedPublicReaderBody = publicReaderBodyMatch[1];
 const publicSitemapMigration = migrations.find(
-  (migration) => migration.version === "0013_public_job_sitemap",
+  (migration) => migration.version === "0032_catalog_delisting",
 );
 if (!publicSitemapMigration) throw new Error("The public sitemap migration source is missing");
 const publicSitemapBodyMatch =
-  /CREATE FUNCTION jobs_public\.read_public_job_sitemap\([\s\S]*?AS \$function\$([\s\S]*?)\$function\$;/u.exec(
+  /CREATE OR REPLACE FUNCTION jobs_public\.read_public_job_sitemap\([\s\S]*?AS \$function\$([\s\S]*?)\$function\$;/u.exec(
     publicSitemapMigration.sql,
   );
 if (!publicSitemapBodyMatch?.[1]) throw new Error("The public sitemap function source is invalid");
@@ -1258,6 +1259,12 @@ try {
         AND tgenabled = 'O') AS present
   `;
   if (!scamTrigger?.present) throw new Error("The scam report trigger is missing");
+  const [delisting] = await client<Array<{ present: boolean }>>`
+    SELECT EXISTS (SELECT 1 FROM information_schema.columns
+      WHERE table_schema = 'jobs' AND table_name = 'canonical_jobs' AND column_name = 'delisted_at'
+        AND data_type = 'timestamp with time zone' AND is_nullable = 'YES') AS present
+  `;
+  if (!delisting?.present) throw new Error("The catalog delisting column is missing");
   const [refreshShape] = await client<
     Array<{
       columns: number;

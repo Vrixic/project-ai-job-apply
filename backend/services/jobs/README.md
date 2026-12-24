@@ -377,3 +377,10 @@ posting/company/alias commits; exact-member source rows have separate lifetime l
 Never hold these locks across source/network/rendering work. Workflows composes the
 actual Applications and Jobs adapters; authenticated task/source/preparation/read and
 managed acceptance remain unfinished. See [local evidence](../../../docs/product/delivery/evidence/d3-native-resume-jobs-admission-2026-10-07.md).
+
+`src/run-catalog-clearance.ts` is a development-only internal command that empties the job catalog
+([ADR-067](../../../docs/adr/067-catalog-delisting.md)). It runs from the migration image as
+`jobs/dist/src/run-catalog-clearance.js` with `CATALOG_CLEARANCE_ENVIRONMENT=development`,
+`CATALOG_CLEARANCE_CONFIRMATION=keep-saved-and-applied-jobs` and `CATALOG_CLEARANCE_ACTION=inspect`.
+Inspect prints counts and `planSha256`. `CATALOG_CLEARANCE_ACTION=clear` also needs
+`CATALOG_CLEARANCE_EXPECTED_PLAN_SHA256` set to that value. Take a snapshot and pause ingestion first.
