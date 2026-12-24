@@ -26,7 +26,8 @@ its title is lost and a started application cannot go on. Deleting the posting d
    switched off.
 4. **The command is planned first.** Inspect returns counts and a digest of the exact plan. Clear
    needs that digest, holds the tables still, and commits only if every saved job, application,
-   packet and attempt is byte for byte the same, the same ones still open, and nothing is listed.
+   packet and attempt is byte for byte the same, the same ones still open, and nothing is listed. It can be told to leave the postings
+   that users shared since a given time; those stay listed.
 5. **Deletion is permanent.** Recovery is a database snapshot taken just before, or reading the
    source again, which gives the posting a new identifier.
 

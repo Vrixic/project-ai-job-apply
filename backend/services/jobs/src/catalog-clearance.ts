@@ -8,9 +8,12 @@ import type postgres from "postgres";
  * This operator command reads the other owners' tables only to find which postings must stay, and to
  * prove that it changed none of their rows.
  */
-export type CatalogClearanceInput =
+export type CatalogClearanceInput = (
   | Readonly<{ action: "inspect" }>
-  | Readonly<{ action: "clear"; expectedPlanSha256: string }>;
+  | Readonly<{ action: "clear"; expectedPlanSha256: string }>
+) &
+  // Postings that a user shared at or after this time stay in the catalog.
+  Readonly<{ keepSharedSince?: Date }>;
 
 export interface CatalogClearanceResult {
   schemaVersion: 1;
@@ -22,6 +25,8 @@ export interface CatalogClearanceResult {
   /** Postings with no candidate record and no protected history. */
   toDelete: number;
   toDelist: number;
+  /** Shared since the requested time, so left as they are. */
+  toLeave: number;
   referencedBySavedJobs: number;
   referencedByApplications: number;
   referencedByOtherCandidateRecords: number;
@@ -48,7 +53,9 @@ export function parseCatalogClearanceEnvironment(
   environment: NodeJS.ProcessEnv,
 ): CatalogClearanceInput {
   const allowed = new Set(
-    ["ENVIRONMENT", "CONFIRMATION", "ACTION", "EXPECTED_PLAN_SHA256"].map((key) => prefix + key),
+    ["ENVIRONMENT", "CONFIRMATION", "ACTION", "EXPECTED_PLAN_SHA256", "KEEP_SHARED_SINCE"].map(
+      (key) => prefix + key,
+    ),
   );
   if (
     Object.keys(environment).some((key) => key.startsWith(prefix) && !allowed.has(key)) ||
@@ -58,14 +65,23 @@ export function parseCatalogClearanceEnvironment(
     refuse();
   const action = environment.CATALOG_CLEARANCE_ACTION;
   const expectedPlanSha256 = environment.CATALOG_CLEARANCE_EXPECTED_PLAN_SHA256;
-  if (action === "inspect" && expectedPlanSha256 === undefined) return { action };
+  const since = environment.CATALOG_CLEARANCE_KEEP_SHARED_SINCE;
+  const keepSharedSince = since === undefined ? undefined : new Date(since);
+  // Only the exact UTC form, so a time zone or a typing mistake cannot move the limit.
+  if (
+    keepSharedSince &&
+    (Number.isNaN(keepSharedSince.getTime()) || keepSharedSince.toISOString() !== since)
+  )
+    refuse();
+  const keep = keepSharedSince ? { keepSharedSince } : {};
+  if (action === "inspect" && expectedPlanSha256 === undefined) return { action, ...keep };
   if (action === "clear" && expectedPlanSha256 && digestPattern.test(expectedPlanSha256))
-    return { action, expectedPlanSha256 };
+    return { action, expectedPlanSha256, ...keep };
   return refuse();
 }
 
 /** Every posting, and why it must stay. Copies merged into one posting stay or go together. */
-async function plan(transaction: postgres.TransactionSql): Promise<void> {
+async function plan(transaction: postgres.TransactionSql, since?: Date): Promise<void> {
   await transaction`
     CREATE TEMPORARY TABLE clearance ON COMMIT DROP AS
     WITH saved(id) AS (
@@ -91,8 +107,18 @@ async function plan(transaction: postgres.TransactionSql): Promise<void> {
       UNION SELECT candidate_job_id FROM jobs.duplicate_resolution_events
       -- Deleting a blocked posting would let its source bring it back.
       UNION SELECT id FROM jobs.canonical_jobs WHERE status = 'blocked'
+    ), shared(id) AS (
+      -- The verification names the posting only when it already existed; else the publication does.
+      SELECT link.job_id FROM (
+        SELECT contribution_id, job_id FROM jobs.job_contribution_independent_verifications
+        UNION SELECT contribution_id, job_id FROM jobs.job_contribution_reconciliations
+      ) AS link
+      INNER JOIN jobs.job_contributions AS contribution ON contribution.id = link.contribution_id
+      WHERE link.job_id IS NOT NULL
+        AND contribution.created_at >= ${since?.toISOString() ?? "infinity"}::text::timestamptz
     )
     SELECT job.id,
+      job.id IN (SELECT id FROM shared) AS shared,
       job.id IN (SELECT id FROM saved) AS saved,
       job.id IN (SELECT id FROM applied) AS applied,
       job.id IN (SELECT id FROM other) AS other,
@@ -179,14 +205,16 @@ export async function executeCatalogClearance(
         LOCK TABLE matching.saved_jobs, matching.private_saved_page_capture_resolutions,
           applications.applications, applications.packets, applications.attempts,
           documents.native_resume_generations,
-          jobs.canonical_jobs, jobs.job_sources, jobs.job_reports, jobs.duplicate_candidates
+          jobs.canonical_jobs, jobs.job_sources, jobs.job_reports, jobs.duplicate_candidates,
+          jobs.job_contributions, jobs.job_contribution_independent_verifications,
+          jobs.job_contribution_reconciliations
         IN SHARE ROW EXCLUSIVE MODE
       `;
     }
-    await plan(transaction);
+    await plan(transaction, input.keepSharedSince);
     const before = await candidateRecords(transaction);
-    const [planned] = await transaction<
-      Omit<
+    const [found] = await transaction<
+      (Omit<
         CatalogClearanceResult,
         | "schemaVersion"
         | "action"
@@ -198,25 +226,29 @@ export async function executeCatalogClearance(
         | "deleted"
         | "delisted"
         | "listedAfter"
-      >[]
+      > & { leftListed: number })[]
     >`
       SELECT
         encode(sha256(convert_to(coalesce(string_agg(
-          item.id::text || CASE WHEN keep THEN ':delist' ELSE ':delete' END, ',' ORDER BY item.id
+          item.id::text || CASE WHEN shared THEN ':leave' WHEN keep THEN ':delist'
+            ELSE ':delete' END, ',' ORDER BY item.id
         ), ''), 'UTF8')), 'hex') AS "planSha256",
         count(*)::int AS postings,
         (count(*) FILTER (WHERE ${listed(transaction)}))::int AS "listedPostings",
-        (count(*) FILTER (WHERE NOT keep))::int AS "toDelete",
-        (count(*) FILTER (WHERE keep AND job.delisted_at IS NULL))::int AS "toDelist",
+        (count(*) FILTER (WHERE NOT keep AND NOT shared))::int AS "toDelete",
+        (count(*) FILTER (WHERE keep AND NOT shared AND job.delisted_at IS NULL))::int AS "toDelist",
+        (count(*) FILTER (WHERE shared))::int AS "toLeave",
+        (count(*) FILTER (WHERE shared AND ${listed(transaction)}))::int AS "leftListed",
         (count(*) FILTER (WHERE saved))::int AS "referencedBySavedJobs",
         (count(*) FILTER (WHERE applied))::int AS "referencedByApplications",
         (count(*) FILTER (WHERE other))::int AS "referencedByOtherCandidateRecords",
-        (count(*) FILTER (WHERE history AND NOT (saved OR applied OR other)))::int
+        (count(*) FILTER (WHERE history AND NOT (saved OR applied OR other OR shared)))::int
           AS "keptForHistoryOnly"
       FROM (SELECT *, saved OR applied OR other OR history AS keep FROM clearance) AS item
       INNER JOIN jobs.canonical_jobs AS job ON job.id = item.id
     `;
-    if (!planned) refuse();
+    if (!found) refuse();
+    const { leftListed, ...planned } = found;
     const { digest, ...records } = before;
     let deleted = 0;
     let delisted = 0;
@@ -225,11 +257,15 @@ export async function executeCatalogClearance(
       const kept = await transaction`
         UPDATE jobs.canonical_jobs SET delisted_at = transaction_timestamp()
         WHERE delisted_at IS NULL
-          AND id IN (SELECT id FROM clearance WHERE saved OR applied OR other OR history)
+          AND id IN (
+            SELECT id FROM clearance WHERE NOT shared AND (saved OR applied OR other OR history)
+          )
       `;
       const removed = await transaction`
         DELETE FROM jobs.canonical_jobs
-        WHERE id IN (SELECT id FROM clearance WHERE NOT (saved OR applied OR other OR history))
+        WHERE id IN (
+          SELECT id FROM clearance WHERE NOT (shared OR saved OR applied OR other OR history)
+        )
       `;
       delisted = kept.count;
       deleted = removed.count;
@@ -240,7 +276,7 @@ export async function executeCatalogClearance(
       SELECT count(*)::int AS listed FROM jobs.canonical_jobs AS job
       WHERE ${listed(transaction)}
     `;
-    if (!after || (clearing && after.listed !== 0)) refuse();
+    if (!after || (clearing && after.listed !== leftListed)) refuse();
     return {
       schemaVersion: 1,
       action: input.action,

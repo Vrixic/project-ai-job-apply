@@ -383,4 +383,5 @@ managed acceptance remain unfinished. See [local evidence](../../../docs/product
 `jobs/dist/src/run-catalog-clearance.js` with `CATALOG_CLEARANCE_ENVIRONMENT=development`,
 `CATALOG_CLEARANCE_CONFIRMATION=keep-saved-and-applied-jobs` and `CATALOG_CLEARANCE_ACTION=inspect`.
 Inspect prints counts and `planSha256`. `CATALOG_CLEARANCE_ACTION=clear` also needs
-`CATALOG_CLEARANCE_EXPECTED_PLAN_SHA256` set to that value. Take a snapshot and pause ingestion first.
+`CATALOG_CLEARANCE_EXPECTED_PLAN_SHA256` set to that value. To leave postings that users shared since a given time in the catalog, set
+`CATALOG_CLEARANCE_KEEP_SHARED_SINCE` to that UTC time (`2026-12-23T23:38:00.000Z`) for both. Take a snapshot and pause ingestion first.

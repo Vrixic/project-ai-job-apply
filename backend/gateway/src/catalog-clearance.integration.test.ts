@@ -83,12 +83,61 @@ describe.skipIf(!databaseUrl)("catalog clearance (ADR-067)", () => {
     );
     return JSON.parse(stdout);
   };
-  const inspect = () => clearance({ CATALOG_CLEARANCE_ACTION: "inspect" });
+  const testStart = "2026-12-23T23:38:00.000Z";
+  const inspect = (since = testStart) =>
+    clearance({ CATALOG_CLEARANCE_ACTION: "inspect", CATALOG_CLEARANCE_KEEP_SHARED_SINCE: since });
   const clear = (planSha256: string) =>
     clearance({
+      CATALOG_CLEARANCE_KEEP_SHARED_SINCE: testStart,
       CATALOG_CLEARANCE_ACTION: "clear",
       CATALOG_CLEARANCE_EXPECTED_PLAN_SHA256: planSha256,
     });
+
+  /** The rows that tie a posting to the share that brought it, without the rest of the review. */
+  async function share(owner: string, jobId: string, createdAt: string) {
+    const id = uuidv7();
+    const digest = "d".repeat(64);
+    await client.begin(async (transaction) => {
+      await transaction`SET LOCAL session_replication_role = replica`;
+      await transaction`
+        INSERT INTO jobs.job_contributions (
+          id, owner_user_id, state, provider, page_variant, source_url, content_sha256,
+          adapter_version, observed_at, approved_at, consent_id, consent_version, policy_version,
+          preview_digest_sha256, payload, idempotency_key_hash, request_hash, created_at, updated_at
+        ) VALUES (
+          ${id}::uuid, ${owner}::uuid, 'queued', 'ashby', 'ashby-job-board-v1',
+          ${`https://jobs.ashbyhq.com/synthetic/${id}`}, ${digest}, 'd2-job-page-v1',
+          ${createdAt}::text::timestamptz, ${createdAt}::text::timestamptz, ${uuidv7()}::uuid,
+          'ugc-contribution-preview.v1', 'synthetic-v1', ${digest}, '{}'::jsonb,
+          ${id.replaceAll("-", "").repeat(2)}, ${digest},
+          ${createdAt}::text::timestamptz, ${createdAt}::text::timestamptz
+        )`;
+      // A new posting: the verification came first and names none, the publication names it.
+      await transaction`
+        INSERT INTO jobs.job_contribution_independent_verifications (
+          id, contribution_id, normalization_id, provider, page_variant,
+          canonical_source_url_sha256, evidence_digest_sha256, verified_content_sha256,
+          source_policy_version, verified_at, processing_policy_version, created_at,
+          provider_observation, origin
+        ) VALUES (
+          ${id}::uuid, ${id}::uuid, ${id}::uuid, 'ashby', 'ashby-job-board-v1',
+          ${digest}, ${digest}, ${digest}, 'synthetic-v1', ${createdAt}::text::timestamptz,
+          'synthetic-v1', ${createdAt}::text::timestamptz, '{}'::jsonb,
+          'independent_provider_fetch'
+        )`;
+      await transaction`
+        INSERT INTO jobs.job_contribution_reconciliations (
+          id, contribution_id, kind, state, normalization_id, independent_verification_id,
+          trust_decision_id, job_id, source_id, processing_policy_version,
+          capability_policy_version, capability_configuration_digest_sha256,
+          capability_evaluated_at, capability_expires_at, created_at, updated_at
+        ) SELECT ${id}::uuid, ${id}::uuid, 'publication', 'applied', ${id}::uuid, ${id}::uuid,
+          ${id}::uuid, job_id, id, 'synthetic-v1', 'synthetic-v1', ${digest},
+          ${createdAt}::text::timestamptz, ${createdAt}::text::timestamptz + interval '1 hour',
+          ${createdAt}::text::timestamptz, ${createdAt}::text::timestamptz
+        FROM jobs.job_sources WHERE job_id = ${jobId}::uuid`;
+    });
+  }
 
   async function apply(owner: string, jobId: string) {
     const key = () => uuidv7();
@@ -158,9 +207,11 @@ describe.skipIf(!databaseUrl)("catalog clearance (ADR-067)", () => {
   it("empties search and keeps saved, applied and started jobs opening as before", async () => {
     const owner = uuidv7();
     await client`INSERT INTO identity.users (id) VALUES (${owner}::uuid)`;
-    const [saved, applied, started, checked, blocked, loose] = (await Promise.all(
-      ["saved", "applied", "started", "checked", "blocked", "loose"].map(add),
-    )) as [string, string, string, string, string, string];
+    const [saved, applied, started, checked, blocked, loose, old, fresh] = (await Promise.all(
+      ["saved", "applied", "started", "checked", "blocked", "loose", "old", "fresh"].map(add),
+    )) as [string, string, string, string, string, string, string, string];
+    await share(owner, old, "2026-12-23T23:37:59.000Z");
+    await share(owner, fresh, testStart);
     const savedJob = await savedJobs.create(owner, saved, uuidv7());
     const submitted = await apply(owner, applied);
     expect(submitted.status).toBe("applied");
@@ -184,17 +235,18 @@ describe.skipIf(!databaseUrl)("catalog clearance (ADR-067)", () => {
       details: await Promise.all([saved, applied, started].map((id) => catalog.getActiveJob(id))),
     };
     expect(before.details.every(Boolean)).toBe(true);
-    expect((await catalog.searchActiveJobs({})).items).toHaveLength(5);
+    expect((await catalog.searchActiveJobs({})).items).toHaveLength(7);
 
     const planned = await inspect();
     expect(planned).toMatchObject({
-      postings: 6,
-      listedPostings: 5,
+      postings: 8,
+      listedPostings: 7,
       toDelete: 1,
-      toDelist: 5,
+      toDelist: 6,
+      toLeave: 1,
       referencedBySavedJobs: 1,
       referencedByApplications: 2,
-      keptForHistoryOnly: 2,
+      keptForHistoryOnly: 3,
       savedJobs: 1,
       savedJobsThatOpen: 1,
       applications: 2,
@@ -202,29 +254,30 @@ describe.skipIf(!databaseUrl)("catalog clearance (ADR-067)", () => {
       applicationsThatOpen: 2,
       deleted: 0,
       delisted: 0,
-      listedAfter: 5,
+      listedAfter: 7,
     });
-    expect((await catalog.searchActiveJobs({})).items).toHaveLength(5);
+    expect((await catalog.searchActiveJobs({})).items).toHaveLength(7);
 
-    // A plan that no longer matches changes nothing.
+    // A plan that no longer matches changes nothing, and a loosely written time is refused.
+    await expect(inspect("2026-12-23 23:38")).rejects.toThrow();
     await expect(clear("0".repeat(64))).rejects.toThrow();
-    expect((await catalog.searchActiveJobs({})).items).toHaveLength(5);
+    expect((await catalog.searchActiveJobs({})).items).toHaveLength(7);
 
     expect(await clear(planned.planSha256)).toMatchObject({
       deleted: 1,
-      delisted: 5,
-      listedAfter: 0,
+      delisted: 6,
+      listedAfter: 1,
       savedJobs: 1,
       savedJobsThatOpen: 1,
       applications: 2,
       applicationsThatOpen: 2,
     });
 
-    // Out of search, the sitemap and the public page.
-    expect((await catalog.searchActiveJobs({})).items).toEqual([]);
+    // Out of search, the sitemap and the public page, all but the posting shared since then.
+    expect((await catalog.searchActiveJobs({})).items.map((job) => job.id)).toEqual([fresh]);
     expect(
       await client`SELECT * FROM jobs_public.read_public_job_sitemap(NULL, NULL, 100)`,
-    ).toEqual([]);
+    ).toHaveLength(1);
     expect(await client`SELECT * FROM jobs_public.read_public_job_detail(${saved}::uuid)`).toEqual(
       [],
     );
@@ -257,10 +310,11 @@ describe.skipIf(!databaseUrl)("catalog clearance (ADR-067)", () => {
     // Reading the sources again keeps a delisted job hidden and fresh, and brings a deleted one back.
     const later = new Date();
     expect((await catalog.recordObservation(observation("saved", later))).job.id).toBe(saved);
-    expect((await catalog.searchActiveJobs({})).items).toEqual([]);
+    expect((await catalog.searchActiveJobs({})).items.map((job) => job.id)).toEqual([fresh]);
     expect((await catalog.getActiveJob(saved))?.lastVerifiedAt).toEqual(later);
     await catalog.recordObservation(observation("loose", later));
-    expect((await catalog.searchActiveJobs({})).items.map((job) => job.title)).toEqual([
+    expect((await catalog.searchActiveJobs({})).items.map((job) => job.title).sort()).toEqual([
+      "Engineer fresh",
       "Engineer loose",
     ]);
   }, 60_000);
