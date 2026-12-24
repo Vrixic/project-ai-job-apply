@@ -414,6 +414,8 @@ D3.1-003 is complete: the Profile section, answer and import-draft contracts are
 
 2026-12-24 (D7-013): the AI review was released to AWS development on 2026-12-23 and switched on with sharing and any-employer reading (Trust 0007, Jobs 0029 to 0031). The live test is NOT done: the only real share, an Ashby job, could not be read while any-employer reading was still off, so no real job has reached the AI review. AWS development was then shut down, so all three are off.
 
+2026-12-24 (D7-013): a share refused as a duplicate now says we already have the job and that it may be hidden from search, instead of always saying it is in search.
+
 2026-12-24: the development database shutdown and restore script no longer fails when the job import is deliberately removed; it still stops when the import is expected but missing. Tested locally only, not yet against live AWS (next restore).
 
 2026-10-17: development shutdown is verified (database, NAT, EIP, interface endpoints, routes, rules,

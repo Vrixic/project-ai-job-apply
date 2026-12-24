@@ -4,7 +4,8 @@ import type { AtsProvider } from "./job-capture";
 export type RejectionReason = NonNullable<JobContribution["rejectionReason"]>;
 
 const rejectionTexts: Record<RejectionReason, string> = {
-  duplicate: "This job is already in search.",
+  // The server does not say whether the copy it holds is listed or was taken out of search (ADR-067).
+  duplicate: "We already have this job. If you cannot find it, it may be hidden from search.",
   previously_removed: "This job was removed from search before, so it cannot be shared again.",
   missing_details: "The posting did not have enough information.",
   posting_closed: "The posting has closed.",
