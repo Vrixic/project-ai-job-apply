@@ -127,6 +127,26 @@ export function captureCurrentPublicJobPage(): RawPageSnapshot {
   const workdayPage =
     activeHostname !== undefined &&
     /^[a-z0-9][a-z0-9-]{0,62}(?:\.wd[0-9]{1,3})?\.myworkdayjobs\.com$/u.test(activeHostname);
+  // Ashby's job board also swaps the posting it shows without loading a page. Its structured data
+  // is written once, for the posting the page was loaded with, or not at all when that was the job
+  // list. It names its posting by the identifier in the address, so data that names another posting
+  // is not used while a posting is on screen; the visible posting is read instead.
+  const ashbyTitle =
+    activeHostname === "jobs.ashbyhq.com" ? text(".ashby-job-posting-heading") : undefined;
+  if (ashbyTitle && structured) {
+    const named = structured.identifier;
+    const posting =
+      named && typeof named === "object" && !Array.isArray(named)
+        ? (named as { value?: unknown }).value
+        : named;
+    if (
+      typeof posting !== "string" ||
+      !posting ||
+      !location.href.toLowerCase().includes(posting.toLowerCase())
+    )
+      structured = undefined;
+  }
+  const ashbyVisiblePosting = ashbyTitle !== undefined && !structured;
   const organization = structured?.hiringOrganization;
   const organizationName =
     organization && typeof organization === "object" && !Array.isArray(organization)
@@ -198,6 +218,16 @@ export function captureCurrentPublicJobPage(): RawPageSnapshot {
           );
         })()
       : (() => {
+          if (ashbyVisiblePosting) {
+            const node = document.querySelector(".ashby-job-posting-description");
+            if (!node) return undefined;
+            // Ashby adds a pay line here that it hides from the reader and that is not part of the
+            // employer's description.
+            const shown = node.cloneNode(true) as Element;
+            for (const child of shown.querySelectorAll<HTMLElement>(":scope > [style]"))
+              if (child.style.display === "none") child.remove();
+            return descriptionText(shown);
+          }
           for (const selector of workdayPage
             ? ['[data-automation-id="jobPostingDescription"]']
             : ["[data-job-description]", ".job__description", ".content", "main article"]) {
@@ -222,7 +252,12 @@ export function captureCurrentPublicJobPage(): RawPageSnapshot {
               '[data-testid="company-name"]',
               ".ashby-job-posting-heading__company-name",
               "[data-company-name]",
-            ) || attribute("alt", '[data-testid="job-posting-header"] img[alt]')
+            ) ||
+            attribute("alt", '[data-testid="job-posting-header"] img[alt]') ||
+            // The tab is titled "<posting> @ <employer>".
+            (ashbyVisiblePosting && normalize(document.title)?.startsWith(`${ashbyTitle} @ `)
+              ? normalize(normalize(document.title)?.slice(`${ashbyTitle} @ `.length))
+              : undefined)
           : undefined;
   const company = typeof organizationName === "string" ? organizationName : visibleCompany;
   const externalJobId =
@@ -261,13 +296,26 @@ export function captureCurrentPublicJobPage(): RawPageSnapshot {
           ? text(".posting-categories .workplaceTypes")
           : undefined,
       ));
-  const separatedLocation = splitLocation(publicLocation, explicitWorkMode);
+  // Ashby's structured data says "telecommute" for hybrid roles too. When the page shows its own
+  // posting details, only their location type counts.
+  const ashbyDetails = ashbyTitle
+    ? document.querySelector(".ashby-job-posting-left-pane")
+    : undefined;
+  const ashbyLocationType = ashbyDetails
+    ? [...ashbyDetails.querySelectorAll("h2")].find(
+        (heading) => normalize(heading.textContent) === "Location Type",
+      )?.nextElementSibling?.textContent
+    : undefined;
+  const separatedLocation = splitLocation(
+    publicLocation,
+    ashbyDetails ? normalizedWorkMode(normalize(ashbyLocationType)) : explicitWorkMode,
+  );
   const title =
     typeof structured?.title === "string"
       ? structured.title
       : workdayPage
         ? text('[data-automation-id="jobPostingHeader"]')
-        : text("h1", "[data-job-title]", ".posting-headline h2");
+        : (ashbyTitle ?? text("h1", "[data-job-title]", ".posting-headline h2"));
   if (company) result.company = company;
   if (description) result.description = description;
   if (descriptionUnavailableReason)

@@ -309,3 +309,62 @@ describe("accepted provider-derived job fixtures", () => {
     expect(detectPublicJob(snapshot)).toBeUndefined();
   });
 });
+
+describe("an Ashby posting opened without loading its page", () => {
+  const shown = "019d04cf-1f80-7000-8000-0000000000b2";
+  const earlier = "019d04cf-1f80-7000-8000-0000000000a1";
+
+  function showPosting(options: { structuredFor?: string; locationType?: string }): void {
+    document.title = "Synthetic Support Engineer @ Synthetic Employer";
+    document.body.innerHTML = `
+      <h1 class="ashby-job-posting-heading">Synthetic Support Engineer</h1>
+      <div class="ashby-job-posting-left-pane">
+        <div><h2>Location</h2><p>Example City</p></div>
+        ${options.locationType ? `<div><h2>Location Type</h2><p>${options.locationType}</p></div>` : ""}
+      </div>
+      <div class="ashby-job-posting-description"><p>Help people.</p><p>Answer &gt;= 5 a day.</p><p style="display: none;">Compensation Range: $1 - $2</p></div>`;
+    if (options.structuredFor) {
+      const own = options.structuredFor === shown;
+      const structured = document.createElement("script");
+      structured.type = "application/ld+json";
+      structured.textContent = JSON.stringify({
+        "@type": "JobPosting",
+        title: own ? "Synthetic Support Engineer" : "Another Posting",
+        description: own ? "<p>Help people.</p>" : "<p>Another description.</p>",
+        hiringOrganization: { name: "Synthetic Employer" },
+        identifier: { "@type": "PropertyValue", value: options.structuredFor },
+        jobLocation: { address: { addressLocality: "Another City" } },
+        jobLocationType: "TELECOMMUTE",
+      });
+      document.head.append(structured);
+    }
+    vi.stubGlobal("location", { href: `https://jobs.ashbyhq.com/example/${shown}` });
+  }
+
+  it.each([undefined, earlier])(
+    "reads the posting on screen when the structured data names %s",
+    (structuredFor) => {
+      showPosting({ ...(structuredFor ? { structuredFor } : {}), locationType: "Hybrid" });
+      expect(captureCurrentPublicJobPage()).toEqual({
+        canonicalUrl: `https://jobs.ashbyhq.com/example/${shown}`,
+        company: "Synthetic Employer",
+        description: "Help people.Answer >= 5 a day.",
+        title: "Synthetic Support Engineer",
+        workMode: "hybrid",
+      });
+    },
+  );
+
+  it("keeps structured data that names the posting, except its work mode", () => {
+    showPosting({ structuredFor: shown, locationType: "On-site" });
+    expect(captureCurrentPublicJobPage()).toMatchObject({
+      description: "Help people.",
+      externalJobId: shown,
+      location: "Another City",
+      workMode: "on_site",
+    });
+    document.head.replaceChildren();
+    showPosting({ structuredFor: shown });
+    expect(captureCurrentPublicJobPage()).not.toHaveProperty("workMode");
+  });
+});
