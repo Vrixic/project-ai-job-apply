@@ -499,6 +499,18 @@ textarea {
   margin: 5px 0 0;
 }
 
+.contribute-outcome {
+  font-size: 13px;
+  font-weight: 600;
+  line-height: 1.45;
+  margin: 10px 0 0;
+}
+
+/* Focus only moves here so a screen reader reads the answer; there is nothing to operate. */
+.contribute-outcome:focus {
+  outline: none;
+}
+
 .supporting-copy {
   margin: 4px 0 10px;
 }

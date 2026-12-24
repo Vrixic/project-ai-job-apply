@@ -86,6 +86,8 @@ const refreshButton = node<HTMLButtonElement>("#refresh");
 const logoutButton = node<HTMLButtonElement>("#logout");
 const inspectButton = node<HTMLButtonElement>("#inspect");
 const contributeButton = node<HTMLButtonElement>("#contribute");
+const contributeOutcome = node<HTMLElement>("#contribute-outcome");
+const CONTRIBUTE_LABEL = contributeButton.textContent ?? "";
 const retryButton = document.querySelector<HTMLButtonElement>("#retry");
 const retryStoppedButton = document.querySelector<HTMLButtonElement>("#retry-stopped");
 const clearStoppedButton = document.querySelector<HTMLButtonElement>("#clear-stopped");
@@ -141,6 +143,8 @@ const busyCopy: Record<string, string> = {
 
 let currentCapture: SanitizedJobCapture | undefined;
 let currentDelivery: DeliveryReadiness | undefined;
+/** The preview already handed over, so the same page is not added twice by pressing again. */
+let addedCapture: SanitizedJobCapture | undefined;
 let appealContributionId: string | undefined;
 let appealSubmitting = false;
 let appealOutcome: string | undefined;
@@ -173,8 +177,20 @@ function updateControlState(): void {
   if (busy) return;
 
   inspectButton.disabled = false;
-  contributeButton.disabled = !currentCapture || currentDelivery?.contribution.ready !== true;
+  contributeButton.disabled =
+    !currentCapture ||
+    currentCapture === addedCapture ||
+    currentDelivery?.contribution.ready !== true;
   if (sharedJobsRefreshButton) sharedJobsRefreshButton.disabled = !authenticated;
+}
+
+/**
+ * The answer to pressing Add, shown at the button. The session message is at the top of the panel,
+ * out of sight from here. It is not a live region: the session message already announces the text.
+ */
+function renderContributeOutcome(text: string): void {
+  contributeOutcome.textContent = text;
+  contributeOutcome.hidden = text === "";
 }
 
 function setBusy(nextBusy: boolean, action?: string): void {
@@ -514,6 +530,8 @@ function updateSelectionSummary(): void {
 
 function renderCapture(capture: SanitizedJobCapture): void {
   currentCapture = capture;
+  contributeButton.textContent = CONTRIBUTE_LABEL;
+  renderContributeOutcome("");
   const reviewStep = document.querySelector<HTMLElement>("#review-step");
   if (reviewStep) reviewStep.textContent = reviewStepText(capture.provider);
   fieldSequence = 0;
@@ -690,6 +708,27 @@ async function invoke(message: Record<string, unknown>): Promise<ExtensionRespon
   }
 }
 
+async function contribute(capture: SanitizedJobCapture): Promise<void> {
+  contributeButton.textContent = "Adding…";
+  renderContributeOutcome("");
+  const message = { action: "enqueue", approvedFields: selectedFields(), intent: "contribute" };
+  const response = await invoke(message);
+  // The candidate can move to another page while the job is sent; its preview has its own answer.
+  if (currentCapture !== capture) return;
+  if (response.ok) addedCapture = capture;
+  const received = response.ok && response.deliveryOutcome === "acknowledged";
+  contributeButton.textContent = received ? "Job added" : CONTRIBUTE_LABEL;
+  const outcome =
+    successMessage("enqueue", response) ?? response.error ?? "The job was not added. Try again.";
+  renderContributeOutcome(
+    received && contributionsPanel
+      ? `${outcome} Check the decision under Your shared jobs in about 10 minutes.`
+      : outcome,
+  );
+  updateControlState();
+  contributeOutcome.focus();
+}
+
 loginButton.addEventListener("click", () => void invoke({ action: "login" }));
 refreshButton.addEventListener("click", () => void invoke({ action: "refresh" }));
 logoutButton.addEventListener("click", () => {
@@ -724,9 +763,7 @@ clearQueueButton?.addEventListener("click", () => {
   }
 });
 contributeButton.addEventListener("click", () => {
-  if (currentCapture && currentDelivery?.contribution.ready) {
-    void invoke({ action: "enqueue", approvedFields: selectedFields(), intent: "contribute" });
-  }
+  if (currentCapture && currentDelivery?.contribution.ready) void contribute(currentCapture);
 });
 cancelAppeal?.addEventListener("click", () => appealDialog?.close());
 appealDialog?.addEventListener("close", () => {
