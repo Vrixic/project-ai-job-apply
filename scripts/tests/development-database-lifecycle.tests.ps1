@@ -3,7 +3,7 @@ $operator = Join-Path $PSScriptRoot '../operate-development-database-lifecycle.p
 $tokens = $null; $parseErrors = $null
 $ast = [Management.Automation.Language.Parser]::ParseFile($operator, [ref]$tokens, [ref]$parseErrors)
 if ($parseErrors.Count) { throw 'Operator must parse without errors.' }
-foreach ($functionName in @('Assert-RestoreSnapshotSelection','Assert-SafetySnapshot','Assert-PlanScope')) {
+foreach ($functionName in @('Test-IngestionDeploymentRecorded','Get-DurableFunctionNames','Assert-Drained','Assert-RestoreSnapshotSelection','Assert-SafetySnapshot','Assert-PlanScope')) {
   $definition = $ast.Find({ param($node) $node -is [Management.Automation.Language.FunctionDefinitionAst] -and $node.Name -eq $functionName }, $true)
   . ([scriptblock]::Create($definition.Extent.Text))
 }
@@ -82,4 +82,78 @@ foreach ($mutation in @(@('DbiResourceId','db-old'),@('DBSnapshotIdentifier','ot
 }
 Check 'missing backup refuses' { Assert-SafetySnapshot $null 'exact-safety' $source } $true
 Check 'missing physical source refuses' { Assert-SafetySnapshot $snapshot 'exact-safety' $null } $true
+# Drain gate: the job import may be deployed, deliberately removed, or unexpectedly missing.
+Set-StrictMode -Version Latest
+$readiness = "$database-profile-readiness-durable"
+$import = "$database-ingestion-durable"
+$root = 'synthetic-root'
+function terraform {
+  if (($args -join ' ') -cne '-chdir=synthetic-root output -no-color -json ingestion_runtime_deployed') { throw "Unexpected Terraform call: $args" }
+  $global:LASTEXITCODE = $script:terraformExit
+  return $script:recorded
+}
+function Read-Aws([string[]]$Arguments) {
+  $operation = "$($Arguments[0]) $($Arguments[1])"
+  if ($operation -ceq $script:failedOperation) { throw "AWS $operation failed." }
+  switch -CaseSensitive ($operation) {
+    'events list-rules' { return [pscustomobject]@{Rules=@([pscustomobject]@{State=$script:ruleState})} }
+    'lambda list-event-source-mappings' { return [pscustomobject]@{EventSourceMappings=@([pscustomobject]@{FunctionArn="arn:aws:lambda:us-east-2:111122223333:function:$database-outbox-starter";State=$script:mappingState})} }
+    'apigatewayv2 get-apis' { return [pscustomobject]@{Items=@([pscustomobject]@{Name=$database;ApiId='api'})} }
+    'apigatewayv2 get-routes' { return [pscustomobject]@{Items=$script:routes} }
+    'ecs list-clusters' { return [pscustomobject]@{clusterArns=@("arn:aws:ecs:us-east-2:111122223333:cluster/$database")} }
+    'ecs list-tasks' { return [pscustomobject]@{taskArns=$script:tasks} }
+    'lambda list-functions' { return [pscustomobject]@{Functions=@($script:live | ForEach-Object { [pscustomobject]@{FunctionName=$_} })} }
+    'lambda list-durable-executions-by-function' {
+      $name = $Arguments[3]
+      if ($script:live -cnotcontains $name) { throw "Function not found: $name" }
+      $script:asked += $name
+      return [pscustomobject]@{DurableExecutions=@(if ($script:running -ceq $name) { 'execution' })}
+    }
+    'sqs list-queues' { return [pscustomobject]@{QueueUrls=@('queue')} }
+    'sqs get-queue-attributes' { return [pscustomobject]@{Attributes=[pscustomobject]@{ApproximateNumberOfMessages=$script:messages}} }
+    default { throw "Unexpected AWS call: $operation" }
+  }
+}
+function Drain($Recorded, [string[]]$Live, [hashtable]$Fault = @{}) {
+  $script:recorded = $Recorded; $script:terraformExit = 0; $script:live = $Live; $script:asked = @()
+  $script:failedOperation = ''; $script:running = ''; $script:ruleState = 'DISABLED'; $script:mappingState = 'Disabled'
+  $script:routes = @(); $script:tasks = @(); $script:messages = '0'
+  foreach ($key in $Fault.Keys) { Set-Variable -Scope Script -Name $key -Value $Fault[$key] }
+  Assert-Drained
+}
+function Refuse([string]$Name, [string]$Message, [scriptblock]$Body) {
+  $actual = ''
+  try { & $Body } catch { $actual = $_.Exception.Message }
+  if (-not $actual.Contains($Message)) { throw "Failed: $Name (got '$actual')" }
+  $script:checks++
+}
+function Asked([string]$Name, [string[]]$Expected) {
+  if (($script:asked -join ',') -cne ($Expected -join ',')) { throw "Failed: $Name asked about $($script:asked -join ',')" }
+  $script:checks++
+}
+Check 'import present and idle accepted' { Drain 'true' @($readiness,$import) }
+Asked 'import present' @($readiness,$import)
+Refuse 'import present and running' 'Durable executions remain.' { Drain 'true' @($readiness,$import) @{running=$import} }
+Check 'import deliberately absent accepted' { Drain 'false' @($readiness,"$database-gateway") }
+Asked 'import deliberately absent' @($readiness)
+Refuse 'import unexpectedly missing' "Function not found: $import" { Drain 'true' @($readiness) }
+Refuse 'import recorded as removed but still running' 'Durable executions remain.' { Drain 'false' @($readiness,$import) @{running=$import} }
+Refuse 'import only partly removed' 'only partly removed' { Drain 'false' @($readiness,"$database-ingestion-starter") }
+Refuse 'incomplete live listing' 'listing is incomplete' { Drain 'false' @() }
+Refuse 'failed live listing' 'AWS lambda list-functions failed.' { Drain 'false' @($readiness) @{failedOperation='lambda list-functions'} }
+Refuse 'unreadable import record' 'does not record' { Drain 'false' @($readiness) @{terraformExit=1} }
+foreach ($unknown in @($null,'','null','False','0','"false"','{}',@('false','true'))) {
+  Refuse "unknown import record '$unknown'" 'does not record' { Drain $unknown @($readiness) }
+}
+foreach ($deployed in @('true','false')) {
+  $live = if ($deployed -ceq 'true') { @($readiness,$import) } else { @($readiness) }
+  foreach ($case in @(
+    @(@{ruleState='ENABLED'},'EventBridge rules are enabled'),
+    @(@{mappingState='Enabled'},'queue consumers are enabled'),
+    @(@{routes=@('route')},'API routes remain'),
+    @(@{tasks=@('task')},'ECS work remains'),
+    @(@{running=$readiness},'Durable executions remain'),
+    @(@{messages='1'},'Queue/DLQ work remains')
+  )) { Refuse "other drain check kept (import deployed: $deployed)" $case[1] { Drain $deployed $live $case[0] } }
+}
 "Passed $script:checks lifecycle plan safety checks; AWS was not called."

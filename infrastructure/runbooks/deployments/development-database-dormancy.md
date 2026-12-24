@@ -24,6 +24,23 @@ synthetic database disposal procedure for development. Never apply an old binary
 Initialize the backend explicitly with `use_lockfile=true`; select the verified portable Terraform
 first. The operator also checks exact backend identity, source checksum, account and drain.
 
+The drain check covers the hourly job import only when it is deployed. It reads the last applied
+`deploy_ingestion_runtime` from the Terraform output `ingestion_runtime_deployed`. If that is true,
+the import's durable function must exist and be idle; a missing function stops the operator. If it
+is false, the import is skipped only when a live function listing also shows none of its functions.
+A leftover durable function is still checked, and a partial removal, an incomplete listing or an
+unreadable output stops the operator. Every other drain check always runs.
+
+These operators still expect a deployed import and stop without it. None is part of shutdown,
+restore or a normal release:
+
+- `operate-staging-postgresql-restore.ps1` with `-Environment development` (restore rehearsal)
+  requires the import's alarms, unless `-DarkRecovery` is used.
+- `operate-development-synthetic-catalog-retirement.ps1` reads the import's functions and schedule.
+- `operate-development-document-dark-deployment.ps1` needs a receipt from the import release operator.
+- `operate-development-ingestion-dark-release.ps1` and
+  `operate-development-d1-provider-failure-acceptance.ps1` exist to release and test the import.
+
 ```powershell
 ./scripts/operate-development-database-lifecycle.ps1 -Action Plan `
   -TargetMode snapshot-prepared -ExpectedAccountId ACCOUNT -StateBucket BUCKET `
