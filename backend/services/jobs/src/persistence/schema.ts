@@ -85,6 +85,8 @@ export const canonicalJobs = jobs.table(
     lastVerifiedAt: timestamp("last_verified_at", { withTimezone: true }).notNull(),
     expiresAt: timestamp("expires_at", { withTimezone: true }).notNull(),
     validThrough: timestamp("valid_through", { withTimezone: true }),
+    /** Set: out of search and the public pages; saved jobs and applications still open it. */
+    delistedAt: timestamp("delisted_at", { withTimezone: true }),
     datePosted: timestamp("date_posted", { withTimezone: true }),
     applicationUrl: text("application_url"),
     structuredLocations: jsonb("structured_locations").$type<JobStructuredLocation[]>(),

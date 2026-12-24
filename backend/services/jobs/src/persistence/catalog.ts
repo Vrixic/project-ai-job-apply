@@ -1726,6 +1726,7 @@ export class PostgresJobCatalog {
         FROM jobs.canonical_jobs AS job
         INNER JOIN jobs.companies AS company ON company.id = job.company_id
         WHERE job.status = 'active'
+          AND job.delisted_at IS NULL
           AND job.expires_at > ${activeAt}
           AND job.description IS NOT NULL
           AND NOT EXISTS (

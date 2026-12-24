@@ -363,6 +363,10 @@
         {
           "version": "0031_shared_job_safety",
           "checksum": "15c348a9862df2d038995017d1259696205b999254b6fdee5ee87fc5dd290b69"
+        },
+        {
+          "version": "0032_catalog_delisting",
+          "checksum": "c38783b4e27a5443deb219598a3ad30d7c6a4e37d062ee5ecd4b3ce9e73aacc8"
         }
       ],
       "relations": [

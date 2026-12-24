@@ -281,7 +281,7 @@ function Assert-D2RuntimeMigrationInventory {
   $modern = ($Inventory['profile'] -join '|') -ceq ($expected.profile + '|0011_active_candidate_lease')
   if ($current) {
     $expected.profile = $currentProfile
-    $expected.jobs += '|0028_workday_job_contributions|0029_contribution_automatic_rejection|0030_trust_accepted_contributed_page|0031_shared_job_safety'
+    $expected.jobs += '|0028_workday_job_contributions|0029_contribution_automatic_rejection|0030_trust_accepted_contributed_page|0031_shared_job_safety|0032_catalog_delisting'
     $expected.documents += '|0006_cover_letters|0007_cover_letter_work_authorizations|0008_cover_letter_provider_responses|0009_cover_letter_provider_failure|0010_temporary_material_completion|0011_native_material_allocations|0012_native_material_launch_claim|0013_native_material_ready|0014_native_resume_generations|0015_native_resume_observation|0016_native_application_disposal|0017_native_resume_launch_rejection|0018_native_resume_legacy_launch_rejection' +
       '|0019_native_resume_purge_seals_epoch|0020_resume_purge_reports_native_blockers|0021_resume_purge_settles_absent_native_task|0022_cover_letter_joins_bound_resume|0023_cover_letter_refused_launch_and_retry'
     $expected.billing += '|0003_metered_usage'
