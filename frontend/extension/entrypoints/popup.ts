@@ -3,7 +3,12 @@ import { mountApplicationHandoff } from "../lib/application-handoff-ui";
 import { extensionConfiguration } from "../lib/config";
 import { appealEvidenceDigest } from "../lib/contribution-owner-api";
 import { CAPTURE_FIELDS, type CaptureField, type SanitizedJobCapture } from "../lib/job-capture";
-import { contributionStateText, type RejectionReason, reviewStepText } from "../lib/review-wording";
+import {
+  contributionStateText,
+  type RejectionReason,
+  reviewStepText,
+  shareBlockedText,
+} from "../lib/review-wording";
 
 interface AuthStatus {
   apiConfigured: boolean;
@@ -180,6 +185,7 @@ function updateControlState(): void {
   contributeButton.disabled =
     !currentCapture ||
     currentCapture === addedCapture ||
+    shareBlockedText(currentCapture) !== undefined ||
     currentDelivery?.contribution.ready !== true;
   if (sharedJobsRefreshButton) sharedJobsRefreshButton.disabled = !authenticated;
 }
@@ -204,6 +210,10 @@ function renderDeliveryReadiness(): void {
   if (!currentDelivery) {
     deliveryReadiness.textContent =
       "Adding this job is unavailable until delivery readiness is confirmed.";
+    return;
+  }
+  if (currentCapture && shareBlockedText(currentCapture)) {
+    deliveryReadiness.textContent = "This job cannot be added yet.";
     return;
   }
   deliveryReadiness.textContent = currentDelivery.contribution.ready
@@ -512,9 +522,11 @@ function updateSelectionSummary(): void {
   const includedFields = selectedFields().length;
   const assumedWorkMode = !displayWorkMode(currentCapture.workMode);
   const missing = CAPTURE_FIELDS.length - includedFields - 1 - Number(assumedWorkMode);
-  const nextAction = currentDelivery?.contribution.ready
-    ? "Next action: Add job to shared database"
-    : "Delivery unavailable: review readiness below";
+  const nextAction = shareBlockedText(currentCapture)
+    ? "Cannot be added yet: see the message below"
+    : currentDelivery?.contribution.ready
+      ? "Next action: Add job to shared database"
+      : "Delivery unavailable: review readiness below";
   selectionSummary.textContent = `All available public job fields included · ${nextAction}${
     missing > 0 ? ` · ${missing} unavailable for sharing` : ""
   }`;
@@ -531,7 +543,7 @@ function updateSelectionSummary(): void {
 function renderCapture(capture: SanitizedJobCapture): void {
   currentCapture = capture;
   contributeButton.textContent = CONTRIBUTE_LABEL;
-  renderContributeOutcome("");
+  renderContributeOutcome(shareBlockedText(capture) ?? "");
   const reviewStep = document.querySelector<HTMLElement>("#review-step");
   if (reviewStep) reviewStep.textContent = reviewStepText(capture.provider);
   fieldSequence = 0;
