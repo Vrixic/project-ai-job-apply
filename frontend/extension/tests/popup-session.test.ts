@@ -509,6 +509,36 @@ describe("popup retained-session lifecycle", () => {
     });
   });
 
+  it("asks for a refresh instead of sending a Workday job that names no employer", async () => {
+    const status = { ...expiredSession, authenticated: true };
+    const sendMessage = await popup(status);
+    const capture = sanitizeSnapshot(
+      {
+        canonicalUrl: "https://synthetic.wd5.myworkdayjobs.com/Careers/job/Engineer_JR-0101",
+        title: "Engineer",
+        location: "Example City",
+        description: "Synthetic description",
+      },
+      "workday",
+      "workday-job-posting-v1",
+    );
+    const ready = { ready: true, reason: "ready" };
+    sendMessage.mockResolvedValueOnce({
+      ok: true,
+      status,
+      ...{ capture, delivery: { contribution: ready, privateSave: ready } },
+    });
+    button("inspect").click();
+    await idle();
+    expect(button("contribute").disabled).toBe(true);
+    const answer = document.querySelector<HTMLElement>("#contribute-outcome");
+    expect(answer?.hidden).toBe(false);
+    expect(answer?.textContent).toContain("Refresh the page, then inspect it again.");
+    expect(document.querySelector("#selection-summary")?.textContent).toContain(
+      "Cannot be added yet",
+    );
+  });
+
   it("shows literal comparisons as selected description text and enqueues that visible field", async () => {
     const status = { ...expiredSession, authenticated: true };
     const sendMessage = await popup(status);

@@ -1,5 +1,5 @@
 import type { JobContribution } from "@ai-job-apply/api-contracts";
-import type { AtsProvider } from "./job-capture";
+import type { AtsProvider, SanitizedJobCapture } from "./job-capture";
 
 export type RejectionReason = NonNullable<JobContribution["rejectionReason"]>;
 
@@ -27,6 +27,24 @@ export function reviewStepText(provider: AtsProvider | undefined): string {
   return provider === "workday"
     ? "We cannot confirm Workday jobs with the employer, so it is reviewed first and labelled as shared by a user."
     : "Provider verification happens before publication.";
+}
+
+/**
+ * Why a Workday job would be refused as shared, or undefined. The server reads other providers'
+ * postings itself; for Workday it has only the page and needs all three (ADR-064). Workday puts the
+ * employer in a page only when the page itself is loaded, so a job opened from the list has none
+ * until it is refreshed.
+ */
+export function shareBlockedText(capture: SanitizedJobCapture): string | undefined {
+  if (capture.provider !== "workday") return undefined;
+  const missing = (["company", "location", "description"] as const).filter(
+    (field) => !capture[field],
+  );
+  if (missing.length === 0) return undefined;
+  // Refreshing cannot shorten a description that is over the limit.
+  if (capture.descriptionUnavailableReason)
+    return "This job cannot be shared because its description is too long.";
+  return `This page does not show the job's ${missing.join(" or ")}. Refresh the page, then inspect it again. If it is still missing, this job cannot be shared.`;
 }
 
 /**

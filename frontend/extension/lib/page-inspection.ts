@@ -153,8 +153,8 @@ export function captureCurrentPublicJobPage(): RawPageSnapshot {
       ? (organization as { name?: unknown }).name
       : undefined;
   // Workday's job search swaps the posting it shows without loading a page, so the structured data
-  // can still describe the posting the page was first loaded with. The company is the same for the
-  // whole site. Everything else is taken from the structured data only when it names the posting
+  // can still describe the posting the page was first loaded with, or be missing when that was the
+  // job list. The company is the same for the whole site. Everything else is taken from the structured data only when it names the posting
   // in the address or the one on screen, and otherwise from the visible posting.
   if (workdayPage && structured) {
     const identifier = structured.identifier;
@@ -259,17 +259,36 @@ export function captureCurrentPublicJobPage(): RawPageSnapshot {
               ? normalize(normalize(document.title)?.slice(`${ashbyTitle} @ `.length))
               : undefined)
           : undefined;
-  const company = typeof organizationName === "string" ? organizationName : visibleCompany;
+  // Workday can name the employer with its internal number, as in "2100 NVIDIA USA". The number is
+  // dropped only when the rest names the employer in the address, so "100 Thieves" keeps its own.
+  const withoutWorkdayNumber = (name: string): string => {
+    const rest = workdayPage ? /^\d{2,6}\s+(\S.*)$/u.exec(name.trim())?.[1] : undefined;
+    const tenant = activeHostname?.split(".")[0]?.replace(/[^a-z0-9]/gu, "");
+    return rest &&
+      tenant &&
+      rest
+        .toLowerCase()
+        .replace(/[^a-z0-9]/gu, "")
+        .includes(tenant)
+      ? rest
+      : name;
+  };
+  const company =
+    typeof organizationName === "string" ? withoutWorkdayNumber(organizationName) : visibleCompany;
   const externalJobId =
     typeof structured?.identifier === "string"
       ? structured.identifier
       : identifierValue && typeof identifierValue === "object" && !Array.isArray(identifierValue)
         ? (identifierValue as { value?: unknown }).value
         : text("[data-job-id]", "[data-requisition-id]");
+  // A Workday posting in several places can show only how many there are, which is not a place.
+  const workdayLocation = workdayPage ? text('[data-automation-id="locations"] dd') : undefined;
   const publicLocation =
     structuredLocation ||
     (workdayPage
-      ? text('[data-automation-id="locations"] dd')
+      ? /^\d+ locations$/iu.test(workdayLocation ?? "")
+        ? undefined
+        : workdayLocation
       : text(
           "[data-job-location]",
           ".job__location",

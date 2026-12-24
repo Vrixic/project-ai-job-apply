@@ -10,7 +10,7 @@ import type { SanitizedJobCapture } from "../lib/job-capture";
 import { prepareContribution, preparePrivateSavedPageCapture } from "../lib/job-intent-api";
 import { captureCurrentPublicJobPage } from "../lib/page-inspection";
 import { createPendingIntent } from "../lib/pending-queue";
-import { contributionStateText, reviewStepText } from "../lib/review-wording";
+import { contributionStateText, reviewStepText, shareBlockedText } from "../lib/review-wording";
 import {
   contributionCapabilityPolicyDigestInput,
   type ExtensionContributionCapabilityPolicy,
@@ -221,6 +221,37 @@ describe("Workday page reader", () => {
     });
     loadPage("<h1>Careers at Synthetic Employer</h1><main><article>Other text</article></main>");
     expect(captureCurrentPublicJobPage()).toEqual({ canonicalUrl: browserUrl });
+  });
+});
+
+describe("what a Workday share needs", () => {
+  it("does not take a count of locations as a place", () => {
+    loadPage(
+      visiblePage.replace("<dd>Example City</dd><dd>Other City</dd>", "<dd>5 Locations</dd>"),
+    );
+    expect(captureCurrentPublicJobPage()).not.toHaveProperty("location");
+  });
+
+  it.each([
+    ["2100 Synthetic USA", "Synthetic USA"],
+    ["100 Thieves", "100 Thieves"],
+    ["Synthetic Employer", "Synthetic Employer"],
+  ])("reads the employer %s as %s", (name, company) => {
+    loadPage(visiblePage, {
+      "@type": "JobPosting",
+      title: "Platform Engineer",
+      hiringOrganization: { name },
+    });
+    expect(captureCurrentPublicJobPage().company).toBe(company);
+  });
+
+  it("says what is missing before the job is sent", () => {
+    const { company: _company, location: _location, ...rest } = capture;
+    expect(shareBlockedText(capture)).toBeUndefined();
+    expect(shareBlockedText(rest)).toBe(
+      "This page does not show the job's company or location. Refresh the page, then inspect it again. If it is still missing, this job cannot be shared.",
+    );
+    expect(shareBlockedText({ ...rest, provider: "greenhouse" })).toBeUndefined();
   });
 });
 
