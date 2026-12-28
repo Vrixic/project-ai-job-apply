@@ -423,6 +423,7 @@ D3.1-003 is complete: the Profile section, answer and import-draft contracts are
 2026-12-24 (D7-013): the live test in AWS development passed for both kinds of share. A Workday job was accepted by the AI review and is in search labelled as not confirmed with the employer; an employer-checked job was accepted and is in search without that label. Each took under 15 minutes with no person involved. A live AI rejection is still NOT tested. Known gaps: Lever jobs and some Ashby boards are refused before the review, and an unconfirmed job still shows a date under "Verified".
 
 2026-12-24: the development database shutdown and restore script no longer fails when the job import is deliberately removed; it still stops when the import is expected but missing. Tested locally only, not yet against live AWS (next restore).
+2026-12-28: Dependency audit passes again: node-forge raised to 1.5.0 past a new low advisory (mobile Expo tooling only). No deployed code changes.
 
 2026-10-17: development shutdown is verified (database, NAT, EIP, interface endpoints, routes, rules,
 mappings, tasks and queues all zero; Docker/WSL off; PC on). Final snapshot
