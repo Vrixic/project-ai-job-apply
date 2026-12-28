@@ -218,7 +218,7 @@ describe("ingestion Lambda transport", () => {
       version: "ashby-exact-board-v1",
       maximumResponseBytes: 16_000_000,
       maximumJobs: 1_000,
-      maximumRecordBytes: 512_000,
+      maximumRecordBytes: 1_000_000,
       maximumEnvelopeValueBytes: 64_000,
       maximumDepth: 32,
       maximumRootFields: 16,
