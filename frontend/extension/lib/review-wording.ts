@@ -1,4 +1,5 @@
 import type { JobContribution } from "@ai-job-apply/api-contracts";
+import type { ContributionReceipt } from "./contribution-receipts";
 import type { AtsProvider, SanitizedJobCapture } from "./job-capture";
 
 export type RejectionReason = NonNullable<JobContribution["rejectionReason"]>;
@@ -47,15 +48,64 @@ export function shareBlockedText(capture: SanitizedJobCapture): string | undefin
   return `This page does not show the job's ${missing.join(" or ")}. Refresh the page, then inspect it again. If it is still missing, this job cannot be shared.`;
 }
 
+type SharedJobReceipt = Pick<ContributionReceipt, "rejectionReason" | "state"> & {
+  updatedAt?: string;
+  trust?: Pick<NonNullable<ContributionReceipt["trust"]>, "appealed" | "state"> & {
+    updatedAt?: string;
+  };
+};
+
+const reviewRejected = `Rejected. ${rejectionTexts.review_rejected}`;
+
 /**
- * A receipt does not record its provider, and the server names the same processing state
- * `independently_verified` for a provider read and for a recorded Workday page. The label says only
- * what is true of both.
+ * The words do not name the provider check: a receipt does not record its provider, and the server
+ * uses the same states for a provider read and for a Workday page it could not confirm.
  */
-export function contributionStateText(state: string, rejectionReason?: RejectionReason): string {
-  if (state === "rejected" && rejectionReason)
-    return `rejected. ${rejectionTexts[rejectionReason]}`;
-  return state === "independently_verified"
-    ? "recorded, waiting for review"
-    : state.replaceAll("_", " ");
+const stateTexts: Record<ContributionReceipt["state"], string> = {
+  queued: "Received. Waiting to be checked.",
+  normalized: "Received. Waiting to be checked.",
+  awaiting_independent_verification: "Received. Waiting to be checked.",
+  independently_verified: "Being reviewed.",
+  awaiting_trust: "Being reviewed.",
+  rejected: "Rejected.",
+  ready_for_publication: "Accepted. Waiting to be added to search.",
+  published: "Accepted and added to search.",
+  consent_invalid: "Stopped. Permission to share this job ended, so it will not be added.",
+  withdrawn: "Withdrawn.",
+  taken_down: "Taken down after a review.",
+  removed: "Removed from search.",
+};
+
+/**
+ * One status for a shared job. The server keeps the job's progress and its review apart, and either
+ * saved answer can be the older one: a published job can be taken down later, and an appeal can
+ * bring it back. Once the job has an outcome, the newer answer is shown.
+ */
+export function sharedJobStatusText(receipt: SharedJobReceipt): string {
+  const { state, trust } = receipt;
+  if (state === "consent_invalid") return stateTexts.consent_invalid;
+  const reviewIsNewer =
+    trust !== undefined && Date.parse(trust.updatedAt ?? "") > Date.parse(receipt.updatedAt ?? "");
+  if (state === "rejected" && !(reviewIsNewer && trust?.state === "appeal_pending"))
+    return receipt.rejectionReason
+      ? `Rejected. ${rejectionTexts[receipt.rejectionReason]}`
+      : trust?.state === "rejected"
+        ? reviewRejected
+        : stateTexts.rejected;
+  const settled = ["published", "withdrawn", "taken_down", "removed"].includes(state);
+  if (!trust || (settled && !reviewIsNewer)) return stateTexts[state];
+  switch (trust.state) {
+    case "appeal_pending":
+      return "Appeal sent. Waiting for a decision.";
+    case "withdrawn":
+      return stateTexts.withdrawn;
+    case "taken_down":
+      return stateTexts.taken_down;
+    case "rejected":
+      return reviewRejected;
+    case "accepted":
+      return state === "published" ? stateTexts.published : stateTexts.ready_for_publication;
+    case "needs_review":
+      return settled ? stateTexts[state] : stateTexts.awaiting_trust;
+  }
 }

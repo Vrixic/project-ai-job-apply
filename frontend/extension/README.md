@@ -161,7 +161,8 @@ for rationale and acceptance; retain automated underlying security/reliability t
   are never included in UI messages or local pending records.
 - Delivery shares one in-flight dispatcher per session. Every consent/intake request and local
   receipt commit is session-fenced; short storage locks preserve concurrent additions and explicit
-  removal without holding logout behind HTTP. Logout also clears contribution receipts. Late
+  removal without holding logout behind HTTP. Logout also clears contribution receipts and the
+  shared-job titles and companies kept on the device for the shared-job list. Late
   responses cannot restore cleared state or expose old-account receipts, and owner refreshes do
   not overwrite newer processing timestamps or Trust versions.
 - An exact background-only HTTPS API origin. Contribution transport records an immutable,

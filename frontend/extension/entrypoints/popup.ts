@@ -3,12 +3,8 @@ import { mountApplicationHandoff } from "../lib/application-handoff-ui";
 import { extensionConfiguration } from "../lib/config";
 import { appealEvidenceDigest } from "../lib/contribution-owner-api";
 import { CAPTURE_FIELDS, type CaptureField, type SanitizedJobCapture } from "../lib/job-capture";
-import {
-  contributionStateText,
-  type RejectionReason,
-  reviewStepText,
-  shareBlockedText,
-} from "../lib/review-wording";
+import { reviewStepText, shareBlockedText, sharedJobStatusText } from "../lib/review-wording";
+import type { NamedContributionReceipt } from "../lib/shared-job-names";
 
 interface AuthStatus {
   apiConfigured: boolean;
@@ -54,7 +50,7 @@ interface ExtensionResponse {
   ok: boolean;
   queue?: QueueStatus;
   ownerAction?: "ok" | "not_found" | "unavailable" | "version_conflict" | "rejected";
-  receipts?: ContributionReceipt[];
+  receipts?: NamedContributionReceipt[];
   sharedJobsState?:
     | "cached"
     | "refreshed"
@@ -63,13 +59,6 @@ interface ExtensionResponse {
     | "unavailable"
     | "rejected";
   status?: AuthStatus;
-}
-
-interface ContributionReceipt {
-  contributionId: string;
-  state: string;
-  rejectionReason?: RejectionReason;
-  trust?: { appealed: boolean; state: string; version: number };
 }
 
 const node = <T extends Element>(selector: string): T => {
@@ -301,7 +290,7 @@ function renderStatus(response: ExtensionResponse): void {
       ok: "Contribution information updated.",
       not_found: "No owner-visible record is available yet. Refresh again after processing.",
       unavailable: "The service is unavailable. Your saved receipt was kept; try again later.",
-      version_conflict: "The record changed. Refresh Trust status before trying again.",
+      version_conflict: "The record changed. Refresh its status before trying again.",
       rejected: "The request was not accepted. Refresh status before trying again.",
     }[response.ownerAction];
     ownerActionStatus.textContent = appealOutcome
@@ -315,8 +304,15 @@ function renderStatus(response: ExtensionResponse): void {
   else updateControlState();
 }
 
+function sharedAt(submittedAt: string): string {
+  return new Date(submittedAt).toLocaleString(undefined, {
+    dateStyle: "medium",
+    timeStyle: "short",
+  });
+}
+
 function renderReceipts(
-  receipts: ContributionReceipt[],
+  receipts: NamedContributionReceipt[],
   state: ExtensionResponse["sharedJobsState"] = "cached",
 ): void {
   if (!contributionList || !contributionsStatus || !sharedJobsStatus) return;
@@ -335,7 +331,7 @@ function renderReceipts(
     cached:
       "Showing this device's saved status. Refresh shared jobs to load your latest 25 contributions from your account.",
     refreshed:
-      "Your latest shared jobs were loaded. Up to 25 receipts are kept on this device; Trust status refreshes separately.",
+      "Your latest shared jobs were loaded. Up to 25 are kept on this device. Use Refresh status on a job for its latest review.",
     sign_in_required:
       "Sign in or refresh your session to load your shared jobs. Do not submit the jobs again.",
     storage_unavailable:
@@ -360,16 +356,14 @@ function renderReceipts(
     const article = document.createElement("article");
     article.className = "contribution-receipt";
     const heading = document.createElement("h3");
-    heading.textContent = `Contribution ${receipt.contributionId.slice(0, 8)}`;
-    const state = document.createElement("p");
-    state.textContent =
-      receipt.state === "consent_invalid"
-        ? "Contribution authorization ended. It cannot be published under this authorization."
-        : `Processing: ${contributionStateText(receipt.state, receipt.rejectionReason)}`;
-    const trust = document.createElement("p");
-    trust.textContent = receipt.trust
-      ? `Trust: ${receipt.trust.state.replaceAll("_", " ")}${receipt.trust.appealed ? " · appealed" : ""}`
-      : "Trust: refresh to check";
+    heading.textContent = receipt.job?.title ?? "Shared job";
+    const about = document.createElement("p");
+    about.textContent = [receipt.job?.company, `Shared ${sharedAt(receipt.submittedAt)}`]
+      .filter(Boolean)
+      .join(" · ");
+    const status = document.createElement("p");
+    status.className = "shared-job-status";
+    status.textContent = sharedJobStatusText(receipt);
     const actions = document.createElement("div");
     actions.className = "actions compact";
     const add = (label: string, action: string) => {
@@ -389,7 +383,7 @@ function renderReceipts(
         }
         if (
           action === "withdraw" &&
-          !window.confirm("Withdraw this contribution from Trust eligibility?")
+          !window.confirm("Withdraw this job? It will no longer be shared.")
         )
           return;
         if (
@@ -407,8 +401,7 @@ function renderReceipts(
       });
       actions.append(button);
     };
-    add("Refresh processing", "contribution_refresh");
-    add("Refresh Trust", "trust_refresh");
+    add("Refresh status", "shared_job_refresh");
     if (receipt.trust) {
       add("Withdraw", "withdraw");
       add("Appeal", "appeal");
@@ -417,7 +410,7 @@ function renderReceipts(
     ) {
       add("Cancel contribution", "cancel_contribution");
     }
-    article.append(heading, state, trust, actions);
+    article.append(heading, about, status, actions);
     contributionList.append(article);
   }
 }
@@ -816,15 +809,15 @@ appealForm?.addEventListener("submit", async (event) => {
       : confirmed
         ? "Appeal recorded. An independent reviewer must resolve it."
         : response.ownerAction === "version_conflict"
-          ? "Appeal not recorded: the server reported a conflict. Refresh Trust and contact the operator before submitting again."
-          : "Appeal submission was not confirmed. Refresh Trust and contact the operator before submitting again.";
+          ? "Appeal not recorded: the server reported a conflict. Refresh its status and contact the operator before submitting again."
+          : "Appeal submission was not confirmed. Refresh its status and contact the operator before submitting again.";
     if (ownerActionStatus && authenticated && appealOutcome) {
       ownerActionStatus.textContent = appealOutcome;
       ownerActionStatus.focus();
     }
   } catch {
     const message = dispatched
-      ? "Appeal submission was not confirmed. Refresh Trust and contact the operator before submitting again."
+      ? "Appeal submission was not confirmed. Refresh its status and contact the operator before submitting again."
       : "Appeal could not be prepared. Nothing was submitted. Your text is still available; try again.";
     detail.textContent = message;
     // Keep the failure inside the modal so it is visible while the modal remains open.

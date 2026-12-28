@@ -71,6 +71,14 @@ import {
   refresh,
 } from "../lib/protocol";
 import { applicationExecutionRegistry } from "../lib/providers";
+import {
+  type NamedContributionReceipt,
+  nameReceipts,
+  parseSharedJobNames,
+  rememberSharedJobName,
+  SHARED_JOB_NAMES_KEY,
+  type SharedJobName,
+} from "../lib/shared-job-names";
 import { registerSidePanel } from "../lib/side-panel";
 import {
   CONTRIBUTION_CAPABILITY_POLICY_CACHE_KEY,
@@ -360,6 +368,7 @@ function clearLocalForLogout(): Promise<void> {
     await chrome.storage.local.set({
       [PENDING_QUEUE_KEY]: [],
       [CONTRIBUTION_RECEIPTS_KEY]: [],
+      [SHARED_JOB_NAMES_KEY]: [],
     });
     await chrome.alarms.clear(RETRY_ALARM);
   });
@@ -546,8 +555,8 @@ function updatePendingQueue(
 }
 
 async function writeLocalRecords(
-  key: typeof PENDING_QUEUE_KEY | typeof CONTRIBUTION_RECEIPTS_KEY,
-  value: PendingJobIntent[] | ContributionReceipt[],
+  key: typeof PENDING_QUEUE_KEY | typeof CONTRIBUTION_RECEIPTS_KEY | typeof SHARED_JOB_NAMES_KEY,
+  value: PendingJobIntent[] | ContributionReceipt[] | SharedJobName[],
   generation: number,
 ): Promise<void> {
   const previous = await chrome.storage.local.get(key);
@@ -617,6 +626,23 @@ async function writeContributionReceipts(
   await writeLocalRecords(CONTRIBUTION_RECEIPTS_KEY, receipts, generation);
 }
 
+async function readSharedJobNames(): Promise<SharedJobName[]> {
+  return parseSharedJobNames(
+    (await chrome.storage.local.get(SHARED_JOB_NAMES_KEY))[SHARED_JOB_NAMES_KEY],
+  );
+}
+
+/** One account's receipts with the job names kept on this device. A missing name is not an error. */
+async function namedReceipts(
+  receipts: readonly ContributionReceipt[],
+  identityFence: string,
+): Promise<NamedContributionReceipt[]> {
+  return nameReceipts(
+    receiptsForIdentity(receipts, identityFence),
+    await readSharedJobNames().catch(() => []),
+  );
+}
+
 type SharedJobsState =
   | "cached"
   | "refreshed"
@@ -642,7 +668,7 @@ function sharedJobsFailure(error: unknown): SharedJobsState {
 }
 
 async function sharedJobsSnapshot(generation: number): Promise<{
-  receipts: ContributionReceipt[];
+  receipts: NamedContributionReceipt[];
   sharedJobsState: SharedJobsState;
 }> {
   try {
@@ -651,7 +677,7 @@ async function sharedJobsSnapshot(generation: number): Promise<{
     const session = await authenticatedApiSession({ refreshIfNeeded: false });
     assertIdentityGeneration(generation);
     return {
-      receipts: receiptsForIdentity(await contributionReceipts(generation), session.identityFence),
+      receipts: await namedReceipts(await contributionReceipts(generation), session.identityFence),
       sharedJobsState: "cached",
     };
   } catch (error) {
@@ -803,6 +829,18 @@ async function runDispatch(
         ),
         generation,
       );
+      if (intent.intent === "contribute" && result.outcome === "accepted" && result.contribution) {
+        // Only the list's wording depends on this, so a failed write must not undo a delivery.
+        await writeLocalRecords(
+          SHARED_JOB_NAMES_KEY,
+          rememberSharedJobName(
+            await readSharedJobNames(),
+            intent,
+            await readContributionReceipts(generation),
+          ),
+          generation,
+        ).catch(() => undefined);
+      }
     });
   }
   return summarizeQueue(await pendingQueue(generation));
@@ -900,6 +938,16 @@ async function ownerAction(
     if (!committed) return "rejected" as const;
   }
   return result.outcome;
+}
+
+/** Reads a shared job's progress and its review together. */
+async function refreshSharedJob(contributionId: string, generation: number) {
+  const [progress, review] = await Promise.all([
+    ownerAction({ action: "contribution_refresh", contributionId }, generation),
+    ownerAction({ action: "trust_refresh", contributionId }, generation),
+  ]);
+  // A job has no review record until it reaches review, and one refused earlier never gets one.
+  return progress === "ok" && review !== "not_found" ? review : progress;
 }
 
 async function captureCurrentPage(
@@ -1161,7 +1209,7 @@ chrome.runtime.onMessage.addListener((rawMessage, sender, sendResponse) => {
           delivery: await deliveryReadiness(await activeStoredCapture()),
           ok: true,
           ...deliveryResult,
-          receipts: receiptsForIdentity(await contributionReceipts(), session.identityFence),
+          receipts: await namedReceipts(await contributionReceipts(), session.identityFence),
           status: await authenticationStatus(),
         };
       } else if (message.action === "retry") {
@@ -1185,18 +1233,22 @@ chrome.runtime.onMessage.addListener((rawMessage, sender, sendResponse) => {
         [
           "contribution_refresh",
           "trust_refresh",
+          "shared_job_refresh",
           "withdraw",
           "appeal",
           "cancel_contribution",
         ].includes(message.action)
       ) {
-        const outcome = await ownerAction(message as Parameters<typeof ownerAction>[0], generation);
+        const outcome =
+          message.action === "shared_job_refresh"
+            ? await refreshSharedJob(message.contributionId, generation)
+            : await ownerAction(message as Parameters<typeof ownerAction>[0], generation);
         const session = await authenticatedApiSession();
         return {
           delivery: await deliveryReadiness(await activeStoredCapture()),
           ok: outcome === "ok",
           ownerAction: outcome,
-          receipts: receiptsForIdentity(await contributionReceipts(), session.identityFence),
+          receipts: await namedReceipts(await contributionReceipts(), session.identityFence),
           status: await authenticationStatus(),
         };
       }

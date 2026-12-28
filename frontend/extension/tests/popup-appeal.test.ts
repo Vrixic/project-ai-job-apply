@@ -20,7 +20,14 @@ const status = {
 const receipt = {
   contributionId,
   state: "published",
-  trust: { state: "taken_down", version: 3, appealed: false },
+  submittedAt: "2026-09-05T12:00:00.000Z",
+  updatedAt: "2026-09-05T12:10:00.000Z",
+  trust: {
+    state: "taken_down",
+    version: 3,
+    appealed: false,
+    updatedAt: "2026-09-05T12:20:00.000Z",
+  },
 };
 const baseline = { ok: true, status, receipts: [receipt] };
 const outcome = () => document.querySelector("#owner-action-status")?.textContent;
@@ -73,7 +80,7 @@ describe("appeal submission feedback", () => {
     });
   });
 
-  it("confirms recorded appeal and retains that result after a Trust refresh", async () => {
+  it("confirms recorded appeal and retains that result after a status refresh", async () => {
     const send = await setup();
     const accepted = {
       ...baseline,
@@ -91,7 +98,7 @@ describe("appeal submission feedback", () => {
     });
     expect(outcome()).toContain("Appeal recorded.");
     expect(evidence().value).toBe("");
-    click("Refresh Trust");
+    click("Refresh status");
     await idle();
     expect(outcome()).toContain("Appeal recorded.");
   });
@@ -104,11 +111,11 @@ describe("appeal submission feedback", () => {
     expect(outcome()).toContain("server reported a conflict");
     expect(outcome()).not.toContain("record changed");
     send.mockResolvedValue({ ...baseline, ownerAction: "ok" });
-    click("Refresh Trust");
+    click("Refresh status");
     await idle();
     expect(outcome()).toContain("server reported a conflict");
     expect(document.querySelector("#contribution-list")?.textContent).toContain(
-      "Trust: taken down",
+      "Taken down after a review.",
     );
   });
 
