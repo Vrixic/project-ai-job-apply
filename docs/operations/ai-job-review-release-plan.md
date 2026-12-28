@@ -2,7 +2,7 @@
 
 Status: all three approvals were given and carried out on 2026-12-23 and 2026-12-24 UTC. "Today" below
 means before the release. **The live test passed on 2026-12-24** for an
-employer-checked job and a Workday job; a live AI rejection is not tested. AWS was shut down after the release, which turns sharing, the review and any-employer reading off. A later test must switch them on
+employer-checked job and a Workday job, and a live AI rejection was confirmed on 2026-12-28. AWS was shut down after the release, which turns sharing, the review and any-employer reading off. A later test must switch them on
 again, from the newest live input and not from the file names below, and needs the owner's yes.
 The hourly job import was removed in the same period, so new jobs now come only from shares.
 Covers [ADR-066](../adr/066-ai-review-decides-shared-jobs.md) (D7-013), development only.
@@ -20,7 +20,7 @@ that record; the migration step reads the real one before it changes anything.
 | Shared-jobs functions (scheduled and signal) | deployed, sharing off, built from `8b53c8e0` | current main |
 | Export and account-deletion function (`profile-readiness-activity`) | built from `aff8d0c8` (2026-11-12) | current main |
 | Web app | already on Vercel | nothing |
-| Public job functions | public job address is closed in development | nothing now; release them before opening it |
+| Public job functions | public job address is closed in development | released 2026-12-28; find out why the first call after a release fails before opening it |
 
 ## Approval 1: release the code, sharing still off
 
