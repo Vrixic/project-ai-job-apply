@@ -1,8 +1,8 @@
 # Release plan: AI review of user-shared jobs
 
 Status: all three approvals were given and carried out on 2026-12-23 and 2026-12-24 UTC. "Today" below
-means before the release. **The live test is not done:** no real job has reached the AI review. AWS was then
-shut down, which turns sharing, the review and any-employer reading off. A later test must switch them on
+means before the release. **The live test passed on 2026-12-24** for an
+employer-checked job and a Workday job; a live AI rejection is not tested. AWS was shut down after the release, which turns sharing, the review and any-employer reading off. A later test must switch them on
 again, from the newest live input and not from the file names below, and needs the owner's yes.
 The hourly job import was removed in the same period, so new jobs now come only from shares.
 Covers [ADR-066](../adr/066-ai-review-decides-shared-jobs.md) (D7-013), development only.
