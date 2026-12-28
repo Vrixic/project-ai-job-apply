@@ -429,6 +429,8 @@ D3.1-003 is complete: the Profile section, answer and import-draft contracts are
 
 2026-12-28 (D7-013): the Lever and Ashby fix was released to AWS development (`ed1cec65`, D2 functions only) and works live: a Match Group (Lever) job refused earlier the same day was accepted and is in search, and a Linear (Ashby) job was accepted and finished processing. The AI also rejected a live talent-pool posting with its reason shown. The public job functions were released from `42e4e8a4`; their address stays closed, and their first call after a release failed twice, cause not known. NOT tested live: an on-site Lever job, a job open worldwide, and the refusal of a Lever job whose two versions disagree.
 
+2026-12-28: the first call for the public job list in a new Lambda environment failed because the two-second database connection limit also had to cover TLS and RDS IAM sign-in. It is now five seconds, inside the eight-second function timeout, and the error log carries the failure code. Reproduced locally with a slow sign-in. Needs an AWS release of the public job functions; not released.
+
 2026-10-17: development shutdown is verified (database, NAT, EIP, interface endpoints, routes, rules,
 mappings, tasks and queues all zero; Docker/WSL off; PC on). Final snapshot
 `ai-job-apply-development-shutdown-20261017204046` and its safety snapshot are available/encrypted with
