@@ -102,7 +102,7 @@ describe("public job Lambda module", () => {
       username: "ai_job_apply_public_job_reader",
       ssl: "verify-full",
       max: 1,
-      connect_timeout: 2,
+      connect_timeout: 5,
       password,
       connection: {
         application_name: "public-job-projection",

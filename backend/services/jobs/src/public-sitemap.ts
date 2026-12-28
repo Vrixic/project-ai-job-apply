@@ -1,4 +1,5 @@
 import type postgres from "postgres";
+import { publicReadFailureCode } from "./public-read-failure.js";
 
 const canonicalJobIdPattern =
   /^[0-9a-f]{8}-[0-9a-f]{4}-7[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/;
@@ -35,9 +36,12 @@ export interface PublicJobSitemapProjectionPage {
 }
 
 export class PublicJobSitemapUnavailableError extends Error {
-  constructor() {
+  readonly failureCode?: string;
+
+  constructor(failureCode?: string) {
     super("Public job sitemap is unavailable");
     this.name = "PublicJobSitemapUnavailableError";
+    if (failureCode !== undefined) this.failureCode = failureCode;
   }
 }
 
@@ -103,8 +107,8 @@ export class PublicJobSitemapProjector {
         cursor === undefined ? undefined : Object.freeze({ ...cursor }),
         publicJobSitemapQueryLimit,
       );
-    } catch {
-      throw new PublicJobSitemapUnavailableError();
+    } catch (error) {
+      throw new PublicJobSitemapUnavailableError(publicReadFailureCode(error));
     }
     if (!Array.isArray(rows) || rows.length > publicJobSitemapQueryLimit) {
       throw new PublicJobSitemapUnavailableError();
