@@ -421,6 +421,7 @@ D3.1-003 is complete: the Profile section, answer and import-draft contracts are
 2026-12-24 (D7-013): the first real share to reach the AI review was accepted and published 13 minutes after it was sent, with no person involved. A Workday job opened from the job list was refused because the page then has no company name; the extension now asks for a refresh before sharing, does not take "5 Locations" as a place, and drops Workday's internal number before a company name. A live Workday review and a live AI rejection are still NOT done.
 
 2026-12-24: the development database shutdown and restore script no longer fails when the job import is deliberately removed; it still stops when the import is expected but missing. Tested locally only, not yet against live AWS (next restore).
+2026-12-28: Dependency audit passes again: node-forge raised to 1.5.0 past a new low advisory (mobile Expo tooling only). No deployed code changes.
 
 2026-10-17: development shutdown is verified (database, NAT, EIP, interface endpoints, routes, rules,
 mappings, tasks and queues all zero; Docker/WSL off; PC on). Final snapshot
