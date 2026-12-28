@@ -1900,7 +1900,7 @@ acceptance of the supplied board:
 |---|---|
 | Decompressed response bytes | `16_000_000` |
 | Scanned job records | `1_000` |
-| Serialized bytes per job record | `512_000` |
+| Serialized bytes per job record | `1_000_000` (512_000 until 2026-12-28) |
 | Serialized bytes per envelope value | `64_000` |
 | JSON nesting depth | `32` |
 | Root fields | `16` |
