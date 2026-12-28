@@ -205,7 +205,17 @@ export function captureCurrentPublicJobPage(): RawPageSnapshot {
         .filter((part): part is string => typeof part === "string" && part.length > 0)
         .join(", ")
     : undefined;
-  const structuredDescription = structured?.description;
+  // Lever writes its page data already escaped, so "R&D" arrives as "R&amp;D", and puts a literal
+  // "\n" between the sections of a description.
+  const leverPage = activeHostname === "jobs.lever.co" || activeHostname === "jobs.eu.lever.co";
+  const plainName = (value: string): string =>
+    leverPage
+      ? (new DOMParser().parseFromString(value, "text/html").body.textContent ?? value)
+      : value;
+  const structuredDescription =
+    leverPage && typeof structured?.description === "string"
+      ? structured.description.replaceAll("\\n", " ")
+      : structured?.description;
   const description =
     typeof structuredDescription === "string"
       ? (() => {
@@ -274,7 +284,9 @@ export function captureCurrentPublicJobPage(): RawPageSnapshot {
       : name;
   };
   const company =
-    typeof organizationName === "string" ? withoutWorkdayNumber(organizationName) : visibleCompany;
+    typeof organizationName === "string"
+      ? plainName(withoutWorkdayNumber(organizationName))
+      : visibleCompany;
   const externalJobId =
     typeof structured?.identifier === "string"
       ? structured.identifier
@@ -331,7 +343,7 @@ export function captureCurrentPublicJobPage(): RawPageSnapshot {
   );
   const title =
     typeof structured?.title === "string"
-      ? structured.title
+      ? plainName(structured.title)
       : workdayPage
         ? text('[data-automation-id="jobPostingHeader"]')
         : (ashbyTitle ?? text("h1", "[data-job-title]", ".posting-headline h2"));

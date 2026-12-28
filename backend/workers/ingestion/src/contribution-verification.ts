@@ -240,6 +240,7 @@ function contentMismatchMetrics(
   proposal: NormalizedContributionProposal,
   observation: CatalogObservation,
   pageDescriptionDigests: readonly string[] = [],
+  matchesPage: () => boolean = () => false,
 ) {
   const truth = providerContent(observation);
   const legacy = proposal.provenance.adapterVersion === "d2-job-page-v1";
@@ -272,7 +273,8 @@ function contentMismatchMetrics(
     VerificationMismatchDescription: Number(
       proposal.normalizedDescriptionSha256 !== undefined &&
         !descriptionDigests(observation, legacy).has(proposal.normalizedDescriptionSha256) &&
-        !pageDescriptionDigests.includes(proposal.normalizedDescriptionSha256),
+        !pageDescriptionDigests.includes(proposal.normalizedDescriptionSha256) &&
+        !matchesPage(),
     ),
     VerificationMismatchDepartment: Number(
       proposal.normalizedDepartment !== undefined &&
@@ -431,7 +433,19 @@ export class RegisteredIndependentProviderVerifier implements IndependentProvide
         ) {
           return { status: "unavailable", ...base };
         }
-        const mismatches = contentMismatchMetrics(proposal, observation, previewDigests);
+        const mismatches = contentMismatchMetrics(proposal, observation, previewDigests, () => {
+          const page = input.contribution?.posting.description;
+          // The text itself is used only when it is the text the proposal was made from.
+          return (
+            page !== undefined &&
+            sha256(normalizeText(page)) === proposal.normalizedDescriptionSha256 &&
+            registration.adapter.matchesPageDescription?.(
+              source,
+              proposal.provenance.adapterVersion,
+              page,
+            ) === true
+          );
+        });
         if (Object.values(mismatches).some((count) => count !== 0)) {
           try {
             this.#onContentMismatch?.(mismatches);

@@ -5,7 +5,10 @@ import type {
   SourcePollContext,
   SourcePollResult,
 } from "./contract.js";
-import { legacyPageDescriptionDigests } from "./page-preview-compatibility.js";
+import {
+  descriptionWithoutLayout,
+  legacyPageDescriptionDigests,
+} from "./page-preview-compatibility.js";
 import { parsePublicDescriptionHtml } from "./provider-description.js";
 import {
   canonicalProviderText,
@@ -96,19 +99,45 @@ function workMode(value: unknown): SourceJobObservation["workMode"] | undefined 
   if (value === undefined || value === null || value === "unspecified") return undefined;
   if (value === "remote") return "remote";
   if (value === "hybrid") return "hybrid";
-  if (value === "on-site") return "on_site";
+  // Lever's documentation says "on-site"; its public API answers "onsite".
+  if (value === "onsite" || value === "on-site") return "on_site";
   throw new Error("The Lever workplace type is invalid");
+}
+
+interface LeverPagePreview {
+  digests: readonly string[];
+  matches(pageDescription: string): boolean;
+}
+
+/**
+ * Lever's page data carries a pay line, such as "$150,000 - $180,000 a year", that its API gives
+ * only as numbers. The line must state exactly those numbers and that period, and nothing else.
+ */
+function isPayLine(value: string, salaryRange: unknown): boolean {
+  if (!salaryRange || typeof salaryRange !== "object" || Array.isArray(salaryRange)) return false;
+  const { min, max, interval } = salaryRange as Record<string, unknown>;
+  const period = typeof interval === "string" ? /^per-([a-z]+)-/u.exec(interval)?.[1] : undefined;
+  const line =
+    /^([^\p{L}\p{N}\s]|[a-z]{1,3}[^\p{L}\p{N}\s]?)([\d,]+(?:\.\d+)?)-\1([\d,]+(?:\.\d+)?)an?([a-z]+)$/u.exec(
+      value,
+    );
+  const amount = (text: string | undefined) => Number(text?.replaceAll(",", ""));
+  return (
+    period !== undefined &&
+    line?.[4] === period &&
+    amount(line[2]) === min &&
+    amount(line[3]) === max
+  );
 }
 
 function fullDescription(
   job: Record<string, unknown>,
-  onPreview?: (digests: readonly string[]) => void,
+  onPreview?: (preview: LeverPagePreview) => void,
 ): string {
   const parts: string[] = [];
   const previewParts: string[] = [];
   let previewComplete = true;
   let firstHeading: string | undefined;
-  const comparable = (value: string) => value.normalize("NFC").trim().replace(/\s+/gu, " ");
 
   const plainSection = (value: unknown, html: unknown, label: string, required = false) => {
     if (
@@ -141,7 +170,9 @@ function fullDescription(
       // or contradictory representation cannot authorize a page-only compatibility digest.
       try {
         const parsed = parsePublicDescriptionHtml(html);
-        if (comparable(parsed.plainText) !== comparable(plainText)) previewComplete = false;
+        // Only the layout may differ. For some postings Lever's two versions have different words.
+        if (descriptionWithoutLayout(parsed.plainText) !== descriptionWithoutLayout(plainText))
+          previewComplete = false;
         if (parts.length === 0) firstHeading = parsed.firstHeading;
         previewParts.push(parsed.textContent);
       } catch {
@@ -170,7 +201,9 @@ function fullDescription(
       previewParts.push(heading, content.textContent);
     }
   }
+  const beforePay = previewParts.length;
   plainSection(job.salaryDescriptionPlain, job.salaryDescription, "The Lever salary description");
+  const afterPay = previewParts.length;
   plainSection(job.additionalPlain, job.additional, "The Lever closing description");
   const description = canonicalProviderText(
     parts.join("\n\n"),
@@ -180,14 +213,29 @@ function fullDescription(
   if (onPreview && previewComplete) {
     // The v1 reader observes textContent: adjacent block nodes can concatenate or retain
     // template whitespace. Preserve every independently supplied chunk in both fixed layouts.
-    onPreview(
-      Object.freeze([
+    const start = descriptionWithoutLayout(previewParts.slice(0, beforePay).join("\n"));
+    const end = descriptionWithoutLayout(previewParts.slice(beforePay).join("\n"));
+    const closing = descriptionWithoutLayout(previewParts.slice(afterPay).join("\n"));
+    onPreview({
+      digests: Object.freeze([
         ...new Set([
           ...legacyPageDescriptionDigests(previewParts.join(""), firstHeading),
           ...legacyPageDescriptionDigests(previewParts.join("\n"), firstHeading),
         ]),
       ]),
-    );
+      matches: (pageDescription) => {
+        const page = descriptionWithoutLayout(pageDescription);
+        if (page === start + end) return true;
+        // Lever leaves its pay section off the page when the posting has no pay range.
+        if (!job.salaryRange && page === start + closing) return true;
+        return (
+          page.length > start.length + end.length &&
+          page.startsWith(start) &&
+          page.endsWith(end) &&
+          isPayLine(page.slice(start.length, page.length - end.length), job.salaryRange)
+        );
+      },
+    });
   }
   return description;
 }
@@ -200,7 +248,7 @@ function parseJob(
     companyName: string;
     verifiedCompanyDomain?: string;
   }>,
-  onPreview?: (digests: readonly string[]) => void,
+  onPreview?: (preview: LeverPagePreview) => void,
 ): SourceJobObservation {
   if (!value || typeof value !== "object" || Array.isArray(value)) {
     throw new Error("The Lever job record is invalid");
@@ -238,15 +286,26 @@ export class LeverPostingsAdapter implements IngestionSourceAdapter {
   readonly #fetch: Fetch;
   readonly #requestTimeoutMs: number;
   readonly #maximumResponseBytes: number;
-  readonly #pagePreviews = new WeakMap<SourceJobObservation, readonly string[]>();
+  readonly #pagePreviews = new WeakMap<SourceJobObservation, LeverPagePreview>();
 
   pagePreviewDescriptionDigests(
     observation: SourceJobObservation,
     captureAdapterVersion: string,
   ): readonly string[] {
     return captureAdapterVersion === "d2-job-page-v1"
-      ? (this.#pagePreviews.get(observation) ?? [])
+      ? (this.#pagePreviews.get(observation)?.digests ?? [])
       : [];
+  }
+
+  matchesPageDescription(
+    observation: SourceJobObservation,
+    captureAdapterVersion: string,
+    pageDescription: string,
+  ): boolean {
+    return (
+      captureAdapterVersion === "d2-job-page-v1" &&
+      (this.#pagePreviews.get(observation)?.matches(pageDescription) ?? false)
+    );
   }
 
   constructor(options: LeverPostingsAdapterOptions) {
@@ -316,7 +375,7 @@ export class LeverPostingsAdapter implements IngestionSourceAdapter {
       provider: "Lever",
     });
     if (result.kind === "retry") return result;
-    let previewDigests: readonly string[] = [];
+    let preview: LeverPagePreview | undefined;
     const observation = parseJob(
       result.payload,
       {
@@ -324,14 +383,14 @@ export class LeverPostingsAdapter implements IngestionSourceAdapter {
         jobsHost: this.#hosts.jobs,
         ...this.#company,
       },
-      (digests) => {
-        previewDigests = digests;
+      (value) => {
+        preview = value;
       },
     );
     if (observation.externalJobId !== externalJobId) {
       throw new Error("The Lever exact response identity does not match its request");
     }
-    this.#pagePreviews.set(observation, previewDigests);
+    if (preview) this.#pagePreviews.set(observation, preview);
     return { kind: "success", observations: [observation], withdrawals: [] };
   }
 }

@@ -5,7 +5,8 @@ export const ashbyExactBoardProfile = Object.freeze({
   version: "ashby-exact-board-v1",
   maximumResponseBytes: 16_000_000,
   maximumJobs: 1_000,
-  maximumRecordBytes: 512_000,
+  // One posting with embedded pictures can pass 700 kB, and one refused posting refuses its board.
+  maximumRecordBytes: 1_000_000,
   maximumEnvelopeValueBytes: 64_000,
   maximumDepth: 32,
   maximumRootFields: 16,

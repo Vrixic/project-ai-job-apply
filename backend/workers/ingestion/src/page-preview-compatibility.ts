@@ -50,6 +50,18 @@ function comparatorPreservingDescription(value: string): string | undefined {
   return withoutControls.replace(/\s+/gu, " ").trim();
 }
 
+/**
+ * The characters of a description without any layout: no whitespace, no control or invisible
+ * characters, and none of the literal "\n" Lever writes between sections of its page data. Every
+ * visible word, number and punctuation mark stays, in order.
+ */
+export function descriptionWithoutLayout(value: string): string {
+  return value
+    .normalize("NFKC")
+    .replace(/\\n/gu, "")
+    .replace(/[\s\p{Cc}\u200b-\u200f\u202a-\u202e\u2060-\u206f\ufeff]+/gu, "");
+}
+
 /** Frozen repaired v1 preview; retain its 12k boundary for already approved queued intents. */
 export function comparatorPreservingPreviewDescription(value: string): string | undefined {
   return comparatorPreservingDescription(value)?.slice(0, 12_000).trim();

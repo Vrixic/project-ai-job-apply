@@ -83,6 +83,13 @@ export class SourceRegistry {
                 registration.adapter.pagePreviewDescriptionDigests.bind(registration.adapter),
             }
           : {}),
+        ...(registration.adapter.matchesPageDescription
+          ? {
+              matchesPageDescription: registration.adapter.matchesPageDescription.bind(
+                registration.adapter,
+              ),
+            }
+          : {}),
       });
       this.#registrations.set(
         registration.sourceId,
