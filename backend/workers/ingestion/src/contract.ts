@@ -81,6 +81,15 @@ export interface IngestionSourceAdapter {
     observation: SourceJobObservation,
     captureAdapterVersion: string,
   ): readonly string[];
+  /**
+   * Whether the text a page reader captured is this exact response's description in a page layout
+   * that fixed digests cannot list. Same words and numbers only; never persisted.
+   */
+  matchesPageDescription?(
+    observation: SourceJobObservation,
+    captureAdapterVersion: string,
+    pageDescription: string,
+  ): boolean;
 }
 
 export interface SourceRegistration {

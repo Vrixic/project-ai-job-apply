@@ -107,6 +107,16 @@ describe("AshbyJobBoardAdapter", () => {
     },
   );
 
+  it("reads a posting open to people anywhere, which has a null address", async () => {
+    const response = await adapter(
+      async () =>
+        new Response(JSON.stringify({ apiVersion: "1", jobs: [job({ address: null })] }), {
+          headers: { "content-type": "application/json" },
+        }),
+    ).poll(context());
+    expect(response.kind === "success" && response.observations).toHaveLength(1);
+  });
+
   it("binds native HTML page aliases without replacing canonical descriptionPlain", async () => {
     const descriptionPlain =
       "ABOUT EXAMPLE\nRead docs https://docs.example.test/Role.\n- Require < 5 and > 2 years.\nChart [https://cdn.example.test/Chart.png]";

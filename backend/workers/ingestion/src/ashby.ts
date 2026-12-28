@@ -135,7 +135,8 @@ function structuredLocations(
   job: Record<string, unknown>,
 ): NonNullable<SourceJobObservation["structuredLocations"]> {
   const result: NonNullable<SourceJobObservation["structuredLocations"]>[number][] = [];
-  if (job.address !== undefined) {
+  // A posting open to people anywhere has a null address.
+  if (job.address !== undefined && job.address !== null) {
     if (!job.address || typeof job.address !== "object" || Array.isArray(job.address)) {
       throw new Error("The Ashby primary address is invalid");
     }

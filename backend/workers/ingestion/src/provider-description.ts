@@ -137,12 +137,47 @@ export function parseCorroboratedAshbyDescriptionHtml(
   const equivalent = (text: string) => text.replace(/\s+/gu, " ").trim();
   const expected = equivalent(canonicalDescription);
   if (equivalent(parsed.plainText) === expected) return parsed;
-  const native = ashbyNativePlainDescription(fragment);
-  return native !== undefined && equivalent(native) === expected ? parsed : undefined;
+  const native = ashbyNativePlainDescription(fragment, false);
+  if (native !== undefined && equivalent(native) === expected) return parsed;
+  // Ashby's converter also numbers ordered lists, writes a link's address only when it differs from
+  // the link's text, drops "mailto:", and treats a zero-width space as a space.
+  const converted = ashbyNativePlainDescription(fragment, true);
+  const spaced = (text: string) => equivalent(text.replace(/\u200b/gu, " "));
+  return converted !== undefined && spaced(converted) === spaced(canonicalDescription)
+    ? parsed
+    : undefined;
+}
+
+type Element = DefaultTreeAdapterTypes.Element;
+
+function attribute(node: Element, name: string): string | undefined {
+  return node.attrs.find((candidate) => candidate.name === name)?.value;
+}
+
+function elementText(node: Element): string {
+  const pending: DefaultTreeAdapterTypes.ChildNode[] = [...node.childNodes].reverse();
+  let text = "";
+  while (pending.length > 0) {
+    const child = pending.pop();
+    if (child && "value" in child) text += child.value;
+    else if (child && "tagName" in child) pending.push(...[...child.childNodes].reverse());
+  }
+  return text.trim();
+}
+
+/** The marker Ashby's converter writes before a list item, or undefined for a list it may letter. */
+function listMarker(node: Element): string | undefined {
+  const list = node.parentNode;
+  if (!list || !("tagName" in list) || list.tagName !== "ol") return "- ";
+  const start = Number(attribute(list, "start") ?? "1");
+  if ((attribute(list, "type") ?? "1") !== "1" || !Number.isSafeInteger(start)) return undefined;
+  const items = list.childNodes.filter((item) => "tagName" in item && item.tagName === "li");
+  return `${start + items.indexOf(node)}. `;
 }
 
 function ashbyNativePlainDescription(
   fragment: DefaultTreeAdapterTypes.DocumentFragment,
+  converterRules: boolean,
 ): string | undefined {
   type Frame = { node: DefaultTreeAdapterTypes.ChildNode; uppercase: boolean } | { text: string };
   const pending: Frame[] = fragment.childNodes
@@ -188,12 +223,18 @@ function ashbyNativePlainDescription(
       if (!append("\n")) return undefined;
       pending.push({ text: "\n" });
     }
-    if (node.tagName === "li" && !append("- ")) return undefined;
+    if (node.tagName === "li") {
+      const marker = converterRules ? listMarker(node) : "- ";
+      if (marker === undefined || !append(marker)) return undefined;
+    }
     if (node.tagName === "a") {
       const href = node.attrs.find((attribute) => attribute.name === "href")?.value;
       if (href && !safeNativeUrlAnnotation(href)) return undefined;
       // URL spelling is evidence. Never case-fold, suppress, decode again, or rewrite it.
-      if (href) pending.push({ text: ` ${href}` });
+      const written = converterRules ? href?.replace(/^mailto:/u, "") : href;
+      const redundant =
+        converterRules && (written?.startsWith("#") || written === elementText(node));
+      if (written && !redundant) pending.push({ text: ` ${written}` });
     }
     for (let index = node.childNodes.length - 1; index >= 0; index--) {
       const child = node.childNodes[index];

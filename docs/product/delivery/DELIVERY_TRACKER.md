@@ -424,6 +424,7 @@ D3.1-003 is complete: the Profile section, answer and import-draft contracts are
 
 2026-12-24: the development database shutdown and restore script no longer fails when the job import is deliberately removed; it still stops when the import is expected but missing. Tested locally only, not yet against live AWS (next restore).
 2026-12-28: Dependency audit passes again: node-forge raised to 1.5.0 past a new low advisory (mobile Expo tooling only). No deployed code changes.
+2026-12-28 (D7-013): live testing found that no Lever job could be shared: the check against the employer's posting did not know Lever's page layout, and on-site jobs were refused outright. Several Ashby employers (Linear, Harvey) failed for a similar reason. The server now compares the words and numbers and ignores only the layout, and still refuses a posting whose text differs. Checked against real public postings. Needs an AWS release; not released. Lever postings whose own two versions disagree stay refused. The same live test confirmed an AI rejection (a talent pool), a duplicate refusal and a second Workday acceptance.
 
 2026-10-17: development shutdown is verified (database, NAT, EIP, interface endpoints, routes, rules,
 mappings, tasks and queues all zero; Docker/WSL off; PC on). Final snapshot

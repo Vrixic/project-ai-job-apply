@@ -275,6 +275,25 @@ describe("accepted provider-derived job fixtures", () => {
     });
   });
 
+  it("undoes Lever's double escaping and its literal section breaks", () => {
+    window.history.replaceState(null, "", "/");
+    const data = {
+      "@type": "JobPosting",
+      title: "Product Manager, Trust &amp; Safety",
+      hiringOrganization: { "@type": "Organization", name: "Example &amp; Sons" },
+      jobLocation: { "@type": "Place", address: { addressLocality: "Example City" } },
+      description: "<p>Own R&amp;D.</p>\\n<b>Pay &lt; plan</b><ul><li>Ship work.</li></ul>",
+    };
+    vi.stubGlobal("location", new URL("https://jobs.lever.co/example/EXAMPLE-LEVER-001"));
+    document.head.innerHTML = "";
+    document.body.innerHTML = `<script type="application/ld+json">${JSON.stringify(data)}</script>`;
+    expect(captureCurrentPublicJobPage()).toMatchObject({
+      company: "Example & Sons",
+      title: "Product Manager, Trust & Safety",
+      description: "Own R&D. Pay < planShip work.",
+    });
+  });
+
   it("reads Workday's rendered job elements when the structured data is absent", () => {
     const fixture = fixtures[2];
     loadFixture(fixture);

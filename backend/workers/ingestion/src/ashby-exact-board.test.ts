@@ -95,7 +95,7 @@ describe("Ashby exact-board fixed acquisition boundary", () => {
       version: "ashby-exact-board-v1",
       maximumResponseBytes: 16_000_000,
       maximumJobs: 1_000,
-      maximumRecordBytes: 512_000,
+      maximumRecordBytes: 1_000_000,
       maximumEnvelopeValueBytes: 64_000,
       maximumDepth: 32,
       maximumRootFields: 16,
@@ -172,7 +172,7 @@ describe("Ashby exact-board fixed acquisition boundary", () => {
     expect(result).toEqual({ kind: "success", job: records[0] });
     expect(onJob).toHaveBeenCalledTimes(120);
     expect(observedProgress[0]).toBeLessThan(fixture.length);
-    expect(parse.mock.calls.every(([value]) => encoder.encode(value).byteLength <= 512_000)).toBe(
+    expect(parse.mock.calls.every(([value]) => encoder.encode(value).byteLength <= 1_000_000)).toBe(
       true,
     );
     expect(Object.keys(result).sort()).toEqual(["job", "kind"]);
@@ -197,11 +197,11 @@ describe("Ashby exact-board fixed acquisition boundary", () => {
     expect(fixture.response.body?.locked).toBe(false);
   });
 
-  it.each([512_000, 512_001])("enforces the record byte boundary at %i", async (length) => {
+  it.each([1_000_000, 1_000_001])("enforces the record byte boundary at %i", async (length) => {
     const rawJob = sizedJob(length);
     expect(encoder.encode(rawJob).byteLength).toBe(length);
     const fixture = streamingResponse(`{"apiVersion":"1","jobs":[${rawJob}]}`);
-    if (length === 512_000) {
+    if (length === 1_000_000) {
       await expect(read(fixture.response)).resolves.toEqual({
         kind: "success",
         job: JSON.parse(rawJob),
@@ -214,7 +214,7 @@ describe("Ashby exact-board fixed acquisition boundary", () => {
   });
 
   it("counts multibyte record bytes rather than UTF-16 characters", async () => {
-    const fixture = streamingResponse(document([job(0, { padding: "界".repeat(180_000) })]));
+    const fixture = streamingResponse(document([job(0, { padding: "界".repeat(340_000) })]));
     await expect(read(fixture.response)).rejects.toThrow();
   });
 

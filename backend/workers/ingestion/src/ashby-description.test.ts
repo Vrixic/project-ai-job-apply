@@ -90,6 +90,26 @@ describe("Ashby-only independent native HTML corroboration", () => {
     expect(parseCorroboratedAshbyDescriptionHtml(heading, expected.toUpperCase())).toBeUndefined();
   });
 
+  it("follows Ashby's converter for numbered lists, repeated addresses and email links", () => {
+    const written =
+      '<ol><li>First.</li><li>Second.</li></ol><p>See <a href="https://example.test/a">https://example.test/a</a> or <a href="mailto:role@example.test">role@example.test</a>, <a href="mailto:role@example.test">write\u200bus</a> or <a href="#top">go up</a>.</p>';
+    const plain =
+      "1. First.\n2. Second.\nSee https://example.test/a or role@example.test, write us role@example.test or go up.";
+    expect(parseCorroboratedAshbyDescriptionHtml(written, plain)).toEqual(
+      parsePublicDescriptionHtml(written),
+    );
+    for (const changed of [
+      plain.replace("2. Second", "3. Second"),
+      plain.replace("First", "Third"),
+      plain.replace("us role@example.test", "us other@example.test"),
+      plain.replace("test/a", "test/A"),
+    ])
+      expect(parseCorroboratedAshbyDescriptionHtml(written, changed)).toBeUndefined();
+    expect(
+      parseCorroboratedAshbyDescriptionHtml(written.replace("<ol>", '<ol start="4">'), plain),
+    ).toBeUndefined();
+  });
+
   it("never suppresses redundant hrefs, strips protocols, or rewrites native URLs", () => {
     const selected =
       '<p><a href="https://example.test/Mixed">https://example.test/Mixed</a> <a href="mailto:role@example.test">Contact</a></p>';

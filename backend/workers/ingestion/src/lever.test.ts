@@ -1,5 +1,9 @@
 import { createHash } from "node:crypto";
-import type { NormalizedContributionProposal } from "@ai-job-apply/jobs-service";
+import {
+  type JobContributionInput,
+  type NormalizedContributionProposal,
+  normalizeContributionForProcessing,
+} from "@ai-job-apply/jobs-service";
 import { describe, expect, it, vi } from "vitest";
 import { RegisteredIndependentProviderVerifier } from "./contribution-verification.js";
 import { LeverPostingsAdapter } from "./lever.js";
@@ -152,6 +156,115 @@ describe("LeverPostingsAdapter", () => {
     expect(
       selected.pagePreviewDescriptionDigests(result.observations[0], "d2-job-page-v1"),
     ).toEqual([]);
+  });
+
+  describe("Lever's own page layout", () => {
+    // Lever separates sections with a literal "\n" and writes a pay line its API gives as numbers.
+    const page =
+      "Build & maintain systems.Own services.\\nRequirementsShip truthful work.Protect privacy.\\n" +
+      "$100,000 - $120,000 a year$100,000—$120,000 annually.\\nEveryone welcome.";
+    const salaryRange = {
+      min: 100_000,
+      max: 120_000,
+      currency: "USD",
+      interval: "per-year-salary",
+    };
+    const matches = async (text: string, overrides: Record<string, unknown> = {}) => {
+      const selected = adapter(async () =>
+        jsonResponse(fullPosting({ salaryRange, ...overrides })),
+      );
+      const result = await selected.pollExact(exactContext());
+      if (result.kind !== "success" || !result.observations[0])
+        throw new Error("Expected observation");
+      return selected.matchesPageDescription(result.observations[0], "d2-job-page-v1", text);
+    };
+
+    it("matches whatever the spacing between sections", async () => {
+      await expect(matches(page)).resolves.toBe(true);
+      await expect(matches(page.replaceAll("\\n", " \n "))).resolves.toBe(true);
+    });
+
+    it.each([
+      ["a word", page.replace("truthful", "untruthful")],
+      ["a number in the text", page.replace("—$120,000", "—$130,000")],
+      ["the pay line's amount", page.replace("- $120,000", "- $130,000")],
+      ["the pay line's period", page.replace("a year", "a month")],
+      ["the pay line's currency", page.replace("- $120,000", "- €120,000")],
+      ["more than the pay line", page.replace("a year", "a year plus a bonus")],
+      ["letter case", page.replace("Own services", "OWN services")],
+      ["a missing section", page.replace("Everyone welcome.", "")],
+      ["an added section", `${page} Send your bank details.`],
+    ])("refuses a page that changes %s", async (_change, text) => {
+      await expect(matches(text)).resolves.toBe(false);
+    });
+
+    it("refuses a pay line when the posting publishes no pay range", async () => {
+      await expect(matches(page, { salaryRange: undefined })).resolves.toBe(false);
+    });
+
+    it("matches a page without the pay section only when there is no pay range", async () => {
+      const withoutPay = page.replace(/\$100,000 - .*annually\./u, "");
+      await expect(matches(withoutPay, { salaryRange: undefined })).resolves.toBe(true);
+      await expect(matches(withoutPay)).resolves.toBe(false);
+    });
+
+    it("refuses every page when Lever's two versions have different words", async () => {
+      await expect(
+        matches(page, { descriptionPlain: "Build & maintain systems.\nOwn products." }),
+      ).resolves.toBe(false);
+    });
+
+    it("verifies through the registry, and never uses text the proposal was not made from", async () => {
+      const id = "019d04cf-1f80-7000-8000-000000000061";
+      const verify = async (description: string, proposedFrom = description) => {
+        const fetch = async () =>
+          jsonResponse(fullPosting({ salaryRange, workplaceType: "onsite" }));
+        const input = (text: string): JobContributionInput => ({
+          schemaVersion: 1,
+          contributionId: id,
+          client: { surface: "browser_extension", version: "0.2.0" },
+          approval: {
+            approvedFields: ["title", "description"],
+            approvedAt: "2026-12-28T19:00:00.000Z",
+            consentId: id,
+            consentVersion: "ugc-contribution-preview.v1",
+            policyVersion: "test-policy-v1",
+            previewDigestSha256: "b".repeat(64),
+          },
+          source: {
+            provider: "lever",
+            pageVariant: "lever-posting-v1",
+            sourceUrl: `https://jobs.lever.co/reviewed-site/${postingId}`,
+            adapterVersion: "d2-job-page-v1",
+          },
+          observation: {
+            observedAt: "2026-12-28T19:00:00.000Z",
+            contentSha256: "a".repeat(64),
+          },
+          posting: {
+            title: "Platform Engineer",
+            companyName: "Reviewed Site",
+            description: text,
+            locations: ["Remote"],
+            workMode: "on_site",
+          },
+        });
+        const result = await new RegisteredIndependentProviderVerifier(
+          new SourceRegistry([], () => true, { providerActivationAllowed: true }),
+          { findExact: async () => [] },
+          [],
+          { anyEmployer: { fetch } },
+        ).verify({
+          contributionId: id,
+          normalizationId: id,
+          proposal: normalizeContributionForProcessing(input(proposedFrom)),
+          contribution: input(description),
+        });
+        return result.status;
+      };
+      await expect(verify(page)).resolves.toBe("verified");
+      await expect(verify(page, `${page} Extra.`)).resolves.toBe("mismatch");
+    });
   });
 
   it("retains all eight exact join, heading and sanitizer representations", async () => {
