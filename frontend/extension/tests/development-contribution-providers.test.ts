@@ -66,7 +66,9 @@ describe("fixed opt-in development provider descriptors", () => {
       Object.values(DEVELOPMENT_CONTRIBUTION_PROVIDERS)
         .flatMap((value) => value.domains)
         .sort(),
-    ).toEqual(["*.myworkdayjobs.com", ...cases.map(([, , domain]) => domain)].sort());
+    ).toEqual(
+      ["*.myworkdayjobs.com", "any-website", ...cases.map(([, , domain]) => domain)].sort(),
+    );
   });
 
   it.each(cases)(

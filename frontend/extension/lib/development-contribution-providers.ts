@@ -31,13 +31,19 @@ export const DEVELOPMENT_CONTRIBUTION_PROVIDERS: Readonly<
     domains: Object.freeze(["*.myworkdayjobs.com"]),
     revision: "d2-development-workday-persistent-v1",
   }),
+  // One rule for every website without a reader of its own (ADR-069).
+  other: Object.freeze({
+    variant: "job-posting-page-v1",
+    domains: Object.freeze(["any-website"]),
+    revision: "d2-development-other-persistent-v1",
+  }),
 });
 
 /** Invalid injected configuration denies every provider; it never falls back to Greenhouse. */
 export function parseDevelopmentContributionProviders(value: unknown): readonly AtsProvider[] {
   if (
     !Array.isArray(value) ||
-    value.length > 4 ||
+    value.length > 5 ||
     new Set(value).size !== value.length ||
     [...value].some(
       (provider) =>

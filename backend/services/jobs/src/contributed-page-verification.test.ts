@@ -125,19 +125,63 @@ describe("Workday posting address (ADR-064)", () => {
   });
 });
 
-describe("Workday contribution migration", () => {
-  it("keeps every regular-expression repetition count within PostgreSQL's limit of 255", () => {
-    // PostgreSQL compiles a CHECK's pattern only when a row reaches it, so a larger count passes
-    // the migration and then refuses the first Workday contribution.
-    const sql = readFileSync(
-      new URL("../migrations/0028_workday_job_contributions.sql", import.meta.url),
-      "utf8",
+describe("contribution address migrations", () => {
+  it.each(["0028_workday_job_contributions", "0033_website_job_contributions"])(
+    "%s keeps every regular-expression repetition count within PostgreSQL's limit of 255",
+    (version) => {
+      // PostgreSQL compiles a CHECK's pattern only when a row reaches it, so a larger count passes
+      // the migration and then refuses the first Workday contribution.
+      const sql = readFileSync(new URL(`../migrations/${version}.sql`, import.meta.url), "utf8");
+      const counts = [...sql.matchAll(/\{(\d+)(?:,(\d+))?\}/gu)].flatMap((match) =>
+        [match[1], match[2]].filter((value) => value !== undefined).map(Number),
+      );
+      expect(counts.length).toBeGreaterThan(0);
+      expect(Math.max(...counts)).toBeLessThanOrEqual(255);
+    },
+  );
+});
+
+describe("a posting on any other website (ADR-069)", () => {
+  const page = "https://careers.synthetic.example/en/jobs/4711";
+  const website = (url = page) =>
+    workdayContribution({
+      source: { provider: "other", pageVariant: "job-posting-page-v1", sourceUrl: url },
+    });
+  const websiteRequest = (url = page) => ({
+    contributionId: ids.contribution,
+    normalizationId: ids.normalization,
+    proposal: normalizeContributionForProcessing(website()),
+    contribution: website(url),
+  });
+
+  it("is recorded as an unconfirmed page known by its address, without any provider read", async () => {
+    const provider = vi.fn();
+    const { verifier: contributed, findExact } = verifier();
+    const result = await new RoutedContributionVerifier({ verify: provider }, contributed).verify(
+      websiteRequest(),
     );
-    const counts = [...sql.matchAll(/\{(\d+)(?:,(\d+))?\}/gu)].flatMap((match) =>
-      [match[1], match[2]].filter((value) => value !== undefined).map(Number),
+    expect(provider).not.toHaveBeenCalled();
+    expect(result).toMatchObject({
+      origin: "contributed_page",
+      provider: "other",
+      providerObservation: { provenance: "explicit_ugc", sourceUrl: page },
+    });
+    expect(findExact).toHaveBeenCalledWith(
+      expect.objectContaining({ provider: "other", atsTenant: "careers.synthetic.example" }),
     );
-    expect(counts.length).toBeGreaterThan(0);
-    expect(Math.max(...counts)).toBeLessThanOrEqual(255);
+  });
+
+  it("is refused for any other form of the address", () => {
+    for (const url of [
+      `${page}?utm_source=x`,
+      `${page}#top`,
+      `${page}/`,
+      "http://careers.synthetic.example/en/jobs/4711",
+      "https://127.0.0.1/en/jobs/4711",
+      "https://www.linkedin.com/jobs/view/4711",
+      "https://synthetic.wd5.myworkdayjobs.com/Careers/job/A_1",
+    ])
+      expect(() => normalizeContributionForProcessing(website(url)), url).toThrow();
   });
 });
 

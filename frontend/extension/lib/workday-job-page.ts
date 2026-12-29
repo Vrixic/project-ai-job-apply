@@ -1,3 +1,8 @@
+import {
+  WEBSITE_POLICY_DOMAIN,
+  WEBSITE_PROVIDER,
+  websiteJobUrl,
+} from "@ai-job-apply/api-contracts/website-job-url";
 import { workdayPosting } from "@ai-job-apply/ats-sdk/workday-url";
 
 /**
@@ -22,8 +27,13 @@ export function isWorkdayHost(hostname: string): boolean {
   return HOST.test(hostname);
 }
 
-/** The domain a policy is asked about: the one Workday rule for a Workday host, else the host. */
+/**
+ * The domain a policy is asked about: one switch for every Workday host, one for every other public
+ * website (ADR-069), else the host.
+ */
 export function policyDomainForHost(provider: string, hostname: string): string {
+  if (provider === WEBSITE_PROVIDER)
+    return websiteJobUrl(`https://${hostname}/job`) ? WEBSITE_POLICY_DOMAIN : hostname;
   return provider === "workday" && isWorkdayHost(hostname) ? WORKDAY_POLICY_DOMAIN : hostname;
 }
 

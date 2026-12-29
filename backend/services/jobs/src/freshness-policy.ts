@@ -1,11 +1,12 @@
 import type { JobStatus } from "./domain/canonical-job.js";
 
-export type D2Provider = "greenhouse" | "lever" | "ashby" | "workday";
+export type D2Provider = "greenhouse" | "lever" | "ashby" | "workday" | "other";
 export type D2PageVariant =
   | "greenhouse-board-v1"
   | "lever-posting-v1"
   | "ashby-job-board-v1"
-  | "workday-job-posting-v1";
+  | "workday-job-posting-v1"
+  | "job-posting-page-v1";
 
 export interface SourceFreshnessPolicy {
   provider: D2Provider;
@@ -57,6 +58,7 @@ const expectedVariant = {
   lever: "lever-posting-v1",
   ashby: "ashby-job-board-v1",
   workday: "workday-job-posting-v1",
+  other: "job-posting-page-v1",
 } as const satisfies Record<D2Provider, D2PageVariant>;
 
 function assertDate(value: Date, label: string): void {

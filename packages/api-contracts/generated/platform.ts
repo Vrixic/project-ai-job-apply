@@ -2337,15 +2337,15 @@ export interface components {
             };
             source: {
                 /** @enum {string} */
-                provider: "greenhouse" | "lever" | "ashby" | "workday";
+                provider: "greenhouse" | "lever" | "ashby" | "workday" | "other";
                 /** @enum {string} */
-                pageVariant: "greenhouse-board-v1" | "lever-posting-v1" | "ashby-job-board-v1" | "workday-job-posting-v1";
+                pageVariant: "greenhouse-board-v1" | "lever-posting-v1" | "ashby-job-board-v1" | "workday-job-posting-v1" | "job-posting-page-v1";
                 /** Format: uri */
                 sourceUrl: string;
                 externalJobId?: string;
                 /** @constant */
                 adapterVersion: "d2-job-page-v1";
-            } & (unknown & unknown & unknown & unknown);
+            } & (unknown & unknown & unknown & unknown & unknown);
             posting: {
                 companyName?: string;
                 title: string;
@@ -2438,12 +2438,14 @@ export interface components {
                 greenhouse: boolean;
                 lever: boolean;
                 workday?: boolean;
+                other?: boolean;
             };
             variants: {
                 "ashby-job-board-v1": boolean;
                 "greenhouse-board-v1": boolean;
                 "lever-posting-v1": boolean;
                 "workday-job-posting-v1"?: boolean;
+                "job-posting-page-v1"?: boolean;
             };
             domains: {
                 "boards.greenhouse.io"?: boolean;
@@ -2452,6 +2454,7 @@ export interface components {
                 "jobs.eu.lever.co"?: boolean;
                 "jobs.ashbyhq.com"?: boolean;
                 "*.myworkdayjobs.com"?: boolean;
+                "any-website"?: boolean;
             };
         };
         SignedContributionCapabilityPolicy: {
@@ -2496,7 +2499,7 @@ export interface components {
              */
             origin: "independent_provider_fetch" | "contributed_page";
             /** @enum {string} */
-            provider: "greenhouse" | "lever" | "ashby" | "workday";
+            provider: "greenhouse" | "lever" | "ashby" | "workday" | "other";
             /** Format: uri */
             sourceUrl: string;
             title: string;

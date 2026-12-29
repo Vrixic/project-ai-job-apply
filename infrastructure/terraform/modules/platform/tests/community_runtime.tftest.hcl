@@ -701,8 +701,8 @@ run "d2_development_workday_selection_and_self_check_reach_only_their_runtimes" 
     environment = "development"
     d2_community_runtime = merge(var.d2_active_runtime_fixture, {
       development_contributions_enabled          = true
-      development_contribution_providers         = ["greenhouse", "lever", "ashby", "workday"]
-      development_contribution_domains           = ["jobs.lever.co", "*.myworkdayjobs.com"]
+      development_contribution_providers         = ["greenhouse", "lever", "ashby", "workday", "other"]
+      development_contribution_domains           = ["jobs.lever.co", "*.myworkdayjobs.com", "any-website"]
       development_contributor_self_check_enabled = true
       policy_endpoint_enabled                    = false
     })
@@ -710,8 +710,8 @@ run "d2_development_workday_selection_and_self_check_reach_only_their_runtimes" 
 
   assert {
     condition = (
-      aws_lambda_function.gateway[0].environment[0].variables.D2_DEVELOPMENT_CONTRIBUTION_PROVIDERS_JSON == jsonencode(["greenhouse", "lever", "ashby", "workday"]) &&
-      aws_lambda_function.d2_community_scheduled[0].environment[0].variables.D2_DEVELOPMENT_CONTRIBUTION_DOMAINS_JSON == jsonencode(["jobs.lever.co", "*.myworkdayjobs.com"]) &&
+      aws_lambda_function.gateway[0].environment[0].variables.D2_DEVELOPMENT_CONTRIBUTION_PROVIDERS_JSON == jsonencode(["greenhouse", "lever", "ashby", "workday", "other"]) &&
+      aws_lambda_function.d2_community_scheduled[0].environment[0].variables.D2_DEVELOPMENT_CONTRIBUTION_DOMAINS_JSON == jsonencode(["jobs.lever.co", "*.myworkdayjobs.com", "any-website"]) &&
       aws_lambda_function.gateway[0].environment[0].variables.D2_TRUST_CONTRIBUTOR_SELF_CHECK_ENABLED == "true" &&
       !contains(keys(aws_lambda_function.d2_community_scheduled[0].environment[0].variables), "D2_TRUST_CONTRIBUTOR_SELF_CHECK_ENABLED") &&
       !contains(keys(aws_lambda_function.d2_trust_signal[0].environment[0].variables), "D2_TRUST_CONTRIBUTOR_SELF_CHECK_ENABLED")

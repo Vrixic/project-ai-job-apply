@@ -78,7 +78,7 @@ configured only on the Gateway. Staging, production, and default development
 behavior retain signed-policy verification.
 
 `development_contribution_providers` is an optional list of unique exact `greenhouse`, `lever`,
-`ashby` and `workday` names, defaulting to `["greenhouse"]` for backward compatibility. An explicit `[]`
+`ashby`, `workday` and `other` (every other public website, ADR-069) names, defaulting to `["greenhouse"]` for backward compatibility. An explicit `[]`
 denies all development providers. Every non-default selection requires the development
 environment and the explicit development-contribution flag; it does not enable the deployment,
 runtime, provider fetches, or registrations by itself. Only an already enabled development
@@ -90,8 +90,8 @@ registrations; contribution selection alone does not establish provider or publi
 
 `development_contribution_domains` is an optional additional host restriction. Omission or `null`
 preserves the existing environment shape and applies no extra restriction; `[]` denies every host.
-A non-null list must contain only unique exact supported provider hosts, or the one Workday host
-rule `*.myworkdayjobs.com` (ADR-064), and requires explicit development contribution mode.
+A non-null list must contain only unique exact supported provider hosts, the one Workday host
+rule `*.myworkdayjobs.com` (ADR-064), or `any-website` (ADR-069), and requires explicit development contribution mode.
 
 `development_contributor_self_check_enabled` (default `false`) lets a contributor accept their own
 contributed Workday page, recorded as a self-check, so the owner can test without a second person

@@ -21,23 +21,26 @@ export function isRejectionReason(value: unknown): value is RejectionReason {
 
 /**
  * What happens to a shared job before it is published, in words that are true for its provider.
- * The server reads most providers' public job data itself. It cannot read Workday's, so a Workday
- * job is reviewed from the shared page and labelled when published (ADR-066).
+ * The server reads some providers' public job data itself. It cannot read Workday's or another
+ * website's, so such a job is reviewed from the shared page and labelled when published (ADR-066,
+ * ADR-069).
  */
 export function reviewStepText(provider: AtsProvider | undefined): string {
   return provider === "workday"
     ? "We cannot confirm Workday jobs with the employer, so it is reviewed first and labelled as shared by a user."
-    : "Provider verification happens before publication.";
+    : provider === "other"
+      ? "We cannot confirm jobs from this website with the employer, so it is reviewed first and labelled as shared by a user."
+      : "Provider verification happens before publication.";
 }
 
 /**
- * Why a Workday job would be refused as shared, or undefined. The server reads other providers'
- * postings itself; for Workday it has only the page and needs all three (ADR-064). Workday puts the
+ * Why a job the server cannot read itself would be refused as shared, or undefined. For Workday and
+ * other websites it has only the page and needs all three (ADR-064, ADR-069). Workday puts the
  * employer in a page only when the page itself is loaded, so a job opened from the list has none
  * until it is refreshed.
  */
 export function shareBlockedText(capture: SanitizedJobCapture): string | undefined {
-  if (capture.provider !== "workday") return undefined;
+  if (capture.provider !== "workday" && capture.provider !== "other") return undefined;
   const missing = (["company", "location", "description"] as const).filter(
     (field) => !capture[field],
   );
@@ -59,7 +62,7 @@ const reviewRejected = `Rejected. ${rejectionTexts.review_rejected}`;
 
 /**
  * The words do not name the provider check: a receipt does not record its provider, and the server
- * uses the same states for a provider read and for a Workday page it could not confirm.
+ * uses the same states for a provider read and for a page it could not confirm.
  */
 const stateTexts: Record<ContributionReceipt["state"], string> = {
   queued: "Received. Waiting to be checked.",

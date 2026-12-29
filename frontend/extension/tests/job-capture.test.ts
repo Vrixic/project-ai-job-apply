@@ -118,7 +118,6 @@ describe("strict public job capture", () => {
 
   it.each([
     "not a URL",
-    "https://unknown.example/example/posting-42",
     "https://jobs.lever.co.attacker.example/example/posting-42",
     "http://jobs.lever.co/example/posting-42",
     "https://user:secret@jobs.lever.co/example/posting-42",
@@ -137,7 +136,7 @@ describe("strict public job capture", () => {
   );
 
   it("uses exact supported hosts and refuses lookalikes", () => {
-    expect(PROVIDER_DETECTORS).toHaveLength(4);
+    expect(PROVIDER_DETECTORS).toHaveLength(5);
     expect(
       detectPublicJob({
         canonicalUrl: "https://jobs.lever.co.attacker.example/job",

@@ -1,4 +1,10 @@
 import {
+  WEBSITE_PAGE_VARIANT,
+  WEBSITE_POLICY_DOMAIN,
+  WEBSITE_PROVIDER,
+  websiteJobUrl,
+} from "@ai-job-apply/api-contracts/website-job-url";
+import {
   type AtsProvider,
   type JobPageVariant,
   type RawPageSnapshot,
@@ -105,7 +111,29 @@ const workdayDetector: ProviderDetector = {
   },
 };
 
-export const PROVIDER_DETECTORS: readonly ProviderDetector[] = [
+/** Whether jobs can be shared from this website at all. Job boards and social networks are refused. */
+export function isShareableWebsite(hostname: string): boolean {
+  return websiteJobUrl(`https://${hostname}/job`) !== undefined;
+}
+
+/**
+ * Any other public website (ADR-069). The address itself is the posting's identity, so an identifier
+ * the page gives is not shared.
+ */
+const websiteDetector: ProviderDetector = {
+  domains: [WEBSITE_POLICY_DOMAIN],
+  provider: WEBSITE_PROVIDER,
+  variant: WEBSITE_PAGE_VARIANT,
+  matchesHost: isShareableWebsite,
+  policyDomain: () => WEBSITE_POLICY_DOMAIN,
+  detect(snapshot, capturedAt) {
+    const { externalJobId: _externalJobId, ...fields } = snapshot;
+    return sanitizeSnapshot(fields, WEBSITE_PROVIDER, WEBSITE_PAGE_VARIANT, capturedAt);
+  },
+};
+
+/** The providers with a reader of their own. */
+const TAILORED_DETECTORS: readonly ProviderDetector[] = [
   detector("greenhouse", "greenhouse-board-v1", [
     "boards.greenhouse.io",
     "job-boards.greenhouse.io",
@@ -115,12 +143,17 @@ export const PROVIDER_DETECTORS: readonly ProviderDetector[] = [
   workdayDetector,
 ];
 
+export const PROVIDER_DETECTORS: readonly ProviderDetector[] = [
+  ...TAILORED_DETECTORS,
+  websiteDetector,
+];
+
 /**
  * An employer's own careers page that is a front for its Workday site (ADR-064 amendment). It is
  * shared as that Workday posting, so it is the same job however it is found. The posting's address
  * must end with the requisition the page's own data names.
  */
-function detectEmployerPage(
+function detectWorkdayFront(
   snapshot: RawPageSnapshot,
   capturedAt?: string,
 ): SanitizedJobCapture | undefined {
@@ -132,12 +165,12 @@ function detectEmployerPage(
   );
 }
 
-/** Whether a page is on a host none of the providers own. */
+/** Whether a page is on a host none of the tailored readers own. */
 export function isEmployerPage(pageUrl: string): boolean {
   try {
     const { hostname, protocol } = new URL(pageUrl);
     return (
-      protocol === "https:" && !PROVIDER_DETECTORS.some((adapter) => adapter.matchesHost(hostname))
+      protocol === "https:" && !TAILORED_DETECTORS.some((adapter) => adapter.matchesHost(hostname))
     );
   } catch {
     return false;
@@ -148,8 +181,10 @@ export function detectPublicJob(
   snapshot: RawPageSnapshot,
   capturedAt?: string,
 ): SanitizedJobCapture | undefined {
-  if (isEmployerPage(snapshot.canonicalUrl)) return detectEmployerPage(snapshot, capturedAt);
-  for (const adapter of PROVIDER_DETECTORS) {
+  if (snapshot.postingClosed) return undefined;
+  if (isEmployerPage(snapshot.canonicalUrl))
+    return detectWorkdayFront(snapshot, capturedAt) ?? websiteDetector.detect(snapshot, capturedAt);
+  for (const adapter of TAILORED_DETECTORS) {
     const result = adapter.detect(snapshot, capturedAt);
     if (result) {
       return result;

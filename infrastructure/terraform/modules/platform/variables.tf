@@ -757,14 +757,14 @@ variable "d2_community_runtime" {
 
   validation {
     condition = (
-      length(var.d2_community_runtime.development_contribution_providers) <= 4 &&
+      length(var.d2_community_runtime.development_contribution_providers) <= 5 &&
       length(distinct(var.d2_community_runtime.development_contribution_providers)) == length(var.d2_community_runtime.development_contribution_providers) &&
-      alltrue([for provider in var.d2_community_runtime.development_contribution_providers : try(contains(["greenhouse", "lever", "ashby", "workday"], provider), false)]) &&
+      alltrue([for provider in var.d2_community_runtime.development_contribution_providers : try(contains(["greenhouse", "lever", "ashby", "workday", "other"], provider), false)]) &&
       (var.d2_community_runtime.development_contribution_providers == tolist(["greenhouse"]) || (
         var.environment == "development" && var.d2_community_runtime.development_contributions_enabled
       ))
     )
-    error_message = "Development contribution providers must be an exact list of at most four unique greenhouse, lever, ashby, or workday names. Any choice other than the existing Greenhouse-only default (including empty deny-all) requires explicit development contribution mode."
+    error_message = "Development contribution providers must be an exact list of at most five unique greenhouse, lever, ashby, workday, or other names. Any choice other than the existing Greenhouse-only default (including empty deny-all) requires explicit development contribution mode."
   }
 
   validation {
@@ -778,14 +778,14 @@ variable "d2_community_runtime" {
     condition = var.d2_community_runtime.development_contribution_domains == null ? true : (
       var.environment == "development" &&
       var.d2_community_runtime.development_contributions_enabled &&
-      length(var.d2_community_runtime.development_contribution_domains) <= 6 &&
+      length(var.d2_community_runtime.development_contribution_domains) <= 7 &&
       length(distinct(var.d2_community_runtime.development_contribution_domains)) == length(var.d2_community_runtime.development_contribution_domains) &&
       alltrue([for domain in var.d2_community_runtime.development_contribution_domains : try(contains([
         "boards.greenhouse.io", "job-boards.greenhouse.io", "jobs.lever.co", "jobs.eu.lever.co", "jobs.ashbyhq.com",
-        "*.myworkdayjobs.com"
+        "*.myworkdayjobs.com", "any-website"
       ], domain), false)])
     )
-    error_message = "Development contribution domains must be null (no additional restriction) or an exact unique subset of the five supported provider hosts and the one Workday host rule (*.myworkdayjobs.com). Any list, including empty deny-all, requires explicit development contribution mode."
+    error_message = "Development contribution domains must be null (no additional restriction) or an exact unique subset of the five supported provider hosts, the one Workday host rule (*.myworkdayjobs.com), and any-website for every other public website (ADR-069). Any list, including empty deny-all, requires explicit development contribution mode."
   }
 
   validation {

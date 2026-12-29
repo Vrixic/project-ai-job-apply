@@ -2,6 +2,7 @@ import {
   compileComponentValidator,
   type IndependentJobReviewEvidence,
 } from "@ai-job-apply/api-contracts";
+import { isWebsiteJobUrl } from "@ai-job-apply/api-contracts/website-job-url";
 import type postgres from "postgres";
 import { isContributedPageProvider } from "../contributed-page-verification.js";
 import { workdayContributionPosting } from "../workday-posting.js";
@@ -17,6 +18,8 @@ const domains: Record<string, readonly string[]> = {
 function allowedSource(provider: string, source: URL): boolean {
   // Workday hosts are matched by rule and only in the canonical posting form (ADR-064).
   if (provider === "workday") return workdayContributionPosting(source.href) !== undefined;
+  if (provider === "other") return isWebsiteJobUrl(source.href);
+  if (source.search) return false;
   return domains[provider]?.includes(source.hostname) === true;
 }
 
@@ -41,7 +44,6 @@ export function projectIndependentJobReviewEvidence(input: {
     source.username ||
     source.password ||
     source.port ||
-    source.search ||
     source.hash ||
     !allowedSource(String(value.provider), source) ||
     (input.origin !== "independent_provider_fetch" && input.origin !== "contributed_page") ||

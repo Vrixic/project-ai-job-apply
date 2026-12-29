@@ -19,6 +19,10 @@
     "./job-contribution-canonical": {
       "types": "./dist/src/job-contribution-canonical.d.ts",
       "default": "./dist/src/job-contribution-canonical.js"
+    },
+    "./website-job-url": {
+      "types": "./dist/src/website-job-url.d.ts",
+      "default": "./dist/src/website-job-url.js"
     }
   },
   "scripts": {

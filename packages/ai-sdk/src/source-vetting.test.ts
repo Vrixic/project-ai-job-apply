@@ -39,7 +39,7 @@ describe("SourceVettingGateway", () => {
       confidence: 0.97,
       model,
       promptId: "source-vetting",
-      promptVersion: "source-vetting-v2",
+      promptVersion: "source-vetting-v3",
     });
   });
 

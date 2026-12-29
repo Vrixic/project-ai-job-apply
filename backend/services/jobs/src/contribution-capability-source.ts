@@ -1,4 +1,5 @@
 import { createHash } from "node:crypto";
+import { WEBSITE_POLICY_DOMAIN } from "@ai-job-apply/api-contracts/website-job-url";
 import {
   loadD2DevelopmentContributionDomains,
   loadD2DevelopmentContributionProviders,
@@ -56,6 +57,7 @@ export const DEVELOPMENT_CONTRIBUTION_CAPABILITIES = Object.freeze({
   lever: developmentDescriptor("lever", "lever-posting-v1", ["jobs.lever.co", "jobs.eu.lever.co"]),
   ashby: developmentDescriptor("ashby", "ashby-job-board-v1", ["jobs.ashbyhq.com"]),
   workday: developmentDescriptor("workday", "workday-job-posting-v1", [WORKDAY_POLICY_DOMAIN]),
+  other: developmentDescriptor("other", "job-posting-page-v1", [WEBSITE_POLICY_DOMAIN]),
 });
 export const DEVELOPMENT_CONTRIBUTION_CAPABILITY_VERSION =
   DEVELOPMENT_CONTRIBUTION_CAPABILITIES.greenhouse.version;

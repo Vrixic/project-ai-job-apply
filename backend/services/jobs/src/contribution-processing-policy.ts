@@ -1,9 +1,16 @@
 import { createHash } from "node:crypto";
+import { isWebsiteJobUrl } from "@ai-job-apply/api-contracts/website-job-url";
 import type { JobContributionInput } from "./contribution.js";
 import { isSafeContributionDescription } from "./contribution-description.js";
 import { workdayContributionPosting } from "./workday-posting.js";
 
-export const contributionProcessingProviders = ["greenhouse", "lever", "ashby", "workday"] as const;
+export const contributionProcessingProviders = [
+  "greenhouse",
+  "lever",
+  "ashby",
+  "workday",
+  "other",
+] as const;
 export type ContributionProcessingProvider = (typeof contributionProcessingProviders)[number];
 
 export const contributionProcessingPageVariants = [
@@ -11,6 +18,7 @@ export const contributionProcessingPageVariants = [
   "lever-posting-v1",
   "ashby-job-board-v1",
   "workday-job-posting-v1",
+  "job-posting-page-v1",
 ] as const;
 export type ContributionProcessingPageVariant = (typeof contributionProcessingPageVariants)[number];
 
@@ -67,6 +75,11 @@ const providerBoundaries: Readonly<
   // Matched by the Workday host rule, not by a host list (ADR-064).
   workday: Object.freeze({
     pageVariant: "workday-job-posting-v1",
+    hosts: Object.freeze([]),
+  }),
+  // Any other website, matched by the shared address rule (ADR-069).
+  other: Object.freeze({
+    pageVariant: "job-posting-page-v1",
     hosts: Object.freeze([]),
   }),
 });
@@ -133,32 +146,36 @@ function exactProviderProvenance(input: JobContributionInput): ContributionProvi
     input.source.provider === "workday"
       ? workdayContributionPosting(input.source.sourceUrl)
       : undefined;
+  const website = input.source.provider === "other" && isWebsiteJobUrl(input.source.sourceUrl);
   const pathParts = url.pathname.split("/").filter(Boolean);
   const exactPath =
-    input.source.provider === "workday"
-      ? workday !== undefined
-      : input.source.provider === "greenhouse"
-        ? pathParts.length === 3 && pathParts[1] === "jobs"
-        : pathParts.length === 2;
+    input.source.provider === "other"
+      ? website && input.source.externalJobId === undefined
+      : input.source.provider === "workday"
+        ? workday !== undefined
+        : input.source.provider === "greenhouse"
+          ? pathParts.length === 3 && pathParts[1] === "jobs"
+          : pathParts.length === 2;
   if (
     url.protocol !== "https:" ||
     url.username !== "" ||
     url.password !== "" ||
     url.port !== "" ||
-    url.search !== "" ||
+    (url.search !== "" && !website) ||
     url.hash !== "" ||
     url.toString() !== input.source.sourceUrl ||
     input.source.sourceUrl.length > 4_096 ||
-    (workday === undefined && !boundary.hosts.includes(url.hostname)) ||
+    (workday === undefined && !website && !boundary.hosts.includes(url.hostname)) ||
     boundary.pageVariant !== input.source.pageVariant ||
     input.source.adapterVersion !== "d2-job-page-v1" ||
     !exactPath ||
-    pathParts.some((part) => !/^[A-Za-z0-9._~-]+$/u.test(part))
+    (!website && pathParts.some((part) => !/^[A-Za-z0-9._~-]+$/u.test(part)))
   ) {
     throw new TypeError("The contribution provider provenance is invalid");
   }
   // A Workday tenant is the employer and the site, the identity ingestion and the Apply link use.
-  const tenant = workday ? workday.atsTenant : pathParts[0];
+  // On any other website it is the site itself.
+  const tenant = workday ? workday.atsTenant : website ? url.hostname : pathParts[0];
   if (!tenant) throw new TypeError("The contribution provider provenance is invalid");
   const externalJobId = input.source.externalJobId;
   if (
