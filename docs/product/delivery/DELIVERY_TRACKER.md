@@ -441,6 +441,8 @@ D3.1-003 is complete: the Profile section, answer and import-draft contracts are
 
 2026-12-29 (D7-013): a job can be shared from any public website, not only the four known job systems (ADR-069). A general page reader is used when no tailored one fits; the AI review decides. Job boards such as LinkedIn and Indeed are refused. The reader was tried on real postings from 16 sites. Built and off: needs Jobs migration 0033, a Gateway and D2 release, the new switch and an extension rebuild; not tried live.
 
+2026-12-29 (D7-013): the general page reader no longer takes a note beside a "Location" label for the place, and refuses a careers page that lists openings and shows one in full. Tried on real pages without sharing; needs an extension rebuild.
+
 2026-10-17: development shutdown is verified (database, NAT, EIP, interface endpoints, routes, rules,
 mappings, tasks and queues all zero; Docker/WSL off; PC on). Final snapshot
 `ai-job-apply-development-shutdown-20261017204046` and its safety snapshot are available/encrypted with
