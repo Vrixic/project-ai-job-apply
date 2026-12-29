@@ -7,6 +7,7 @@ import {
   fenceMismatchedIntent,
   PENDING_QUEUE_KEY,
 } from "../lib/pending-queue";
+import { SHARED_JOB_NAMES_KEY } from "../lib/shared-job-names";
 import {
   contributionCapabilityPolicyDigestInput,
   type ExtensionContributionCapabilityPolicy,
@@ -846,6 +847,47 @@ describe("warm background worker signed-policy readiness", () => {
       );
     },
   );
+
+  it("names a shared job on this device until sign-out, apart from its receipt", async () => {
+    const worker = await background(async (url, init) => contributionResponse(url, init), true);
+    const [queued] = worker.originalQueue as { id: string }[];
+    await worker.send({ action: "retry" });
+    const { receipts } = await worker.status();
+    expect(receipts.find((receipt) => receipt.contributionId === queued?.id)).toMatchObject({
+      job: { title: capture.title },
+    });
+    // An older build refuses a receipt with a field it does not know.
+    expect(JSON.stringify(worker.local.get(CONTRIBUTION_RECEIPTS_KEY))).not.toContain(
+      capture.title,
+    );
+    await worker.send({ action: "logout" });
+    expect(worker.local.get(SHARED_JOB_NAMES_KEY)).toEqual([]);
+  });
+
+  it.each([
+    [200, "ok"],
+    [404, "ok"],
+    [503, "unavailable"],
+  ])("reads progress and review in one refresh, review answering %s", async (status, outcome) => {
+    const worker = await background(
+      async (url) =>
+        String(url).includes("/trust/")
+          ? response(trustResponse(1), status)
+          : response({
+              id: ownerContributionId,
+              state: "awaiting_trust",
+              submittedAt: now,
+              updatedAt: now,
+            }),
+      true,
+    );
+    const result = await worker.send({
+      action: "shared_job_refresh",
+      contributionId: ownerContributionId,
+    });
+    expect(result.ownerAction).toBe(outcome);
+    expect(result.receipts).toContainEqual(expect.objectContaining({ state: "awaiting_trust" }));
+  });
 
   it("fences intake after logout while the same intent's consent request is pending", async () => {
     const started = deferred<void>();

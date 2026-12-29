@@ -583,6 +583,14 @@ button.danger {
   margin: 4px 0;
 }
 
+.contribution-receipt h3 {
+  overflow-wrap: anywhere;
+}
+
+.contribution-receipt .shared-job-status {
+  color: var(--ink);
+}
+
 .contribution-receipt .actions {
   grid-template-columns: repeat(2, minmax(0, 1fr));
 }

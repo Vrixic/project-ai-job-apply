@@ -18,7 +18,7 @@ six add-outcome scenarios cover acknowledged, pending and rejected feedback acro
 Development-only keyboard/disclosure regressions remain automated, not a manual launch gate.
 Development artifacts also exercise the real appeal dialog on popup and side panel with synthetic
 success and conflict responses. They check digest-only single submission and preservation of the
-appeal-specific result after Refresh Trust. This does not contact Trust or prove live appeal acceptance.
+appeal-specific result after Refresh status. This does not contact Trust or prove live appeal acceptance.
 
 This source-side verifier inspects the exact unpacked Manifest V3 output produced by the extension
 build. It fails closed on undeclared or excessive permissions, persistent content scripts, broad

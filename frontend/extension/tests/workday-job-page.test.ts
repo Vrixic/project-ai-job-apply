@@ -10,7 +10,7 @@ import type { SanitizedJobCapture } from "../lib/job-capture";
 import { prepareContribution, preparePrivateSavedPageCapture } from "../lib/job-intent-api";
 import { captureCurrentPublicJobPage } from "../lib/page-inspection";
 import { createPendingIntent } from "../lib/pending-queue";
-import { contributionStateText, reviewStepText, shareBlockedText } from "../lib/review-wording";
+import { reviewStepText, shareBlockedText, sharedJobStatusText } from "../lib/review-wording";
 import {
   contributionCapabilityPolicyDigestInput,
   type ExtensionContributionCapabilityPolicy,
@@ -447,7 +447,30 @@ describe("Workday delivery", () => {
       "We cannot confirm Workday jobs with the employer, so it is reviewed first and labelled as shared by a user.",
     );
     expect(reviewStepText("lever")).toBe("Provider verification happens before publication.");
-    expect(contributionStateText("independently_verified")).toBe("recorded, waiting for review");
-    expect(contributionStateText("awaiting_trust")).toBe("awaiting trust");
+    expect(sharedJobStatusText({ state: "independently_verified" })).toBe("Being reviewed.");
   });
+
+  it.each([
+    ["queued", "accepted", "later", "Accepted. Waiting to be added to search."],
+    ["awaiting_trust", "rejected", "later", "Rejected. It did not pass review"],
+    ["published", "needs_review", "earlier", "Accepted and added to search."],
+    ["published", "taken_down", "later", "Taken down after a review."],
+    ["published", "taken_down", "earlier", "Accepted and added to search."],
+    ["taken_down", "appeal_pending", "later", "Appeal sent. Waiting for a decision."],
+    ["consent_invalid", "accepted", "later", "Stopped."],
+  ] as const)(
+    "shows one status for progress %s and review %s (%s)",
+    (state, review, when, text) => {
+      const status = sharedJobStatusText({
+        state,
+        updatedAt: "2026-09-05T12:10:00.000Z",
+        trust: {
+          appealed: false,
+          state: review,
+          updatedAt: when === "later" ? "2026-09-05T12:20:00.000Z" : "2026-09-05T12:00:00.000Z",
+        },
+      });
+      expect(status).toContain(text);
+    },
+  );
 });

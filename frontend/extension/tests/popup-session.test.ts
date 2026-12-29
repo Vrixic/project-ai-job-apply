@@ -146,7 +146,7 @@ describe("popup retained-session lifecycle", () => {
       expect(outcome?.textContent).toContain(expected);
       expect(button("contribute").disabled).toBe(true);
       expect(document.body.textContent).not.toContain("3 pending");
-      expect(document.body.textContent).not.toContain("Processing: published");
+      expect(document.body.textContent).not.toContain("added to search");
       expect(document.querySelector("#queue-panel")).toBeNull();
       expect(document.querySelector("#contributions-panel")).toBeNull();
       expect(sendMessage).toHaveBeenLastCalledWith({
@@ -221,11 +221,9 @@ describe("popup retained-session lifecycle", () => {
     await idle();
     expect(sendMessage).toHaveBeenLastCalledWith({ action: "shared_jobs_refresh" });
     expect(document.querySelector("#contributions-status")?.textContent).toBe("1 saved");
-    expect(document.querySelector("#contribution-list")?.textContent).toContain(
-      "Processing: awaiting trust",
-    );
+    expect(document.querySelector("#contribution-list")?.textContent).toContain("Being reviewed.");
     expect(document.querySelector("#shared-jobs-status")?.textContent).toContain(
-      "Trust status refreshes separately",
+      "Use Refresh status",
     );
     expect(document.activeElement?.id).toBe("shared-jobs-status");
     expect(sendMessage).toHaveBeenCalledTimes(3);
@@ -297,9 +295,7 @@ describe("popup retained-session lifecycle", () => {
       button("refresh-shared-jobs").click();
       await idle();
       expect(document.querySelector("#contributions-status")?.textContent).toBe("1 saved");
-      expect(document.querySelector("#contribution-list")?.textContent).toContain(
-        "Processing: withdrawn",
-      );
+      expect(document.querySelector("#contribution-list")?.textContent).toContain("Withdrawn.");
       expect(document.querySelector("#shared-jobs-status")?.textContent).toContain(
         sharedJobsState === "unavailable"
           ? "Saved receipts were kept"
@@ -324,9 +320,7 @@ describe("popup retained-session lifecycle", () => {
     button("refresh-shared-jobs").click();
     await idle();
     expect(document.querySelector("#contributions-status")?.textContent).toBe("1 saved");
-    expect(document.querySelector("#contribution-list")?.textContent).toContain(
-      "Refresh processing",
-    );
+    expect(document.querySelector("#contribution-list")?.textContent).toContain("Refresh status");
     expect(document.querySelector("#shared-jobs-status")?.textContent).toContain(
       "Saved receipts were kept",
     );

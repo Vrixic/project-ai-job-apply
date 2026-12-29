@@ -52,7 +52,13 @@ export type ExtensionMessage =
     }
   | { action: "enqueue"; approvedFields: readonly CaptureField[]; intent: JobIntentKind }
   | {
-      action: "contribution_refresh" | "trust_refresh" | "withdraw" | "cancel_contribution";
+      action:
+        | "contribution_refresh"
+        | "trust_refresh"
+        /** Both reads above, for the one status the shared-job list shows. */
+        | "shared_job_refresh"
+        | "withdraw"
+        | "cancel_contribution";
       confirmed?: true;
       contributionId: string;
     }
@@ -175,9 +181,13 @@ export function parseExtensionMessage(value: unknown): ExtensionMessage | undefi
       : undefined;
   }
   if (
-    ["contribution_refresh", "trust_refresh", "withdraw", "cancel_contribution"].includes(
-      record.action,
-    )
+    [
+      "contribution_refresh",
+      "trust_refresh",
+      "shared_job_refresh",
+      "withdraw",
+      "cancel_contribution",
+    ].includes(record.action)
   ) {
     const mutation = record.action === "withdraw" || record.action === "cancel_contribution";
     const allowed = mutation

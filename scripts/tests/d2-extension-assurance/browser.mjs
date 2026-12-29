@@ -100,22 +100,24 @@ async function assertAppealFeedback(context, extensionId, surface, outcome) {
     (message) => document.querySelector("#owner-action-status")?.textContent?.includes(message),
     expected,
   );
-  await page.getByRole("button", { name: "Refresh Trust", exact: true }).click();
+  await page.getByRole("button", { name: "Refresh status", exact: true }).click();
   await page.waitForFunction(() => !document.querySelector("#inspect")?.disabled);
   assert(
     (await page.locator("#owner-action-status").textContent())?.includes(expected),
-    `${surface} Trust refresh lost the ${outcome} appeal outcome`,
+    `${surface} status refresh lost the ${outcome} appeal outcome`,
   );
-  const trustText = await page.locator(".contribution-receipt").innerText();
+  const statusText = await page.locator(".contribution-receipt").innerText();
   assert(
-    trustText.includes(
-      outcome === "conflict" ? "Trust: taken down" : "Trust: appeal pending · appealed",
+    statusText.includes(
+      outcome === "conflict"
+        ? "Taken down after a review."
+        : "Appeal sent. Waiting for a decision.",
     ),
-    `${surface} ${outcome} appeal showed an incorrect Trust state`,
+    `${surface} ${outcome} appeal showed an incorrect status`,
   );
   const calls = await page.evaluate(() => globalThis.__appealAssurance);
   assert(
-    calls.submissions === 1 && calls.trustRefreshes === 1 && calls.digestOnly,
+    calls.submissions === 1 && calls.statusRefreshes === 1 && calls.digestOnly,
     `${surface} appeal was repeated or sent raw evidence`,
   );
   await page.close();
@@ -343,7 +345,7 @@ try {
     const missing = scenario.endsWith("missing");
     const appealScenario = scenario.includes("appeal-");
     let appealed = false;
-    const appealCalls = { submissions: 0, trustRefreshes: 0, digestOnly: true };
+    const appealCalls = { submissions: 0, statusRefreshes: 0, digestOnly: true };
     globalThis.__appealAssurance = appealCalls;
     const longDescription = `${"A grounded synthetic responsibility statement. ".repeat(24)}End.`;
     const longUrl = `https://boards.greenhouse.io/synthetic/jobs/12345?${new URLSearchParams({
@@ -392,7 +394,7 @@ try {
             !JSON.stringify(message).includes("Synthetic approved lifecycle appeal evidence.");
           appealed = !scenario.endsWith("conflict");
         }
-        if (message?.action === "trust_refresh") appealCalls.trustRefreshes += 1;
+        if (message?.action === "shared_job_refresh") appealCalls.statusRefreshes += 1;
         return {
           ok: true,
           status,
@@ -404,14 +406,17 @@ try {
               ? appealed
                 ? "ok"
                 : "version_conflict"
-              : message?.action === "trust_refresh"
+              : message?.action === "shared_job_refresh"
                 ? "ok"
                 : undefined,
           receipts: [
             {
               contributionId: "00000000-0000-4000-8000-000000000001",
               state: "published",
+              submittedAt: "2026-09-05T12:00:00.000Z",
+              updatedAt: "2026-09-05T12:10:00.000Z",
               trust: {
+                updatedAt: "2026-09-05T12:20:00.000Z",
                 appealed,
                 state: appealed ? "appeal_pending" : "taken_down",
                 version: appealed ? 4 : 3,
