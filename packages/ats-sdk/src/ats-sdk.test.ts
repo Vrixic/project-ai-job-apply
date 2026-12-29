@@ -376,6 +376,7 @@ describe("fill plan", () => {
     { fieldKey: "authorization.us_authorized", value: "yes", needsUserAction: false },
     { fieldKey: "authorization.sponsorship_required", value: "Perhaps", needsUserAction: false },
     { fieldKey: "attestation.truthful", value: true, needsUserAction: true },
+    { fieldKey: "job.locations", value: ["Austin, TX"], needsUserAction: false },
   ];
 
   it("fills only approved exact values and hands everything else to the candidate", () => {
@@ -455,7 +456,10 @@ describe("fill plan", () => {
       const form = extractGenericForm(page(`<label>${label}<input required></label>`));
       const plan = buildFillPlan(
         form,
-        [{ fieldKey: fieldKey as string, value: "Candidate answer", needsUserAction: false }],
+        [
+          { fieldKey: fieldKey as string, value: "Candidate answer", needsUserAction: false },
+          { fieldKey: "job.locations", value: ["Austin, TX"], needsUserAction: false },
+        ],
         { resume: false, coverLetter: false },
       );
       expect(plan.actions).toEqual([
@@ -475,6 +479,7 @@ describe("fill plan", () => {
       [
         { fieldKey: "authorization.us_authorized", value: true, needsUserAction: false },
         { fieldKey: "demographic.gender", value: true, needsUserAction: false },
+        { fieldKey: "job.locations", value: ["Austin, TX"], needsUserAction: false },
       ],
       { resume: false, coverLetter: false },
     );

@@ -4,7 +4,7 @@
 - Start: 2026-11-13
 - Completion: Not completed
 - Owners: Unassigned
-- Last updated: 2026-12-23
+- Last updated: 2026-12-28
 - Master tracker: [Delivery tracker](DELIVERY_TRACKER.md)
 
 ## Objective
@@ -232,6 +232,8 @@ and extension.
 2026-12-23 (D3.2-006): when the candidate presses submit themselves after a fill, the extension records the submission once the provider shows its own confirmation, and the job page shows Submitted without asking (ADR-053 amendment). Without that confirmation the job page asks as before. Unit tests pass for Greenhouse, Lever, Ashby and Workday; not released (needs a Gateway release) and not yet seen on a real submission.
 
 2026-12-23 (owner confirmation, D3.2-006): the owner's live run on AWS development went through: Apply with a generated resume, the fill through the installed extension, the submission recorded from the provider's confirmation without asking, Submitted on the job page, and the job listed once under Applied jobs; D3.2-006 is complete. Built in #1031 (ADR-053 amendment), Gateway released the same day from `522d6981`. In the logs: dispatched 18:13:49 UTC, run result 18:14:05, submission report 18:14:06. The owner did not name the job site, so this does not count for the Ashby criterion. Not in this run: a cover letter. Found: that report was saved but answered 503, as two others were at 16:31 UTC on the earlier release; the likely cause is that the reply waits for the resume task to stop (it stopped at 18:14:31). Not fixed.
+
+2026-12-28 (extension): the saved United States work authorization and sponsorship answers now fill only questions about the United States. Before, a question about another country, such as Germany, got the United States answer on Greenhouse, Lever, Ashby and Workday; other countries now use the saved work countries or are left to the candidate ([ADR-062](../../adr/062-profile-answers-for-recurring-application-questions.md) amendment). Extension tests pass on synthetic pages; not yet in the installed extension, which must be rebuilt. No AWS release needed.
 
 ## Risks and blockers
 

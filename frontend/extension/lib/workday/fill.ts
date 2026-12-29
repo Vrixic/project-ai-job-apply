@@ -1,4 +1,4 @@
-import { buildFillPlan, type PacketValue } from "@ai-job-apply/ats-sdk/plan";
+import { buildFillPlan, type PacketValue, packetAnswer } from "@ai-job-apply/ats-sdk/plan";
 import { isActionable, isOverlayChoice } from "../actionable";
 import { RUN_BUDGET_MS } from "../execution-budget";
 import type { ApplicationInspection, FillAuthority } from "../providers/types";
@@ -402,7 +402,9 @@ export async function fillWorkdayFields(
       if (action.kind !== "require_user" || action.reason !== "option_not_found") continue;
       if (!action.fieldKey || action.fieldKey.startsWith("job.salary") || long.has(action.ref))
         continue;
-      const wanted = wantedText(values.get(action.fieldKey));
+      const question = inspection.form.fields.find((field) => field.ref === action.ref);
+      const saved = question && packetAnswer(question, action.fieldKey, values);
+      const wanted = wantedText(saved === "not_settled" ? undefined : saved);
       if (!wanted) continue;
       try {
         const { controls, view } = await prepare(action.ref, action.fieldKey);

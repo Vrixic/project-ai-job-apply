@@ -242,7 +242,10 @@ describe("a Yes/No question the candidate answered", () => {
     const page = dropdownPage(["Yes", "No"], "question_1", question);
     return fillGreenhouseFields(
       inspectGreenhouseApplication(document, URL),
-      [{ fieldKey, value: answer, needsUserAction: false }],
+      [
+        { fieldKey, value: answer, needsUserAction: false },
+        { fieldKey: "job.locations", value: ["Austin, TX"], needsUserAction: false },
+      ],
       authority(),
     ).then((result) => ({ result, page }));
   };
@@ -265,7 +268,6 @@ describe("a Yes/No question the candidate answered", () => {
   it("does not answer No for a question that also names another country", async () => {
     const { result, page } = await ask(false, "Are you eligible to work in the U.S. or Canada?");
     expect(result.selected).toEqual([]);
-    expect(result.notes).toEqual(["check:authorization.us_authorized"]);
     expect(page.control.querySelector(".select__single-value")).toBeNull();
   });
   it("still answers Yes for a question that names another country", async () => {

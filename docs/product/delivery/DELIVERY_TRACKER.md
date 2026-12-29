@@ -433,6 +433,8 @@ D3.1-003 is complete: the Profile section, answer and import-draft contracts are
 
 2026-12-28: the first call for the public job list in a new Lambda environment failed, most likely because the two-second database connection limit also had to cover TLS and RDS IAM sign-in (the live logs did not record the error code). The limit is now five seconds, inside the eight-second function timeout, and the error log carries the failure code. Reproduced locally with a slow sign-in. Needs an AWS release of the public job functions; not released.
 
+2026-12-28 (D3.2, extension): the saved United States work authorization and sponsorship answers now fill only questions about the United States. Before, a question about another country, such as Germany, got the United States answer on Greenhouse, Lever, Ashby and Workday; other countries now use the saved work countries or are left to the candidate ([ADR-062](../../adr/062-profile-answers-for-recurring-application-questions.md) amendment). Extension tests pass on synthetic pages; not yet in the installed extension, which must be rebuilt. No AWS release needed.
+
 2026-10-17: development shutdown is verified (database, NAT, EIP, interface endpoints, routes, rules,
 mappings, tasks and queues all zero; Docker/WSL off; PC on). Final snapshot
 `ai-job-apply-development-shutdown-20261017204046` and its safety snapshot are available/encrypted with

@@ -7,7 +7,7 @@ import {
   validateApplicationExecutionInspect,
   validateApplicationExecutionProofResult,
 } from "@ai-job-apply/api-contracts/browser-validators";
-import { buildFillPlan } from "@ai-job-apply/ats-sdk/plan";
+import { buildFillPlan, mayAskAi } from "@ai-job-apply/ats-sdk/plan";
 import { executeApplication, incompleteCandidateQuestions } from "../lib/application-run";
 import { FILL_ONLY_BUDGET_MS, runBudgetMs, STEPPED_BUDGET_MS } from "../lib/execution-budget";
 import { FILL_PROGRESS, type FillEndOutcome, type FillProgressEvent } from "../lib/fill-progress";
@@ -209,6 +209,8 @@ if (!Object.hasOwn(globalThis, installed)) {
                   seen.add(action.ref);
                   if (
                     action.fieldKey &&
+                    // The packet holds an answer, but not one about this question's country.
+                    action.reason !== "country_not_settled" &&
                     (answered.has(action.fieldKey) || action.fieldKey.startsWith("job.salary"))
                   )
                     continue;
@@ -229,11 +231,13 @@ if (!Object.hasOwn(globalThis, installed)) {
                     : [];
                 });
               }
+              const packet = message.readiness.fields;
               choices = offered
                 .flatMap(({ ref, label, options }) => {
                   const field = inspection.form.fields.find((candidate) => candidate.ref === ref);
                   const text = label.replace(/\s+/gu, " ").trim().slice(0, 1000);
                   return field?.required &&
+                    mayAskAi({ ...field, options: [...options] }, packet) &&
                     options.length >= 2 &&
                     options.length <= 12 &&
                     new Set(options).size === options.length &&

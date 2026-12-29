@@ -175,3 +175,27 @@ in line with ADR-010's 2026-11-05 amendment (answers the candidate sets are ordi
   answers. The Gateway no longer reads the vault for Jev.
 
 Notes 8 and 9 are superseded: the option lists live in the shared list, and the tab is gone.
+
+## Amendment 2026-12-28: a United States answer fills only a question about the United States
+
+The two saved Yes/No answers are about the United States. The extension's fill used them for every
+work authorization and sponsorship question, so "Are you authorized to work in Germany?" was
+answered with the United States answer on Greenhouse, Lever, Ashby and Workday. ADR-010 forbids it.
+
+- **Which country a question is about.** The fill reads it from the question and its options. When
+  they name none ("the country where this job is located"), it is where the job is. The extension
+  adds the job's own locations to the fill command as `job.locations`, from the job it already reads;
+  the packet and the API do not change.
+- **United States only:** the saved answer, as before.
+- **Another country:** only the saved work countries count. A country on the list settles Yes to
+  "authorized" and No to "sponsorship". A country not on it settles nothing, and neither does a
+  question about the future, a permit type or a condition: those are left to the candidate.
+- **"The U.S. or Canada":** decided by the country the job is in, when the question names it.
+- **Not clear** (a region, an unknown place, a job listed only as "Remote" or with no country): left
+  to the candidate. The extension does not guess.
+- **AI (ADR-061):** a question left open this way may still get a proposal from the work countries,
+  under the same candidate confirmation. A sponsorship question about another country is never sent,
+  because its only saved statement is the United States answer.
+
+The mapping of questions to field keys is unchanged. The rules are in
+`packages/ats-sdk/src/work-country.ts`.

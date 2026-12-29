@@ -257,6 +257,7 @@ describe("Lever execution surface", () => {
         },
         { fieldKey: "job.relocation", value: "Yes", needsUserAction: false },
         { fieldKey: "authorization.sponsorship_required", value: "No", needsUserAction: false },
+        { fieldKey: "job.locations", value: ["Austin, TX"], needsUserAction: false },
       ],
       authority(),
     );

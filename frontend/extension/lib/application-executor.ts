@@ -89,6 +89,8 @@ export async function executeApprovedApplication(options: {
   let sub = "";
   // Read from the canonical job the executor itself fetched; names the attached files.
   let jobTitle = "";
+  // From the same job: where it is, for work authorization questions that name no country.
+  let jobLocations: readonly string[] = [];
   let commandSent = false;
   let resultSent = false;
   let command: ApplicationExecutionCommand | undefined;
@@ -250,6 +252,7 @@ export async function executeApprovedApplication(options: {
     )
       throw unavailable();
     jobTitle = job.title;
+    jobLocations = job.locations;
     const encoded = new TextEncoder().encode(activeJobRevisionDigestInput(job));
     const digest = new Uint8Array(await bounded(crypto.subtle.digest("SHA-256", encoded)));
     encoded.fill(0);
@@ -383,13 +386,25 @@ export async function executeApprovedApplication(options: {
     stage = "page-proof";
     await documentProof();
     const session = await identity();
-    const application = await bounded(
-      readJson(
-        new URL(`/v1/applications/${selection.applicationId}`, options.apiOrigin),
-        session.accessToken,
-        controller.signal,
+    const [application, job] = await Promise.all([
+      bounded(
+        readJson(
+          new URL(`/v1/applications/${selection.applicationId}`, options.apiOrigin),
+          session.accessToken,
+          controller.signal,
+        ),
       ),
-    );
+      bounded(
+        readJson(
+          new URL(`/v1/jobs/${selection.jobId}`, options.apiOrigin),
+          session.accessToken,
+          controller.signal,
+        ),
+      ),
+    ]);
+    // Read here for the page's readiness answer; proved against the packet before the fill.
+    if (!validateCanonicalJobDetail(job) || job.id !== selection.jobId) throw unavailable();
+    jobLocations = job.locations;
     if (
       !validateApplication(application) ||
       !packetMatches(application) ||
@@ -459,7 +474,7 @@ export async function executeApprovedApplication(options: {
           // answer are still empty, and which of those the answer engine can write.
           readiness: {
             variantId: profile.variantId,
-            fields: commandFieldsFromPacket(originalPacket),
+            fields: commandFieldsFromPacket(originalPacket, jobLocations),
             fileKinds: options.owned.files.map((file) => file.kind),
           },
         },
@@ -588,7 +603,7 @@ export async function executeApprovedApplication(options: {
       adapterVersion: profile.adapterVersion,
       deadline,
       ...(options.fillOnly ? { fillOnly: true } : {}),
-      fields: commandFieldsFromPacket(originalPacket),
+      fields: commandFieldsFromPacket(originalPacket, jobLocations),
       files: options.owned.files.map((file) => ({
         kind: file.kind,
         fileName: attachmentName({

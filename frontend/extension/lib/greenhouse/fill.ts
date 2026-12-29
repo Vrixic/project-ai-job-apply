@@ -1,4 +1,4 @@
-import { buildFillPlan, type PacketValue } from "@ai-job-apply/ats-sdk/plan";
+import { buildFillPlan, type PacketValue, packetAnswer } from "@ai-job-apply/ats-sdk/plan";
 import type { AdapterRegistry } from "@ai-job-apply/ats-sdk/registry";
 import { chooseSalaryOption, salaryAnswer } from "@ai-job-apply/ats-sdk/salary";
 import { RUN_BUDGET_MS } from "../execution-budget";
@@ -189,8 +189,10 @@ export async function fillGreenhouseFields(
     for (const action of plan.actions) {
       if (action.kind !== "require_user" || action.reason !== "unsupported_control") continue;
       if (!action.fieldKey) continue;
-      const entry = approved.get(action.fieldKey);
-      const label = inspection.form.fields.find((field) => field.ref === action.ref)?.label ?? "";
+      const field = inspection.form.fields.find((candidate) => candidate.ref === action.ref);
+      const saved = field && packetAnswer(field, action.fieldKey, approved);
+      const entry = saved === "not_settled" ? undefined : saved;
+      const label = field?.label ?? "";
       const answer = salaryAnswer(
         action.fieldKey,
         label,
@@ -259,15 +261,6 @@ export async function fillGreenhouseFields(
           authority.onFilled?.(action.ref);
           if (!chosen.within) notes.push(`near:${action.fieldKey}`);
         }
-        continue;
-      }
-      // "No" to a United States question says nothing about the other country it also names.
-      if (
-        action.fieldKey === "authorization.us_authorized" &&
-        entry?.value === false &&
-        /\b(?:canada|united kingdom|u\.?k\.?|europe\w*|e\.?u\.?|mexico|australia)\b/iu.test(label)
-      ) {
-        notes.push(`check:${action.fieldKey}`);
         continue;
       }
       const chosen = await selectExactOption(control, view, action.fieldKey, wanted, hooks);
