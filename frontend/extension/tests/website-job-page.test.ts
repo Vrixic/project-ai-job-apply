@@ -116,6 +116,67 @@ describe("the general page reader (ADR-069)", () => {
     expect(detectPublicJob(read({ data: expired }))).toBeUndefined();
   });
 
+  const labelled = (after: string) =>
+    body.replace('<p class="job-location">Example City</p>', after);
+  const payNote = "<div><h3>Location</h3><span>(based on market rates)</span></div>";
+
+  it("reads a location label that is wrapped on its own, not a note about pay", () => {
+    const label = "<h4><span>Location</span></h4><p><strong>Remote (Hybrid UK)</strong></p>";
+    expect(read({ html: labelled(`<div>${label}</div>${payNote}`) }).location).toBe(
+      "Remote (Hybrid UK)",
+    );
+  });
+
+  it.each([
+    "(based on market rates)",
+    "Salary depends on where you live",
+    "We will agree this with you",
+    "to be confirmed",
+  ])("reports the location as missing instead of using %s", (note) => {
+    const capture = detectPublicJob(
+      read({ html: labelled(`<div><h3>Location</h3><span>${note}</span></div>`) }),
+    );
+    expect(capture?.title).toBe("Platform Engineer");
+    expect(capture?.location).toBeUndefined();
+    expect(capture && shareBlockedText(capture)).toContain("location");
+  });
+
+  it.each(["St. Louis, MO", "Göteborg", "東京", "remote", "Fully remote within the US"])(
+    "still reads %s as a location",
+    (place) => {
+      const html = labelled(`<div><h3>Location</h3><span>${place}</span></div>`);
+      expect(read({ html }).location).toBe(place);
+    },
+  );
+
+  it("refuses a careers page that lists the openings and shows one in full", () => {
+    const careers = "https://www.synthetic.example/careers";
+    const html = body.replace("Platform Engineer", "Our Most Wanted");
+    const title = "Careers - Synthetic";
+    expect(detectPublicJob(read({ address: careers, html, title }))).toBeUndefined();
+    expect(detectPublicJob(read({ address: `${careers}/?utm_source=x`, html, title }))).toBe(
+      undefined,
+    );
+    const links = (paths: string[]) =>
+      body.replace("</main>", `${paths.map((to) => `<a href="${to}">Job</a>`).join("")}</main>`);
+    const under = ["/teams/tools/job-1", "/teams/tools/job-2", "/teams/tools/job-3"];
+    expect(
+      detectPublicJob(
+        read({ address: "https://www.synthetic.example/teams/tools", html: links(under) }),
+      ),
+    ).toBeUndefined();
+  });
+
+  it("still reads one posting that links to others or is named only by its query", () => {
+    const beside = ["/en/jobs/1-a", "/en/jobs/2-b", "/en/jobs/3-c", "/en/jobs/4-d"]
+      .map((to) => `<a href="${to}">Job</a>`)
+      .join("");
+    const html = body.replace("</main>", `${beside}</main>`);
+    expect(detectPublicJob(read({ html }))?.title).toBe("Platform Engineer");
+    const address = "https://www.synthetic.example/careers?gh_jid=42";
+    expect(detectPublicJob(read({ address, title: "Careers" }))?.title).toBe("Platform Engineer");
+  });
+
   it("leaves out hidden text, forms and scripts", () => {
     const html = body.replace(
       "</main>",

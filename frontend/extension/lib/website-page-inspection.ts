@@ -312,9 +312,62 @@ export function captureWebsiteJobPage(): RawPageSnapshot {
     return canApply && describesAJob(text);
   };
 
+  /**
+   * A careers page that lists the openings can also show one of them in full, with an Apply button.
+   * Its address is the list's own and its tab does not name the job, or it links to postings filed
+   * under its address.
+   */
+  const listsPostings = (title: string): boolean => {
+    const path = page.pathname.toLowerCase().replace(/\/+$/u, "");
+    const last = path
+      .split("/")
+      .filter((part) => part && !/^(?:[a-z]{2}(?:[-_][a-z]{2})?|global|index\.\w+)$/u.test(part))
+      .at(-1);
+    const namesPosting = [...page.searchParams].some(
+      ([name, value]) =>
+        value !== "" &&
+        /^(?:gh_jid|jid|jk|p?id|career_job_req_id|(?:job|posting|position|opening|req|requisition|vacancy)_?(?:id|no|seqno|reqid)?)$/iu.test(
+          name,
+        ),
+    );
+    const listAddress =
+      !namesPosting &&
+      (last === undefined ||
+        /^(?:careers?|(?:(?:all|current|open|our|job)-?)*(?:jobs?|positions|openings|roles|vacancies|opportunities)|search|results|hiring|join(?:-us|-our-team)?|work-(?:with|for|at)-[a-z-]+)$/u.test(
+          last,
+        ));
+    if (listAddress && !key(tabTitle).includes(key(title))) return true;
+    const below = new Set<string>();
+    for (const link of document.querySelectorAll<HTMLAnchorElement>("a[href]")) {
+      let target: URL;
+      try {
+        target = new URL(link.getAttribute("href") ?? "", page.href);
+      } catch {
+        continue;
+      }
+      const targetPath = target.pathname.toLowerCase().replace(/\/+$/u, "");
+      if (target.host !== page.host || !targetPath.startsWith(`${path}/`)) continue;
+      const rest = targetPath.slice(path.length + 1);
+      if (
+        /[\d-]/u.test(rest) &&
+        !/^(?:apply|application|share|refer|print|e?mail|save|log-?in|sign-?in)/u.test(rest) &&
+        !link.closest("nav, header, footer, [role='navigation']") &&
+        visible(link)
+      )
+        below.add(targetPath);
+    }
+    return below.size >= (listAddress ? 1 : 3);
+  };
+
   if (!posting) {
     // Several postings and no way to tell which one is open: a list, not a posting.
-    if (!heading || heading.text.length > 240 || !readsLikeAPosting()) return result;
+    if (
+      !heading ||
+      heading.text.length > 240 ||
+      !readsLikeAPosting() ||
+      listsPostings(heading.text)
+    )
+      return result;
   }
 
   // --- Title, company, place -------------------------------------------------------------------
@@ -378,6 +431,25 @@ export function captureWebsiteJobPage(): RawPageSnapshot {
   const remote = [posting?.jobLocationType]
     .flat()
     .some((type) => typeof type === "string" && /telecommute|remote/iu.test(type));
+  /**
+   * Whether text beside a "Location" label can be a place or a remote or hybrid statement. A note in
+   * brackets, a remark about pay and a sentence are not: they are reported as missing, not guessed.
+   */
+  const looksLikeAPlace = (text: string): boolean => {
+    if (/^[([{].*[)\]}]$/u.test(text)) return false;
+    if (
+      /\b(?:market rates?|salar(?:y|ies)|compensation|calculator|benefits|equity|per (?:hour|year|month)|pay (?:range|varies|depends))\b/iu.test(
+        text,
+      )
+    )
+      return false;
+    if (/\b(?:remote|hybrid|on-?site|in-office|anywhere|worldwide)\b/iu.test(text)) return true;
+    // Place names are capitalized, or are in a script that has no capitals.
+    return (
+      /(?:^|[^\p{L}])[\p{Lu}\p{Lt}\p{Lo}]/u.test(text) &&
+      !/\b(?:is|are|was|you|your|we|will|may|depends|varies|based on)\b/u.test(text)
+    );
+  };
   const locationFromPage = (): string | undefined => {
     const accept = (value: string | null | undefined): string | undefined => {
       const text = squash(value).replace(/^(?:job |work |primary )?locations?\s*:?\s*/iu, "");
@@ -386,7 +458,8 @@ export function captureWebsiteJobPage(): RawPageSnapshot {
         /\p{L}/u.test(text) &&
         !/^(?:s|all|any|select|search|filter|map|view|see|show|change|choose|multiple|various|\d+ locations?)\b/iu.test(
           text,
-        )
+        ) &&
+        looksLikeAPlace(text)
         ? text
         : undefined;
     };
@@ -440,7 +513,16 @@ export function captureWebsiteJobPage(): RawPageSnapshot {
         /^(?:job |work |primary )?locations?\s*:?$/iu.test(squash(label.textContent)) &&
         usable(label)
       ) {
-        const text = accept(label.nextElementSibling?.textContent);
+        // The label can be wrapped on its own: <h4><span>Location</span></h4><p>Paris</p>.
+        let whole: Element = label;
+        while (
+          !whole.nextElementSibling &&
+          whole.parentElement &&
+          whole.parentElement !== scope &&
+          squash(whole.parentElement.textContent) === squash(label.textContent)
+        )
+          whole = whole.parentElement;
+        const text = accept(whole.nextElementSibling?.textContent);
         if (text) return text;
       }
     }
