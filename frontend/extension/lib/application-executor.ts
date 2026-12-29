@@ -22,6 +22,7 @@ import { attachmentName } from "./attachment-name";
 import { commandFieldsFromPacket } from "./command-fields";
 import { sameDocumentPosting } from "./document-url";
 import { RECOVERY_BUDGET_MS, runBudgetMs } from "./execution-budget";
+import { formLinkAccepts, formPageProblem, readFormPageNames } from "./form-link";
 import type { NativeTransferSelection, TransferredNativeFile } from "./native-material-transfer";
 import { sameNativeTransferBinding } from "./native-transfer-binding";
 import { providerForUrl } from "./providers";
@@ -246,9 +247,12 @@ export async function executeApprovedApplication(options: {
       job.id !== selection.jobId ||
       Date.parse(job.expiresAt) <= Date.now() ||
       (job.validThrough && Date.parse(job.validThrough) <= Date.now()) ||
-      !job.sources.some(
-        (source) => employerPageForSource(source.canonicalUrl, selection.employerUrl) !== undefined,
-      )
+      !(selection.formLink
+        ? formLinkAccepts(selection.formLink, selection, job, selection.employerUrl)
+        : job.sources.some(
+            (source) =>
+              employerPageForSource(source.canonicalUrl, selection.employerUrl) !== undefined,
+          ))
     )
       throw unavailable();
     jobTitle = job.title;
@@ -298,6 +302,23 @@ export async function executeApprovedApplication(options: {
       throw unavailable();
     sub = `${status}:document`;
     await documentProof();
+    // A form found behind the job's own page must still call itself this job (ADR-070). The later
+    // pages of a stepped application need not repeat the title: they are held by their address.
+    if (selection.formLink && !stepped) {
+      const [names] = await bounded(
+        chrome.scripting.executeScript({
+          target: { tabId: selection.tabId, documentIds: [selection.documentId] },
+          func: readFormPageNames,
+        }),
+      );
+      sub = `${status}:form`;
+      if (
+        names?.documentId !== selection.documentId ||
+        !names.result ||
+        formPageProblem(selection.formLink.form, names.result, job)
+      )
+        throw unavailable();
+    }
     await identity();
     current();
     sub = "";

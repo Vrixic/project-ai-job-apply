@@ -30,6 +30,17 @@ const PAGES = {
     ambiguous: `<main><h1>Something went wrong</h1></main>`,
     elsewhere: "https://job-boards.greenhouse.io/acme/jobs/43/confirmation",
   },
+  // The form employers embed, opened as its own page (ADR-070). Read on public pages 2026-12-29.
+  greenhouseEmbed: {
+    form: "https://job-boards.greenhouse.io/embed/job_app?for=acme&token=8144196",
+    submit: "button",
+    html: `<form id="application-form"><input required><button type="submit">Submit</button></form>`,
+    invalid: `<form id="application-form"><input aria-invalid="true"><button type="submit">Submit</button></form>`,
+    done: "https://job-boards.greenhouse.io/embed/job_app/confirmation?for=acme&token=8144196",
+    accepted: `<div class="confirmation"><div class="confirmation__content"><h1>Thank you</h1></div></div>`,
+    ambiguous: `<main><h1>Something went wrong</h1></main>`,
+    elsewhere: "https://job-boards.greenhouse.io/embed/job_app/confirmation?for=acme&token=8144197",
+  },
   lever: {
     form: `https://jobs.lever.co/acme/${POSTING}/apply`,
     submit: "button",

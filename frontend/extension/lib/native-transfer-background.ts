@@ -5,10 +5,22 @@ import {
   validateApplicationExecutionDraftResult,
   validateApplicationUploadedResumeFile,
 } from "@ai-job-apply/api-contracts/browser-validators";
+import { employerPageForSource } from "@ai-job-apply/ats-sdk/observed-form";
 import type { AdapterRegistry } from "@ai-job-apply/ats-sdk/registry";
 import { executeApprovedApplication } from "./application-executor";
 import { parseHandoffLink, readApprovedHandoff, readJson } from "./application-handoff";
 import { decideChoiceAnswers } from "./choice-answer-api";
+import {
+  employerSitePage,
+  type FormLink,
+  findApplicationForm,
+  formLinkAccepts,
+  formPageProblem,
+  parseFormLink,
+  readFormAddresses,
+  readFormPageNames,
+  websiteSources,
+} from "./form-link";
 import { createNarrativeAnswerSession } from "./narrative-answer-session";
 import {
   createNativeMaterialTransfer,
@@ -17,7 +29,7 @@ import {
   UPLOADED_RESUME_MAXIMUM_BYTES,
 } from "./native-material-transfer";
 import { sameNativeTransferBinding } from "./native-transfer-binding";
-import { providerForUrl } from "./providers";
+import { applicationProviders, providerForUrl } from "./providers";
 import { type AnswerToSave, createSavedAnswers } from "./saved-answers";
 import { isTokenRenewal } from "./session-change";
 import {
@@ -42,6 +54,9 @@ const DRAFT_BUDGET_MS = 110_000;
 const CHOICE_STEP_BUDGET_MS = 90_000;
 /** A restricted proposal waits this long for the candidate to confirm it. */
 const PROPOSAL_MS = 30 * 60_000;
+
+/** How long a form found behind the employer's page may wait for the candidate to open it. */
+const FORM_LINK_MS = 10 * 60_000;
 
 /** How long the panel waits for the website to arm the extension before it stops saying so. */
 const PREPARING_MS = 90_000;
@@ -120,6 +135,41 @@ export function installNativeTransferBackground(options: {
       // See above.
     }
   }
+  /**
+   * The form found behind the employer's own page, for one application and account (ADR-070). It
+   * holds identifiers and addresses only, and is also kept in session storage so a restarted worker
+   * still knows the form the candidate opened. `page` is where it was found, until it is opened.
+   */
+  let formLink:
+    | {
+        link: FormLink;
+        deadline: number;
+        approvalDeadline: number;
+        page?: { tabId: number; url: string };
+      }
+    | undefined;
+  const formLinkStorageKey = "applicationFormLink";
+  function clearFormLink() {
+    formLink = undefined;
+    try {
+      void chrome.storage.session?.remove(formLinkStorageKey)?.catch(() => undefined);
+    } catch {
+      // See above.
+    }
+  }
+  async function currentFormLink(): Promise<FormLink | undefined> {
+    if (formLink) return Date.now() < formLink.deadline ? formLink.link : undefined;
+    try {
+      const stored = (await chrome.storage.session?.get(formLinkStorageKey))?.[
+        formLinkStorageKey
+      ] as { link?: unknown; deadline?: unknown } | undefined;
+      return typeof stored?.deadline === "number" && Date.now() < stored.deadline
+        ? parseFormLink(stored.link)
+        : undefined;
+    } catch {
+      return undefined;
+    }
+  }
   async function restoredIntent(): Promise<{ reviewLink: string; deadline: number } | undefined> {
     try {
       const stored = (await chrome.storage.session?.get(intentStorageKey))?.[intentStorageKey] as
@@ -143,6 +193,7 @@ export function installNativeTransferBackground(options: {
         selection.tabId,
         signal,
         selection.documentId,
+        selection.formLink,
       );
       if (!sameNativeTransferBinding(proof, selection)) throw unavailable();
     },
@@ -211,6 +262,7 @@ export function installNativeTransferBackground(options: {
       held.page.tabId,
       signal,
       held.page.documentId,
+      held.formLink,
     );
     if (proof.applicationId !== held.page.applicationId) throw unavailable();
     step("script");
@@ -247,6 +299,7 @@ export function installNativeTransferBackground(options: {
   function clear() {
     preparingUntil = 0;
     clearIntent();
+    clearFormLink();
     clearSelection();
     answers.clear();
   }
@@ -312,21 +365,43 @@ export function installNativeTransferBackground(options: {
     tabId: number,
     signal: AbortSignal,
     documentId?: string,
+    /** The form an existing selection is tied to; a new selection uses the one that was found. */
+    boundForm?: FormLink,
   ): Promise<NativeTransferSelection> {
     stage = "employer-tab";
     const link = parseHandoffLink(reviewLink, options.webOrigin);
     const tab = await chrome.tabs.get(tabId);
     const provider = tab.url ? providerForUrl(tab.url) : undefined;
     if (!link || !tab.url || tab.incognito || !provider || signal.aborted) throw unavailable();
+    const tabUrl = tab.url;
     stage = "sign-in";
     const session = await options.identity(signal);
     stage = "approval";
+    // The job's own address, as always; or the one form found behind it for this application.
+    const candidateForm = boundForm ?? (documentId ? undefined : await currentFormLink());
+    let usedForm: FormLink | undefined;
     const snapshot = await readApprovedHandoff(
       link,
-      tab.url,
+      tabUrl,
       options.apiOrigin,
       session.accessToken,
       signal,
+      (job) => {
+        if (job.sources.some((source) => employerPageForSource(source.canonicalUrl, tabUrl)))
+          return boundForm === undefined;
+        if (
+          !candidateForm ||
+          !formLinkAccepts(
+            candidateForm,
+            { applicationId: link.applicationId, ownerFence: session.identityFence },
+            job,
+            tabUrl,
+          )
+        )
+          return false;
+        usedForm = candidateForm;
+        return true;
+      },
     );
     const application = await readJson(
       new URL(`/v1/applications/${link.applicationId}`, options.apiOrigin),
@@ -371,6 +446,24 @@ export function installNativeTransferBackground(options: {
       Date.now() >= snapshot.deadline
     )
       throw unavailable();
+    if (usedForm) {
+      const names = await chrome.scripting.executeScript({
+        target: { tabId, documentIds: [captured.documentId] },
+        func: readFormPageNames,
+      });
+      stage = "form-page";
+      const shown = names.length === 1 ? names[0] : undefined;
+      if (shown?.documentId !== captured.documentId || !shown.result || signal.aborted)
+        throw unavailable();
+      const problem = formPageProblem(usedForm.form, shown.result, {
+        title: snapshot.title,
+        company: { id: "", name: snapshot.company },
+      });
+      if (problem) {
+        stage = `form-${problem}`;
+        throw unavailable();
+      }
+    }
     stage = "resume";
     const materials = packet.temporaryMaterials ?? [];
     // The packet, never the website, says which resume to use: a generated file bound to its
@@ -402,7 +495,136 @@ export function installNativeTransferBackground(options: {
       documentId: captured.documentId,
       employerUrl: tab.url,
       variantId: provider.variantId,
+      ...(usedForm ? { formLink: usedForm } : {}),
     };
+  }
+
+  /**
+   * Finds the one application form behind the employer's own page on screen (ADR-070). It reads the
+   * page's iframe and link addresses, only while the candidate has given access to it. Nothing is
+   * filled or opened here.
+   */
+  async function findForm(reviewLink: string) {
+    clearFormLink();
+    const fence = generation;
+    let where = "form-page-access";
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(), 30_000);
+    try {
+      const link = parseHandoffLink(reviewLink, options.webOrigin);
+      const open = await chrome.tabs.query({ active: true, currentWindow: true });
+      const tab = open.length === 1 ? open[0] : undefined;
+      if (!link || tab?.id === undefined || !tab.url || tab.incognito) throw unavailable();
+      const { id: tabId, url } = tab;
+      const read = await chrome.scripting.executeScript({
+        target: { tabId, frameIds: [0] },
+        func: readFormAddresses,
+      });
+      if (read.length !== 1 || read[0]?.frameId !== 0 || !Array.isArray(read[0].result))
+        throw unavailable();
+      const search = findApplicationForm(read[0].result);
+      if ("refused" in search) {
+        where = `form-${search.refused}`;
+        throw unavailable();
+      }
+      const { form } = search;
+      where = "sign-in";
+      const session = await options.identity(controller.signal);
+      where = "form-job";
+      let sourceUrl: string | undefined;
+      const snapshot = await readApprovedHandoff(
+        link,
+        url,
+        options.apiOrigin,
+        session.accessToken,
+        controller.signal,
+        (job) => {
+          sourceUrl = websiteSources(job).find((source) => employerSitePage(source, url, form));
+          return sourceUrl !== undefined;
+        },
+      );
+      const provider = applicationProviders.find((candidate) => candidate.id === form.provider);
+      if (
+        !provider ||
+        options.registry.status(provider.adapterId, provider.variantId, new Date()).mode !==
+          "autofill"
+      ) {
+        where = "provider-off";
+        throw unavailable();
+      }
+      where = "form-page-changed";
+      const identity = await options.identity(controller.signal);
+      const current = await chrome.tabs.get(tabId);
+      if (
+        !sourceUrl ||
+        controller.signal.aborted ||
+        fence !== generation ||
+        current.url !== url ||
+        identity.identityFence !== session.identityFence
+      )
+        throw unavailable();
+      const deadline = Math.min(Date.now() + FORM_LINK_MS, snapshot.deadline);
+      formLink = {
+        link: {
+          applicationId: link.applicationId,
+          jobId: link.jobId,
+          ownerFence: session.identityFence,
+          sourceUrl,
+          form,
+        },
+        deadline,
+        approvalDeadline: snapshot.deadline,
+        page: { tabId, url },
+      };
+      return {
+        ok: true,
+        provider: form.provider,
+        account: form.tenant,
+        title: snapshot.title,
+        company: snapshot.company,
+        expiresAtMs: deadline,
+      };
+    } catch {
+      throw Object.assign(unavailable(), { stage: where });
+    } finally {
+      clearTimeout(timer);
+    }
+  }
+
+  /** The candidate's press: the form that was found opens as the top page of the same tab. */
+  async function openForm(reviewLink: string) {
+    const held = formLink;
+    const link = parseHandoffLink(reviewLink, options.webOrigin);
+    const page = held?.page;
+    const open = await chrome.tabs.query({ active: true, currentWindow: true });
+    const tab = open.length === 1 ? open[0] : undefined;
+    if (
+      !held ||
+      !page ||
+      held !== formLink ||
+      Date.now() >= held.deadline ||
+      link?.applicationId !== held.link.applicationId ||
+      link.jobId !== held.link.jobId ||
+      tab?.id !== page.tabId ||
+      tab.url !== page.url
+    )
+      throw Object.assign(unavailable(), { stage: "form-page-changed" });
+    // Opened once. From here it lasts as long as the approval, since the form may load again or
+    // need the candidate to sign in first.
+    formLink = {
+      link: held.link,
+      deadline: held.approvalDeadline,
+      approvalDeadline: held.approvalDeadline,
+    };
+    try {
+      void chrome.storage.session
+        ?.set({ [formLinkStorageKey]: { link: held.link, deadline: held.approvalDeadline } })
+        ?.catch(() => undefined);
+    } catch {
+      // The in-memory copy is enough while the worker lives.
+    }
+    await chrome.tabs.update(page.tabId, { url: held.link.form.formUrl });
+    return { ok: true };
   }
 
   chrome.tabs.onUpdated.addListener((tabId, change, tab) => {
@@ -487,6 +709,7 @@ export function installNativeTransferBackground(options: {
         )
           throw unavailable();
         clearIntent();
+        clearFormLink();
         const deadline = Date.now() + 10 * 60_000;
         intent = {
           reviewLink: link.href,
@@ -539,6 +762,8 @@ export function installNativeTransferBackground(options: {
 
   return {
     clear,
+    findForm,
+    openForm,
     /** Explicit trusted extension action while the exact employer tab is active. */
     async select(reviewLink: string, reconnect = false) {
       // The same page selected again (the popup selects it each time it opens) keeps its resume.
@@ -653,6 +878,7 @@ export function installNativeTransferBackground(options: {
           held.page.tabId,
           controller.signal,
           held.page.documentId,
+          held.formLink,
         );
         if (proof.applicationId !== held.page.applicationId) throw unavailable();
         where = "draft-script";
@@ -947,6 +1173,7 @@ export function installNativeTransferBackground(options: {
               selection.tabId,
               signal,
               selection.documentId,
+              selection.formLink,
             );
             if (!sameNativeTransferBinding(proof, selection)) throw unavailable();
           },

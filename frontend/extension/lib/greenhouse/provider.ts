@@ -15,12 +15,23 @@ const ROOT = "form#application_form, form#application-form";
 /**
  * A board page moves to `/<tenant>/jobs/<id>/confirmation` after a successful submit (public
  * confirmation pages exist at that path). Same origin and exact path only; the query is ignored.
+ * The embedded form moves to `/embed/job_app/confirmation`, where the query names the posting.
  */
 function isConfirmationUrl(employerUrl: string, currentUrl: string): boolean {
   try {
     const identity = greenhouseApplicationIdentity(employerUrl);
     const employer = new URL(employerUrl);
     const current = new URL(currentUrl);
+    if (employer.pathname === "/embed/job_app")
+      return (
+        identity !== undefined &&
+        current.origin === employer.origin &&
+        !current.username &&
+        !current.password &&
+        current.pathname === "/embed/job_app/confirmation" &&
+        current.searchParams.getAll("for").join("\n") === identity.tenant &&
+        current.searchParams.getAll("token").join("\n") === identity.jobId
+      );
     return (
       identity !== undefined &&
       employer.pathname === `/${identity.tenant}/jobs/${identity.jobId}` &&
