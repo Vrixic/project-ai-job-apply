@@ -285,6 +285,7 @@ const PACKET = [
   { fieldKey: "authorization.sponsorship_required", value: false, needsUserAction: false },
   { fieldKey: "authorization.us_authorized", value: true, needsUserAction: false },
   { fieldKey: "demographic.gender", value: "Female", needsUserAction: false },
+  { fieldKey: "job.locations", value: ["Austin, TX"], needsUserAction: false },
 ];
 const value = (id: string) => (document.getElementById(id) as HTMLInputElement).value;
 const shownChoice = (id: string) => document.getElementById(id)?.textContent;

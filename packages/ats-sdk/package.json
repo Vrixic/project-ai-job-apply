@@ -36,6 +36,10 @@
       "types": "./dist/salary.d.ts",
       "default": "./dist/salary.js"
     },
+    "./work-country": {
+      "types": "./dist/work-country.d.ts",
+      "default": "./dist/work-country.js"
+    },
     "./workday-url": {
       "types": "./dist/workday-url.d.ts",
       "default": "./dist/workday-url.js"

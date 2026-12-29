@@ -1,6 +1,7 @@
 import type { ApplicationFormModel, FormField } from "./form-model.js";
 import { type FieldMapping, mapFormFields } from "./mapping.js";
 import { chooseSalaryOption, isAnnualDollarText, salaryAnswer } from "./salary.js";
+import { isWorkCountryField, mayAskAboutWorkCountry, workCountryAnswer } from "./work-country.js";
 
 export type PlannedValue =
   | string
@@ -44,7 +45,9 @@ export type PlanAction =
         | "option_not_found"
         | "direct_action_field"
         | "unsupported_control"
-        | "low_confidence";
+        | "low_confidence"
+        // Work authorization or sponsorship in a country no saved answer is certainly about.
+        | "country_not_settled";
     }
   | { kind: "skip"; ref: string; reason: "unmapped_optional" | "ambiguous_optional" };
 
@@ -67,6 +70,34 @@ function optionMatch(field: FormField, value: string): string | undefined {
   const wanted = value.trim().toLowerCase();
   const matches = field.options.filter((option) => option.trim().toLowerCase() === wanted);
   return matches.length === 1 ? matches[0] : undefined;
+}
+
+/**
+ * The packet's answer to a mapped control. A work authorization or sponsorship question is answered
+ * by the country it asks about (ADR-062 amendment 2026-12-28), so it is never read by key alone:
+ * every reader of these values uses this.
+ */
+export function packetAnswer(
+  field: FormField,
+  fieldKey: string,
+  values: ReadonlyMap<string, PacketValue>,
+): PacketValue | undefined | "not_settled" {
+  return isWorkCountryField(fieldKey)
+    ? workCountryAnswer(field, fieldKey, values)
+    : values.get(fieldKey);
+}
+
+/** Whether a choice question left open may be sent to AI: see {@link mayAskAboutWorkCountry}. */
+export function mayAskAi(field: FormField, packet: readonly PacketValue[]): boolean {
+  // Mapped alone, as the Gateway does: beside a second such question the form's mapping is ambiguous.
+  const [mapping] = mapFormFields({ fields: [field], challengePresent: false });
+  const fieldKey = mapping?.fieldKey;
+  if (!fieldKey || !isWorkCountryField(fieldKey)) return true;
+  return mayAskAboutWorkCountry(
+    field,
+    fieldKey,
+    new Map(packet.map((entry) => [entry.fieldKey, entry])),
+  );
 }
 
 /**
@@ -122,6 +153,11 @@ export function buildFillPlan(
       requireUser("low_confidence", fieldKey);
       continue;
     }
+    const saved = packetAnswer(field, fieldKey, values);
+    if (saved === "not_settled") {
+      requireUser("country_not_settled", fieldKey);
+      continue;
+    }
     if (field.type === "file") {
       const available =
         (fieldKey === "documents.resume" && artifacts.resume) ||
@@ -141,7 +177,7 @@ export function buildFillPlan(
       requireUser("unsupported_control", fieldKey);
       continue;
     }
-    let entry = values.get(fieldKey);
+    let entry = saved;
     if (fieldKey === "job.salary_acceptable") {
       // "Does the posted salary meet your expectations?" is answered from the candidate's desired
       // salary and the range the question itself posts; the packet holds only the salary.

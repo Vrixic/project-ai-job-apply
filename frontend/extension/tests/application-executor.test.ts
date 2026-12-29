@@ -213,7 +213,10 @@ function setup(
       expect(command.fields.map((field) => field.fieldKey)).toEqual([
         "contact.email",
         "authorization.us_authorized",
+        "job.locations",
       ]);
+      // A work authorization question that names no country is about where the job is.
+      expect(command.fields.at(-1)?.value).toEqual(fixture.job.locations);
       expect(command.deadline).toBeLessThanOrEqual(
         uploaded ? Date.parse(approval.expiresAt) : material.expiresAtMs,
       );

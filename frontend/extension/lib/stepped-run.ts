@@ -1,5 +1,5 @@
 import type { ApplicationSubmissionResultRequest } from "@ai-job-apply/api-contracts";
-import { buildFillPlan, type PacketValue } from "@ai-job-apply/ats-sdk/plan";
+import { buildFillPlan, mayAskAi, type PacketValue } from "@ai-job-apply/ats-sdk/plan";
 import type { AdapterRegistry } from "@ai-job-apply/ats-sdk/registry";
 import { isActionable } from "./actionable";
 import { STEPPED_BUDGET_MS } from "./execution-budget";
@@ -682,6 +682,8 @@ export async function executeSteppedApplication(options: {
           }
           if (!found) continue;
           asked.add(key);
+          // A saved answer about the United States is never proposed for another country.
+          if (!mayAskAi({ ...field, options: [...found.options] }, options.packet)) continue;
           const question = field.label;
           // The one saved answer picks one of them; an ordinary question may have several.
           if (found.answers === "several" && !proposed) {
