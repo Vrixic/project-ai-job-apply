@@ -5,6 +5,7 @@ import {
   validateApplicationExecutionDraftResult,
   validateApplicationUploadedResumeFile,
 } from "@ai-job-apply/api-contracts/browser-validators";
+import { websiteJobUrl } from "@ai-job-apply/api-contracts/website-job-url";
 import { employerPageForSource } from "@ai-job-apply/ats-sdk/observed-form";
 import type { AdapterRegistry } from "@ai-job-apply/ats-sdk/registry";
 import { executeApprovedApplication } from "./application-executor";
@@ -505,7 +506,6 @@ export function installNativeTransferBackground(options: {
    * filled or opened here.
    */
   async function findForm(reviewLink: string) {
-    clearFormLink();
     const fence = generation;
     let where = "form-page-access";
     const controller = new AbortController();
@@ -516,6 +516,13 @@ export function installNativeTransferBackground(options: {
       const tab = open.length === 1 ? open[0] : undefined;
       if (!link || tab?.id === undefined || !tab.url || tab.incognito) throw unavailable();
       const { id: tabId, url } = tab;
+      // Not a page an employer's own job can be stored under, such as a Workday posting on the way
+      // to its form: there is nothing to look for, and a form already found stays.
+      if (!websiteJobUrl(url)) {
+        where = "employer-tab";
+        throw unavailable();
+      }
+      clearFormLink();
       const read = await chrome.scripting.executeScript({
         target: { tabId, frameIds: [0] },
         func: readFormAddresses,

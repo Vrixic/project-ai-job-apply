@@ -1153,6 +1153,14 @@ chrome.runtime.onMessage.addListener((rawMessage, sender, sendResponse) => {
           message.skipChoices === true,
         );
       }
+      if (message.action === "application_native_find_form") {
+        if (!nativeTransfer) throw Error("NativeMaterialTransferUnavailable");
+        return await nativeTransfer.findForm(message.reviewLink);
+      }
+      if (message.action === "application_native_open_form") {
+        if (!nativeTransfer) throw Error("NativeMaterialTransferUnavailable");
+        return await nativeTransfer.openForm(message.reviewLink);
+      }
       if (message.action === "application_native_draft") {
         if (!nativeTransfer) throw Error("NativeMaterialTransferUnavailable");
         return await nativeTransfer.draft(message.reviewLink);
@@ -1305,6 +1313,8 @@ chrome.runtime.onMessage.addListener((rawMessage, sender, sendResponse) => {
         ok: false,
         ...((message.action === "application_native_select" ||
           message.action === "application_native_apply" ||
+          message.action === "application_native_find_form" ||
+          message.action === "application_native_open_form" ||
           message.action === "application_native_draft" ||
           message.action === "application_native_choices" ||
           message.action === "application_native_choice_confirm") &&

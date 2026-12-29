@@ -1,4 +1,6 @@
 // @vitest-environment jsdom
+// @ts-expect-error jsdom ships no types; only its documents are used, typed below.
+import { JSDOM } from "jsdom";
 import { describe, expect, it } from "vitest";
 import {
   addressNamesPosting,
@@ -10,6 +12,7 @@ import {
   sameApplicationForm,
   websiteSources,
 } from "../lib/form-link";
+import { greenhouseProvider } from "../lib/greenhouse/provider";
 
 // Synthetic employers and postings, shaped like the public pages read on 2026-12-29.
 const UUID = "960b966a-849f-421f-8c75-72924f28293e";
@@ -211,4 +214,16 @@ it("uses only addresses stored for a website without a tailored reader", () => {
       ],
     }),
   ).toEqual([LISTING]);
+});
+
+it("the Greenhouse adapter reads an embedded form opened as its own page", () => {
+  const page: Document = new JSDOM(
+    `<form id="application-form"><label for="first_name">First Name</label>
+    <input id="first_name" type="text" required><button type="submit">Submit</button></form>`,
+    { url: EMBED },
+  ).window.document;
+  const inspection = greenhouseProvider.inspect(page, EMBED);
+  expect(inspection.identity).toEqual({ tenant: "acme", jobId: "8144196" });
+  expect(inspection.form.fields.map((field) => field.label)).toEqual(["First Name"]);
+  inspection.dispose();
 });

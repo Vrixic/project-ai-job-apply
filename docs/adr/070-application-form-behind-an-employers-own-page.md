@@ -1,6 +1,7 @@
 # ADR-070: Autofill for a form behind an employer's own page
 
-Status: Accepted by the owner, 2026-12-29. Being built, in three parts. Not in any build yet.
+Status: Accepted by the owner, 2026-12-29. Built, with synthetic pages only. Not in the installed
+extension yet.
 
 Amends [ADR-045](045-manual-approved-application-handoff.md) (which page belongs to an application),
 [ADR-053](053-candidate-approved-submission-greenhouse-and-ashby.md) (confirmation of an embedded
