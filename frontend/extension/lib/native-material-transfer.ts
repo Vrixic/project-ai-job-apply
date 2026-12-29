@@ -14,6 +14,7 @@ import {
 } from "@ai-job-apply/api-contracts/browser-validators";
 import type { AdapterRegistry } from "@ai-job-apply/ats-sdk/registry";
 import { parseHandoffLink } from "./application-handoff";
+import { type FormLink, sameApplicationForm } from "./form-link";
 import { sameNativeTransferBinding as same } from "./native-transfer-binding";
 import { providerForUrl } from "./providers";
 
@@ -45,6 +46,8 @@ export interface NativeTransferSelection {
   documentId: string;
   employerUrl: string;
   variantId: string;
+  /** Present when the page is the form behind the job's own page, and never otherwise (ADR-070). */
+  formLink?: FormLink;
 }
 
 export interface TransferredNativeFile {
@@ -202,6 +205,11 @@ export function createNativeMaterialTransfer(options: {
         !Number.isSafeInteger(selection.tabId) ||
         selection.tabId < 0 ||
         !providerForUrl(selection.employerUrl) ||
+        (selection.formLink !== undefined &&
+          (selection.formLink.applicationId !== selection.applicationId ||
+            selection.formLink.jobId !== selection.jobId ||
+            selection.formLink.ownerFence !== selection.ownerFence ||
+            !sameApplicationForm(selection.formLink.form, selection.employerUrl))) ||
         !selection.ownerFence ||
         selection.ownerFence.length > 256 ||
         parseHandoffLink(selection.reviewLink, options.webOrigin)?.jobId !== selection.jobId ||
@@ -475,6 +483,7 @@ export function createNativeMaterialTransfer(options: {
         return undefined;
       return {
         resume: state.selection.uploadedResume ? ("uploaded" as const) : ("generated" as const),
+        ...(state.selection.formLink ? { formLink: state.selection.formLink } : {}),
         page: {
           tabId: state.selection.tabId,
           documentId: state.selection.documentId,

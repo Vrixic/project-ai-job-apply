@@ -8,6 +8,7 @@ import { activeJobRevisionDigestInput } from "@ai-job-apply/api-contracts/job-re
 import { AdapterRegistry } from "@ai-job-apply/ats-sdk/registry";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { executeApprovedApplication } from "../lib/application-executor";
+import { readFormPageNames } from "../lib/form-link";
 import type { NativeTransferSelection } from "../lib/native-material-transfer";
 import { SUBMIT_PRESSED } from "../lib/submission-watch-protocol";
 import { APP, handoffFixture, LINK } from "./application-handoff-fixture";
@@ -22,6 +23,9 @@ const profile = vi.hoisted(() => ({
 }));
 vi.mock("../lib/greenhouse/profiles", () => ({ greenhouseExecutionProfile: () => profile }));
 const EMPLOYER = "https://boards.greenhouse.io/synthetic/jobs/123";
+const EMBED = "https://job-boards.greenhouse.io/embed/job_app?for=synth-board&token=8144196";
+const BEHIND = "https://synthetic.example.com/careers/engineer/8144196";
+const FORM_TITLE = "Job Application for Synthetic Engineer at Synthetic Company";
 const DOCUMENT = "00000000-0000-7000-8000-000000000007";
 const ATTEMPT = "00000000-0000-7000-8000-000000000009";
 const json = (body: unknown) => Response.json(body, { headers: { "cache-control": "no-store" } });
@@ -38,7 +42,10 @@ const UPLOADED_DOCUMENT = "00000000-0000-7000-8000-000000000030";
 function setup(
   mode = "success",
   uploaded?: { original?: Uint8Array; file?: { sha256?: string; bytes?: Uint8Array } },
+  /** The form was found behind the job's own page (ADR-070). */
+  behind?: { sourceUrl?: string; formUrl?: string; title?: () => string },
 ) {
+  const employer = behind ? (behind.formUrl ?? EMBED) : EMPLOYER;
   const originalBytes = uploaded?.original ?? ORIGINAL;
   const originalSha = createHash("sha256").update(originalBytes).digest("hex");
   const fixture = handoffFixture();
@@ -48,7 +55,7 @@ function setup(
   const approval = application.approval;
   if (!packet || !material || !approval || !fixture.job.sources[0])
     throw Error("Fixture incomplete");
-  fixture.job.sources[0].canonicalUrl = EMPLOYER;
+  fixture.job.sources[0].canonicalUrl = behind ? (behind.sourceUrl ?? BEHIND) : employer;
   packet.jobRevision = createHash("sha256")
     .update(activeJobRevisionDigestInput(fixture.job))
     .digest("hex");
@@ -86,8 +93,24 @@ function setup(
     ownerFence: "synthetic-owner",
     tabId: 7,
     documentId: DOCUMENT,
-    employerUrl: EMPLOYER,
+    employerUrl: employer,
     variantId: profile.variantId,
+    ...(behind
+      ? {
+          formLink: {
+            applicationId: APP,
+            jobId: application.canonicalJobId,
+            ownerFence: "synthetic-owner",
+            sourceUrl: BEHIND,
+            form: {
+              provider: "greenhouse" as const,
+              tenant: "synth-board",
+              postingId: "8144196",
+              formUrl: EMBED,
+            },
+          },
+        }
+      : {}),
   };
   const registry = new AdapterRegistry([
     {
@@ -237,8 +260,8 @@ function setup(
         tab: { id: 7, incognito: false },
         frameId: 0,
         documentId: mode === "foreign-proof" ? "foreign-document" : DOCUMENT,
-        url: EMPLOYER,
-        origin: new URL(EMPLOYER).origin,
+        url: employer,
+        origin: new URL(employer).origin,
         documentLifecycle: "active",
       };
       let proof: unknown;
@@ -294,10 +317,17 @@ function setup(
           listeners.delete(listener),
       },
     },
-    tabs: { query: vi.fn(async () => [{ id: 7, url: EMPLOYER, incognito: false }]), sendMessage },
+    tabs: { query: vi.fn(async () => [{ id: 7, url: employer, incognito: false }]), sendMessage },
     scripting: {
-      executeScript: vi.fn(async () => [
-        { frameId: 0, documentId: DOCUMENT, result: { url: EMPLOYER, topFrame: true } },
+      executeScript: vi.fn(async (call?: { func?: unknown }) => [
+        {
+          frameId: 0,
+          documentId: DOCUMENT,
+          result:
+            call?.func === readFormPageNames
+              ? { title: behind?.title?.() ?? FORM_TITLE, headings: [] }
+              : { url: employer, topFrame: true },
+        },
       ]),
     },
   });
@@ -621,4 +651,47 @@ it("carries a candidate original above the generated-file limit within the wire 
   const fixture = setup("success", { original: big });
   expect(await fixture.run()).toMatchObject({ ok: true, outcome: "confirmed" });
   expect(fixture.wireCommands[0]?.files[0]?.contentBase64.length).toBeGreaterThan(1_900_000);
+});
+
+describe("a form found behind the job's own page (ADR-070)", () => {
+  it("runs once, with one dispatch and one command, on the form it is tied to", async () => {
+    const f = setup("success", undefined, {});
+    await expect(f.run()).resolves.toMatchObject({ ok: true, outcome: "confirmed" });
+    expect(f.commands).toHaveLength(1);
+    expect(f.posts.filter((path) => path.endsWith("/submissions"))).toHaveLength(1);
+    expect(f.posts.filter((path) => path.endsWith("/dispatch"))).toHaveLength(1);
+  });
+
+  it.each([
+    ["another posting's form", { formUrl: EMBED.replace("8144196", "8144197") }],
+    ["another employer's form", { formUrl: EMBED.replace("for=synth-board", "for=other") }],
+    ["a job now stored under another address", { sourceUrl: `${BEHIND}0` }],
+    [
+      "a form page that names another job",
+      { title: () => FORM_TITLE.replace("Eng", "Senior Eng") },
+    ],
+    [
+      "a form page that names another employer",
+      { title: () => "Job Application for Synthetic Engineer at Other" },
+    ],
+  ])("is never dispatched for %s", async (_name, behind) => {
+    const f = setup("success", undefined, behind);
+    const result = await f.run();
+    expect(result.ok).toBe(false);
+    expect(f.posts.some((path) => path.endsWith("/dispatch"))).toBe(false);
+    expect(f.commands).toHaveLength(0);
+  });
+
+  it("writes nothing more once the open page stops naming this job", async () => {
+    let title = FORM_TITLE;
+    const f = setup("success", undefined, { title: () => title });
+    const send = f.sendMessage.getMockImplementation();
+    f.sendMessage.mockImplementation(async (tab, message, target) => {
+      if (message.schema === "application-execution-command.v1") title = "Another page";
+      return send?.(tab, message, target);
+    });
+    await expect(f.run()).resolves.not.toMatchObject({ outcome: "confirmed" });
+    expect(f.commands).toHaveLength(1);
+    expect(f.results).not.toContainEqual(expect.objectContaining({ kind: "confirmed" }));
+  });
 });

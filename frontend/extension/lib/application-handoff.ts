@@ -1,4 +1,4 @@
-import type { Application } from "@ai-job-apply/api-contracts";
+import type { Application, CanonicalJobDetail } from "@ai-job-apply/api-contracts";
 import {
   validateApplication,
   validateApplicationTemporaryMaterialAuthorization,
@@ -253,6 +253,9 @@ export async function readApprovedHandoff(
   apiOrigin: string,
   token: string,
   signal?: AbortSignal,
+  /** Whether the page belongs to the job. A form found behind the job's page says so itself (ADR-070). */
+  belongs: (job: CanonicalJobDetail) => boolean = (job) =>
+    job.sources.some((source) => employerPageForSource(source.canonicalUrl, tabUrl) !== undefined),
 ): Promise<ApprovedHandoff> {
   if (!safeApiOrigin(apiOrigin) || !plainHttpsUrl(tabUrl)) throw new Error(HANDOFF_FAILURE);
   const application = await readJson(
@@ -272,7 +275,7 @@ export async function readApprovedHandoff(
     job.id !== link.jobId ||
     Date.parse(job.expiresAt) <= Date.now() ||
     (job.validThrough && Date.parse(job.validThrough) <= Date.now()) ||
-    !job.sources.some((source) => employerPageForSource(source.canonicalUrl, tabUrl))
+    !belongs(job)
   )
     throw new Error(HANDOFF_FAILURE);
   const digest = await crypto.subtle.digest(

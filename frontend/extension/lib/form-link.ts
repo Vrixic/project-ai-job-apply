@@ -18,6 +18,17 @@ export interface ApplicationForm {
   formUrl: string;
 }
 
+/** Ties one approved application to one form. Identifiers and addresses only (ADR-070, decision 6). */
+export interface FormLink {
+  applicationId: string;
+  jobId: string;
+  /** The signed-in account it was found for. */
+  ownerFence: string;
+  /** The stored job address the form was found from. */
+  sourceUrl: string;
+  form: ApplicationForm;
+}
+
 export type FormSearch = { form: ApplicationForm } | { refused: "none" | "several" };
 
 /** What the opened page says about itself. Page text, compared and never shown or kept. */
@@ -134,6 +145,52 @@ export function employerSitePage(
 export function sameApplicationForm(form: ApplicationForm, pageUrl: string): boolean {
   const page = applicationForm(pageUrl);
   return page !== undefined && page.provider === form.provider && page.formUrl === form.formUrl;
+}
+
+/**
+ * Whether the page is the form this application is tied to, for the job as the platform has it now.
+ * The page's own title and employer are a separate proof (`formPageProblem`).
+ */
+export function formLinkAccepts(
+  link: Readonly<FormLink>,
+  application: { applicationId: string; ownerFence: string },
+  job: Pick<CanonicalJobDetail, "id" | "sources">,
+  pageUrl: string,
+): boolean {
+  return (
+    link.applicationId === application.applicationId &&
+    link.ownerFence === application.ownerFence &&
+    link.jobId === job.id &&
+    websiteSources(job).includes(link.sourceUrl) &&
+    addressNamesPosting(link.sourceUrl, link.form) &&
+    sameApplicationForm(link.form, pageUrl)
+  );
+}
+
+/** A link kept in session storage, or undefined unless every part is still one this file makes. */
+export function parseFormLink(value: unknown): FormLink | undefined {
+  const link = value as Partial<FormLink> | undefined;
+  const text = (part: unknown): part is string => typeof part === "string" && part.length <= 2048;
+  if (
+    !link ||
+    !text(link.applicationId) ||
+    !text(link.jobId) ||
+    !text(link.ownerFence) ||
+    !text(link.sourceUrl) ||
+    !text(link.form?.formUrl) ||
+    !isWebsiteJobUrl(link.sourceUrl)
+  )
+    return undefined;
+  const form = applicationForm(link.form.formUrl);
+  return form?.formUrl === link.form.formUrl
+    ? {
+        applicationId: link.applicationId,
+        jobId: link.jobId,
+        ownerFence: link.ownerFence,
+        sourceUrl: link.sourceUrl,
+        form,
+      }
+    : undefined;
 }
 
 const words = (value: string): string =>

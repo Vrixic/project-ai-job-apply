@@ -6,6 +6,7 @@ import type {
 import { activeJobRevisionDigestInput } from "@ai-job-apply/api-contracts/job-revision-canonical";
 import { AdapterRegistry } from "@ai-job-apply/ats-sdk/registry";
 import { afterEach, describe, expect, it, vi } from "vitest";
+import { readFormAddresses, readFormPageNames } from "../lib/form-link";
 import { installNativeTransferBackground } from "../lib/native-transfer-background";
 import { APP, handoffFixture, LINK, WEB } from "./application-handoff-fixture";
 
@@ -871,4 +872,139 @@ it("waits for a resume that is still arriving instead of refusing, and gives up 
   await idle.composition.waitForResume(300);
   expect(Date.now() - started).toBeGreaterThanOrEqual(250);
   expect(() => idle.composition.consumeSelected(LINK)).toThrow();
+});
+
+describe("a form behind the employer's own page (ADR-070)", () => {
+  const LISTING = "https://synthetic.example.com/careers/listing/engineer/8144196";
+  const APPLY = "https://synthetic.example.com/careers/apply/engineer/8144196";
+  const EMBED = "https://job-boards.greenhouse.io/embed/job_app?for=synth-board&token=8144196";
+  const TITLE = "Job Application for Synthetic Engineer at Synthetic Company";
+
+  /** The candidate's one tab: where it is, what the page links to and what it calls itself. */
+  function behind(session = new Map<string, unknown>()) {
+    const f = setup(false, session);
+    const source = f.fixture.job.sources[0];
+    if (!source) throw Error("fixture");
+    source.provider = "other";
+    source.canonicalUrl = LISTING;
+    const tab = { url: APPLY, addresses: [EMBED], title: TITLE };
+    const current = () => ({ id: 7, url: tab.url, incognito: false });
+    (f.browser.tabs.get as ReturnType<typeof vi.fn>).mockImplementation(async () => current());
+    (f.browser.tabs.query as ReturnType<typeof vi.fn>).mockImplementation(async () => [current()]);
+    (f.browser.tabs.update as ReturnType<typeof vi.fn>).mockImplementation(
+      async (_id: number, change: { url?: string }) => {
+        if (change.url) tab.url = change.url;
+      },
+    );
+    (f.browser.scripting.executeScript as ReturnType<typeof vi.fn>).mockImplementation(
+      async (call: { func?: unknown }) => [
+        {
+          frameId: 0,
+          documentId: DOCUMENT,
+          result:
+            call.func === readFormAddresses
+              ? tab.addresses
+              : call.func === readFormPageNames
+                ? { title: tab.title, headings: [] }
+                : { url: tab.url, topFrame: true },
+        },
+      ],
+    );
+    return { ...f, tab };
+  }
+
+  it("is found, opened as the top page and tied to the selection", async () => {
+    const f = behind();
+    await expect(f.composition.findForm(LINK)).resolves.toMatchObject({
+      ok: true,
+      provider: "greenhouse",
+      title: "Synthetic Engineer",
+      company: "Synthetic Company",
+    });
+    await expect(f.composition.openForm(LINK)).resolves.toEqual({ ok: true });
+    expect(f.browser.tabs.update).toHaveBeenCalledWith(7, { url: EMBED });
+    const { inventory } = await f.commit();
+    expect(inventory.selection).toMatchObject({
+      employerUrl: EMBED,
+      formLink: { sourceUrl: LISTING, form: { postingId: "8144196", formUrl: EMBED } },
+    });
+    inventory.dispose();
+  });
+
+  it.each<[string, Partial<{ url: string; addresses: string[] }>, string]>([
+    ["no form", { addresses: [] }, "form-none"],
+    ["two forms", { addresses: [EMBED, EMBED.replace("8144196", "8144197")] }, "form-several"],
+    ["a lookalike host", { addresses: [EMBED.replace(".io/", ".io.evil.example/")] }, "form-none"],
+    ["another job's form", { addresses: [EMBED.replace("8144196", "8144197")] }, "form-job"],
+    ["a page of another site", { url: APPLY.replace(".com/", ".com.evil.example/") }, "form-job"],
+    ["another job's page", { url: APPLY.replace("8144196", "8144197") }, "form-job"],
+  ])("is refused on %s, and nothing can be opened", async (_name, change, stage) => {
+    const f = behind();
+    Object.assign(f.tab, change);
+    await expect(f.composition.findForm(LINK)).rejects.toMatchObject({ stage });
+    await expect(f.composition.openForm(LINK)).rejects.toThrow();
+    expect(f.browser.tabs.update).not.toHaveBeenCalled();
+  });
+
+  it("is not opened once the candidate has left the page it was found on", async () => {
+    const f = behind();
+    await f.composition.findForm(LINK);
+    f.tab.url = "https://synthetic.example.com/careers";
+    await expect(f.composition.openForm(LINK)).rejects.toMatchObject({
+      stage: "form-page-changed",
+    });
+    expect(f.browser.tabs.update).not.toHaveBeenCalled();
+  });
+
+  it("does not accept the form page unless it was found from the job's page", async () => {
+    const f = behind();
+    f.tab.url = EMBED;
+    await expect(f.composition.select(LINK)).rejects.toMatchObject({ stage: "approval" });
+  });
+
+  it.each<[string, Partial<{ url: string; title: string }>, string]>([
+    ["another posting", { url: EMBED.replace("8144196", "8144197") }, "approval"],
+    ["another employer's account", { url: EMBED.replace("for=synth-board", "for=x") }, "approval"],
+    ["another title", { title: TITLE.replace("Engineer", "Manager") }, "form-title"],
+    ["another employer", { title: TITLE.replace("Company", "Rival") }, "form-employer"],
+  ])("refuses the opened page when it is %s", async (_name, change, stage) => {
+    const f = behind();
+    await f.composition.findForm(LINK);
+    await f.composition.openForm(LINK);
+    Object.assign(f.tab, change);
+    await expect(f.composition.select(LINK)).rejects.toMatchObject({ stage });
+  });
+
+  it("is forgotten at Clear, at sign-out and for another account", async () => {
+    for (const end of ["clear", "sign-out", "account"] as const) {
+      const f = behind();
+      await f.composition.findForm(LINK);
+      await f.composition.openForm(LINK);
+      if (end === "clear") f.composition.clear();
+      else if (end === "sign-out") f.authChange({ oldValue: { identityFence: "A" } });
+      else
+        f.identity.mockResolvedValue({
+          accessToken: "synthetic-not-a-credential",
+          identityFence: "ANOTHER-OWNER",
+        });
+      await expect(f.composition.select(LINK)).rejects.toMatchObject({ stage: "approval" });
+    }
+  });
+
+  it("survives a restarted worker, but not a changed record", async () => {
+    const session = new Map<string, unknown>();
+    const first = behind(session);
+    await first.composition.findForm(LINK);
+    await first.composition.openForm(LINK);
+    const kept = structuredClone(session.get("applicationFormLink")) as {
+      link: { form: { formUrl: string } };
+    };
+    const second = behind(session);
+    second.tab.url = EMBED;
+    await expect(second.composition.select(LINK)).resolves.toMatchObject({ ok: true });
+    kept.link.form.formUrl = "https://evil.example/form";
+    const third = behind(new Map([["applicationFormLink", kept]]));
+    third.tab.url = EMBED;
+    await expect(third.composition.select(LINK)).rejects.toMatchObject({ stage: "approval" });
+  });
 });
