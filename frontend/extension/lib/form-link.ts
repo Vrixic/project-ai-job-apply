@@ -1,0 +1,233 @@
+import type { CanonicalJobDetail } from "@ai-job-apply/api-contracts";
+import { isWebsiteJobUrl, websiteJobUrl } from "@ai-job-apply/api-contracts/website-job-url";
+import { workdayPosting } from "@ai-job-apply/ats-sdk/workday-url";
+import { providerForUrl } from "./providers";
+import type { ApplicationProviderId } from "./providers/types";
+
+/**
+ * The application form behind an employer's own page (ADR-070). Everything read from a page is
+ * untrusted: an address counts only when one existing adapter recognizes it, and the address that
+ * is opened is built here from the recognized parts, never taken from the page.
+ */
+export interface ApplicationForm {
+  provider: ApplicationProviderId;
+  tenant: string;
+  /** The provider's own id of the posting, as the adapter names it. */
+  postingId: string;
+  /** The page to open: the form itself, or for Workday the posting the application starts from. */
+  formUrl: string;
+}
+
+export type FormSearch = { form: ApplicationForm } | { refused: "none" | "several" };
+
+/** What the opened page says about itself. Page text, compared and never shown or kept. */
+export interface FormPageNames {
+  title: string;
+  headings: string[];
+}
+
+type NamedJob = Pick<CanonicalJobDetail, "title" | "company">;
+
+const MAXIMUM_ADDRESSES = 100;
+
+/** Shorter ids appear in addresses by chance. */
+const MINIMUM_ID = 5;
+
+/** The posting an address names on one of the four systems, or undefined. */
+function applicationForm(address: string): ApplicationForm | undefined {
+  const workday = workdayPosting(address);
+  if (workday)
+    return {
+      provider: "workday",
+      tenant: workday.tenant,
+      postingId: workday.posting,
+      formUrl: `${workday.origin}/${workday.site}/job/${workday.posting}`,
+    };
+  // Employers link to a Lever posting as often as to its form. The form is always one step below.
+  const lever = /^(https:\/\/jobs\.lever\.co\/[^/?#]+\/[^/?#]+)\/?(?:[?#].*)?$/u.exec(address);
+  const recognized = lever?.[1] ? `${lever[1]}/apply` : address;
+  const provider = providerForUrl(recognized);
+  const identity = provider?.identity(recognized);
+  if (!provider || !identity) return undefined;
+  const { tenant, jobId } = identity;
+  const formUrl =
+    provider.id === "greenhouse"
+      ? `https://job-boards.greenhouse.io/embed/job_app?for=${tenant}&token=${jobId}`
+      : provider.id === "ashby"
+        ? `https://jobs.ashbyhq.com/${tenant}/${jobId}/application`
+        : provider.id === "lever"
+          ? `https://jobs.lever.co/${tenant}/${jobId}/apply`
+          : undefined;
+  // The built address must be the same posting to the same adapter, or nothing is opened.
+  const built = formUrl && provider.identity(formUrl);
+  return formUrl && built && built.tenant === tenant && built.jobId === jobId
+    ? { provider: provider.id, tenant, postingId: jobId, formUrl }
+    : undefined;
+}
+
+/** The one posting the page's addresses name. Two different ones are never chosen between. */
+export function findApplicationForm(addresses: readonly string[]): FormSearch {
+  if (addresses.length > MAXIMUM_ADDRESSES) return { refused: "several" };
+  const found = new Map<string, ApplicationForm>();
+  for (const address of addresses) {
+    const form = applicationForm(address);
+    if (form) found.set(form.formUrl, form);
+  }
+  const [form] = found.values();
+  if (!form) return { refused: "none" };
+  return found.size === 1 ? { form } : { refused: "several" };
+}
+
+/** The ids that stand for the posting in an employer's own address. */
+function postingIds(form: ApplicationForm): string[] {
+  if (form.provider !== "workday") return [form.postingId];
+  // `<title>_<requisition>`, with `-<n>` added when the requisition is posted more than once.
+  const at = form.postingId.lastIndexOf("_");
+  const requisition = at < 0 ? "" : form.postingId.slice(at + 1);
+  return [requisition, requisition.replace(/-\d{1,3}$/u, "")];
+}
+
+/** Whether the posting's id stands as a whole word in the address's path or query. */
+export function addressNamesPosting(address: string, form: ApplicationForm): boolean {
+  let text: string;
+  try {
+    const url = new URL(address);
+    text = `${url.pathname}${url.search}`.toLowerCase();
+  } catch {
+    return false;
+  }
+  return postingIds(form).some((id) => {
+    const wanted = id.toLowerCase();
+    if (wanted.length < MINIMUM_ID) return false;
+    for (let at = text.indexOf(wanted); at >= 0; at = text.indexOf(wanted, at + 1))
+      if (!/[a-z0-9]/u.test(`${text[at - 1] ?? ""}${text[at + wanted.length] ?? ""}`)) return true;
+    return false;
+  });
+}
+
+/** The job's stored addresses on websites no tailored reader knows. */
+export function websiteSources(job: Pick<CanonicalJobDetail, "sources">): string[] {
+  return job.sources
+    .filter((source) => source.provider === "other" && isWebsiteJobUrl(source.canonicalUrl))
+    .map((source) => source.canonicalUrl);
+}
+
+/**
+ * Whether the page on screen is the stored job's own page, or another page of exactly the same host
+ * that names the same posting (a listing and its apply page).
+ */
+export function employerSitePage(
+  sourceUrl: string,
+  pageUrl: string,
+  form: ApplicationForm,
+): boolean {
+  const page = websiteJobUrl(pageUrl);
+  return (
+    page !== undefined &&
+    addressNamesPosting(sourceUrl, form) &&
+    (page === sourceUrl ||
+      (new URL(page).host === new URL(sourceUrl).host && addressNamesPosting(page, form)))
+  );
+}
+
+/** Whether an address is a page of exactly this form's posting. */
+export function sameApplicationForm(form: ApplicationForm, pageUrl: string): boolean {
+  const page = applicationForm(pageUrl);
+  return page !== undefined && page.provider === form.provider && page.formUrl === form.formUrl;
+}
+
+const words = (value: string): string =>
+  value
+    .normalize("NFKC")
+    .toLowerCase()
+    // "C", "C++" and "C#" are different jobs.
+    .replace(/[^\p{L}\p{N}+#]+/gu, " ")
+    .trim();
+const ENDING =
+  /\s(?:inc|incorporated|llc|ltd|limited|corp|corporation|co|company|plc|gmbh|ag|sa|bv|pbc|lp)$/u;
+function employer(value: string): string {
+  let name = words(value);
+  while (ENDING.test(name)) name = name.replace(ENDING, "");
+  return name.replaceAll(" ", "");
+}
+
+/** The title and employer a form page gives, in the shape each system writes its tab title. */
+function pageNames(
+  form: ApplicationForm,
+  page: FormPageNames,
+): { titles: string[]; employer?: string } {
+  const text = page.title.replace(/\s+/gu, " ").trim();
+  const cut = (at: number, length: number): [string, string] | undefined =>
+    at > 0 ? [text.slice(0, at), text.slice(at + length)] : undefined;
+  switch (form.provider) {
+    case "greenhouse": {
+      // "Job Application for <title> at <employer>"
+      const parts = cut(text.lastIndexOf(" at "), 4);
+      const title = parts && /^Job Application for (.+)$/iu.exec(parts[0])?.[1];
+      return title ? { titles: [title], employer: parts[1] } : { titles: [] };
+    }
+    case "ashby": {
+      // "<title> @ <employer>"
+      const parts = cut(text.lastIndexOf(" @ "), 3);
+      return parts ? { titles: [parts[0]], employer: parts[1] } : { titles: [] };
+    }
+    case "lever": {
+      // "<employer> - <title>"
+      const parts = cut(text.indexOf(" - "), 3);
+      return parts ? { titles: [parts[1]], employer: parts[0] } : { titles: [] };
+    }
+    case "workday":
+      // Workday names the title in a heading and the employer only in the address.
+      return { titles: [text, ...page.headings] };
+  }
+}
+
+/** Which proof the opened page fails, or undefined when it is the stored job's own form. */
+export function formPageProblem(
+  form: ApplicationForm,
+  page: FormPageNames,
+  job: NamedJob,
+): "title" | "employer" | undefined {
+  const names = pageNames(form, page);
+  const title = words(job.title);
+  if (!title || !names.titles.some((candidate) => words(candidate) === title)) return "title";
+  const wanted = employer(job.company.name);
+  return wanted && [names.employer ?? "", form.tenant].some((name) => employer(name) === wanted)
+    ? undefined
+    : "employer";
+}
+
+/**
+ * The addresses of the page's own iframes and links that could be one of the four systems. It reads
+ * nothing else. chrome.scripting serializes this function, so it must remain self-contained.
+ */
+export function readFormAddresses(): string[] {
+  const addresses = new Set<string>();
+  for (const element of document.querySelectorAll<HTMLIFrameElement | HTMLAnchorElement>(
+    "iframe[src], a[href]",
+  )) {
+    const address = "href" in element ? element.href : element.src;
+    if (
+      typeof address === "string" &&
+      address.length <= 2048 &&
+      /^https:\/\/[^/]*(?:greenhouse\.io|ashbyhq\.com|lever\.co|myworkdayjobs\.com)\//iu.test(
+        address,
+      )
+    )
+      addresses.add(address);
+    // One more than is ever accepted, so a page with too many is refused, not cut.
+    if (addresses.size > 100) break;
+  }
+  return [...addresses];
+}
+
+/** What the form page calls itself. Serialized by chrome.scripting: self-contained. */
+export function readFormPageNames(): FormPageNames {
+  const text = (value: string | null) => (value ?? "").replace(/\s+/gu, " ").trim().slice(0, 500);
+  return {
+    title: text(document.title),
+    headings: [...document.querySelectorAll("h1, h2, h3")]
+      .slice(0, 30)
+      .map((heading) => text(heading.textContent)),
+  };
+}
