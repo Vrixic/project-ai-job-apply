@@ -435,6 +435,8 @@ D3.1-003 is complete: the Profile section, answer and import-draft contracts are
 
 2026-12-28 (D3.2, extension): the saved United States work authorization and sponsorship answers now fill only questions about the United States. Before, a question about another country, such as Germany, got the United States answer on Greenhouse, Lever, Ashby and Workday; other countries now use the saved work countries or are left to the candidate ([ADR-062](../../adr/062-profile-answers-for-recurring-application-questions.md) amendment). Extension tests pass on synthetic pages; not yet in the installed extension, which must be rebuilt. No AWS release needed.
 
+2026-12-29: the five-second limit was released and the first public job list call still failed. Reproduced locally with a stalled password check: PostgreSQL held the password and finished the sign-in long after the function gave up, and the abandoned sign-ins then took the role's only connection. That RDS IAM is what stalls is likely, not proven. A call now ends after five seconds but keeps its sign-in for the next call, and the log shows how long each sign-in step took. A stall longer than five seconds still fails that call. Not released; run the [first-call check](../../operations/public-job-first-call-check.md) after the release.
+
 2026-10-17: development shutdown is verified (database, NAT, EIP, interface endpoints, routes, rules,
 mappings, tasks and queues all zero; Docker/WSL off; PC on). Final snapshot
 `ai-job-apply-development-shutdown-20261017204046` and its safety snapshot are available/encrypted with

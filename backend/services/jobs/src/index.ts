@@ -23,6 +23,7 @@ export * from "./persistence/reporting.js";
 export * from "./persistence/revalidation.js";
 export * from "./persistence/schema.js";
 export * from "./public-detail.js";
+export * from "./public-read-failure.js";
 export * from "./public-sitemap.js";
 export * from "./reporting.js";
 export * from "./revalidation.js";
