@@ -1,3 +1,5 @@
+import { WEBSITE_POLICY_DOMAIN } from "@ai-job-apply/api-contracts/website-job-url";
+
 /**
  * A Workday posting as a contribution names it (ADR-064). Every employer has its own host under
  * `myworkdayjobs.com`, so the host is matched by rule and capability policies carry one switch for
@@ -65,8 +67,9 @@ export function workdayContributionPosting(
 
 /**
  * The domain a capability policy is asked about. An exact-host provider is asked about its host; a
- * Workday host is asked about the one Workday rule.
+ * Workday host is asked about the one Workday rule, and any other website about one switch (ADR-069).
  */
 export function contributionPolicyDomain(provider: string, hostname: string): string {
+  if (provider === "other") return WEBSITE_POLICY_DOMAIN;
   return provider === "workday" && isWorkdayHost(hostname) ? WORKDAY_POLICY_DOMAIN : hostname;
 }

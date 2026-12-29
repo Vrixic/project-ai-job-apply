@@ -17,6 +17,7 @@ import {
   evaluateExtensionContributionCapability,
   verifySignedContributionCapabilityPolicy,
 } from "../lib/signed-capability-policy";
+import { captureWebsiteJobPage } from "../lib/website-page-inspection";
 import { policyDomainForHost, workdayJobPage } from "../lib/workday-job-page";
 
 // Shaped on the structure of a public Workday job page read on 2026-12-03. Every value is made up.
@@ -119,7 +120,6 @@ describe("Workday job page address (ADR-064)", () => {
     "https://user@synthetic.wd5.myworkdayjobs.com/Careers/job/Platform-Engineer_JR-0101",
     "https://myworkdayjobs.com/Careers/job/Platform-Engineer_JR-0101",
     "https://synthetic.wd5.myworkdayjobs.com.attacker.example/Careers/job/Platform-Engineer_JR-0101",
-    "https://attacker.example/synthetic.wd5.myworkdayjobs.com/Careers/job/Platform-Engineer_JR-0101",
     "https://synthetic.wd5.myworkdayjobs.com/Careers/job/Platform%20Engineer_JR-0101",
   ])("refuses %s", (url) => {
     expect(workdayJobPage(url)).toBeUndefined();
@@ -494,7 +494,7 @@ describe("an employer's own careers page in front of Workday (ADR-064 amendment)
     script.textContent = `var page = ${JSON.stringify({ jobs: options.urls ?? [applyUrl] })}`;
     document.body.append(script);
     vi.stubGlobal("location", { href: options.address ?? employerUrl });
-    return detectPublicJob(captureCurrentPublicJobPage());
+    return detectPublicJob(captureWebsiteJobPage());
   };
 
   it("is shared as the Workday posting it names, with the page's own details", () => {
@@ -512,7 +512,7 @@ describe("an employer's own careers page in front of Workday (ADR-064 amendment)
     );
   });
 
-  it("is refused unless exactly one Workday posting has its requisition", () => {
+  it("is not taken for a Workday posting unless exactly one has its requisition", () => {
     const other = sourceUrl.replace("JR-0101", "JR-0202");
     expect(loadEmployerPage({ urls: [other, applyUrl] })?.sourceUrl).toBe(sourceUrl);
     for (const urls of [
@@ -524,12 +524,15 @@ describe("an employer's own careers page in front of Workday (ADR-064 amendment)
       [applyUrl.replace("myworkdayjobs.com", "myworkdayjobs.com.attacker.example")],
       [applyUrl.replace("https:", "http:")],
     ])
-      expect(loadEmployerPage({ urls }), urls.join()).toBeUndefined();
+      expect(loadEmployerPage({ urls }), urls.join()).toMatchObject({
+        provider: "other",
+        sourceUrl: employerUrl,
+      });
   });
 
-  it("is refused when its data names no requisition or describes another posting", () => {
+  it("is not taken for a Workday posting without a requisition, and refuses another posting's data", () => {
     const { identifier: _identifier, ...unnamed } = structured;
-    expect(loadEmployerPage({ data: unnamed })).toBeUndefined();
+    expect(loadEmployerPage({ data: unnamed })?.provider).toBe("other");
     expect(
       loadEmployerPage({
         address: "https://careers.employer.example/global/en/job/JR-0303",

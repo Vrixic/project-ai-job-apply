@@ -1,3 +1,5 @@
+import { websiteJobUrl } from "@ai-job-apply/api-contracts/website-job-url";
+
 export const CAPTURE_FIELDS = [
   "title",
   "company",
@@ -8,10 +10,11 @@ export const CAPTURE_FIELDS = [
 ] as const;
 
 export type CaptureField = (typeof CAPTURE_FIELDS)[number];
-export type AtsProvider = "ashby" | "greenhouse" | "lever" | "workday";
+export type AtsProvider = "ashby" | "greenhouse" | "lever" | "other" | "workday";
 export type JobPageVariant =
   | "ashby-job-board-v1"
   | "greenhouse-board-v1"
+  | "job-posting-page-v1"
   | "lever-posting-v1"
   | "workday-job-posting-v1";
 export type WorkMode = "hybrid" | "on_site" | "remote" | "unknown";
@@ -28,6 +31,8 @@ export interface RawPageSnapshot {
   workMode?: string;
   /** Workday addresses an employer's own careers page gives for its posting; untrusted page text. */
   workdayPostingUrls?: string[];
+  /** The page itself says the posting has closed. */
+  postingClosed?: boolean;
 }
 
 export interface SanitizedJobCapture {
@@ -158,7 +163,11 @@ export function sanitizeSnapshot(
   pageVariant: JobPageVariant,
   capturedAt = new Date().toISOString(),
 ): SanitizedJobCapture | undefined {
-  const sourceUrl = canonicalizePublicJobUrl(snapshot.canonicalUrl);
+  // On other websites the query can say which posting a page shows (ADR-069).
+  const sourceUrl =
+    provider === "other"
+      ? websiteJobUrl(snapshot.canonicalUrl)
+      : canonicalizePublicJobUrl(snapshot.canonicalUrl);
   const title = sanitizeText(snapshot.title, LIMITS.title);
   if (!sourceUrl || !title || !Number.isFinite(Date.parse(capturedAt))) {
     return undefined;

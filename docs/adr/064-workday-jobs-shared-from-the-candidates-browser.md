@@ -139,4 +139,4 @@ only the last sentence of decision 3, and only for Workday.
    confirmed, the job is labelled so, and Apply opens the real Workday posting.
 
 Other providers' postings on an employer's own domain, and careers sites with no Workday posting
-behind them, are still not supported.
+behind them, are covered by [ADR-069](069-jobs-shared-from-any-website.md).

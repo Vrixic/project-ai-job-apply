@@ -42,7 +42,7 @@ import {
   updateTrustStatus,
   upsertContributionReceipt,
 } from "../lib/contribution-receipts";
-import { detectPublicJob, isEmployerPage } from "../lib/detectors";
+import { detectPublicJob, isEmployerPage, isShareableWebsite } from "../lib/detectors";
 import { DevelopmentContributionRuntime } from "../lib/development-contributions";
 import { isFillProgressMessage } from "../lib/fill-progress";
 import type { CaptureField, SanitizedJobCapture } from "../lib/job-capture";
@@ -89,6 +89,7 @@ import {
 import { isStepChoiceMessage } from "../lib/step-choices";
 import { restrictExtensionStorageToTrustedContexts } from "../lib/storage-boundary";
 import { installSubmissionWatch } from "../lib/submission-watch";
+import { captureWebsiteJobPage } from "../lib/website-page-inspection";
 
 const LAST_CAPTURE_KEY = "d2LastJobCaptureV1";
 const RETRY_ALARM = "d2PendingJobIntentRetry";
@@ -962,14 +963,23 @@ async function captureCurrentPage(
       ok: false,
     };
   }
-  // An employer's own careers page is read only to find the Workday posting behind it, so it needs
-  // the Workday switch. The host is a placeholder for Workday's one host rule.
+  const capability = (url: string) =>
+    capabilityForPage(url, chrome.runtime.getManifest().version, extensionDetectorActivationPolicy);
   const employerPage = isEmployerPage(tab.url);
-  const decision = capabilityForPage(
-    employerPage ? "https://employer.myworkdayjobs.com/" : tab.url,
-    chrome.runtime.getManifest().version,
-    extensionDetectorActivationPolicy,
-  );
+  if (employerPage && !isShareableWebsite(new URL(tab.url).hostname)) {
+    return {
+      error:
+        "Jobs cannot be shared from this site. Open the job on the employer's own website and inspect that page.",
+      ok: false,
+    };
+  }
+  let decision = capability(tab.url);
+  // A careers page can also be a front for its Workday site (ADR-064 amendment), which needs only the
+  // Workday switch. The host is a placeholder for Workday's one host rule.
+  if (employerPage && !decision.allowed) {
+    const workday = capability("https://employer.myworkdayjobs.com/");
+    if (workday.allowed) decision = workday;
+  }
   if (!decision.allowed) {
     const error =
       decision.reason === "configuration_missing"
@@ -980,7 +990,7 @@ async function captureCurrentPage(
     return { error, ok: false };
   }
   const [execution] = await chrome.scripting.executeScript({
-    func: captureCurrentPublicJobPage,
+    func: employerPage ? captureWebsiteJobPage : captureCurrentPublicJobPage,
     target: { tabId: tab.id },
   });
   const currentTab = await chrome.tabs.get(tab.id);
@@ -988,15 +998,20 @@ async function captureCurrentPage(
     return { error: "The page changed during inspection. Try again.", ok: false };
   }
   const capture = execution?.result ? detectPublicJob(execution.result) : undefined;
+  // What was found decides which switch applies.
+  const found = capture && capability(capture.sourceUrl);
   if (
     !capture ||
-    capture.provider !== decision.provider ||
-    capture.pageVariant !== decision.variant
+    !found?.allowed ||
+    capture.provider !== found.provider ||
+    capture.pageVariant !== found.variant
   ) {
     return {
-      error: employerPage
-        ? "ApplyDash could not match this page to a job site it supports. Open the job on Greenhouse, Lever, Ashby or Workday (try the Apply button) and inspect that page."
-        : "No job was found on this page. Open one job posting (not a list of jobs or an application form) and inspect again.",
+      error: execution?.result?.postingClosed
+        ? "This page says the job has closed, so it cannot be shared."
+        : employerPage && capture
+          ? "Sharing from this kind of website is switched off in this build."
+          : "No job was found on this page. Open one job posting (not a list of jobs or an application form) and inspect again.",
       ok: false,
     };
   }
@@ -1019,7 +1034,10 @@ async function enqueue(
   if (!last || !tab?.id || last.tabId !== tab.id || last.tabUrl !== tab.url) {
     throw new Error("capture_required");
   }
-  if (intent === "private_save" && last.capture.provider === "workday") {
+  if (
+    intent === "private_save" &&
+    (last.capture.provider === "workday" || last.capture.provider === "other")
+  ) {
     throw new Error("private_save_unsupported");
   }
   if (intent === "contribute") {

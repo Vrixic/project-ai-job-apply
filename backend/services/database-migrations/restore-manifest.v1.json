@@ -371,6 +371,10 @@
         {
           "version": "0032_catalog_delisting",
           "checksum": "c38783b4e27a5443deb219598a3ad30d7c6a4e37d062ee5ecd4b3ce9e73aacc8"
+        },
+        {
+          "version": "0033_website_job_contributions",
+          "checksum": "9a14cc48ebf301005ac62e7398a0caefc7c1b5bfbc614cafcf31c3e53945e4d8"
         }
       ],
       "relations": [

@@ -1,3 +1,4 @@
+import { WEBSITE_POLICY_DOMAIN } from "@ai-job-apply/api-contracts/website-job-url";
 import { EXTENSION_CLIENT_VERSION_PATTERN } from "./client-version";
 import type { AtsProvider, JobPageVariant, SanitizedJobCapture } from "./job-capture";
 import { policyDomainForHost, WORKDAY_POLICY_DOMAIN } from "./workday-job-page";
@@ -7,9 +8,9 @@ export const CONTRIBUTION_CAPABILITY_POLICY_PATH = "/v1/extension/contribution-c
 
 const TOKEN_PATTERN = /^[a-z0-9][a-z0-9._-]{2,99}$/u;
 const DOMAIN_PATTERN =
-  /^(?:(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z]{2,63}|\*\.myworkdayjobs\.com)$/u;
-// A policy issued before Workday existed names three providers and variants. It stays valid and
-// leaves Workday off (ADR-064); the signed bytes are the same ones Jobs checks.
+  /^(?:(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z]{2,63}|\*\.myworkdayjobs\.com|any-website)$/u;
+// A policy issued before Workday or other websites existed names three providers and variants. It
+// stays valid and leaves them off (ADR-064, ADR-069); the signed bytes are the same ones Jobs checks.
 const REQUIRED_PROVIDERS = ["ashby", "greenhouse", "lever"] as const;
 const REQUIRED_VARIANTS = [
   "ashby-job-board-v1",
@@ -27,6 +28,7 @@ const EXACT_VARIANT = {
   ashby: "ashby-job-board-v1",
   greenhouse: "greenhouse-board-v1",
   lever: "lever-posting-v1",
+  other: "job-posting-page-v1",
   workday: "workday-job-posting-v1",
 } as const satisfies Record<AtsProvider, JobPageVariant>;
 
@@ -34,6 +36,8 @@ const EXACT_DOMAINS: Readonly<Record<AtsProvider, readonly string[]>> = {
   ashby: ["jobs.ashbyhq.com"],
   greenhouse: ["boards.greenhouse.io", "job-boards.greenhouse.io"],
   lever: ["jobs.eu.lever.co", "jobs.lever.co"],
+  // One switch for every website without a reader of its own.
+  other: [WEBSITE_POLICY_DOMAIN],
   // One switch for the Workday host rule.
   workday: [WORKDAY_POLICY_DOMAIN],
 };
@@ -160,13 +164,13 @@ function normalizePolicy(value: unknown): ExtensionContributionCapabilityPolicy 
   const clients = sortedBooleanRecord(value.clients, EXTENSION_CLIENT_VERSION_PATTERN, 100);
   const providers = sortedBooleanRecord(
     value.providers,
-    /^(?:ashby|greenhouse|lever|workday)$/u,
-    4,
+    /^(?:ashby|greenhouse|lever|other|workday)$/u,
+    5,
   );
   const variants = sortedBooleanRecord(
     value.variants,
-    /^(?:ashby-job-board-v1|greenhouse-board-v1|lever-posting-v1|workday-job-posting-v1)$/u,
-    4,
+    /^(?:ashby-job-board-v1|greenhouse-board-v1|job-posting-page-v1|lever-posting-v1|workday-job-posting-v1)$/u,
+    5,
   );
   const domains = sortedBooleanRecord(value.domains, DOMAIN_PATTERN, 20);
   if (

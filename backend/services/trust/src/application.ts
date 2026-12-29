@@ -136,7 +136,7 @@ export interface ReviewerContributionEvidence {
    * contributor's browser showed, which only a person's check of the live address can accept.
    */
   origin: "independent_provider_fetch" | "contributed_page";
-  provider: "greenhouse" | "lever" | "ashby" | "workday";
+  provider: "greenhouse" | "lever" | "ashby" | "workday" | "other";
   sourceUrl: string;
   title: string;
   companyName: string;

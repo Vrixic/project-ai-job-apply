@@ -1,3 +1,8 @@
+import {
+  WEBSITE_PAGE_VARIANT,
+  WEBSITE_POLICY_DOMAIN,
+  WEBSITE_PROVIDER,
+} from "@ai-job-apply/api-contracts/website-job-url";
 import { EXTENSION_CLIENT_VERSION_PATTERN } from "./client-version";
 import { PROVIDER_DETECTORS } from "./detectors";
 import type { AtsProvider, JobPageVariant } from "./job-capture";
@@ -13,7 +18,8 @@ const KNOWN_DOMAINS = [
   "jobs.eu.lever.co",
   "jobs.lever.co",
 ] as const;
-// A policy written before Workday existed does not name it. It stays valid and leaves Workday off.
+// A policy written before Workday or other websites existed does not name them. It stays valid and
+// leaves them off.
 const REQUIRED_PROVIDERS = ["ashby", "greenhouse", "lever"] as const;
 const REQUIRED_VARIANTS = [
   "ashby-job-board-v1",
@@ -43,12 +49,12 @@ function exactKeys(value: object, expected: readonly string[]): boolean {
 function exactBooleanMap(
   value: unknown,
   required: readonly string[],
-  optional: string,
+  optional: readonly string[],
 ): Readonly<Record<string, boolean>> | undefined {
   if (
     !isRecord(value) ||
     !exactKeys(
-      Object.fromEntries(Object.entries(value).filter(([key]) => key !== optional)),
+      Object.fromEntries(Object.entries(value).filter(([key]) => !optional.includes(key))),
       required,
     ) ||
     Object.values(value).some((enabled) => typeof enabled !== "boolean")
@@ -79,17 +85,18 @@ export function parseDetectorActivationPolicy(
   ) {
     return undefined;
   }
-  const enabledProviders = exactBooleanMap(value.enabledProviders, REQUIRED_PROVIDERS, "workday");
-  const enabledVariants = exactBooleanMap(
-    value.enabledVariants,
-    REQUIRED_VARIANTS,
+  const enabledProviders = exactBooleanMap(value.enabledProviders, REQUIRED_PROVIDERS, [
+    "workday",
+    WEBSITE_PROVIDER,
+  ]);
+  const enabledVariants = exactBooleanMap(value.enabledVariants, REQUIRED_VARIANTS, [
     "workday-job-posting-v1",
-  );
-  const enabledDomains = exactBooleanMap(
-    value.enabledDomains,
-    KNOWN_DOMAINS,
+    WEBSITE_PAGE_VARIANT,
+  ]);
+  const enabledDomains = exactBooleanMap(value.enabledDomains, KNOWN_DOMAINS, [
     WORKDAY_POLICY_DOMAIN,
-  );
+    WEBSITE_POLICY_DOMAIN,
+  ]);
   if (!enabledProviders || !enabledVariants || !enabledDomains) return undefined;
   return Object.freeze({
     schemaVersion: 1,

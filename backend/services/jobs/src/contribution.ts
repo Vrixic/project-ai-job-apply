@@ -5,6 +5,7 @@ import {
   jobContributionContentDigestInput,
   jobContributionPreviewDigestInput,
 } from "@ai-job-apply/api-contracts/job-contribution-canonical";
+import { isWebsiteJobUrl } from "@ai-job-apply/api-contracts/website-job-url";
 import {
   type D2ContributionCapabilityPolicy,
   evaluateContributionCapability,
@@ -18,13 +19,14 @@ import {
 import { isSafeContributionDescription } from "./contribution-description.js";
 import { contributionPolicyDomain, workdayContributionPosting } from "./workday-posting.js";
 
-export const contributionProviders = ["greenhouse", "lever", "ashby", "workday"] as const;
+export const contributionProviders = ["greenhouse", "lever", "ashby", "workday", "other"] as const;
 export type ContributionProvider = (typeof contributionProviders)[number];
 export const contributionPageVariants = [
   "greenhouse-board-v1",
   "lever-posting-v1",
   "ashby-job-board-v1",
   "workday-job-posting-v1",
+  "job-posting-page-v1",
 ] as const;
 export type ContributionPageVariant = (typeof contributionPageVariants)[number];
 
@@ -324,6 +326,12 @@ const PROVIDER_BOUNDARIES: Readonly<
     adapterVersion: "d2-job-page-v1",
     hosts: [],
   },
+  // Any other public website, in the one address form both sides build (ADR-069).
+  other: {
+    pageVariant: "job-posting-page-v1",
+    adapterVersion: "d2-job-page-v1",
+    hosts: [],
+  },
 };
 
 function exactProviderUrl(input: JobContributionInput["source"]): boolean {
@@ -333,6 +341,15 @@ function exactProviderUrl(input: JobContributionInput["source"]): boolean {
     if (input.provider === "workday") {
       return (
         workdayContributionPosting(input.sourceUrl) !== undefined &&
+        input.pageVariant === boundary.pageVariant &&
+        input.adapterVersion === boundary.adapterVersion
+      );
+    }
+    if (input.provider === "other") {
+      return (
+        isWebsiteJobUrl(input.sourceUrl) &&
+        // The address is the identity. A number the page claims is not one.
+        input.externalJobId === undefined &&
         input.pageVariant === boundary.pageVariant &&
         input.adapterVersion === boundary.adapterVersion
       );

@@ -1,4 +1,5 @@
 import { createHash } from "node:crypto";
+import { isWebsiteJobUrl } from "@ai-job-apply/api-contracts/website-job-url";
 import { v7 as uuidv7 } from "uuid";
 import type {
   IndependentProviderVerificationPort,
@@ -9,11 +10,11 @@ import type { CatalogObservation } from "./persistence/catalog.js";
 import { workdayContributionPosting } from "./workday-posting.js";
 
 /**
- * Providers whose public job data the server cannot read (ADR-064). Workday refuses requests from
- * our addresses, so its shared jobs are recorded from the contributed page and published only after
- * a person has checked the live address.
+ * Providers whose public job data the server cannot read. Workday refuses requests from our
+ * addresses (ADR-064), and the server never opens an address on any other website (ADR-069). Their
+ * shared jobs are recorded from the contributed page and published only when Trust accepts them.
  */
-export const contributedPageProviders = ["workday"] as const;
+export const contributedPageProviders = ["workday", "other"] as const;
 export type ContributedPageProvider = (typeof contributedPageProviders)[number];
 export const CONTRIBUTED_PAGE_SOURCE_POLICY_VERSION = "contributed-page-v1";
 
@@ -34,6 +35,24 @@ export interface ContributedPageCatalogIdentityPort {
 }
 
 const UUID_V7 = /^[0-9a-f]{8}-[0-9a-f]{4}-7[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/u;
+
+interface ContributedPosting {
+  atsTenant: string;
+  externalJobId: string;
+}
+
+/** The posting an address names. On any other website the address itself is the identity. */
+function contributedPosting(
+  provider: ContributedPageProvider,
+  sourceUrl: string,
+): ContributedPosting | undefined {
+  if (provider === "other")
+    return isWebsiteJobUrl(sourceUrl)
+      ? { atsTenant: new URL(sourceUrl).hostname, externalJobId: sha256(sourceUrl) }
+      : undefined;
+  const posting = workdayContributionPosting(sourceUrl);
+  return posting && { atsTenant: posting.atsTenant, externalJobId: posting.posting };
+}
 
 function sha256(value: string): string {
   return createHash("sha256").update(value).digest("hex");
@@ -78,7 +97,7 @@ export class ContributedPageVerifier implements IndependentProviderVerificationP
       !UUID_V7.test(input.normalizationId)
     )
       return { status: "unavailable", ...base };
-    const posting = workdayContributionPosting(contribution.source.sourceUrl);
+    const posting = contributedPosting(provider, contribution.source.sourceUrl);
     const { companyName, title, description } = contribution.posting;
     const locations = contribution.posting.locations ?? [];
     if (
@@ -86,7 +105,7 @@ export class ContributedPageVerifier implements IndependentProviderVerificationP
       normalizeText(posting.atsTenant) !== proposal.provenance.atsTenant ||
       // The posting's identity is its own address segment; a different claimed id is refused.
       (contribution.source.externalJobId !== undefined &&
-        contribution.source.externalJobId !== posting.posting)
+        contribution.source.externalJobId !== posting.externalJobId)
     )
       return { status: "mismatch", ...base };
     // A catalog job needs an employer, a description and a location; a page without them is
@@ -99,7 +118,7 @@ export class ContributedPageVerifier implements IndependentProviderVerificationP
       const identities = await this.catalogIdentities.findExact({
         provider,
         atsTenant: proposal.provenance.atsTenant,
-        externalJobId: normalizeText(posting.posting),
+        externalJobId: normalizeText(posting.externalJobId),
         canonicalSourceUrl: proposal.provenance.canonicalSourceUrl,
       });
       const identity = identities[0];
@@ -121,7 +140,7 @@ export class ContributedPageVerifier implements IndependentProviderVerificationP
         sourceUrl: contribution.source.sourceUrl,
         observedAt,
         atsTenant: posting.atsTenant,
-        externalJobId: posting.posting,
+        externalJobId: posting.externalJobId,
         ...(contribution.posting.department ? { department: contribution.posting.department } : {}),
         ...(contribution.posting.workMode ? { workMode: contribution.posting.workMode } : {}),
         ...(contribution.posting.employmentType

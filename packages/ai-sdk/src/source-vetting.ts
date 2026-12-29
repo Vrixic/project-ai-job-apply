@@ -10,7 +10,7 @@ import { ModelGatewayError, type ModelIdentity, type ModelProvider } from "./gat
  */
 
 export const sourceVettingPromptId = "source-vetting";
-export const sourceVettingPromptVersion = "source-vetting-v2";
+export const sourceVettingPromptVersion = "source-vetting-v3";
 
 export const vettingConcernCodes = [
   "possible_scam",
@@ -30,7 +30,7 @@ export type VettingConcernCode = (typeof vettingConcernCodes)[number];
 
 /** Public posting fields only. Add nothing that identifies a person. */
 export interface SourceVettingInput {
-  provider: "greenhouse" | "lever" | "ashby" | "workday";
+  provider: "greenhouse" | "lever" | "ashby" | "workday" | "other";
   /** True only when our server read this posting from the provider itself. */
   confirmedWithEmployer: boolean;
   sourceUrl: string;
@@ -87,6 +87,10 @@ export const sourceVettingSystemPrompt = [
   "When confirmedWithEmployer is false, the text came from a user's browser and could not be checked",
   "with the employer. Be stricter: also report a concern when the title, company, location and",
   "description do not fit together, or when payment or contact details look unusual.",
+  "When provider is other, the page is on a website we do not know, so anyone could have made it.",
+  "Compare the host in sourceUrl with companyName. The host should plausibly be that employer's own",
+  "site or a well-known hiring platform; report possible_scam when it imitates another company or",
+  "does not fit the employer, and company_not_identifiable when you cannot tell who the employer is.",
   "Answer accept only for an ordinary, genuine, open job posting with no concern. If you are unsure,",
   "answer reject. confidence is your certainty in the decision from 0 to 1.",
   'Reply with JSON only: {"decision":"accept"|"reject","concerns":[codes],"confidence":number}.',

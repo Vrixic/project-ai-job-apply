@@ -117,3 +117,7 @@ other service may modify these tables.
 - `0032_catalog_delisting.sql` - ADR-067. Adds `canonical_jobs.delisted_at`. The public job and sitemap readers leave out
   delisted postings; status does not change, so a saved job or an application still opens. No table is
   added. Apply before the Gateway release that reads the column.
+- `0033_website_job_contributions.sql` - ADR-069. Lets a shared job come from any public website:
+  provider `other`, page variant `job-posting-page-v1`, no external job ID. The record is always the
+  contributed page. Adds the website development lease pin. No table is added. Apply before the D2
+  and Gateway releases that name `other`.

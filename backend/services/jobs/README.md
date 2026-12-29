@@ -65,7 +65,8 @@ configuration fails closed.
 `D2_DEVELOPMENT_CONTRIBUTIONS_ENABLED=true` requires `D2_DEPLOYMENT_ENVIRONMENT=development`.
 It needs no signing key, envelope, or manual policy renewal. Absence of
 `D2_DEVELOPMENT_CONTRIBUTION_PROVIDERS_JSON` preserves Greenhouse-only behavior; an explicit
-JSON array can independently select `greenhouse`, `lever`, and `ashby`, and `[]` denies all.
+JSON array can independently select `greenhouse`, `lever`, `ashby`, `workday`, and `other` (any other
+public website, ADR-069), and `[]` denies all.
 Each fixed descriptor binds extension `0.2.0`, its exact variant, and its exact HTTPS hosts.
 Malformed selection or any selection outside explicit development is rejected. Intake and
 processing still honor their separate runtime-disable flags and current provider selection.

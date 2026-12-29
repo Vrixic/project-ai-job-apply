@@ -207,12 +207,13 @@ describeWithDatabase("composed PostgreSQL D2 Trust-to-Jobs lifecycle", () => {
       intakeEnabled: true,
       processingEnabled: true,
       clients: { "0.2.0": true },
-      providers: { greenhouse: false, lever: true, ashby: false, workday: true },
+      providers: { greenhouse: false, lever: true, ashby: false, workday: true, other: true },
       variants: {
         "greenhouse-board-v1": false,
         "lever-posting-v1": true,
         "ashby-job-board-v1": false,
         "workday-job-posting-v1": true,
+        "job-posting-page-v1": true,
       },
       domains: {
         "boards.greenhouse.io": false,
@@ -221,6 +222,7 @@ describeWithDatabase("composed PostgreSQL D2 Trust-to-Jobs lifecycle", () => {
         "jobs.eu.lever.co": false,
         "jobs.ashbyhq.com": false,
         "*.myworkdayjobs.com": true,
+        "any-website": true,
       },
     };
     const keys = generateKeyPairSync("ed25519");
@@ -272,7 +274,7 @@ describeWithDatabase("composed PostgreSQL D2 Trust-to-Jobs lifecycle", () => {
                   { clock: now, anyEmployer: { fetch } },
                 ).verify(input);
               const fixture = fixtures.get(contributionId);
-              if (!fixture || fixture.command.input.source.provider === "workday")
+              if (!fixture || ["workday", "other"].includes(fixture.command.input.source.provider))
                 throw new Error("Unknown generated fixture");
               return fixture.evidence;
             },
@@ -518,11 +520,14 @@ describeWithDatabase("composed PostgreSQL D2 Trust-to-Jobs lifecycle", () => {
     expect(JSON.stringify(delivered)).not.toContain(ownerUserId);
   });
 
-  async function shareWorkday(extra = "") {
+  async function shareWorkday(extra = "", provider: "workday" | "other" = "workday") {
     const contributionId = uuidv7();
     const unique = contributionId.slice(-12);
     const ownerUserId = uuidv7();
-    const sourceUrl = `https://synthetic-${unique}.wd5.myworkdayjobs.com/Careers/job/Generated-Engineer_JR-${unique}`;
+    const sourceUrl =
+      provider === "other"
+        ? `https://careers.synthetic-${unique}.example/en/jobs/engineer?gh_jid=${unique}`
+        : `https://synthetic-${unique}.wd5.myworkdayjobs.com/Careers/job/Generated-Engineer_JR-${unique}`;
     const posting = {
       companyName: `Generated Workday Company ${unique}`,
       title: `Generated Workday Engineer ${unique}`,
@@ -538,8 +543,8 @@ describeWithDatabase("composed PostgreSQL D2 Trust-to-Jobs lifecycle", () => {
         contributionId,
         client: { surface: "browser_extension", version: "0.2.0" },
         source: {
-          provider: "workday",
-          pageVariant: "workday-job-posting-v1",
+          provider,
+          pageVariant: provider === "other" ? "job-posting-page-v1" : "workday-job-posting-v1",
           sourceUrl,
           adapterVersion: "d2-job-page-v1",
         },
@@ -569,78 +574,82 @@ describeWithDatabase("composed PostgreSQL D2 Trust-to-Jobs lifecycle", () => {
     return { contributionId, ownerUserId, sourceUrl, posting, unique };
   }
 
-  it("publishes a shared Workday page only on a person's check, as contributed content (ADR-064)", async () => {
-    const { contributionId, ownerUserId, sourceUrl, posting } = await shareWorkday();
-    expect(await processingRunner.runBatch("composed:processing", advance(), 25)).toMatchObject({
-      claimed: 1,
-      parked: 1,
-      dead: 0,
-    });
-    const recorded = await processing.load(contributionId);
-    expect(recorded).toMatchObject({
-      ownerState: "awaiting_trust",
-      independentVerification: {
-        origin: "contributed_page",
-        provider: "workday",
-        providerObservation: { provenance: "explicit_ugc", sourceUrl },
-      },
-    });
-    const evidenceDigestSha256 = recorded?.independentVerification?.evidenceDigestSha256;
-    if (!evidenceDigestSha256) throw new Error("Expected a contributed-page record");
-    const opened = await trust.readOwnerCase({ contributorUserId: ownerUserId, contributionId });
-    expect(
-      (await trust.readReviewerEvidence({ reviewerId: reviewers.initial, caseId: opened.id }))
-        .evidence,
-    ).toMatchObject({ origin: "contributed_page", provider: "workday", sourceUrl });
-    await deliver();
-    expect(await processingRunner.runBatch("composed:processing", advance(), 25)).toMatchObject({
-      parked: 1,
-    });
-    expect(
-      (await catalog.searchActiveJobs({ filters: { company: posting.companyName } }, now())).items,
-    ).toHaveLength(0);
-
-    const decide = (reasonCode: "independently_verified" | "reviewer_checked_public_page") =>
-      trust.decideInitialReview({
-        reviewerId: reviewers.initial,
-        caseId: opened.id,
-        expectedVersion: opened.version,
-        outcome: "accepted",
-        reasonCode,
-        evidenceDigestSha256,
+  it.each(["workday", "other"] as const)(
+    "publishes a shared %s page only when Trust accepts it, as contributed content (ADR-064, ADR-069)",
+    async (provider) => {
+      const { contributionId, ownerUserId, sourceUrl, posting } = await shareWorkday("", provider);
+      expect(await processingRunner.runBatch("composed:processing", advance(), 25)).toMatchObject({
+        claimed: 1,
+        parked: 1,
+        dead: 0,
       });
-    // The automated reviewer's only reason cannot accept a page nothing has confirmed.
-    await expect(decide("independently_verified")).rejects.toMatchObject({
-      code: "evidence_not_verified",
-    });
-    expect((await decide("reviewer_checked_public_page")).state).toBe("accepted");
-    await deliver();
-    expect(await processingRunner.runBatch("composed:processing", advance(), 25)).toMatchObject({
-      claimed: 1,
-      completed: 1,
-      dead: 0,
-    });
-    const published = await processing.load(contributionId);
-    expect(published?.ownerState).toBe("published");
-    if (!published?.publication) throw new Error("Expected generated publication");
-    const active = await catalog.getActiveJob(published.publication.jobId, now());
-    expect(active?.description).toBe(posting.description);
-    expect(active?.sources).toHaveLength(1);
-    if (!client) throw new Error("Expected the isolated database client");
-    expect(
-      await client<{ provider: string; provenance: string; kind: string }[]>`
+      const recorded = await processing.load(contributionId);
+      expect(recorded).toMatchObject({
+        ownerState: "awaiting_trust",
+        independentVerification: {
+          origin: "contributed_page",
+          provider,
+          providerObservation: { provenance: "explicit_ugc", sourceUrl },
+        },
+      });
+      const evidenceDigestSha256 = recorded?.independentVerification?.evidenceDigestSha256;
+      if (!evidenceDigestSha256) throw new Error("Expected a contributed-page record");
+      const opened = await trust.readOwnerCase({ contributorUserId: ownerUserId, contributionId });
+      expect(
+        (await trust.readReviewerEvidence({ reviewerId: reviewers.initial, caseId: opened.id }))
+          .evidence,
+      ).toMatchObject({ origin: "contributed_page", provider, sourceUrl });
+      await deliver();
+      expect(await processingRunner.runBatch("composed:processing", advance(), 25)).toMatchObject({
+        parked: 1,
+      });
+      expect(
+        (await catalog.searchActiveJobs({ filters: { company: posting.companyName } }, now()))
+          .items,
+      ).toHaveLength(0);
+
+      const decide = (reasonCode: "independently_verified" | "reviewer_checked_public_page") =>
+        trust.decideInitialReview({
+          reviewerId: reviewers.initial,
+          caseId: opened.id,
+          expectedVersion: opened.version,
+          outcome: "accepted",
+          reasonCode,
+          evidenceDigestSha256,
+        });
+      // The automated reviewer's only reason cannot accept a page nothing has confirmed.
+      await expect(decide("independently_verified")).rejects.toMatchObject({
+        code: "evidence_not_verified",
+      });
+      expect((await decide("reviewer_checked_public_page")).state).toBe("accepted");
+      await deliver();
+      expect(await processingRunner.runBatch("composed:processing", advance(), 25)).toMatchObject({
+        claimed: 1,
+        completed: 1,
+        dead: 0,
+      });
+      const published = await processing.load(contributionId);
+      expect(published?.ownerState).toBe("published");
+      if (!published?.publication) throw new Error("Expected generated publication");
+      const active = await catalog.getActiveJob(published.publication.jobId, now());
+      expect(active?.description).toBe(posting.description);
+      expect(active?.sources).toHaveLength(1);
+      if (!client) throw new Error("Expected the isolated database client");
+      expect(
+        await client<{ provider: string; provenance: string; kind: string }[]>`
         SELECT source.provider, source.provenance, evidence.evidence_kind AS kind
         FROM jobs.job_sources AS source
         INNER JOIN jobs.source_verification_evidence AS evidence ON evidence.source_id = source.id
         WHERE source.id = ${published.publication.sourceId}`,
-    ).toEqual([
-      {
-        provider: "workday",
-        provenance: "explicit_ugc",
-        kind: "trust_accepted_contributed_page",
-      },
-    ]);
-  });
+      ).toEqual([
+        {
+          provider,
+          provenance: "explicit_ugc",
+          kind: "trust_accepted_contributed_page",
+        },
+      ]);
+    },
+  );
 
   /** Another account shares the job of an existing fixture. */
   async function shareAgain(

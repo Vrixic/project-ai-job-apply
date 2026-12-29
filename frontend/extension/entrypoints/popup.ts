@@ -514,7 +514,13 @@ function updateSelectionSummary(): void {
   }
   const includedFields = selectedFields().length;
   const assumedWorkMode = !displayWorkMode(currentCapture.workMode);
-  const missing = CAPTURE_FIELDS.length - includedFields - 1 - Number(assumedWorkMode);
+  const missing =
+    CAPTURE_FIELDS.length -
+    includedFields -
+    1 -
+    Number(assumedWorkMode) -
+    // A website posting is known by its address and never shares an identifier.
+    Number(currentCapture.provider === "other");
   const nextAction = shareBlockedText(currentCapture)
     ? "Cannot be added yet: see the message below"
     : currentDelivery?.contribution.ready
@@ -526,9 +532,12 @@ function updateSelectionSummary(): void {
 
   const sourceSummary = fieldList.querySelector<HTMLElement>("#source-summary");
   if (sourceSummary) {
-    sourceSummary.textContent = !currentCapture.externalJobId
-      ? "4 always included · External job ID unavailable for sharing"
-      : "Source details and external job ID included";
+    sourceSummary.textContent =
+      currentCapture.provider === "other"
+        ? "Source details included"
+        : !currentCapture.externalJobId
+          ? "4 always included · External job ID unavailable for sharing"
+          : "Source details and external job ID included";
   }
   updateControlState();
 }
@@ -589,7 +598,12 @@ function renderCapture(capture: SanitizedJobCapture): void {
   sourceHeading.append(sourceTitle, sourceSummary);
   const sourceFields = document.createElement("div");
   sourceFields.className = "source-fields";
-  appendField(sourceFields, "Provider", capture.provider, { kind: "system", translateNo: true });
+  appendField(
+    sourceFields,
+    "Provider",
+    capture.provider === "other" ? "Website" : capture.provider,
+    { kind: "system", translateNo: true },
+  );
   appendField(sourceFields, "Page variant", capture.pageVariant, {
     kind: "system",
     translateNo: true,
@@ -605,11 +619,12 @@ function renderCapture(capture: SanitizedJobCapture): void {
     kind: "system",
     translateNo: true,
   });
-  appendField(sourceFields, "External job ID", capture.externalJobId, {
-    field: "externalJobId",
-    kind: "system",
-    translateNo: true,
-  });
+  if (capture.provider !== "other")
+    appendField(sourceFields, "External job ID", capture.externalJobId, {
+      field: "externalJobId",
+      kind: "system",
+      translateNo: true,
+    });
   sourceDetails.append(sourceHeading, sourceFields);
   fieldList.append(jobGroup, sourceDetails);
 
