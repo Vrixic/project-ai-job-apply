@@ -116,3 +116,27 @@ missing is a check that does not depend on the contributor's word.
 - D4-011: legal approval for Workday, which now also covers reading a job page the candidate has
   open.
 - A reviewer other than the contributor for every Workday share outside development.
+
+## Amendment, 2026-12-29: an employer's own careers page in front of Workday
+
+Many employers show their Workday postings on a careers site of their own, for example
+`careers.blizzard.com`. The owner directed on 2026-12-29 that such a page can be shared. This changes
+only the last sentence of decision 3, and only for Workday.
+
+1. **The page is shared as the Workday posting behind it.** The shared address, provider and external
+   id are the Workday posting's, so it is the same catalog job as one shared from Workday itself, and
+   the existing duplicate check applies. The employer's own domain is never sent or stored. The
+   preview shows the Workday address before the candidate shares it.
+2. **The match must be exact.** The page's `JobPosting` data must name a requisition and describe the
+   posting in the address or on screen, and the page must give exactly one Workday posting whose
+   address ends with that requisition. Anything else is refused; nothing is guessed.
+3. **Nothing new is allowed.** It needs the Workday switch, the candidate's press of the button and
+   `activeTab`. The extension asks for no new permission, opens no other page, and the server, its
+   contract and its checks are unchanged.
+4. **What this does not prove.** The text comes from the employer page, not from Workday, and we do
+   not check who owns that page. A dishonest page could put its own words beside a real Workday
+   address. That is the same trust as any contributed Workday page: the AI review is told it is not
+   confirmed, the job is labelled so, and Apply opens the real Workday posting.
+
+Other providers' postings on an employer's own domain, and careers sites with no Workday posting
+behind them, are still not supported.

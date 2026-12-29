@@ -27,6 +27,32 @@ export function policyDomainForHost(provider: string, hostname: string): string 
   return provider === "workday" && isWorkdayHost(hostname) ? WORKDAY_POLICY_DOMAIN : hostname;
 }
 
+/**
+ * The one Workday posting an employer's own careers page names for its requisition, or undefined.
+ * Workday ends a posting's address with `_<requisition>`, and adds `-<n>` when the requisition is
+ * posted more than once. Addresses that name different postings are refused, never guessed between.
+ */
+export function workdayPostingForRequisition(
+  urls: readonly string[],
+  requisition: string,
+): { posting: string; sourceUrl: string } | undefined {
+  const wanted = `_${requisition.trim().toLowerCase()}`;
+  if (wanted.length < 4) return undefined;
+  const found = new Map<string, { posting: string; sourceUrl: string }>();
+  for (const url of urls) {
+    // The page links to Workday's application page; the posting is the address before it.
+    const page = workdayJobPage(url.replace(/\/apply(?:\/[A-Za-z]*)?\/?$/u, ""));
+    const posting = page?.posting.toLowerCase();
+    if (
+      page &&
+      posting &&
+      (posting.endsWith(wanted) || posting.replace(/-\d{1,3}$/u, "").endsWith(wanted))
+    )
+      found.set(page.sourceUrl, page);
+  }
+  return found.size === 1 ? [...found.values()][0] : undefined;
+}
+
 /** The shareable address and posting of a Workday job page, or undefined for any other page. */
 export function workdayJobPage(
   pageUrl: string,

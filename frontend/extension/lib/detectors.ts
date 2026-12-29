@@ -5,7 +5,12 @@ import {
   type SanitizedJobCapture,
   sanitizeSnapshot,
 } from "./job-capture";
-import { isWorkdayHost, WORKDAY_POLICY_DOMAIN, workdayJobPage } from "./workday-job-page";
+import {
+  isWorkdayHost,
+  WORKDAY_POLICY_DOMAIN,
+  workdayJobPage,
+  workdayPostingForRequisition,
+} from "./workday-job-page";
 
 export interface ProviderDetector {
   /** The keys a policy uses for this provider's hosts. */
@@ -110,10 +115,40 @@ export const PROVIDER_DETECTORS: readonly ProviderDetector[] = [
   workdayDetector,
 ];
 
+/**
+ * An employer's own careers page that is a front for its Workday site (ADR-064 amendment). It is
+ * shared as that Workday posting, so it is the same job however it is found. The posting's address
+ * must end with the requisition the page's own data names.
+ */
+function detectEmployerPage(
+  snapshot: RawPageSnapshot,
+  capturedAt?: string,
+): SanitizedJobCapture | undefined {
+  const { externalJobId, workdayPostingUrls, ...fields } = snapshot;
+  if (!externalJobId || !workdayPostingUrls) return undefined;
+  const posting = workdayPostingForRequisition(workdayPostingUrls, externalJobId);
+  return (
+    posting && workdayDetector.detect({ ...fields, canonicalUrl: posting.sourceUrl }, capturedAt)
+  );
+}
+
+/** Whether a page is on a host none of the providers own. */
+export function isEmployerPage(pageUrl: string): boolean {
+  try {
+    const { hostname, protocol } = new URL(pageUrl);
+    return (
+      protocol === "https:" && !PROVIDER_DETECTORS.some((adapter) => adapter.matchesHost(hostname))
+    );
+  } catch {
+    return false;
+  }
+}
+
 export function detectPublicJob(
   snapshot: RawPageSnapshot,
   capturedAt?: string,
 ): SanitizedJobCapture | undefined {
+  if (isEmployerPage(snapshot.canonicalUrl)) return detectEmployerPage(snapshot, capturedAt);
   for (const adapter of PROVIDER_DETECTORS) {
     const result = adapter.detect(snapshot, capturedAt);
     if (result) {

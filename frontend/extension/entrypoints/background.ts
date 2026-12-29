@@ -42,7 +42,7 @@ import {
   updateTrustStatus,
   upsertContributionReceipt,
 } from "../lib/contribution-receipts";
-import { detectPublicJob } from "../lib/detectors";
+import { detectPublicJob, isEmployerPage } from "../lib/detectors";
 import { DevelopmentContributionRuntime } from "../lib/development-contributions";
 import { isFillProgressMessage } from "../lib/fill-progress";
 import type { CaptureField, SanitizedJobCapture } from "../lib/job-capture";
@@ -962,8 +962,11 @@ async function captureCurrentPage(
       ok: false,
     };
   }
+  // An employer's own careers page is read only to find the Workday posting behind it, so it needs
+  // the Workday switch. The host is a placeholder for Workday's one host rule.
+  const employerPage = isEmployerPage(tab.url);
   const decision = capabilityForPage(
-    tab.url,
+    employerPage ? "https://employer.myworkdayjobs.com/" : tab.url,
     chrome.runtime.getManifest().version,
     extensionDetectorActivationPolicy,
   );
@@ -991,8 +994,9 @@ async function captureCurrentPage(
     capture.pageVariant !== decision.variant
   ) {
     return {
-      error:
-        "No job was found on this page. Open one job posting (not a list of jobs or an application form) and inspect again.",
+      error: employerPage
+        ? "ApplyDash could not match this page to a job site it supports. Open the job on Greenhouse, Lever, Ashby or Workday (try the Apply button) and inspect that page."
+        : "No job was found on this page. Open one job posting (not a list of jobs or an application form) and inspect again.",
       ok: false,
     };
   }

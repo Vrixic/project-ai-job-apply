@@ -266,6 +266,11 @@ saved privately. The page reader was written against the structure of one public
 read on 2026-12-03; its tests use made-up content, and an accepted Workday job page fixture is
 still required before Workday is switched on.
 
+An employer's own careers page that is a front for its Workday site, such as `careers.blizzard.com`,
+is shared as the Workday posting behind it (ADR-064 amendment). The page's `JobPosting` data must name
+a requisition, and the page must give exactly one Workday address ending with it; otherwise the panel
+says the page could not be matched. This uses the Workday switch and needs no other permission.
+
 Current-page inspection is a local-only explicit action and does not require sign-in or an API
 origin. Adding the sanitized preview remains fail-closed unless the required identity, API,
 retention, authorization-receipt, and capability gates pass.
