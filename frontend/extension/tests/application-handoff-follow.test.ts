@@ -65,7 +65,7 @@ beforeEach(async () => {
     windows: { onFocusChanged: { addListener: vi.fn() } },
   });
   document.body.innerHTML =
-    '<section id="application-handoff" hidden><input><button data-handoff-load>Load</button><button data-native-select hidden>Select</button><button data-native-fill hidden>Fill</button><button data-native-apply hidden>Apply</button><button data-native-clear hidden>Clear files</button><button data-handoff-clear>Clear</button><div data-handoff-content></div><div data-handoff-status></div></section>';
+    '<section id="application-handoff" hidden><input><button data-handoff-load>Load</button><button data-native-select hidden>Select</button><button data-native-open-form hidden>Open</button><button data-native-fill hidden>Fill</button><button data-native-apply hidden>Apply</button><button data-native-clear hidden>Clear files</button><button data-handoff-clear>Clear</button><div data-handoff-content></div><div data-handoff-status></div></section>';
 });
 afterEach(() => {
   vi.restoreAllMocks();
@@ -330,5 +330,114 @@ describe("the side panel follows the page in front of the candidate", () => {
     expect(selects()).toHaveLength(1);
     finish({ ok: true, result: "challenge_required" });
     await settle();
+  });
+});
+
+describe("a job shared from the employer's own website (ADR-070)", () => {
+  const LISTING = "https://acme.example.com/careers/listing/engineer/8144196";
+  const APPLY = "https://acme.example.com/careers/apply/engineer/8144196";
+  const EMBED = "https://job-boards.greenhouse.io/embed/job_app?for=acme&token=8144196";
+  const open = () => document.querySelector<HTMLButtonElement>("[data-native-open-form]");
+  const calls = (action: string) => send.mock.calls.filter(([m]) => m.action === action);
+  let find: () => unknown;
+  beforeEach(() => {
+    tab = { id: 7, url: LISTING, status: "complete" };
+    find = () => ({ ok: false, stage: "form-none" });
+    send.mockImplementation(async (message) => {
+      if (message.action === "application_pending_intent") return { ok: true, reviewLink: LINK };
+      if (message.action === "application_native_select")
+        return tab.url === EMBED
+          ? { ok: true, resume: "uploaded" }
+          : { ok: false, stage: "employer-tab" };
+      if (message.action === "application_native_find_form") return find();
+      if (message.action === "application_native_open_form") {
+        tab = { ...tab, url: EMBED };
+        return { ok: true };
+      }
+      return { ok: true };
+    });
+  });
+  const found = {
+    ok: true,
+    provider: "greenhouse",
+    account: "acme",
+    title: "AI Engineer",
+    company: "Acme",
+  };
+
+  it("goes from the listing to the apply page to the form, which the candidate opens", async () => {
+    mountApplicationHandoff();
+    await settle();
+    await vi.advanceTimersByTimeAsync(4_000);
+    expect(calls("application_native_find_form")).toHaveLength(3);
+    expect(status()).toContain("press the employer's own Apply button");
+    expect(open()?.hidden).toBe(true);
+    find = () => found;
+    await switchTo({ id: 7, url: APPLY, status: "complete" });
+    expect(status()).toContain("AI Engineer at Acme is on Greenhouse (account acme)");
+    expect(open()?.hidden).toBe(false);
+    expect(calls("application_native_open_form")).toHaveLength(0);
+    open()?.click();
+    await settle();
+    expect(calls("application_native_open_form")).toHaveLength(1);
+    expect(open()?.hidden).toBe(true);
+    tabChanged();
+    await settle();
+    expect(status()).toContain("Employer tab selected");
+    expect(calls("application_native_apply")).toHaveLength(0);
+  });
+
+  it("finds a form the page adds a moment after it loads", async () => {
+    let looks = 0;
+    find = () => (++looks === 2 ? found : { ok: false, stage: "form-none" });
+    mountApplicationHandoff();
+    await settle();
+    await vi.advanceTimersByTimeAsync(2_000);
+    expect(open()?.hidden).toBe(false);
+  });
+
+  it.each([
+    ["form-several", "more than one application form"],
+    ["form-job", "could not prove"],
+    ["form-page-access", "Click the ApplyDash icon"],
+    ["provider-off", "switched off"],
+  ])("says why nothing is offered (%s)", async (stage, words) => {
+    find = () => ({ ok: false, stage });
+    mountApplicationHandoff();
+    await settle();
+    expect(status()).toContain(words);
+    expect(open()?.hidden).toBe(true);
+  });
+
+  it("does not offer a form once the candidate is on another page", async () => {
+    find = () => {
+      tab = { id: 7, url: "https://acme.example.com/about", status: "complete" };
+      return found;
+    };
+    mountApplicationHandoff();
+    await settle();
+    expect(open()?.hidden).toBe(true);
+  });
+
+  it("takes the offer back when the candidate moves to another page", async () => {
+    find = () => found;
+    mountApplicationHandoff();
+    await settle();
+    expect(open()?.hidden).toBe(false);
+    find = () => ({ ok: false, stage: "form-job" });
+    await switchTo({ id: 7, url: "https://acme.example.com/about", status: "complete" });
+    expect(open()?.hidden).toBe(true);
+  });
+
+  it("says so when the opened form names another job", async () => {
+    tab = { id: 7, url: EMBED, status: "complete" };
+    send.mockImplementation(async (message) =>
+      message.action === "application_pending_intent"
+        ? { ok: true, reviewLink: LINK }
+        : { ok: false, stage: "form-title" },
+    );
+    mountApplicationHandoff();
+    await settle();
+    expect(status()).toContain("names another job title");
   });
 });

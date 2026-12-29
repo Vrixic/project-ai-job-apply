@@ -164,3 +164,12 @@ describe("extension message boundary", () => {
       expect(parseExtensionMessage(bad)).toBeUndefined();
   });
 });
+
+it("accepts a look for the form and its opening with the review link and nothing else", () => {
+  for (const action of ["application_native_find_form", "application_native_open_form"]) {
+    const message = { action, reviewLink: "https://candidate.example/jobs" };
+    expect(parseExtensionMessage(message)).toEqual(message);
+    // The page to open is never the sender's to choose.
+    expect(parseExtensionMessage({ ...message, formUrl: "https://evil.example" })).toBeUndefined();
+  }
+});

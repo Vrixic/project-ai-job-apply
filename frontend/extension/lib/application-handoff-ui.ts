@@ -13,12 +13,17 @@ import { extensionConfiguration } from "./config";
 import { type DraftOffer, offerDrafts } from "./draft-choice";
 import { parseFillProgressMessage } from "./fill-progress";
 import { type FillProgressView, showFillProgress } from "./fill-progress-view";
+import { formFoundText, formRefusedText } from "./form-link-view";
 import type { AnswerOffer } from "./saved-answers";
 import { isTokenRenewal } from "./session-change";
 import { parseStepAnswersOffer, parseStepChoiceResult } from "./step-choices";
 
 /** How often the open panel reaches the worker so the browser does not stop it while idle. */
 const WORKER_HEARTBEAT_MS = 20_000;
+
+/** How often, and how far apart, a page is looked at before it is said to hold no form. */
+const FORM_LOOKS = 3;
+const FORM_LOOK_AGAIN_MS = 1_500;
 
 /** Popup/side-panel memory only. No document content or persistent handoff queue. */
 const NOTE_FIELDS: Readonly<Record<string, string>> = {
@@ -401,6 +406,42 @@ export function mountApplicationHandoff() {
   const nativeInstructions = section.querySelector<HTMLElement>("[data-native-instructions]");
   if (nativeInstructions && extensionConfiguration.applicationExecutionEnabled)
     nativeInstructions.hidden = false;
+  // A job shared from the employer's own website: its form may be on one of the four systems, behind
+  // the page on screen (ADR-070). The panel names what was found; the candidate opens it.
+  const openForm = section.querySelector<HTMLButtonElement>("[data-native-open-form]");
+  const lookForForm = async (reviewLink: string) => {
+    let found: unknown;
+    // Many employer pages add the form by script a moment after they load.
+    for (let look = 0; look < FORM_LOOKS; look++) {
+      if (look) await new Promise((resolve) => setTimeout(resolve, FORM_LOOK_AGAIN_MS));
+      found = await chrome.runtime.sendMessage({
+        action: "application_native_find_form",
+        reviewLink,
+      });
+      if ((found as { stage?: unknown } | undefined)?.stage !== "form-none") break;
+    }
+    return found as { ok?: unknown; stage?: unknown } | undefined;
+  };
+  openForm?.addEventListener("click", async () => {
+    if (busy) return;
+    busy = true;
+    openForm.hidden = true;
+    try {
+      const opened = await chrome.runtime.sendMessage({
+        action: "application_native_open_form",
+        reviewLink: input.value,
+      });
+      // The form is a new page: the panel prepares it by itself once it has loaded.
+      preparedFor = undefined;
+      status.textContent = opened?.ok
+        ? "Opening the application form. This panel prepares it when it has loaded."
+        : (formRefusedText(opened?.stage) ?? "The application form could not be opened.");
+    } catch {
+      status.textContent = "The application form could not be opened.";
+    } finally {
+      busy = false;
+    }
+  });
   for (const action of ["select", "clear", "fill", "apply"] as const) {
     const button = section.querySelector<HTMLButtonElement>(`[data-native-${action}]`);
     if (!button || !extensionConfiguration.applicationExecutionEnabled) continue;
@@ -411,6 +452,7 @@ export function mountApplicationHandoff() {
       if (busy && ownsBusy) return;
       if (ownsBusy) busy = true;
       button.disabled = true;
+      if (openForm) openForm.hidden = true;
       if (action === "fill" || action === "apply" || action === "clear") {
         fillView?.dispose();
         fillView = undefined;
@@ -714,6 +756,20 @@ export function mountApplicationHandoff() {
                   : `Not submitted by the extension, or not confirmed. Check the employer page, finish by hand if needed, then record the outcome in the application workspace.${fillNotes(response.notes)}${where}${pageRun}`;
           return;
         }
+        if (action === "select" && response.stage === "employer-tab") {
+          status.textContent = "Looking for the application form behind this page...";
+          const found = await lookForForm(input.value);
+          const foundText = formFoundText(found);
+          // The candidate may have moved on while the page was being read.
+          const same = preparing !== undefined && (await activeTabKey())?.key === preparing.key;
+          if (foundText || formRefusedText(found?.stage)) preparedFor = preparing?.key;
+          if (foundText && same) {
+            status.textContent = foundText;
+            if (openForm) openForm.hidden = false;
+            return;
+          }
+          throw Object.assign(Error(), { stage: found?.stage ?? response.stage });
+        }
         if (!response.ok) throw Object.assign(Error(), { stage: response.stage });
         if (action === "select") preparedFor = preparing?.key;
         else preparedFor = undefined;
@@ -742,6 +798,10 @@ export function mountApplicationHandoff() {
           error instanceof Error &&
           "stage" in error &&
           error.stage === "provider-off";
+        const refusedForm =
+          action === "select" && error instanceof Error && "stage" in error
+            ? formRefusedText(error.stage)
+            : undefined;
         status.textContent =
           action === "apply"
             ? `Apply could not complete. Review the application workspace before trying any further submission.${step}`
@@ -749,9 +809,11 @@ export function mountApplicationHandoff() {
               ? `The page could not be filled. Nothing was submitted. Select the employer page again and retry.${step}`
               : signedOut
                 ? "Sign in to ApplyDash in this panel first, then press Apply on the website again."
-                : switchedOff
-                  ? SWITCHED_OFF
-                  : `The file transfer could not be selected. Check the employer tab, current approval and extension sign-in.${step}`;
+                : refusedForm
+                  ? refusedForm
+                  : switchedOff
+                    ? SWITCHED_OFF
+                    : `The file transfer could not be selected. Check the employer tab, current approval and extension sign-in.${step}`;
       } finally {
         if (ownsBusy) busy = false;
         button.disabled = false;
@@ -813,6 +875,7 @@ export function mountApplicationHandoff() {
       showPreparing(undefined);
       const page = await activeTabKey();
       if (page?.key === preparedFor) return;
+      if (openForm) openForm.hidden = true;
       if (page?.blank || page?.loading) {
         waitingSince ??= Date.now();
         const waited = Date.now() - waitingSince;

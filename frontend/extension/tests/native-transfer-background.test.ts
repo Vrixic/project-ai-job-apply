@@ -1007,4 +1007,20 @@ describe("a form behind the employer's own page (ADR-070)", () => {
     third.tab.url = EMBED;
     await expect(third.composition.select(LINK)).rejects.toMatchObject({ stage: "approval" });
   });
+
+  it("keeps the opened Workday form while the candidate passes its posting page", async () => {
+    const f = behind();
+    const posting = "https://synthetic.wd1.myworkdayjobs.com/External/job/Engineer_R0027082";
+    const source = f.fixture.job.sources[0];
+    if (!source) throw Error("fixture");
+    source.canonicalUrl = "https://synthetic.example.com/jobs/R0027082";
+    Object.assign(f.tab, { url: source.canonicalUrl, addresses: [`${posting}/apply`] });
+    await f.composition.findForm(LINK);
+    await f.composition.openForm(LINK);
+    expect(f.tab.url).toBe(posting);
+    await expect(f.composition.findForm(LINK)).rejects.toMatchObject({ stage: "employer-tab" });
+    f.tab.url = `${posting}/apply/applyManually`;
+    f.tab.title = "Synthetic Engineer";
+    await expect(f.composition.select(LINK)).resolves.toMatchObject({ ok: true });
+  });
 });

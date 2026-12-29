@@ -12,6 +12,10 @@ export type ExtensionMessage =
       skipDraftOffer?: true;
       skipChoices?: true;
     }
+  /** Looks for the one application form behind the employer's own page on screen (ADR-070). */
+  | { action: "application_native_find_form"; reviewLink: string }
+  /** Opens the form that was found, on the candidate's press. */
+  | { action: "application_native_open_form"; reviewLink: string }
   | { action: "application_native_draft"; reviewLink: string }
   | { action: "application_native_choices"; reviewLink: string }
   | {
@@ -99,6 +103,8 @@ export function parseExtensionMessage(value: unknown): ExtensionMessage | undefi
     record.action === "application_handoff_read" ||
     record.action === "application_native_select" ||
     record.action === "application_native_apply" ||
+    record.action === "application_native_find_form" ||
+    record.action === "application_native_open_form" ||
     record.action === "application_native_draft" ||
     record.action === "application_native_choices" ||
     record.action === "application_form_capture"
