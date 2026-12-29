@@ -90,6 +90,28 @@ describe("PublicJobSitemapProjector", () => {
     );
   });
 
+  it("keeps only the failure code of a reader error", async () => {
+    const catalog = {
+      listActiveJobs: vi
+        .fn<PublicJobSitemapReader["listActiveJobs"]>()
+        .mockRejectedValueOnce(
+          Object.assign(new Error("write CONNECT_TIMEOUT private-host:5432"), {
+            code: "CONNECT_TIMEOUT",
+            query: "private query",
+          }),
+        )
+        .mockRejectedValueOnce(Object.assign(new Error("private"), { code: "private host" })),
+    };
+    const projector = new PublicJobSitemapProjector(catalog, () => now);
+    const failure = await projector.list().catch((error: unknown) => error);
+    expect({ ...(failure as object) }).toEqual({
+      name: "PublicJobSitemapUnavailableError",
+      failureCode: "CONNECT_TIMEOUT",
+    });
+    expect(String((failure as Error).stack)).not.toContain("private");
+    await expect(projector.list()).rejects.toMatchObject({ failureCode: "UNKNOWN" });
+  });
+
   it("rejects a future cursor before touching the database", async () => {
     const catalog = reader([]);
     await expect(

@@ -27,7 +27,9 @@ export function publicJobPostgresOptions(
     ssl: "verify-full" as const,
     max: 1,
     idle_timeout: 20,
-    connect_timeout: 2,
+    // Covers TLS and RDS IAM sign-in, which can take over two seconds on a new connection. Together
+    // with statement_timeout it must stay under the function's eight-second timeout.
+    connect_timeout: 5,
     transform: postgres.camel,
     connection: {
       application_name: "public-job-projection",

@@ -1,12 +1,77 @@
+import { once } from "node:events";
+import { type AddressInfo, createServer, type Socket } from "node:net";
+import type { PublicJobLambdaConfig } from "@ai-job-apply/config";
+import postgres from "postgres";
 import { describe, expect, it, vi } from "vitest";
 import {
   createLazyProjectionHandler,
   createProjectionHandler,
+  publicJobPostgresOptions,
 } from "./public-job-projection-lambda.js";
 
 const jobId = "019c0000-0000-7000-8000-000000000001";
 
+/** Speaks just enough of the PostgreSQL protocol to answer a password after a delay. */
+function slowSignInDatabase(signInMilliseconds: number) {
+  const message = (type: string, body: Buffer) => {
+    const header = Buffer.alloc(5);
+    header.write(type);
+    header.writeInt32BE(body.length + 4, 1);
+    return Buffer.concat([header, body]);
+  };
+  const ready = message("Z", Buffer.from("I"));
+  const authentication = (code: number) => message("R", Buffer.from([0, 0, 0, code]));
+  return createServer((socket: Socket) => {
+    socket.on("error", () => undefined);
+    socket.once("data", () => {
+      socket.write(authentication(3));
+      socket.once("data", () => {
+        setTimeout(() => {
+          if (socket.destroyed) return;
+          socket.on("data", (data) => {
+            if (data[0] === "Q".charCodeAt(0)) {
+              socket.write(Buffer.concat([message("C", Buffer.from("SELECT 0\0")), ready]));
+            }
+          });
+          socket.write(Buffer.concat([authentication(0), ready]));
+        }, signInMilliseconds);
+      });
+    });
+  });
+}
+
 describe("public job projection Lambda", () => {
+  it("survives a first database sign-in that takes longer than two seconds", async () => {
+    const server = slowSignInDatabase(2_500).listen(0, "127.0.0.1");
+    await once(server, "listening");
+    const client = postgres({
+      ...publicJobPostgresOptions(
+        {
+          PUBLIC_JOB_DATABASE_HOST: "127.0.0.1",
+          PUBLIC_JOB_DATABASE_PORT: (server.address() as AddressInfo).port,
+          PUBLIC_JOB_DATABASE_NAME: "ai_job_apply",
+          PUBLIC_JOB_DATABASE_USER: "ai_job_apply_public_job_reader",
+        } as PublicJobLambdaConfig,
+        async () => "short-lived-token",
+      ),
+      ssl: false,
+      fetch_types: false,
+    });
+    try {
+      await expect(client`SELECT 1`.simple()).resolves.toHaveLength(0);
+    } finally {
+      await client.end({ timeout: 0 });
+      server.close();
+    }
+  });
+
+  it("fits connecting and querying inside the eight-second function timeout", () => {
+    const options = publicJobPostgresOptions({} as PublicJobLambdaConfig, async () => "token");
+    expect(options.connect_timeout * 1_000 + options.connection.statement_timeout).toBeLessThan(
+      8_000,
+    );
+  });
+
   it("exports a private lazy handler without connecting during import", async () => {
     const module = await import("./public-job-projection-lambda.js");
     expect(module.projectionHandler).toBeTypeOf("function");

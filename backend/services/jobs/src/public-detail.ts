@@ -4,6 +4,7 @@ import type {
   JobStructuredLocation,
   JobWorkMode,
 } from "./domain/canonical-job.js";
+import { publicReadFailureCode } from "./public-read-failure.js";
 
 const canonicalJobIdPattern =
   /^[0-9a-f]{8}-[0-9a-f]{4}-7[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/;
@@ -73,9 +74,12 @@ export type PublicJobDetailResult =
     }>;
 
 export class PublicJobDetailUnavailableError extends Error {
-  constructor() {
+  readonly failureCode?: string;
+
+  constructor(failureCode?: string) {
     super("Public job detail is unavailable");
     this.name = "PublicJobDetailUnavailableError";
+    if (failureCode !== undefined) this.failureCode = failureCode;
   }
 }
 
@@ -364,8 +368,8 @@ export class PublicJobDetailProjector {
     let record: PublicJobSourceRecord | null;
     try {
       record = await this.reader.getActiveJob(requestedJobId, new Date(activeAt));
-    } catch {
-      throw new PublicJobDetailUnavailableError();
+    } catch (error) {
+      throw new PublicJobDetailUnavailableError(publicReadFailureCode(error));
     }
     if (record === null) {
       return absentPublicJobDetail;

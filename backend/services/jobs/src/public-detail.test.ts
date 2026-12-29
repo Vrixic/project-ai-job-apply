@@ -308,15 +308,16 @@ describe("PublicJobDetailProjector", () => {
   });
 
   it("maps reader failures to the generic availability error instead of deindexing absence", async () => {
-    const failure = new Error("database unavailable");
+    const failure = Object.assign(new Error("database unavailable"), { code: "53300" });
     const catalog = {
       getActiveJob: vi.fn<PublicJobDetailReader["getActiveJob"]>().mockRejectedValue(failure),
     };
     const projector = new PublicJobDetailProjector(catalog, () => now);
 
-    await expect(projector.get(requestedJobId)).rejects.toEqual(
-      new PublicJobDetailUnavailableError(),
+    await expect(projector.get(requestedJobId)).rejects.toBeInstanceOf(
+      PublicJobDetailUnavailableError,
     );
     await expect(projector.get(requestedJobId)).rejects.not.toBe(failure);
+    await expect(projector.get(requestedJobId)).rejects.toMatchObject({ failureCode: "53300" });
   });
 });
