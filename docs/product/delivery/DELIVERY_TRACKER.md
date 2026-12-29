@@ -437,6 +437,8 @@ D3.1-003 is complete: the Profile section, answer and import-draft contracts are
 
 2026-12-29: the five-second limit was released and the first public job list call still failed. Reproduced locally with a stalled password check: PostgreSQL held the password and finished the sign-in long after the function gave up, and the abandoned sign-ins then took the role's only connection. That RDS IAM is what stalls is likely, not proven. A call now ends after five seconds but keeps its sign-in for the next call, and the log shows how long each sign-in step took. A stall longer than five seconds still fails that call. Not released; run the [first-call check](../../operations/public-job-first-call-check.md) after the release.
 
+2026-12-29 (D7-013, extension): a job on an employer's own careers page can be shared when that page is a front for Workday, as `careers.blizzard.com` is. It is shared as the matching Workday posting, by requisition number (ADR-064 amendment). The page reader works on the real Blizzard page; not yet shared live. No AWS release needed.
+
 2026-10-17: development shutdown is verified (database, NAT, EIP, interface endpoints, routes, rules,
 mappings, tasks and queues all zero; Docker/WSL off; PC on). Final snapshot
 `ai-job-apply-development-shutdown-20261017204046` and its safety snapshot are available/encrypted with

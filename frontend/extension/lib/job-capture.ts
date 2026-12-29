@@ -26,6 +26,8 @@ export interface RawPageSnapshot {
   location?: string;
   title?: string;
   workMode?: string;
+  /** Workday addresses an employer's own careers page gives for its posting; untrusted page text. */
+  workdayPostingUrls?: string[];
 }
 
 export interface SanitizedJobCapture {

@@ -180,6 +180,55 @@ export function captureCurrentPublicJobPage(): RawPageSnapshot {
     if (!namedInAddress && !namedOnScreen && (shown !== undefined || /\/details\//u.test(path)))
       structured = undefined;
   }
+  // An employer's own careers page can be a front for its Workday site (ADR-064 amendment). Such a
+  // page is read only from structured data that names a requisition, and only when that data
+  // describes the posting in the address or on screen.
+  const employerPage =
+    activeHostname !== undefined &&
+    !workdayPage &&
+    ![
+      "boards.greenhouse.io",
+      "job-boards.greenhouse.io",
+      "jobs.ashbyhq.com",
+      "jobs.eu.lever.co",
+      "jobs.lever.co",
+    ].includes(activeHostname);
+  let workdayPostingUrls: string[] = [];
+  if (employerPage && structured) {
+    const named = structured.identifier;
+    const value =
+      named && typeof named === "object" && !Array.isArray(named)
+        ? (named as { value?: unknown }).value
+        : named;
+    const requisition = typeof value === "string" ? value.trim().toLowerCase() : "";
+    const shown = normalize(document.querySelector("h1")?.textContent);
+    const current =
+      requisition.length >= 3 &&
+      (location.href.toLowerCase().includes(requisition) ||
+        (shown !== undefined &&
+          typeof structured.title === "string" &&
+          shown === normalize(structured.title)));
+    if (current) {
+      // The address is in the Apply link, or in the page's own data when a script opens it.
+      const sources = [
+        ...[...document.querySelectorAll<HTMLAnchorElement>("a[href]")].map((link) => link.href),
+        ...[...document.querySelectorAll<HTMLScriptElement>("script:not([src])")].map(
+          (script) => script.textContent ?? "",
+        ),
+      ].filter((source) => source.includes("myworkdayjobs.com"));
+      const found = sources.flatMap(
+        (source) =>
+          source
+            .replace(/\\u002f/giu, "/")
+            .replaceAll("\\/", "/")
+            .match(/https:\/\/[a-z0-9.-]{1,100}\.myworkdayjobs\.com\/[a-z0-9_.~%/-]{1,600}/giu) ??
+          [],
+      );
+      workdayPostingUrls = [...new Set(found)]
+        .filter((url) => url.toLowerCase().includes(requisition))
+        .slice(0, 20);
+    }
+  }
   const identifier = structured?.identifier;
   const identifierValue = Array.isArray(identifier)
     ? identifier.find(
@@ -209,7 +258,7 @@ export function captureCurrentPublicJobPage(): RawPageSnapshot {
   // "\n" between the sections of a description.
   const leverPage = activeHostname === "jobs.lever.co" || activeHostname === "jobs.eu.lever.co";
   const plainName = (value: string): string =>
-    leverPage
+    leverPage || employerPage
       ? (new DOMParser().parseFromString(value, "text/html").body.textContent ?? value)
       : value;
   const structuredDescription =
@@ -223,9 +272,21 @@ export function captureCurrentPublicJobPage(): RawPageSnapshot {
             descriptionUnavailableReason = "source_too_large";
             return undefined;
           }
-          return descriptionText(
-            new DOMParser().parseFromString(structuredDescription, "text/html").body,
-          );
+          const parse = (html: string) => new DOMParser().parseFromString(html, "text/html").body;
+          if (employerPage) {
+            // Careers sites often write the description's markup already escaped, so reading it
+            // once gives the tags as text. Blocks are kept apart: "Team:</p>Core" is two words.
+            const spaced = (html: string) =>
+              html.replace(/<(?=\/?(?:br|div|h[1-6]|li|ol|p|section|table|td|tr|ul)\b)/giu, " <");
+            const once = parse(spaced(structuredDescription));
+            const markup = once.textContent ?? "";
+            return descriptionText(
+              /<\/?(?:br|div|h[1-6]|li|p|span|ul)\b[^>]*>/iu.test(markup)
+                ? parse(spaced(markup))
+                : once,
+            );
+          }
+          return descriptionText(parse(structuredDescription));
         })()
       : (() => {
           if (ashbyVisiblePosting) {
@@ -355,5 +416,6 @@ export function captureCurrentPublicJobPage(): RawPageSnapshot {
   if (separatedLocation.location) result.location = separatedLocation.location;
   if (separatedLocation.workMode) result.workMode = separatedLocation.workMode;
   if (title) result.title = title;
+  if (workdayPostingUrls.length > 0) result.workdayPostingUrls = workdayPostingUrls;
   return result;
 }

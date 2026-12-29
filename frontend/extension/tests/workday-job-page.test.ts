@@ -3,7 +3,7 @@ import { generateKeyPairSync, sign } from "node:crypto";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { safeActionErrorMessage } from "../lib/action-error";
 import { capabilityForPage, parseDetectorActivationPolicy } from "../lib/capability-policy";
-import { detectPublicJob } from "../lib/detectors";
+import { detectPublicJob, isEmployerPage } from "../lib/detectors";
 import { parseDevelopmentContributionProviders } from "../lib/development-contribution-providers";
 import { DevelopmentContributionRuntime } from "../lib/development-contributions";
 import type { SanitizedJobCapture } from "../lib/job-capture";
@@ -473,4 +473,75 @@ describe("Workday delivery", () => {
       expect(status).toContain(text);
     },
   );
+});
+
+// Shaped on a public employer careers page that fronts a Workday site, read on 2026-12-29. Every
+// value is made up.
+describe("an employer's own careers page in front of Workday (ADR-064 amendment)", () => {
+  const employerUrl = "https://careers.employer.example/global/en/job/JR-0101/Platform-Engineer";
+  const applyUrl = `${sourceUrl.replace("/job/", "/job/Example-City/")}/apply`;
+  const structured = {
+    "@type": "JobPosting",
+    title: "Platform Engineer",
+    identifier: { "@type": "PropertyValue", name: "Synthetic Employer", value: "JR-0101" },
+    hiringOrganization: { "@type": "Organization", name: "Synthetic Employer" },
+    description: "&lt;p&gt;Team:&lt;/p&gt;Core &amp;amp; tools&lt;br&gt;Build things.",
+  };
+  const loadEmployerPage = (options: { urls?: string[]; address?: string; data?: object } = {}) => {
+    loadPage("<h1>Platform Engineer</h1>", options.data ?? structured);
+    const script = document.createElement("script");
+    script.type = "text/plain";
+    script.textContent = `var page = ${JSON.stringify({ jobs: options.urls ?? [applyUrl] })}`;
+    document.body.append(script);
+    vi.stubGlobal("location", { href: options.address ?? employerUrl });
+    return detectPublicJob(captureCurrentPublicJobPage());
+  };
+
+  it("is shared as the Workday posting it names, with the page's own details", () => {
+    expect(loadEmployerPage()).toMatchObject({
+      company: "Synthetic Employer",
+      description: "Team: Core & tools Build things.",
+      externalJobId: "Platform-Engineer_JR-0101",
+      pageVariant: "workday-job-posting-v1",
+      provider: "workday",
+      sourceUrl,
+      title: "Platform Engineer",
+    });
+    expect(loadEmployerPage({ urls: [applyUrl.replace("/apply", "-1/apply")] })?.sourceUrl).toBe(
+      `${sourceUrl}-1`,
+    );
+  });
+
+  it("is refused unless exactly one Workday posting has its requisition", () => {
+    const other = sourceUrl.replace("JR-0101", "JR-0202");
+    expect(loadEmployerPage({ urls: [other, applyUrl] })?.sourceUrl).toBe(sourceUrl);
+    for (const urls of [
+      [],
+      [other],
+      [sourceUrl.replace("JR-0101", "JR-01012")],
+      [sourceUrl.replace("JR-0101", "XJR-0101")],
+      [applyUrl, applyUrl.replace("synthetic.wd5", "other.wd5")],
+      [applyUrl.replace("myworkdayjobs.com", "myworkdayjobs.com.attacker.example")],
+      [applyUrl.replace("https:", "http:")],
+    ])
+      expect(loadEmployerPage({ urls }), urls.join()).toBeUndefined();
+  });
+
+  it("is refused when its data names no requisition or describes another posting", () => {
+    const { identifier: _identifier, ...unnamed } = structured;
+    expect(loadEmployerPage({ data: unnamed })).toBeUndefined();
+    expect(
+      loadEmployerPage({
+        address: "https://careers.employer.example/global/en/job/JR-0303",
+        data: { ...structured, title: "Another posting" },
+      }),
+    ).toBeUndefined();
+  });
+
+  it("never treats a provider's own page as an employer page", () => {
+    for (const url of [browserUrl, "https://jobs.lever.co/a/b", "https://jobs.ashbyhq.com/a/b"])
+      expect(isEmployerPage(url), url).toBe(false);
+    expect(isEmployerPage("http://careers.employer.example/")).toBe(false);
+    expect(isEmployerPage(employerUrl)).toBe(true);
+  });
 });
