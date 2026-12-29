@@ -108,22 +108,26 @@ describe("development contribution build and store boundary", () => {
     expect(developmentContributionProvidersForBuild({}, {}, false)).toEqual([]);
     expect(Object.isFrozen(developmentContributionProvidersForBuild({}, {}, true))).toBe(true);
   });
-  it.each([[], ["greenhouse"], ["lever"], ["ashby"], ["greenhouse", "lever", "ashby"]])(
-    "parses and freezes exact opt-in selection %j from either source",
-    (...providers) => {
-      const configured = {
-        EXTENSION_DEVELOPMENT_CONTRIBUTION_PROVIDERS_JSON: JSON.stringify(providers),
-      };
-      for (const [environment, file] of [
-        [configured, {}],
-        [{}, configured],
-      ]) {
-        const parsed = developmentContributionProvidersForBuild(environment, file, true);
-        expect(parsed).toEqual([...providers].sort());
-        expect(Object.isFrozen(parsed)).toBe(true);
-      }
-    },
-  );
+  it.each([
+    [],
+    ["greenhouse"],
+    ["lever"],
+    ["ashby"],
+    ["greenhouse", "lever", "ashby"],
+    ["ashby", "greenhouse", "lever", "other", "workday"],
+  ])("parses and freezes exact opt-in selection %j from either source", (...providers) => {
+    const configured = {
+      EXTENSION_DEVELOPMENT_CONTRIBUTION_PROVIDERS_JSON: JSON.stringify(providers),
+    };
+    for (const [environment, file] of [
+      [configured, {}],
+      [{}, configured],
+    ]) {
+      const parsed = developmentContributionProvidersForBuild(environment, file, true);
+      expect(parsed).toEqual([...providers].sort());
+      expect(Object.isFrozen(parsed)).toBe(true);
+    }
+  });
   it("allows an explicit empty process selection to deny all despite local configuration", () => {
     expect(
       developmentContributionProvidersForBuild(

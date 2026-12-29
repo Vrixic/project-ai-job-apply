@@ -184,16 +184,16 @@ export function developmentContributionProvidersForBuild(
   }
   if (
     !Array.isArray(parsed) ||
-    parsed.length > 4 ||
+    parsed.length > 5 ||
     new Set(parsed).size !== parsed.length ||
     parsed.some(
       (provider) =>
         typeof provider !== "string" ||
-        !["greenhouse", "lever", "ashby", "workday"].includes(provider),
+        !["greenhouse", "lever", "ashby", "workday", "other"].includes(provider),
     )
   ) {
     throw new Error(
-      "EXTENSION_DEVELOPMENT_CONTRIBUTION_PROVIDERS_JSON must be a JSON array of at most four unique known provider names",
+      "EXTENSION_DEVELOPMENT_CONTRIBUTION_PROVIDERS_JSON must be a JSON array of at most five unique known provider names",
     );
   }
   return Object.freeze([...parsed].sort());
