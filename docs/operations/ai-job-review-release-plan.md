@@ -20,7 +20,7 @@ that record; the migration step reads the real one before it changes anything.
 | Shared-jobs functions (scheduled and signal) | deployed, sharing off, built from `8b53c8e0` | current main |
 | Export and account-deletion function (`profile-readiness-activity`) | built from `aff8d0c8` (2026-11-12) | current main |
 | Web app | already on Vercel | nothing |
-| Public job functions | public job address is closed in development | released 2026-12-28; before opening it, release the fix for the failing first call (five-second database connection limit) and check a first call in a new environment |
+| Public job functions | public job address is closed in development | released 2026-12-28; the first call still failed on 2026-12-29 with the five-second limit; before opening it, release the one-sign-in fix and run the [first-call check](public-job-first-call-check.md) |
 
 ## Approval 1: release the code, sharing still off
 

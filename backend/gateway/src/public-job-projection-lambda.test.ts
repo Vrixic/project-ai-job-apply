@@ -8,11 +8,16 @@ import {
   createProjectionHandler,
   publicJobPostgresOptions,
 } from "./public-job-projection-lambda.js";
+import {
+  PublicJobReadDeadline,
+  type PublicJobSignInTimings,
+  publicJobReadDeadlineMilliseconds,
+} from "./public-job-read-deadline.js";
 
 const jobId = "019c0000-0000-7000-8000-000000000001";
 
 /** Speaks just enough of the PostgreSQL protocol to answer a password after a delay. */
-function slowSignInDatabase(signInMilliseconds: number) {
+function slowSignInDatabase(signInMilliseconds: number, onConnection?: () => void) {
   const message = (type: string, body: Buffer) => {
     const header = Buffer.alloc(5);
     header.write(type);
@@ -22,6 +27,7 @@ function slowSignInDatabase(signInMilliseconds: number) {
   const ready = message("Z", Buffer.from("I"));
   const authentication = (code: number) => message("R", Buffer.from([0, 0, 0, code]));
   return createServer((socket: Socket) => {
+    onConnection?.();
     socket.on("error", () => undefined);
     socket.once("data", () => {
       socket.write(authentication(3));
@@ -41,9 +47,14 @@ function slowSignInDatabase(signInMilliseconds: number) {
 }
 
 describe("public job projection Lambda", () => {
-  it("survives a first database sign-in that takes longer than two seconds", async () => {
-    const server = slowSignInDatabase(2_500).listen(0, "127.0.0.1");
+  it("keeps one sign-in across calls when the server is slow to accept it", async () => {
+    let connections = 0;
+    const server = slowSignInDatabase(700, () => {
+      connections += 1;
+    }).listen(0, "127.0.0.1");
     await once(server, "listening");
+    const logged: PublicJobSignInTimings[] = [];
+    const deadline = new PublicJobReadDeadline((timings) => logged.push(timings), 300);
     const client = postgres({
       ...publicJobPostgresOptions(
         {
@@ -52,24 +63,46 @@ describe("public job projection Lambda", () => {
           PUBLIC_JOB_DATABASE_NAME: "ai_job_apply",
           PUBLIC_JOB_DATABASE_USER: "ai_job_apply_public_job_reader",
         } as PublicJobLambdaConfig,
-        async () => "short-lived-token",
+        deadline.password(async () => "short-lived-token"),
       ),
       ssl: false,
       fetch_types: false,
     });
+    const read = () => deadline.run(async () => client`SELECT 1`.simple());
     try {
-      await expect(client`SELECT 1`.simple()).resolves.toHaveLength(0);
+      await expect(read()).rejects.toMatchObject({ code: "READ_DEADLINE" });
+      await expect(read()).rejects.toMatchObject({ code: "READ_DEADLINE" });
+      await expect(read()).resolves.toHaveLength(0);
+      await expect(read()).resolves.toHaveLength(0);
+      expect(connections).toBe(1);
+      expect(logged).toMatchObject([
+        { outcome: "READ_DEADLINE", startedInThisCall: true, tokenMs: expect.any(Number) },
+        { outcome: "READ_DEADLINE", startedInThisCall: false, passwordAskedMs: null },
+        { outcome: "ok", startedInThisCall: false },
+      ]);
+      expect(logged[2]?.afterTokenMs).toBeGreaterThanOrEqual(650);
+      expect(JSON.stringify(logged)).not.toContain("short-lived-token");
     } finally {
       await client.end({ timeout: 0 });
       server.close();
     }
   });
 
-  it("fits connecting and querying inside the eight-second function timeout", () => {
+  it("logs a failure code but never the error text", async () => {
+    const logged: PublicJobSignInTimings[] = [];
+    const deadline = new PublicJobReadDeadline((timings) => logged.push(timings));
+    const failure = Object.assign(new Error("private detail"), { code: "53300" });
+    await expect(deadline.run(() => Promise.reject(failure))).rejects.toBe(failure);
+    expect(logged).toMatchObject([
+      { outcome: "53300", passwordAskedMs: null, tokenMs: null, afterTokenMs: null },
+    ]);
+    expect(JSON.stringify(logged)).not.toContain("private detail");
+  });
+
+  it("ends the call inside the function timeout, before the sign-in gives up", () => {
     const options = publicJobPostgresOptions({} as PublicJobLambdaConfig, async () => "token");
-    expect(options.connect_timeout * 1_000 + options.connection.statement_timeout).toBeLessThan(
-      8_000,
-    );
+    expect(publicJobReadDeadlineMilliseconds).toBeLessThan(8_000);
+    expect(options.connect_timeout * 1_000).toBeGreaterThan(publicJobReadDeadlineMilliseconds);
   });
 
   it("exports a private lazy handler without connecting during import", async () => {

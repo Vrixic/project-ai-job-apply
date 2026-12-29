@@ -11,6 +11,7 @@ import { initializeTelemetry } from "@ai-job-apply/observability";
 import { Signer } from "@aws-sdk/rds-signer";
 import type { Context } from "aws-lambda";
 import postgres from "postgres";
+import { PublicJobReadDeadline } from "./public-job-read-deadline.js";
 
 const uuidV7Pattern = /^[0-9a-f]{8}-[0-9a-f]{4}-7[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/;
 
@@ -27,9 +28,10 @@ export function publicJobPostgresOptions(
     ssl: "verify-full" as const,
     max: 1,
     idle_timeout: 20,
-    // Covers TLS and RDS IAM sign-in, which can take over two seconds on a new connection. Together
-    // with statement_timeout it must stay under the function's eight-second timeout.
-    connect_timeout: 5,
+    // Longer than one call may wait, on purpose: PublicJobReadDeadline ends the call and this
+    // sign-in carries on for the next one. Giving up here would leave PostgreSQL finishing a
+    // sign-in nobody wants, which then takes the role's only connection.
+    connect_timeout: 30,
     transform: postgres.camel,
     connection: {
       application_name: "public-job-projection",
@@ -115,10 +117,23 @@ export async function createConfiguredProjectionHandler(
     username: config.PUBLIC_JOB_DATABASE_USER,
     region: config.AWS_REGION,
   });
-  const client = postgres(publicJobPostgresOptions(config, () => signer.getAuthToken()));
+  const deadline = new PublicJobReadDeadline();
+  const client = postgres(
+    publicJobPostgresOptions(
+      config,
+      deadline.password(() => signer.getAuthToken()),
+    ),
+  );
+  const detailReader = new PostgresPublicJobDetailReader(client);
+  const sitemapReader = new PostgresPublicJobSitemapReader(client);
   return createProjectionHandler(
-    new PublicJobDetailProjector(new PostgresPublicJobDetailReader(client)),
-    new PublicJobSitemapProjector(new PostgresPublicJobSitemapReader(client)),
+    new PublicJobDetailProjector({
+      getActiveJob: (jobId, now) => deadline.run(() => detailReader.getActiveJob(jobId, now)),
+    }),
+    new PublicJobSitemapProjector({
+      listActiveJobs: (cursor, limit) =>
+        deadline.run(() => sitemapReader.listActiveJobs(cursor, limit)),
+    }),
   );
 }
 
