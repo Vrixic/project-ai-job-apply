@@ -443,6 +443,8 @@ D3.1-003 is complete: the Profile section, answer and import-draft contracts are
 
 2026-12-29 (D7-013): the general page reader no longer takes a note beside a "Location" label for the place, and refuses a careers page that lists openings and shows one in full. Tried on real pages without sharing; needs an extension rebuild.
 
+2026-12-29 (D7-013): the owner accepted Autofill for a form behind an employer's own page (ADR-070). The matching rules are built with tests on synthetic pages; nothing uses them yet and no build has them.
+
 2026-10-17: development shutdown is verified (database, NAT, EIP, interface endpoints, routes, rules,
 mappings, tasks and queues all zero; Docker/WSL off; PC on). Final snapshot
 `ai-job-apply-development-shutdown-20261017204046` and its safety snapshot are available/encrypted with

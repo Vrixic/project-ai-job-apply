@@ -1,6 +1,6 @@
 # ADR-070: Autofill for a form behind an employer's own page
 
-Status: Proposed, 2026-12-29. Waiting for the owner's agreement. Nothing is built.
+Status: Accepted by the owner, 2026-12-29. Being built, in three parts. Not in any build yet.
 
 Amends [ADR-045](045-manual-approved-application-handoff.md) (which page belongs to an application),
 [ADR-053](053-candidate-approved-submission-greenhouse-and-ashby.md) (confirmation of an embedded
@@ -35,12 +35,14 @@ Read on public pages on 2026-12-29, nothing submitted:
    exactly the same host whose address carries the same posting id.
 3. **Exactly one form, or none.** The extension looks at the addresses of the page's iframes and
    links, and keeps those an existing adapter recognizes. The same posting named several times is
-   one. No posting, or two different ones, is refused. It never chooses between two.
+   one. No posting, or two different ones, is refused. It never chooses between two. A link to a
+   Lever or Workday posting counts as that posting's form, since the form is always under it.
 4. **Three proofs that it is the same job. All must hold, or Autofill is not offered.**
    - Id: the form's posting id stands as a whole word in the job's stored address (for Workday, its
-     requisition id).
+     requisition id). An id shorter than five characters proves nothing and is refused.
    - Title: the form page's title equals the stored job's title, ignoring case, spacing and
-     punctuation.
+     punctuation (but "C", "C++" and "C#" differ). It is read from the tab title in the shape each
+     system writes it, and for Workday from a heading. A page in another shape or language is refused.
    - Employer: the employer the form page names, or its account name in the address, equals the
      stored job's employer, ignoring case, punctuation and endings such as "Inc".
 

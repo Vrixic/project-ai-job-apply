@@ -129,6 +129,7 @@ export async function applicationImplementationHash(extensionRoot) {
   const entries = [
     ["lib/application-run.ts", join(extensionRoot, "lib", "application-run.ts")],
     ["lib/command-fields.ts", join(extensionRoot, "lib", "command-fields.ts")],
+    ["lib/form-link.ts", join(extensionRoot, "lib", "form-link.ts")],
     ["lib/stepped-run.ts", join(extensionRoot, "lib", "stepped-run.ts")],
   ];
   for (const directory of ["providers", "greenhouse", "ashby", "lever", "workday"]) {
