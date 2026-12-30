@@ -15,9 +15,11 @@ import {
   employerSitePage,
   type FormLink,
   findApplicationForm,
+  findApplyPage,
   formLinkAccepts,
   formPageProblem,
   parseFormLink,
+  readApplyLinks,
   readFormAddresses,
   readFormPageNames,
   websiteSources,
@@ -171,6 +173,45 @@ export function installNativeTransferBackground(options: {
       return undefined;
     }
   }
+  /**
+   * The pages the panel opened by itself for one pending Apply. Each kind is opened once, so a
+   * candidate who goes back stays there. Also in session storage, for a restarted worker.
+   */
+  type AutomaticStep = "apply-page" | "form";
+  const automaticStorageKey = "applicationAutomaticSteps";
+  type AutomaticSteps = { reviewLink: string; steps: AutomaticStep[] };
+  let automatic: AutomaticSteps | undefined;
+  function clearAutomatic() {
+    automatic = undefined;
+    try {
+      void chrome.storage.session?.remove(automaticStorageKey)?.catch(() => undefined);
+    } catch {
+      // See above.
+    }
+  }
+  async function automaticSteps(reviewLink: string): Promise<AutomaticStep[]> {
+    if (!automatic)
+      try {
+        const stored = (await chrome.storage.session?.get(automaticStorageKey))?.[
+          automaticStorageKey
+        ] as AutomaticSteps | undefined;
+        if (typeof stored?.reviewLink === "string" && Array.isArray(stored.steps))
+          automatic ??= stored;
+      } catch {
+        // See above.
+      }
+    return automatic?.reviewLink === reviewLink ? automatic.steps : [];
+  }
+  function rememberAutomatic(reviewLink: string, steps: AutomaticStep[]) {
+    automatic = { reviewLink, steps };
+    try {
+      void chrome.storage.session
+        ?.set({ [automaticStorageKey]: automatic })
+        ?.catch(() => undefined);
+    } catch {
+      // See above.
+    }
+  }
   async function restoredIntent(): Promise<{ reviewLink: string; deadline: number } | undefined> {
     try {
       const stored = (await chrome.storage.session?.get(intentStorageKey))?.[intentStorageKey] as
@@ -301,6 +342,7 @@ export function installNativeTransferBackground(options: {
     preparingUntil = 0;
     clearIntent();
     clearFormLink();
+    clearAutomatic();
     clearSelection();
     answers.clear();
   }
@@ -598,10 +640,71 @@ export function installNativeTransferBackground(options: {
     }
   }
 
-  /** The candidate's press: the form that was found opens as the top page of the same tab. */
-  async function openForm(reviewLink: string) {
-    const held = formLink;
+  /**
+   * Follows the employer's own "Apply" link from the job's page to its apply page, in the same tab
+   * (ADR-070). Only a link is followed, never a button, only from the job's stored address, and once
+   * for one pending Apply. Nothing is filled.
+   */
+  async function followApply(reviewLink: string) {
+    const fence = generation;
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(), 30_000);
+    try {
+      const link = parseHandoffLink(reviewLink, options.webOrigin);
+      const open = await chrome.tabs.query({ active: true, currentWindow: true });
+      const tab = open.length === 1 ? open[0] : undefined;
+      if (!link || tab?.id === undefined || !tab.url || tab.incognito) throw unavailable();
+      const { id: tabId, url } = tab;
+      const page = websiteJobUrl(url);
+      const steps = await automaticSteps(link.href);
+      if (!page || steps.includes("apply-page")) throw unavailable();
+      const read = await chrome.scripting.executeScript({
+        target: { tabId, frameIds: [0] },
+        func: readApplyLinks,
+      });
+      if (read.length !== 1 || read[0]?.frameId !== 0 || !Array.isArray(read[0].result))
+        throw unavailable();
+      const applyPage = findApplyPage(page, read[0].result);
+      if (!applyPage) throw unavailable();
+      const session = await options.identity(controller.signal);
+      await readApprovedHandoff(
+        link,
+        url,
+        options.apiOrigin,
+        session.accessToken,
+        controller.signal,
+        (job) => websiteSources(job).includes(page),
+      );
+      const identity = await options.identity(controller.signal);
+      const [current] = await chrome.tabs.query({ active: true, currentWindow: true });
+      if (
+        controller.signal.aborted ||
+        fence !== generation ||
+        current?.id !== tabId ||
+        current.url !== url ||
+        identity.identityFence !== session.identityFence
+      )
+        throw unavailable();
+      rememberAutomatic(link.href, [...steps, "apply-page"]);
+      await chrome.tabs.update(tabId, { url: applyPage });
+      return { ok: true };
+    } catch {
+      throw Object.assign(unavailable(), { stage: "apply-page-none" });
+    } finally {
+      clearTimeout(timer);
+    }
+  }
+
+  /**
+   * The form that was found opens as the top page of the same tab: by itself once for a pending
+   * Apply, and after that on the candidate's press.
+   */
+  async function openForm(reviewLink: string, byItself = false) {
     const link = parseHandoffLink(reviewLink, options.webOrigin);
+    const steps = link ? await automaticSteps(link.href) : [];
+    if (byItself && steps.includes("form"))
+      throw Object.assign(unavailable(), { stage: "form-opened-before" });
+    const held = formLink;
     const page = held?.page;
     const open = await chrome.tabs.query({ active: true, currentWindow: true });
     const tab = open.length === 1 ? open[0] : undefined;
@@ -630,6 +733,7 @@ export function installNativeTransferBackground(options: {
     } catch {
       // The in-memory copy is enough while the worker lives.
     }
+    if (byItself && link) rememberAutomatic(link.href, [...steps, "form"]);
     await chrome.tabs.update(page.tabId, { url: held.link.form.formUrl });
     return { ok: true };
   }
@@ -717,6 +821,7 @@ export function installNativeTransferBackground(options: {
           throw unavailable();
         clearIntent();
         clearFormLink();
+        clearAutomatic();
         const deadline = Date.now() + 10 * 60_000;
         intent = {
           reviewLink: link.href,
@@ -770,6 +875,7 @@ export function installNativeTransferBackground(options: {
   return {
     clear,
     findForm,
+    followApply,
     openForm,
     /** Explicit trusted extension action while the exact employer tab is active. */
     async select(reviewLink: string, reconnect = false) {

@@ -449,6 +449,8 @@ D3.1-003 is complete: the Profile section, answer and import-draft contracts are
 
 2026-12-30 (D7-013): pressing Fill, Fill and submit, Use this employer page or Open the application form now changes the panel to a loading view until the answer is back, then shows the result or a marked error. Tested with a simulated worker; not in the installed extension and not tried on a real form.
 
+2026-12-30 (D7-013): the owner filled a real Stripe form this way. The panel now also follows the employer's own Apply link and opens the form by itself, each once per Apply (ADR-070 amendment). Tested on synthetic pages and the Apply step on Stripe's public pages; the whole path is not yet tried in the installed extension.
+
 2026-10-17: development shutdown is verified (database, NAT, EIP, interface endpoints, routes, rules,
 mappings, tasks and queues all zero; Docker/WSL off; PC on). Final snapshot
 `ai-job-apply-development-shutdown-20261017204046` and its safety snapshot are available/encrypted with

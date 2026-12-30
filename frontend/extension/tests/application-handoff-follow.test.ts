@@ -342,8 +342,11 @@ describe("a job shared from the employer's own website (ADR-070)", () => {
   let find: () => unknown;
   /** The extension holds no selected page when Fill is pressed. */
   let lost: boolean;
+  /** The pages the panel can still open by itself; each is opened once. */
+  let byItself: Set<string>;
   beforeEach(() => {
     lost = false;
+    byItself = new Set();
     tab = { id: 7, url: LISTING, status: "complete" };
     find = () => ({ ok: false, stage: "form-none" });
     send.mockImplementation(async (message) => {
@@ -355,7 +358,15 @@ describe("a job shared from the employer's own website (ADR-070)", () => {
       if (message.action === "application_native_find_form") return find();
       if (message.action === "application_native_apply" && lost)
         return { ok: false, stage: "selection-or-resume:none" };
+      if (message.action === "application_native_follow_apply") {
+        if (tab.url !== LISTING || !byItself.delete("apply-page"))
+          return { ok: false, stage: "apply-page-none" };
+        tab = { ...tab, url: APPLY };
+        return { ok: true };
+      }
       if (message.action === "application_native_open_form") {
+        if (message.automatic && !byItself.delete("form"))
+          return { ok: false, stage: "form-opened-before" };
         tab = { ...tab, url: EMBED };
         return { ok: true };
       }
@@ -370,6 +381,48 @@ describe("a job shared from the employer's own website (ADR-070)", () => {
     company: "Acme",
   };
 
+  it("goes from the listing to the apply page to the form by itself, and fills nothing", async () => {
+    byItself = new Set(["apply-page", "form"]);
+    find = () => (tab.url === APPLY ? found : { ok: false, stage: "form-none" });
+    mountApplicationHandoff();
+    await settle();
+    expect(tab.url).toBe(APPLY);
+    expect(status()).toContain("Opening the employer's application page");
+    tabChanged();
+    await settle();
+    expect(tab.url).toBe(EMBED);
+    expect(status()).toContain("Opening the application form");
+    tabChanged();
+    await settle();
+    expect(status()).toContain("Employer tab selected");
+    expect([fill()?.hidden, apply()?.hidden, open()?.hidden]).toEqual([false, false, true]);
+    expect(document.documentElement.dataset.applicationWorking).toBeUndefined();
+    expect(calls("application_native_apply")).toHaveLength(0);
+  });
+
+  it("leaves a candidate who went back on the page they chose", async () => {
+    byItself = new Set(["form"]);
+    find = () => (tab.url === APPLY ? found : { ok: false, stage: "form-none" });
+    tab = { id: 7, url: APPLY, status: "complete" };
+    mountApplicationHandoff();
+    await settle();
+    expect(tab.url).toBe(EMBED);
+    tabChanged();
+    await settle();
+    await switchTo({ id: 7, url: APPLY, status: "complete" });
+    expect(tab.url).toBe(APPLY);
+    expect(open()?.hidden).toBe(false);
+  });
+
+  it("gives the panel back when the opened page never loads", async () => {
+    byItself = new Set(["apply-page"]);
+    mountApplicationHandoff();
+    await settle();
+    await vi.advanceTimersByTimeAsync(120_000);
+    expect(status()).toContain("has not finished opening");
+    expect(document.documentElement.dataset.applicationWorking).toBeUndefined();
+  });
+
   it("goes from the listing to the apply page to the form, which the candidate opens", async () => {
     mountApplicationHandoff();
     await settle();
@@ -381,10 +434,10 @@ describe("a job shared from the employer's own website (ADR-070)", () => {
     await switchTo({ id: 7, url: APPLY, status: "complete" });
     expect(status()).toContain("AI Engineer at Acme is on Greenhouse (account acme)");
     expect(open()?.hidden).toBe(false);
-    expect(calls("application_native_open_form")).toHaveLength(0);
+    expect(tab.url).toBe(APPLY);
     open()?.click();
     await settle();
-    expect(calls("application_native_open_form")).toHaveLength(1);
+    expect(tab.url).toBe(EMBED);
     expect(open()?.hidden).toBe(true);
     tabChanged();
     await settle();

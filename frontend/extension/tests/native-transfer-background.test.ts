@@ -6,7 +6,7 @@ import type {
 import { activeJobRevisionDigestInput } from "@ai-job-apply/api-contracts/job-revision-canonical";
 import { AdapterRegistry } from "@ai-job-apply/ats-sdk/registry";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { readFormAddresses, readFormPageNames } from "../lib/form-link";
+import { readApplyLinks, readFormAddresses, readFormPageNames } from "../lib/form-link";
 import { installNativeTransferBackground } from "../lib/native-transfer-background";
 import { APP, handoffFixture, LINK, WEB } from "./application-handoff-fixture";
 
@@ -887,7 +887,7 @@ describe("a form behind the employer's own page (ADR-070)", () => {
     if (!source) throw Error("fixture");
     source.provider = "other";
     source.canonicalUrl = LISTING;
-    const tab = { url: APPLY, addresses: [EMBED], title: TITLE };
+    const tab = { url: APPLY, addresses: [EMBED], applyLinks: [APPLY], title: TITLE };
     const current = () => ({ id: 7, url: tab.url, incognito: false });
     (f.browser.tabs.get as ReturnType<typeof vi.fn>).mockImplementation(async () => current());
     (f.browser.tabs.query as ReturnType<typeof vi.fn>).mockImplementation(async () => [current()]);
@@ -904,9 +904,11 @@ describe("a form behind the employer's own page (ADR-070)", () => {
           result:
             call.func === readFormAddresses
               ? tab.addresses
-              : call.func === readFormPageNames
-                ? { title: tab.title, headings: [] }
-                : { url: tab.url, topFrame: true },
+              : call.func === readApplyLinks
+                ? tab.applyLinks
+                : call.func === readFormPageNames
+                  ? { title: tab.title, headings: [] }
+                  : { url: tab.url, topFrame: true },
         },
       ],
     );
@@ -952,6 +954,53 @@ describe("a form behind the employer's own page (ADR-070)", () => {
     f.tab.url = "https://synthetic.example.com/careers";
     await expect(f.composition.openForm(LINK)).rejects.toMatchObject({
       stage: "form-page-changed",
+    });
+    expect(f.browser.tabs.update).not.toHaveBeenCalled();
+  });
+
+  it("reaches the form by itself from the job's page, each page once", async () => {
+    const f = behind();
+    f.tab.url = LISTING;
+    await expect(f.composition.followApply(LINK)).resolves.toEqual({ ok: true });
+    expect(f.browser.tabs.update).toHaveBeenLastCalledWith(7, { url: APPLY });
+    await f.composition.findForm(LINK);
+    await expect(f.composition.openForm(LINK, true)).resolves.toEqual({ ok: true });
+    expect(f.tab.url).toBe(EMBED);
+    // The candidate went back: they stay there, and opening is theirs to press.
+    f.tab.url = APPLY;
+    await f.composition.findForm(LINK);
+    await expect(f.composition.openForm(LINK, true)).rejects.toMatchObject({
+      stage: "form-opened-before",
+    });
+    expect(f.tab.url).toBe(APPLY);
+    await expect(f.composition.openForm(LINK)).resolves.toEqual({ ok: true });
+    f.tab.url = LISTING;
+    await expect(f.composition.followApply(LINK)).rejects.toMatchObject({
+      stage: "apply-page-none",
+    });
+    expect(f.tab.url).toBe(LISTING);
+  });
+
+  it("does not repeat an automatic step after the worker restarted", async () => {
+    const session = new Map<string, unknown>();
+    const first = behind(session);
+    first.tab.url = LISTING;
+    await first.composition.followApply(LINK);
+    const second = behind(session);
+    second.tab.url = LISTING;
+    await expect(second.composition.followApply(LINK)).rejects.toThrow();
+    expect(second.browser.tabs.update).not.toHaveBeenCalled();
+  });
+
+  it.each<[string, { url?: string; applyLinks?: string[] }]>([
+    ["no Apply link", { applyLinks: [] }],
+    ["another job's Apply link", { applyLinks: [APPLY.replace("8144196", "8144197")] }],
+    ["a page that is not the job's", { url: LISTING.replace("listing", "other") }],
+  ])("follows nothing on %s", async (_name, change) => {
+    const f = behind();
+    Object.assign(f.tab, { url: LISTING, ...change });
+    await expect(f.composition.followApply(LINK)).rejects.toMatchObject({
+      stage: "apply-page-none",
     });
     expect(f.browser.tabs.update).not.toHaveBeenCalled();
   });
