@@ -36,6 +36,10 @@
       "types": "./dist/salary.d.ts",
       "default": "./dist/salary.js"
     },
+    "./saved-answers": {
+      "types": "./dist/saved-answers.d.ts",
+      "default": "./dist/saved-answers.js"
+    },
     "./work-country": {
       "types": "./dist/work-country.d.ts",
       "default": "./dist/work-country.js"

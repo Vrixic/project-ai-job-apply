@@ -1,3 +1,5 @@
+import { listedForms, PLACE } from "@ai-job-apply/ats-sdk/saved-answers";
+
 /**
  * Exact selection in the board's custom dropdowns (react-select). Only a value from the approved
  * packet is ever chosen, only when exactly one listed option is that value, and anything else is
@@ -17,10 +19,11 @@ const normalize = (text: string | null | undefined) =>
 /**
  * The listed labels a packet value may mean. The value itself always counts. A degree is also
  * recognised by its level, because boards list levels ("Bachelor's Degree") where a resume says
- * "B.S." or "Bachelor of Science". This fixed table is the only place a value is mapped.
+ * "B.S." or "Bachelor of Science". The other forms of a country or a voluntary answer come from the
+ * same kind of fixed table (`listedForms`). Nothing else is ever mapped.
  */
 export function acceptableLabels(fieldKey: string, value: string): string[] {
-  const labels = [value];
+  const labels = listedForms(fieldKey, value);
   if (fieldKey !== "education.degree") return labels;
   const text = normalize(value).replace(/\./gu, "");
   if (/\b(mba|master of business administration)\b/u.test(text))
@@ -63,6 +66,8 @@ const shownValue = (control: HTMLInputElement) =>
   normalize(
     control.closest(".select__control")?.querySelector(".select__single-value")?.textContent,
   );
+
+const COUNTRY = "contact.address.country";
 
 /** Fields whose dropdown the board gives an "Other" entry for a value it does not list. */
 const OTHER_FALLBACK = new Set(["education.school", "education.degree", "education.field"]);
@@ -131,7 +136,9 @@ export async function selectExactOption(
 ): Promise<{ label: string; fallback: boolean } | undefined> {
   const { setInput, press, until, giveUp } = driver(control, view, hooks);
   // A list the board cuts off at a page (a searched list) must be searched; a shorter one is complete.
+  // A place is always searched: the list holds none until something is typed.
   const searchable = () =>
+    fieldKey === PLACE ||
     optionsOf(control).length >= 100 ||
     listboxOf(control)?.querySelector(".select__menu-notice--loading") != null;
   // After typing, wait for the board's list to settle. It first filters what it already has, then
@@ -161,8 +168,9 @@ export async function selectExactOption(
   await until(() => optionsOf(control).length > 0, 800);
   let option = exactOption(optionsOf(control), fieldKey, value);
   if (!option && searchable()) {
-    // A long list is searched: type the value and wait for the board to list what it has.
-    setInput(value);
+    // A long list is searched: type the value and wait for the board to list what it has. A saved
+    // country is a code, which finds nothing in a list of names.
+    setInput(fieldKey === COUNTRY ? (acceptableLabels(fieldKey, value)[1] ?? value) : value);
     await settle(value);
     option = exactOption(optionsOf(control), fieldKey, value);
   }
@@ -186,6 +194,13 @@ export async function selectExactOption(
 /** Whether the dropdown shows exactly this label as its chosen value. */
 export function showsOption(control: HTMLInputElement, label: string): boolean {
   return shownValue(control) === normalize(label);
+}
+
+/** Whether this is one of the board's dropdowns, and if so whether it shows a chosen value. */
+export function dropdownAnswered(control: HTMLInputElement): boolean | undefined {
+  const box = control.closest(".select__control");
+  if (!box) return undefined;
+  return shownValue(control) !== "" || box.querySelector(".select__multi-value") !== null;
 }
 
 /**

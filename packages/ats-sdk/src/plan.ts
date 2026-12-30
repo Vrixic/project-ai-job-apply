@@ -1,6 +1,7 @@
 import type { ApplicationFormModel, FormField } from "./form-model.js";
 import { type FieldMapping, mapFormFields } from "./mapping.js";
 import { chooseSalaryOption, isAnnualDollarText, salaryAnswer } from "./salary.js";
+import { derivedAnswer, isDerivedField, listedForms } from "./saved-answers.js";
 import { isWorkCountryField, mayAskAboutWorkCountry, workCountryAnswer } from "./work-country.js";
 
 export type PlannedValue =
@@ -66,10 +67,13 @@ export interface FillPlan {
 const DIRECT_ACTION_PREFIXES = ["attestation.", "signature.", "challenge.", "captcha.", "mfa."];
 const MIN_CONFIDENCE = 0.8;
 
-function optionMatch(field: FormField, value: string): string | undefined {
-  const wanted = value.trim().toLowerCase();
-  const matches = field.options.filter((option) => option.trim().toLowerCase() === wanted);
-  return matches.length === 1 ? matches[0] : undefined;
+function optionMatch(field: FormField, fieldKey: string, value: string): string | undefined {
+  for (const form of listedForms(fieldKey, value)) {
+    const wanted = form.trim().toLowerCase();
+    const matches = field.options.filter((option) => option.trim().toLowerCase() === wanted);
+    if (matches.length) return matches.length === 1 ? matches[0] : undefined;
+  }
+  return undefined;
 }
 
 /**
@@ -82,6 +86,7 @@ export function packetAnswer(
   fieldKey: string,
   values: ReadonlyMap<string, PacketValue>,
 ): PacketValue | undefined | "not_settled" {
+  if (isDerivedField(fieldKey)) return derivedAnswer(fieldKey, values);
   return isWorkCountryField(fieldKey)
     ? workCountryAnswer(field, fieldKey, values)
     : values.get(fieldKey);
@@ -226,7 +231,7 @@ export function buildFillPlan(
     if (field.type === "select" || field.type === "radio") {
       // A Yes/No answer is a boolean in the packet and the words Yes and No on the page.
       const wanted = typeof value === "boolean" ? (value ? "Yes" : "No") : value;
-      const option = typeof wanted === "string" ? optionMatch(field, wanted) : undefined;
+      const option = typeof wanted === "string" ? optionMatch(field, fieldKey, wanted) : undefined;
       if (option === undefined) requireUser("option_not_found", fieldKey);
       else actions.push({ kind: "select", ref: field.ref, fieldKey, option });
       continue;
