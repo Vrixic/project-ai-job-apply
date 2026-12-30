@@ -2,11 +2,16 @@ import { extractGenericForm } from "@ai-job-apply/ats-sdk/extract";
 import { formStructureDigestInput } from "@ai-job-apply/ats-sdk/observed-form";
 import { pageChallengePresent } from "../providers/challenge";
 
+type Form = ReturnType<typeof extractGenericForm>;
+type FormField = Form["fields"][number];
+
 export interface GreenhouseInspection {
   identity: { tenant: string; jobId: string };
   form: ReturnType<typeof extractGenericForm>;
   structure: string;
   resolve(ref: string): readonly Element[];
+  /** The board's race question, once the Hispanic or Latino answer has added it. */
+  followUp(): { field: FormField; control: Element } | undefined;
   dispose(): void;
 }
 
@@ -123,11 +128,29 @@ function captureGreenhouseApplication(document: Document, expectedUrl: string) {
 }
 
 /** The structure without upload controls: a board may replace one once it accepts a file. */
-function stableStructure(form: Parameters<typeof formStructureDigestInput>[0]) {
+function stableStructure(form: Form) {
   return formStructureDigestInput({
     ...form,
     fields: form.fields.filter((field) => field.type !== "file"),
   });
+}
+
+/**
+ * The one question the board itself adds while its form is being answered: "No" to its voluntary
+ * "Are you Hispanic/Latino?" shows an optional race list right after it (seen on a public form on
+ * 2026-12-30). Only that exact optional list counts, and only on a form that did not have it.
+ */
+function addedRaceQuestion(original: Form, fresh: Form): FormField | undefined {
+  if (original.fields.some((field) => field.name === "race")) return undefined;
+  const at = fresh.fields.findIndex((field) => field.name === "race");
+  const field = fresh.fields[at];
+  return field &&
+    fresh.fields[at - 1]?.name === "hispanic_ethnicity" &&
+    !field.required &&
+    field.type === "unknown" &&
+    /\brace\b/iu.test(field.label)
+    ? field
+    : undefined;
 }
 
 export function inspectGreenhouseApplication(
@@ -137,15 +160,26 @@ export function inspectGreenhouseApplication(
   const captured = captureGreenhouseApplication(document, expectedUrl);
   const { identity, form, root, handles, structure, stable } = captured;
   let disposed = false;
+  const reread = () => {
+    if (disposed) throw refused();
+    const fresh = captureGreenhouseApplication(document, expectedUrl);
+    const added = addedRaceQuestion(form, fresh.form);
+    const unchanged = added
+      ? stableStructure({
+          ...fresh.form,
+          fields: fresh.form.fields.filter((field) => field !== added),
+        })
+      : fresh.stable;
+    if (unchanged !== stable || fresh.root !== root) throw refused();
+    return { fresh, added };
+  };
   return {
     identity,
     form,
     structure,
     /** A changed URL, root, structure, challenge or control identity invalidates all handles. */
     resolve(ref: string): readonly Element[] {
-      if (disposed) throw refused();
-      const fresh = captureGreenhouseApplication(document, expectedUrl);
-      if (fresh.stable !== stable || fresh.root !== root) throw refused();
+      const { fresh } = reread();
       // Refs are positions, and a replaced upload control shifts them. The field's name is its identity.
       const name = form.fields.find((field) => field.ref === ref)?.name;
       const original = handles.get(ref);
@@ -159,6 +193,13 @@ export function inspectGreenhouseApplication(
       )
         throw refused();
       return original;
+    },
+    followUp() {
+      const { fresh, added } = reread();
+      const controls = added ? fresh.handles.get(added.ref) : undefined;
+      return added && controls?.length === 1 && controls[0]
+        ? { field: added, control: controls[0] }
+        : undefined;
     },
     dispose() {
       disposed = true;

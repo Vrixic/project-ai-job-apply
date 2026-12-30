@@ -271,6 +271,41 @@ export async function fillGreenhouseFields(
         if (chosen.fallback) notes.push(`other:${action.fieldKey}`);
       }
     }
+    // The race list the board adds after the Hispanic or Latino answer is filled like any other: the
+    // approved value, exactly as listed, or it stays with the candidate. It is optional.
+    const asked = inspection.followUp();
+    const race = approved.get("demographic.race_ethnicity");
+    if (asked && race && !race.needsUserAction && typeof race.value === "string") {
+      const [planned] = buildFillPlan(
+        { fields: [asked.field], challengePresent: false },
+        structuredClone(packet),
+        { resume: false, coverLetter: false },
+      ).actions;
+      const { control } = asked;
+      const view = control.ownerDocument.defaultView;
+      if (
+        planned?.kind === "require_user" &&
+        planned.reason === "unsupported_control" &&
+        planned.fieldKey === race.fieldKey &&
+        view &&
+        control instanceof view.HTMLInputElement &&
+        control.getAttribute("role") === "combobox" &&
+        control.type === "text"
+      ) {
+        await Promise.race([authority.revalidateApproval(), stopped]);
+        if (!current() || inspection.followUp()?.control !== control)
+          throw new Error("GreenhouseFillUnavailable");
+        requireActionable(control, view);
+        if (authority.reveal) {
+          await Promise.race([authority.reveal(control), stopped]);
+          if (!current() || inspection.followUp()?.control !== control)
+            throw new Error("GreenhouseFillUnavailable");
+          requireActionable(control, view);
+        }
+        await selectExactOption(control, view, race.fieldKey, race.value.trim(), hooks);
+        inspection.followUp();
+      }
+    }
     return {
       filled,
       selected,

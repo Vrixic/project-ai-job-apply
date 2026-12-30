@@ -453,6 +453,8 @@ D3.1-003 is complete: the Profile section, answer and import-draft contracts are
 
 2026-12-30 (D7-013): the Fill buttons no longer disappear on an employer's own page. Pressed before the form is open, Fill for my review starts by itself once it is; Fill and submit asks for the press again. Tested with a simulated worker, not live.
 
+2026-12-30 (D7-013): live on a real Stripe job, an early Fill reached the form by itself and filled it up to the voluntary questions, where it stopped: Greenhouse adds a race question after "No" to Hispanic or Latino, and the form check refused any change. That one optional question is now expected, and filled from the approved answer. Tried on Stripe's public form with made-up answers and nothing sent; not yet in the installed extension.
+
 2026-10-17: development shutdown is verified (database, NAT, EIP, interface endpoints, routes, rules,
 mappings, tasks and queues all zero; Docker/WSL off; PC on). Final snapshot
 `ai-job-apply-development-shutdown-20261017204046` and its safety snapshot are available/encrypted with

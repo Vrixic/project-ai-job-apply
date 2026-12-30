@@ -383,3 +383,113 @@ describe("a salary question the candidate's desired salary answers", () => {
     expect(noSalary.result.selected).toEqual([]);
   });
 });
+
+describe("the race question the board adds after the Hispanic or Latino answer", () => {
+  const RACES = ["Asian", "White", "Decline To Self Identify"];
+  const answer = (fieldKey: string, value: string) => ({ fieldKey, value, needsUserAction: false });
+  const HISPANIC = answer("demographic.hispanic_latino", "No");
+  const VETERAN = answer("demographic.veteran", "I am not a protected veteran");
+  const shown = (id: string) =>
+    document.getElementById(id)?.closest(".select__control")?.querySelector(".select__single-value")
+      ?.textContent;
+
+  /** The voluntary questions as the public form has them: "No" adds the race list below it. */
+  function voluntaryPage(added: (list: HTMLElement) => void = () => undefined) {
+    const list = (id: string, question: string, labels: string[], chosen = () => undefined) => {
+      const box = document.createElement("div");
+      box.innerHTML = `<label for="${id}">${question}</label><div class="select__control">
+        <div class="select__value-container"><input id="${id}" type="text" role="combobox"
+        aria-expanded="false" aria-haspopup="true"></div></div>`;
+      const input = box.querySelector("input") as HTMLInputElement;
+      const control = box.querySelector(".select__control") as HTMLElement;
+      control.addEventListener("mouseup", () => {
+        input.setAttribute("aria-expanded", "true");
+        input.setAttribute("aria-controls", `react-select-${id}-listbox`);
+        const menu = document.createElement("div");
+        menu.id = `react-select-${id}-listbox`;
+        for (const label of labels) {
+          const option = document.createElement("div");
+          option.setAttribute("role", "option");
+          option.textContent = label;
+          option.addEventListener("click", () => {
+            menu.remove();
+            input.setAttribute("aria-expanded", "false");
+            const value = document.createElement("div");
+            value.className = "select__single-value";
+            value.textContent = label;
+            control.querySelector(".select__value-container")?.prepend(value);
+            chosen();
+          });
+          menu.append(option);
+        }
+        document.body.append(menu);
+      });
+      return box;
+    };
+    window.history.replaceState(null, "", URL);
+    document.body.innerHTML = '<form id="application_form"></form>';
+    const form = document.querySelector("form") as HTMLFormElement;
+    const hispanic = list(
+      "hispanic_ethnicity",
+      "Are you Hispanic/Latino?",
+      ["Yes", "No", "Decline To Self Identify"],
+      () => {
+        const race = list("race", "Please identify your race", RACES);
+        added(race);
+        hispanic.after(race);
+        return undefined;
+      },
+    );
+    form.append(
+      hispanic,
+      list("veteran_status", "Veteran Status", ["I am not a protected veteran"]),
+    );
+  }
+  const fill = (...packet: ReturnType<typeof answer>[]) =>
+    fillGreenhouseFields(inspectGreenhouseApplication(document, URL), packet, {
+      ...authority(),
+      throwOnFailure: true,
+    });
+
+  it("does not stop the fill, and is left to the candidate without an approved answer", async () => {
+    voluntaryPage();
+    await expect(fill(HISPANIC, VETERAN)).resolves.toMatchObject({ selected: ["f0", "f1"] });
+    expect(shown("hispanic_ethnicity")).toBe("No");
+    expect(shown("veteran_status")).toBe("I am not a protected veteran");
+    expect(shown("race")).toBeUndefined();
+  });
+
+  it("is chosen from the approved answer, only exactly as listed", async () => {
+    voluntaryPage();
+    await fill(HISPANIC, VETERAN, answer("demographic.race_ethnicity", "Asian"));
+    expect(shown("race")).toBe("Asian");
+    voluntaryPage();
+    await fill(HISPANIC, VETERAN, answer("demographic.race_ethnicity", "Two or more races"));
+    expect(shown("race")).toBeUndefined();
+    expect(shown("veteran_status")).toBe("I am not a protected veteran");
+  });
+
+  it.each<[string, (list: HTMLElement) => void]>([
+    ["a required question", (list) => list.querySelector("input")?.setAttribute("required", "")],
+    [
+      "another question",
+      (list) => {
+        const label = list.querySelector("label");
+        if (label) label.textContent = "Please confirm your consent";
+      },
+    ],
+    [
+      "a second new question",
+      (list) =>
+        list.append(
+          ...Object.assign(document.createElement("div"), {
+            innerHTML: '<label for="x">More</label><input id="x" type="text">',
+          }).childNodes,
+        ),
+    ],
+  ])("still stops the fill when the page adds %s", async (_name, change) => {
+    voluntaryPage(change);
+    await expect(fill(HISPANIC, VETERAN)).rejects.toThrow("GreenhouseFillUnavailable");
+    expect(shown("veteran_status")).toBeUndefined();
+  });
+});
