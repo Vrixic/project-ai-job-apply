@@ -457,7 +457,9 @@ D3.1-003 is complete: the Profile section, answer and import-draft contracts are
 
 2026-12-30 (D7-013): the owner's Stripe run finished but left questions the saved answers cover, and ticked empty dropdowns. Now filled: Location (City), country of residence, city and state, current or previous employer and title, and a gender or "prefer not to say" listed under another name (fixed lists, never a nearest match). A dropdown is ticked only when it shows an answer. Sponsorship for a job in more than one country, past employment at the company and message opt-ins stay with the candidate. Tried on Stripe's public form with made-up answers and nothing sent; then confirmed by the owner in the installed extension.
 
-2026-12-30 (D7-013): live on Stripe the WhatsApp card worked, but the sponsorship and ever-employed questions were left empty and unasked. Every required choice still open on a one-page form, except consents and signatures, is now asked in the panel with the reason (ADR-061 amendment). Tested with simulated replies, not live.
+2026-12-30 (D7-013): sharing reads a place shown under the title without a label (Databricks, Airbnb), and the panel asks up to 30 open choice questions, with a list for long ones (a 35-option question on a real Datadog form). Tried on the public pages, not in the installed extension. A Greenhouse form with a "select all that apply" question (Coinbase) is still refused whole.
+
+2026-12-30 (D7-013): live on Stripe the WhatsApp card worked, but the sponsorship and ever-employed questions were left empty and unasked. Every required choice still open on a one-page form, except consents and signatures, is now asked in the panel with the reason (ADR-061 amendment). Confirmed live by the owner.
 
 2026-12-30 (D7-013): questions Jev cannot answer on a one-page form get a suggestion the candidate presses: worked at this employer (from the work history), sponsorship for a job in several countries (the saved United States answer), and WhatsApp or text messages (picked once, then saved to the Profile). Fixed rules, no AI (ADR-061 and ADR-062 amendments). Not yet in the installed extension.
 

@@ -225,3 +225,7 @@ required choice question that no rule suggests an answer to, and that Jev did no
 asked, is now shown in the panel with the employer's options and the reason. The candidate picks one or
 leaves it. Consents, terms and signatures are not asked there: they are answered on the employer's page,
 beside their text.
+
+Up to 30 questions are asked, each with up to 300 options; more than six options are shown as one list.
+Jev is still asked at most 10 questions with at most 12 options each, so a longer list or a later question
+goes to the candidate directly.

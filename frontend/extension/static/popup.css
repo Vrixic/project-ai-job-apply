@@ -777,6 +777,24 @@ textarea {
   overflow-wrap: anywhere;
 }
 
+[data-choice-proposal] > select {
+  background: var(--surface);
+  border: 1px solid var(--field-border);
+  border-radius: 10px;
+  color: var(--ink);
+  flex-basis: 100%;
+  font: inherit;
+  font-size: 14px;
+  min-height: 44px;
+  min-width: 0;
+  padding: 0 10px;
+}
+
+[data-choice-proposal] > select:focus-visible {
+  outline: 3px solid var(--ink);
+  outline-offset: 2px;
+}
+
 [data-choice-proposal] > p.choice-question {
   font-size: 14px;
   font-weight: 700;
