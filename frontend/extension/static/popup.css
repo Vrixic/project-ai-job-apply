@@ -786,6 +786,7 @@ textarea {
   flex: 1 1 40%;
 }
 
+[data-choice-long] > button,
 [data-choice-proposal] > button[data-choice-skip] {
   flex-basis: 100%;
 }
