@@ -45,6 +45,11 @@ describe("popup and side-panel source assurance", () => {
     expect(css).toContain(
       'html[data-application-state="preparing"] main > :not(#application-handoff)',
     );
+    // From a press until its answer the panel shows only the working view, still if asked to be.
+    expect(css).toContain(
+      "html[data-application-working] main > :not(#application-handoff, dialog)",
+    );
+    expect(css).toMatch(/\.working-ring\s*\{\s*animation: none;/u);
     expect(css).not.toContain("28rem");
     expect(css).not.toContain("37.5rem");
     expect(css).not.toContain(".field-selection");

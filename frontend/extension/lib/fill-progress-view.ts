@@ -68,6 +68,8 @@ export interface FillProgressView {
   /** The candidate pressed Cancel: the view says so until the run ends. */
   cancelling(): void;
   readonly state: FillProgressState;
+  /** Once the run is over its result comes first, and this list below it. */
+  below(): void;
   dispose(): void;
 }
 
@@ -308,6 +310,9 @@ export function showFillProgress(
     },
     get state() {
       return state;
+    },
+    below() {
+      before.after(box);
     },
     dispose() {
       box.remove();
