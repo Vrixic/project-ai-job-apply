@@ -447,6 +447,8 @@ D3.1-003 is complete: the Profile section, answer and import-draft contracts are
 
 2026-12-29 (D7-013): Autofill now finds, proves and opens the form behind an employer's own page, and ties the approved application to it (ADR-070). Tested on synthetic pages; not in the installed extension and not tried on a real form.
 
+2026-12-30 (D7-013): pressing Fill, Fill and submit, Use this employer page or Open the application form now changes the panel to a loading view until the answer is back, then shows the result or a marked error. Tested with a simulated worker; not in the installed extension and not tried on a real form.
+
 2026-10-17: development shutdown is verified (database, NAT, EIP, interface endpoints, routes, rules,
 mappings, tasks and queues all zero; Docker/WSL off; PC on). Final snapshot
 `ai-job-apply-development-shutdown-20261017204046` and its safety snapshot are available/encrypted with

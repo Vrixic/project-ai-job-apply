@@ -636,6 +636,13 @@ describe("manual handoff UI", () => {
     control<HTMLInputElement>("input").value = LINK;
     control<HTMLButtonElement>("[data-native-fill]").click();
     await flush();
+    // Not said before the page reports it: until then the run is only getting ready.
+    expect(control("[data-handoff-status]").textContent).toContain("Getting your application");
+    for (const listener of runtimeListeners)
+      listener({ schema: "application-fill-progress.v1", event: { kind: "plan", items: [] } }, {
+        id: "extension-id",
+        tab: { id: 7 },
+      } as chrome.runtime.MessageSender);
     expect(control("[data-handoff-status]").textContent).toContain("Filling in your application");
     finish({ ok: true, outcome: "review_required", result: "challenge_required" });
     await flush();

@@ -61,6 +61,80 @@ html[data-application-state="preparing"] #application-handoff > [data-handoff-st
   margin: 0;
 }
 
+/*
+ * From a press until its answer: a loading ring and one line, or the live fill progress in the
+ * ring's place, with any question that needs the candidate. Everything else is out of the way.
+ */
+html[data-application-working] main > :not(#application-handoff, dialog),
+html[data-application-working]
+  #application-handoff
+  > :not(
+    .working-ring,
+    [data-handoff-status],
+    .working-slow,
+    [data-working-cancel],
+    .fill-progress,
+    [data-draft-choice],
+    [data-choice-results],
+    .answer-offer
+  ) {
+  display: none;
+}
+
+.working-ring {
+  animation: fill-progress-spin 0.9s linear infinite;
+  border: 4px solid var(--line);
+  border-radius: 50%;
+  border-top-color: var(--accent);
+  height: 44px;
+  margin: 28px auto 16px;
+  width: 44px;
+}
+
+#application-handoff > [data-handoff-status][data-working="loading"],
+#application-handoff > .working-slow {
+  text-align: center;
+  text-wrap: balance;
+}
+
+#application-handoff > [data-handoff-status][data-working="loading"] {
+  font-size: 14px;
+}
+
+#application-handoff > [data-handoff-status]:focus-visible {
+  border-radius: 10px;
+  outline: 3px solid var(--ink);
+  outline-offset: 2px;
+}
+
+#application-handoff > [data-working-cancel] {
+  margin-top: 16px;
+}
+
+/* An error is said in words, marked, and outlined: never by color alone. */
+#application-handoff > [data-handoff-status][data-tone="error"] {
+  border: 1px solid var(--danger);
+  border-radius: 10px;
+  color: var(--danger);
+  padding: 12px 12px 12px 40px;
+  position: relative;
+}
+
+#application-handoff > [data-handoff-status][data-tone="error"]::before {
+  border: 1px solid var(--danger);
+  border-radius: 50%;
+  content: "!" / "";
+  font-size: 12px;
+  font-weight: 700;
+  height: 18px;
+  left: 12px;
+  line-height: 16px;
+  position: absolute;
+  text-align: center;
+  top: 13px;
+  width: 18px;
+}
+
 /* With every button hidden, the row takes no room. */
 .actions:not(:has(> :not([hidden]))) {
   display: none;
@@ -1005,6 +1079,12 @@ li[data-status="left"] .fill-progress-icon::before {
 }
 
 @media (prefers-reduced-motion: reduce) {
+  /* A still, complete ring; the line beside it says what is happening. */
+  .working-ring {
+    animation: none;
+    border-color: var(--accent);
+  }
+
   .fill-progress-dots::after {
     animation: none;
     width: 1.1em;
