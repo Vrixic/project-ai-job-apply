@@ -526,6 +526,80 @@ export function captureWebsiteJobPage(): RawPageSnapshot {
         if (text) return text;
       }
     }
+    return placeUnderTitle();
+  };
+  /**
+   * A place on a line of its own right under the title, with no label: "United States",
+   * "Seattle, WA", "Remote - USA". Every part must be a known country, a state of the United States or
+   * a city with one of those, or say remote or hybrid; anything else stays missing.
+   */
+  const placeUnderTitle = (): string | undefined => {
+    const start = heading?.node;
+    if (!start) return undefined;
+    const names = new Intl.DisplayNames(["en"], { type: "region", fallback: "none" });
+    const known = new Set(["usa", "us", "u.s.", "u.s.a.", "uk", "u.k.", "england", "scotland"]);
+    for (let a = 65; a <= 90; a++)
+      for (let b = 65; b <= 90; b++) {
+        const name = names.of(String.fromCharCode(a, b));
+        if (name && name !== "Unknown Region") known.add(name.toLowerCase());
+      }
+    const codes = new Set(
+      "AL AK AZ AR CA CO CT DE DC FL GA HI ID IL IN IA KS KY LA ME MD MA MI MN MS MO MT NE NV NH NJ NM NY NC ND OH OK OR PA RI SC SD TN TX UT VT VA WA WV WI WY".split(
+        " ",
+      ),
+    );
+    const states = new Set(
+      "alabama|alaska|arizona|arkansas|california|colorado|connecticut|delaware|district of columbia|florida|georgia|hawaii|idaho|illinois|indiana|iowa|kansas|kentucky|louisiana|maine|maryland|massachusetts|michigan|minnesota|mississippi|missouri|montana|nebraska|nevada|new hampshire|new jersey|new mexico|new york|north carolina|north dakota|ohio|oklahoma|oregon|pennsylvania|rhode island|south carolina|south dakota|tennessee|texas|utah|vermont|virginia|washington|west virginia|wisconsin|wyoming".split(
+        "|",
+      ),
+    );
+    const isPlace = (text: string): boolean => {
+      const parts = text.split(",").map(squash);
+      const last = parts.at(-1) ?? "";
+      if (parts.length === 1) return known.has(last.toLowerCase());
+      return (
+        parts.length <= 4 &&
+        (codes.has(last) || states.has(last.toLowerCase()) || known.has(last.toLowerCase())) &&
+        parts.slice(0, -1).every((part) => /^\p{Lu}[\p{L}\p{M}.'’ -]{0,40}$/u.test(part))
+      );
+    };
+    const isMode = (text: string): boolean =>
+      /^(?:(?:fully |100% )?remote|hybrid|on-?site|in[- ]office)$/iu.test(text);
+    const read = (text: string): string | undefined => {
+      if (text.length < 2 || text.length > 160) return undefined;
+      const parts = text
+        .replace(/\s*\(([^()]*)\)$/u, " - $1")
+        .split(/\s*[|•·;/]\s*|\s+[-–—]\s+|\s+or\s+/u)
+        .map(squash)
+        .filter(Boolean);
+      return parts.some(isPlace) && parts.every((part) => isPlace(part) || isMode(part))
+        ? text
+        : undefined;
+    };
+    // The few short lines after the title. A longer text is the posting itself.
+    const walker = document.createTreeWalker(document.body, NodeFilter.SHOW_TEXT);
+    let lines = 0;
+    for (let node = walker.nextNode(); node; node = walker.nextNode()) {
+      const parent = node.parentElement;
+      if (
+        !parent ||
+        !(start.compareDocumentPosition(node) & Node.DOCUMENT_POSITION_FOLLOWING) ||
+        start.contains(node)
+      )
+        continue;
+      const text = squash(node.textContent);
+      if (
+        !text ||
+        parent.closest(
+          "script, style, noscript, nav, footer, form, select, button, [role='search'], [role='navigation']",
+        ) ||
+        !visible(parent)
+      )
+        continue;
+      if (text.length > 160 || ++lines > 6) return undefined;
+      const place = read(text) ?? read(squash(parent.textContent));
+      if (place) return place;
+    }
     return undefined;
   };
   const applicantPlace = first(posting?.applicantLocationRequirements);

@@ -159,3 +159,18 @@ it("leaves every other question to AI, and prefers a saved answer to the same qu
   });
   expect(withSavedAnswers(suggest, [saved(question, "Yes")])).toMatchObject([{ option: "Yes" }]);
 });
+
+it("asks the candidate about a list too long for AI, and about every question past its limit", () => {
+  const list = Array.from({ length: 35 }, (_, index) => `Source ${index}`);
+  const long = open("How did you hear about this job?", list);
+  expect(splitOpenQuestions([long], { fields: [], company: "Stripe" })).toMatchObject({
+    ask: [],
+    suggest: [{ options: list }],
+  });
+  const many = Array.from({ length: 13 }, (_, index) => ({
+    ...open(`Are you willing to do task ${index}?`),
+    ref: `f${index}`,
+  }));
+  const { ask, suggest } = splitOpenQuestions(many, { fields: [], company: "Stripe" });
+  expect([ask.length, suggest.length]).toEqual([10, 3]);
+});
