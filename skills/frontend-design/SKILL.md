@@ -9,6 +9,9 @@ This package contains specialized skills under `skills/`. Use it only when visua
 material part of the request. Ordinary component maintenance, bug fixes, and accessibility fixes
 do not need this package merely because they touch frontend code.
 
+The existing candidate UI has its own rules in `skills/applydash-ui/SKILL.md`, which take precedence.
+Use this skill there only when the owner has asked for a redesign.
+
 ## Choose one focused mode
 
 Inspect the subdirectory names, choose the smallest applicable mode, and read that mode's

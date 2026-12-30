@@ -25,6 +25,7 @@ and read each selected `SKILL.md` completely.
 | `build-vertical-slice` | Implementing a capability through client, gateway, persistence, outbox, workflow, and tests |
 | `deploy-aws-platform` | AWS bootstrap, Terraform plans, Lambda durable runtime releases, managed OIDC, migrations, and restore evidence |
 | `govern-delivery` | Phase task registers, evidence, blockers, start/completion records, and roadmap status |
+| `applydash-ui` | Required for any change to what candidates see in the web app or extension: buttons, options, fields, lists, dialogs, pages, colors, spacing, and wording |
 | `frontend-awesome-design-md` | Selecting a focused local DESIGN.md reference for visual direction without copying third-party branding |
 | `frontend-design` | Routing deliberate frontend design or redesign work to a bundled specialist workflow |
 | `web-design-guidelines` | Reviewing UI code for current accessibility, usability, and web-interface guidance |
@@ -32,6 +33,13 @@ and read each selected `SKILL.md` completely.
 Use multiple skills only when the request crosses their responsibilities. For example, a deployed
 API change normally uses `evolve-platform-contracts`, `build-vertical-slice`, and
 `deploy-aws-platform`; a deployment status question normally uses only `deploy-aws-platform`.
+
+## Candidate UI follows the ApplyDash design
+
+Before adding or changing any UI in `frontend/web/` or `frontend/extension/`, however small, read
+`skills/applydash-ui/SKILL.md` completely and follow it. New UI reuses the existing colors, buttons
+and patterns. The general design skills (`frontend-design`, `frontend-awesome-design-md`) are only
+for a redesign the owner has asked for, and never override `applydash-ui`.
 
 ## Sources of truth
 
@@ -41,6 +49,7 @@ API change normally uses `evolve-platform-contracts`, `build-vertical-slice`, an
 - Delivery state: `docs/product/delivery/DELIVERY_TRACKER.md` and the linked phase document
 - Executable API source: `packages/api-contracts/openapi/`
 - Domain/event schema sources: `packages/domain/schemas/` and `packages/event-contracts/schemas/`
+- Candidate UI design: `skills/applydash-ui/` and `frontend/web/app/styles/`
 - Cloud composition: `infrastructure/terraform/`
 
 Read the relevant source before answering repository-specific questions. Clearly distinguish

@@ -1,0 +1,4 @@
+interface:
+  display_name: "ApplyDash UI"
+  short_description: "Build UI that matches the ApplyDash design"
+  default_prompt: "Use $applydash-ui to add or change this interface so it matches the existing ApplyDash design."
