@@ -439,9 +439,9 @@ D3.1-003 is complete: the Profile section, answer and import-draft contracts are
 
 2026-12-29 (D7-013, extension): a job on an employer's own careers page can be shared when that page is a front for Workday, as `careers.blizzard.com` is. It is shared as the matching Workday posting, by requisition number (ADR-064 amendment). The page reader works on the real Blizzard page; shared live the same day: the AI review accepted the Blizzard job. No AWS release needed.
 
-2026-12-29 (D7-013): a job can be shared from any public website, not only the four known job systems (ADR-069). A general page reader is used when no tailored one fits; the AI review decides. Job boards such as LinkedIn and Indeed are refused. The reader was tried on real postings from 16 sites. Built and off: needs Jobs migration 0033, a Gateway and D2 release, the new switch and an extension rebuild; not tried live.
+2026-12-29 (D7-013): a job can be shared from any public website, not only the four known job systems (ADR-069). A general page reader is used when no tailored one fits; the AI review decides. Job boards such as LinkedIn and Indeed are refused. The reader was tried on real postings from 16 sites. Released to AWS development the same day from `2394b5c7` with Jobs migration 0033, off by default. Proven live: a Stripe and an Apple job shared from their own sites were accepted by the AI review and are in search. NOT tested live: a website job the AI rejects, the extension refusing a list page, and a small company's page.
 
-2026-12-29 (D7-013): the general page reader no longer takes a note beside a "Location" label for the place, and refuses a careers page that lists openings and shows one in full. Tried on real pages without sharing; needs an extension rebuild.
+2026-12-29 (D7-013): the general page reader no longer takes a note beside a "Location" label for the place, and refuses a careers page that lists openings and shows one in full. Tried on real pages without sharing, not used live yet. It is only in a sharing build of the extension.
 
 2026-12-29 (D7-013): the owner accepted Autofill for a form behind an employer's own page (ADR-070). The matching rules are built with tests on synthetic pages; nothing uses them yet and no build has them.
 

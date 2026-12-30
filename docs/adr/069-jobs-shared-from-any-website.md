@@ -1,6 +1,6 @@
 # ADR-069: Jobs can be shared from any public website
 
-Status: accepted, 2026-12-29 (owner-directed). Built, off by default, not released.
+Status: accepted, 2026-12-29 (owner-directed). Released to AWS development 2026-12-29 and proven live; off by default.
 
 ## Context
 

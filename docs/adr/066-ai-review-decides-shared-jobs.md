@@ -1,6 +1,6 @@
 # ADR-066: AI review decides shared jobs, with no person in the loop
 
-Status: Accepted by the owner's direction 2026-12-23; in progress, off by default, not released
+Status: Accepted by the owner's direction 2026-12-23; released to AWS development 2026-12-24 and proven live; off by default
 Date: 2026-12-23
 
 ## Context
