@@ -182,7 +182,7 @@ export function showChoiceResults(
       if (option !== undefined) use.className = "secondary";
       use.textContent =
         option !== undefined
-          ? shorten(option, 60)
+          ? shorten(option, 200)
           : "note" in proposal && "option" in proposal
             ? `Use "${shorten(proposal.option, 60)}"`
             : "Use this answer";

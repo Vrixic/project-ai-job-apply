@@ -1,4 +1,5 @@
 import type { ApplicationExecutionCommand } from "@ai-job-apply/api-contracts";
+import { mapFormFields } from "@ai-job-apply/ats-sdk/mapping";
 import { mayAskAi } from "@ai-job-apply/ats-sdk/plan";
 import { unitedStatesAnswerMayApply } from "@ai-job-apply/ats-sdk/work-country";
 import { type SavedAnswer, savedOption } from "./saved-answers";
@@ -6,7 +7,8 @@ import { type SavedAnswer, savedOption } from "./saved-answers";
 /**
  * Answers the extension can suggest, but not give, to a question the approved packet does not settle
  * (ADR-061 amendment 2026-12-30). A fixed rule reads what the candidate saved and says why; AI has no
- * part in it. Nothing is chosen on the page until the candidate presses the answer.
+ * part in it. Nothing is chosen on the page until the candidate presses the answer. A question with
+ * nothing to suggest is asked in the panel all the same, with the reason, so none is left unasked.
  */
 
 interface Question {
@@ -28,6 +30,17 @@ export interface Suggestion {
   /** The candidate's press is also kept in their Profile for the next application. */
   remember?: true;
 }
+
+/** A question AI may be asked; `note` is what the panel says when AI does not settle it either. */
+export interface AskedQuestion {
+  ref: string;
+  question: string;
+  options: string[];
+  /** Absent for a question that is answered on the employer's page only, such as a consent. */
+  note?: string;
+}
+
+type Reason = Pick<Suggestion, "option" | "note">;
 
 /** Saved like any answer of the candidate's own: it is listed, and can be changed, in the Profile. */
 export const MESSAGES_QUESTION =
@@ -62,7 +75,7 @@ function workedThere(
   { question, options }: Question,
   company: string,
   fields: Fields,
-): Pick<Suggestion, "option" | "note"> | undefined {
+): Reason | undefined {
   const answers = yesNo(options);
   const name = employerName(company);
   if (
@@ -77,22 +90,28 @@ function workedThere(
   const employers = jobs.flatMap(({ value, needsUserAction }) =>
     typeof value === "string" && value.trim() && !needsUserAction ? [value.trim()] : [],
   );
-  if (!employers.length || employers.length !== jobs.length) return undefined;
+  if (!employers.length || employers.length !== jobs.length)
+    return {
+      note: "This application carries no work history from your Profile to check. Choose your answer.",
+    };
   if (employers.some((employer) => employerName(employer) === name))
     // "Currently" is not answered by a job of the past.
     return /\bcurrent(?:ly)?\b/iu.test(question) && !/\b(?:former|previous|ever)/iu.test(question)
-      ? undefined
+      ? { note: `${company} is in your Profile's work history. Choose whether you work there now.` }
       : { option: answers.yes, note: `${company} is in your Profile's work history.` };
   // A longer name that holds this one may be the same employer or not: the candidate knows.
-  if (jobs.length >= PACKET_JOBS || employers.some((employer) => names(employer, name)))
-    return undefined;
+  if (employers.some((employer) => names(employer, name)))
+    return {
+      note: `An employer in your work history has a name like ${company}. Choose your answer.`,
+    };
+  if (jobs.length >= PACKET_JOBS)
+    return {
+      note: `${company} is not among the ${PACKET_JOBS} jobs this application carries. An older job may be missing, so choose your answer.`,
+    };
   return { option: answers.no, note: `${company} is not in your Profile's work history.` };
 }
 
-function sponsorship(
-  { question, options }: Question,
-  fields: Fields,
-): Pick<Suggestion, "option" | "note"> | undefined {
+function sponsorship({ question, options }: Question, fields: Fields): Reason | undefined {
   const answers = yesNo(options);
   const values = new Map(fields.map((field) => [field.fieldKey, field]));
   const answer =
@@ -115,37 +134,80 @@ export const isMessagesQuestion = ({ question, options }: Pick<Question, "questi
   WANTS_MESSAGES.test(question) &&
   !OTHER_MESSAGES.test(question);
 
+/** Agreeing to something is done where its text is: on the employer's page, never in the panel. */
+const CONSENT =
+  /\b(?:consent\w*|agree\w*|acknowledge\w*|accept\w*|certif(?:y|ies)|attest\w*|confirm\w*|terms|privacy|signature|sign)\b/iu;
+const DIRECT = /^(?:attestation|signature|challenge|captcha|mfa)\./u;
+
+/** Why the candidate is asked. Absent when the question is not for the panel at all. */
+function openNote({ ref, question, options }: Question, fields: Fields): string | undefined {
+  const [mapping] = mapFormFields({
+    fields: [
+      { ref, name: "", label: question, type: "radio", required: true, options: [...options] },
+    ],
+    challengePresent: false,
+  });
+  const fieldKey = mapping?.fieldKey ?? "";
+  if (CONSENT.test(question) || DIRECT.test(fieldKey)) return undefined;
+  const topic =
+    fieldKey === "authorization.sponsorship_required"
+      ? "sponsorship"
+      : fieldKey === "authorization.us_authorized"
+        ? "work authorization"
+        : undefined;
+  if (!topic) return "No saved answer settles this question. Choose your answer.";
+  const known = fields.some(
+    (field) =>
+      field.fieldKey === fieldKey &&
+      !field.needsUserAction &&
+      field.value !== null &&
+      String(field.value).trim() !== "",
+  );
+  return known
+    ? `Your saved answer about ${topic} is for the United States, and it is not certain that this question is. Choose your answer for this job.`
+    : `This application carries no saved answer about ${topic}. Choose your answer for this job.`;
+}
+
 /**
- * Splits the open questions of a page: the ones a rule here can suggest an answer to, and the ones AI
- * may be asked. A question no saved answer is certainly about, and with nothing to suggest, is in
- * neither: it is the candidate's, and it never leaves the browser.
+ * Splits the open questions of a page: the ones a rule here explains to the candidate, with or
+ * without an answer to suggest, and the ones AI may be asked first. Every question is in one of the
+ * two, except a consent AI may not be asked either: that one stays on the employer's page.
  */
 export function splitOpenQuestions(
   questions: readonly { ref: string; question: string; options: string[] }[],
   packet: { fields: Fields; company: string },
-): { ask: { ref: string; question: string; options: string[] }[]; suggest: Suggestion[] } {
-  const ask: { ref: string; question: string; options: string[] }[] = [];
+): { ask: AskedQuestion[]; suggest: Suggestion[] } {
+  const ask: AskedQuestion[] = [];
   const suggest: Suggestion[] = [];
   for (const item of questions) {
-    const { ref, question, options } = item;
+    const { ref, question } = item;
+    const options = [...item.options];
     const found =
       workedThere(item, packet.company, packet.fields) ?? sponsorship(item, packet.fields);
-    if (found) suggest.push({ ref, question, options: [...options], ...found });
-    else if (isMessagesQuestion(item))
+    if (found) {
+      suggest.push({ ref, question, options, ...found });
+      continue;
+    }
+    if (isMessagesQuestion(item)) {
       suggest.push({
         ref,
         question,
-        options: [...options],
+        options,
         remember: true,
         note: "Your choice is also saved to your Profile and suggested next time.",
       });
-    else if (
+      continue;
+    }
+    const note = openNote(item, packet.fields);
+    if (
       mayAskAi(
-        { ref, name: "", label: question, type: "radio", required: true, options: [...options] },
+        { ref, name: "", label: question, type: "radio", required: true, options },
         packet.fields,
       )
     )
-      ask.push(item);
+      ask.push({ ref, question, options, ...(note === undefined ? {} : { note }) });
+    // AI may not be asked this one, so it never leaves the browser.
+    else if (note !== undefined) suggest.push({ ref, question, options, note });
   }
   return { ask, suggest };
 }

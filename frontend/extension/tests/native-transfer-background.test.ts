@@ -619,8 +619,12 @@ describe("answers suggested for questions left open", () => {
     expect(refused).toMatchObject({ stage: "page-not-ready", choosable: 2 });
     expect(JSON.stringify(refused)).not.toContain("WhatsApp");
     const result = await f.composition.choices(LINK);
-    expect(result).toMatchObject({ asked: 2, applied: [], left: 1, unavailable: "unavailable" });
-    expect(result.proposals).toMatchObject([{ ref: "f1", options: ["Yes", "No"] }]);
+    expect(result).toMatchObject({ asked: 2, applied: [], left: 0, unavailable: "unavailable" });
+    // The one AI could not decide is asked too, not left without a word.
+    expect(result.proposals).toMatchObject([
+      { ref: "f1", options: ["Yes", "No"] },
+      { ref: "f2", options: ["Yes", "No"], note: expect.stringContaining("No saved answer") },
+    ]);
     expect(asked).toHaveLength(1);
     expect(asked[0]).toContain(TRAVEL);
     expect(asked[0]).not.toContain("WhatsApp");
