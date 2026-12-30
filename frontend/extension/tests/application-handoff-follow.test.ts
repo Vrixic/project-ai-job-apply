@@ -359,7 +359,7 @@ describe("a job shared from the employer's own website (ADR-070)", () => {
       if (message.action === "application_native_apply" && lost)
         return { ok: false, stage: "selection-or-resume:none" };
       if (message.action === "application_native_follow_apply") {
-        if (tab.url !== LISTING || !byItself.delete("apply-page"))
+        if (tab.url !== LISTING || (message.automatic && !byItself.delete("apply-page")))
           return { ok: false, stage: "apply-page-none" };
         tab = { ...tab, url: APPLY };
         return { ok: true };
@@ -448,11 +448,11 @@ describe("a job shared from the employer's own website (ADR-070)", () => {
   const fill = () => document.querySelector<HTMLButtonElement>("[data-native-fill]");
   const apply = () => document.querySelector<HTMLButtonElement>("[data-native-apply]");
 
-  it("shows Fill and Submit only once there is a form to fill", async () => {
+  it("always shows Fill and Submit, also before there is a form to fill", async () => {
     find = () => found;
     mountApplicationHandoff();
     await settle();
-    expect([fill()?.hidden, apply()?.hidden, open()?.hidden]).toEqual([true, true, false]);
+    expect([fill()?.hidden, apply()?.hidden, open()?.hidden]).toEqual([false, false, false]);
     open()?.click();
     await settle();
     tabChanged();
@@ -461,26 +461,85 @@ describe("a job shared from the employer's own website (ADR-070)", () => {
     expect([fill()?.hidden, apply()?.hidden, open()?.hidden]).toEqual([false, false, true]);
   });
 
-  it("hides Fill while the panel waits for the icon click", async () => {
+  /** The page is not open to the extension until the icon click; the form needs the apply page. */
+  function beforeTheIconClick() {
     tab = { id: 7 };
+    lost = true;
+    find = () =>
+      !tab.url
+        ? { ok: false, stage: "form-page-access" }
+        : tab.url === APPLY
+          ? found
+          : { ok: false, stage: "form-none" };
     mountApplicationHandoff();
+  }
+  async function clickIconAndLoad() {
+    await switchTo({ id: 7, url: LISTING, status: "complete" });
+    expect(tab.url).toBe(APPLY);
+    tabChanged();
     await settle();
-    expect(status()).toContain("click the ApplyDash icon");
-    expect(fill()?.hidden).toBe(true);
+    expect(tab.url).toBe(EMBED);
+    lost = false;
+    tabChanged();
+    await settle();
+  }
+
+  it("keeps an early press of Fill and fills once the form is there", async () => {
+    beforeTheIconClick();
+    await settle();
+    expect([fill()?.hidden, apply()?.hidden]).toEqual([false, false]);
+    fill()?.click();
+    await settle();
+    expect(status()).toContain("One step first");
+    expect(status()).toContain("Filling starts by itself after that");
+    const before = calls("application_native_apply").length;
+    await clickIconAndLoad();
+    const runs = calls("application_native_apply").slice(before);
+    expect(runs).toEqual([
+      [{ action: "application_native_apply", reviewLink: LINK, fillOnly: true }],
+    ]);
   });
 
-  it("answers Fill on the employer's own page with the form to open, every time", async () => {
-    find = () => found;
-    lost = true;
-    mountApplicationHandoff();
+  it("never submits from an early press: the form only waits for it", async () => {
+    beforeTheIconClick();
     await settle();
-    for (let press = 0; press < 2; press++) {
+    apply()?.click();
+    await settle();
+    expect(status()).toContain("One step first");
+    const before = calls("application_native_apply").length;
+    await clickIconAndLoad();
+    expect(calls("application_native_apply")).toHaveLength(before);
+    expect(status()).toContain("Press Fill and submit my application to send it");
+  });
+
+  it("forgets an early press at Clear and after a few minutes", async () => {
+    for (const end of ["clear", "time"]) {
+      beforeTheIconClick();
+      await settle();
       fill()?.click();
       await settle();
-      expect(status()).toContain("AI Engineer at Acme is on Greenhouse");
-      expect(status()).not.toContain("lost track");
-      expect(open()?.hidden).toBe(false);
+      if (end === "clear")
+        document.querySelector<HTMLButtonElement>("[data-native-clear]")?.click();
+      else await vi.advanceTimersByTimeAsync(6 * 60_000);
+      await settle();
+      const before = calls("application_native_apply").length;
+      lost = false;
+      await switchTo({ id: 7, url: EMBED, status: "complete" });
+      expect(status()).toContain("Employer tab selected");
+      expect(calls("application_native_apply")).toHaveLength(before);
     }
+  });
+
+  it("does not go in circles when the apply page leads back", async () => {
+    beforeTheIconClick();
+    await settle();
+    fill()?.click();
+    await settle();
+    for (let round = 0; round < 4; round++)
+      await switchTo({ id: 7, url: `${LISTING}`, status: "complete" });
+    await vi.advanceTimersByTimeAsync(5_000);
+    const followed = calls("application_native_follow_apply").filter(([m]) => !m.automatic);
+    expect(followed).toHaveLength(1);
   });
 
   it("finds a form the page adds a moment after it loads", async () => {

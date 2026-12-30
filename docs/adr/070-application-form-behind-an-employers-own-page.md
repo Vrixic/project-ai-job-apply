@@ -86,6 +86,10 @@ decision 5. After the icon click on the employer's page the extension now does b
   the application form" is offered as before.
 - The proofs, the approval checks and the choice between filling for review and submitting are
   unchanged. Nothing is filled until the candidate presses Fill.
+- **Fill can be pressed early.** The Fill buttons stay on screen before the form is in front. Pressed
+  then, "Fill for my review" is kept for up to five minutes and starts once the form is open and
+  proven. "Fill and submit" is not: the panel goes to the form and asks for the press again, so a
+  submission never starts by itself.
 
 ## What this does not do
 

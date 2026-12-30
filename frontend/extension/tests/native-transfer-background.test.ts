@@ -961,7 +961,7 @@ describe("a form behind the employer's own page (ADR-070)", () => {
   it("reaches the form by itself from the job's page, each page once", async () => {
     const f = behind();
     f.tab.url = LISTING;
-    await expect(f.composition.followApply(LINK)).resolves.toEqual({ ok: true });
+    await expect(f.composition.followApply(LINK, true)).resolves.toEqual({ ok: true });
     expect(f.browser.tabs.update).toHaveBeenLastCalledWith(7, { url: APPLY });
     await f.composition.findForm(LINK);
     await expect(f.composition.openForm(LINK, true)).resolves.toEqual({ ok: true });
@@ -975,20 +975,23 @@ describe("a form behind the employer's own page (ADR-070)", () => {
     expect(f.tab.url).toBe(APPLY);
     await expect(f.composition.openForm(LINK)).resolves.toEqual({ ok: true });
     f.tab.url = LISTING;
-    await expect(f.composition.followApply(LINK)).rejects.toMatchObject({
+    await expect(f.composition.followApply(LINK, true)).rejects.toMatchObject({
       stage: "apply-page-none",
     });
     expect(f.tab.url).toBe(LISTING);
+    // Their own press of Fill goes there again.
+    await expect(f.composition.followApply(LINK)).resolves.toEqual({ ok: true });
+    expect(f.tab.url).toBe(APPLY);
   });
 
   it("does not repeat an automatic step after the worker restarted", async () => {
     const session = new Map<string, unknown>();
     const first = behind(session);
     first.tab.url = LISTING;
-    await first.composition.followApply(LINK);
+    await first.composition.followApply(LINK, true);
     const second = behind(session);
     second.tab.url = LISTING;
-    await expect(second.composition.followApply(LINK)).rejects.toThrow();
+    await expect(second.composition.followApply(LINK, true)).rejects.toThrow();
     expect(second.browser.tabs.update).not.toHaveBeenCalled();
   });
 
@@ -999,7 +1002,7 @@ describe("a form behind the employer's own page (ADR-070)", () => {
   ])("follows nothing on %s", async (_name, change) => {
     const f = behind();
     Object.assign(f.tab, { url: LISTING, ...change });
-    await expect(f.composition.followApply(LINK)).rejects.toMatchObject({
+    await expect(f.composition.followApply(LINK, true)).rejects.toMatchObject({
       stage: "apply-page-none",
     });
     expect(f.browser.tabs.update).not.toHaveBeenCalled();

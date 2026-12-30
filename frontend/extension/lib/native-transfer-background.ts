@@ -642,10 +642,10 @@ export function installNativeTransferBackground(options: {
 
   /**
    * Follows the employer's own "Apply" link from the job's page to its apply page, in the same tab
-   * (ADR-070). Only a link is followed, never a button, only from the job's stored address, and once
-   * for one pending Apply. Nothing is filled.
+   * (ADR-070). Only a link is followed, never a button, only from the job's stored address, and by
+   * itself once for one pending Apply. Nothing is filled.
    */
-  async function followApply(reviewLink: string) {
+  async function followApply(reviewLink: string, byItself = false) {
     const fence = generation;
     const controller = new AbortController();
     const timer = setTimeout(() => controller.abort(), 30_000);
@@ -657,7 +657,7 @@ export function installNativeTransferBackground(options: {
       const { id: tabId, url } = tab;
       const page = websiteJobUrl(url);
       const steps = await automaticSteps(link.href);
-      if (!page || steps.includes("apply-page")) throw unavailable();
+      if (!page || (byItself && steps.includes("apply-page"))) throw unavailable();
       const read = await chrome.scripting.executeScript({
         target: { tabId, frameIds: [0] },
         func: readApplyLinks,
@@ -685,7 +685,7 @@ export function installNativeTransferBackground(options: {
         identity.identityFence !== session.identityFence
       )
         throw unavailable();
-      rememberAutomatic(link.href, [...steps, "apply-page"]);
+      if (byItself) rememberAutomatic(link.href, [...steps, "apply-page"]);
       await chrome.tabs.update(tabId, { url: applyPage });
       return { ok: true };
     } catch {
