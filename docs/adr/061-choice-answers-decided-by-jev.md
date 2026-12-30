@@ -217,3 +217,11 @@ the candidate presses the answer. These questions are not sent to Jev.
 
 A saved answer to the very same question is suggested before any of these. Applications of several pages
 (ADR-063) do not have these suggestions yet.
+
+### Every open choice is asked (2026-12-30)
+
+On the owner's first run two of those questions got no suggestion and were left empty without a word. A
+required choice question that no rule suggests an answer to, and that Jev did not settle or could not be
+asked, is now shown in the panel with the employer's options and the reason. The candidate picks one or
+leaves it. Consents, terms and signatures are not asked there: they are answered on the employer's page,
+beside their text.

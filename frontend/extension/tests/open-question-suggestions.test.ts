@@ -41,16 +41,20 @@ describe("have you worked here", () => {
     ["no work history is saved", STRIPE, []],
     ["the name is only part of an employer's", STRIPE, ["Stripe Payments Europe"]],
     ["the history may be cut off", STRIPE, Array.from({ length: 10 }, (_, i) => `Company ${i}`)],
-    ["it names no employer", "Have you ever been employed by a bank?", ["Example Labs"]],
-    ["it asks about another person", "Do you know anyone who worked for Stripe?", ["Example Labs"]],
-    [
-      "it asks about other work too",
-      "Have you ever worked for Stripe as an employee or contractor?",
-      ["Example Labs"],
-    ],
     ["a past job does not say it is current", "Are you currently employed by Stripe?", ["Stripe"]],
-  ])("suggests nothing when %s", (_name, question, companies) => {
-    expect(ask(question, companies).suggest).toEqual([]);
+  ])("asks with the reason, and suggests nothing, when %s", (_name, question, companies) => {
+    const { ask: toAi, suggest } = ask(question, companies);
+    expect(toAi).toEqual([]);
+    expect(suggest).toHaveLength(1);
+    expect(suggest[0]?.option).toBeUndefined();
+    expect(suggest[0]?.options).toEqual(YES_NO);
+  });
+  it.each([
+    "Have you ever been employed by a bank?",
+    "Do you know anyone who worked for Stripe?",
+    "Have you ever worked for Stripe as an employee or contractor?",
+  ])("does not take the work history for an answer to %s", (question) => {
+    expect(ask(question, ["Example Labs"])).toMatchObject({ ask: [{ question }], suggest: [] });
   });
 });
 
@@ -84,15 +88,30 @@ describe("sponsorship for a job in more than one country", () => {
     ["no place is in the United States", STRIPE, ["Toronto, Canada", "Dublin, Ireland"]],
     ["the place may not be the United States", STRIPE, ["Austin, Ireland"]],
     ["the wording is turned around", "Can you work without sponsorship?", BOTH],
-  ])("suggests nothing, and asks no AI, when %s", (_name, question, locations) => {
-    expect(ask(question, locations)).toEqual({ ask: [], suggest: [] });
-  });
-  it("suggests nothing without a saved answer", () => {
+  ])(
+    "asks the candidate, suggests nothing and asks no AI when %s",
+    (_name, question, locations) => {
+      const { ask: toAi, suggest } = ask(question, locations);
+      expect(toAi).toEqual([]);
+      expect(suggest).toMatchObject([{ options: YES_NO }]);
+      expect(suggest[0]?.option).toBeUndefined();
+    },
+  );
+  it("says so without a saved answer", () => {
     const { suggest } = splitOpenQuestions([open(STRIPE)], {
       fields: [field("job.locations", BOTH)],
       company: "Stripe",
     });
-    expect(suggest).toEqual([]);
+    expect(suggest).toMatchObject([
+      { note: expect.stringContaining("no saved answer about sponsorship") },
+    ]);
+    expect(suggest[0]?.option).toBeUndefined();
+    // For a job in the United States alone AI may be asked first; the candidate is asked after it.
+    const { ask: first } = splitOpenQuestions([open(STRIPE)], {
+      fields: [field("job.locations", ["Chicago, IL"])],
+      company: "Stripe",
+    });
+    expect(first[0]?.note).toContain("no saved answer about sponsorship");
   });
 });
 
@@ -124,7 +143,13 @@ describe("messages from employers", () => {
 it("leaves every other question to AI, and prefers a saved answer to the same question", () => {
   const other = open("Are you willing to travel?");
   expect(splitOpenQuestions([other], { fields: [], company: "Stripe" })).toEqual({
-    ask: [other],
+    ask: [{ ...other, note: expect.any(String) }],
+    suggest: [],
+  });
+  // Agreeing to something stays on the employer's page.
+  const consent = open("Do you agree to our privacy policy?");
+  expect(splitOpenQuestions([consent], { fields: [], company: "Stripe" })).toEqual({
+    ask: [consent],
     suggest: [],
   });
   const question = "Have you ever been employed by Stripe?";

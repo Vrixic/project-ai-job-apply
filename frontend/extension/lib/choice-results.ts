@@ -161,6 +161,9 @@ export function showChoiceResults(
   for (const proposal of result.proposals) {
     const row = doc.createElement("div");
     row.dataset.choiceProposal = proposal.ref;
+    // Long answers get a line each; Yes and No share one.
+    if ("options" in proposal && proposal.options.some((option) => option.length > 16))
+      row.dataset.choiceLong = "";
     const text = doc.createElement("p");
     const asked = shorten(proposal.question, 140);
     const heading: HTMLElement[] = [];
@@ -182,7 +185,7 @@ export function showChoiceResults(
       if (option !== undefined) use.className = "secondary";
       use.textContent =
         option !== undefined
-          ? shorten(option, 60)
+          ? shorten(option, 200)
           : "note" in proposal && "option" in proposal
             ? `Use "${shorten(proposal.option, 60)}"`
             : "Use this answer";

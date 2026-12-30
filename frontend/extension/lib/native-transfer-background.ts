@@ -42,7 +42,12 @@ import {
   OPEN_PANEL_REQUEST,
   openSidePanel,
 } from "./side-panel";
-import { MESSAGES_QUESTION, type Suggestion, withSavedAnswers } from "./open-question-suggestions";
+import {
+  type AskedQuestion,
+  MESSAGES_QUESTION,
+  type Suggestion,
+  withSavedAnswers,
+} from "./open-question-suggestions";
 import { createStepChoiceSession } from "./step-choices";
 import type { StepQuestionPick } from "./step-question-pick";
 import { askToRestart } from "./step-restart";
@@ -90,8 +95,8 @@ export function installNativeTransferBackground(options: {
         page: string;
         formHash: string;
         expiresAt: number;
-        questions: { ref: string; question: string; options: string[] }[];
-        /** Answers a fixed rule can suggest: these questions are never sent to AI. */
+        questions: AskedQuestion[];
+        /** Questions a fixed rule explains, most with an answer to suggest: these questions are never sent to AI. */
         suggestions: Suggestion[];
       }
     | undefined;
@@ -1072,7 +1077,7 @@ export function installNativeTransferBackground(options: {
         } catch {
           return { ...none, unavailable: "signin" };
         }
-        const [decided, suggestions] = await Promise.all([
+        const [decided, saved] = await Promise.all([
           read.questions.length
             ? decideChoiceAnswers({
                 apiOrigin: options.apiOrigin,
@@ -1082,13 +1087,27 @@ export function installNativeTransferBackground(options: {
                 signal: controller.signal,
               })
             : undefined,
-          pending.suggestions.length
-            ? savedAnswers.list(session.accessToken, controller.signal).then(
-                (saved) => withSavedAnswers(pending.suggestions, saved),
-                () => pending.suggestions,
+          savedAnswers.list(session.accessToken, controller.signal).catch(() => []),
+        ]);
+        // What AI did not settle, or could not be asked, is put to the candidate with the reason.
+        const settled = new Set(
+          decided?.ok
+            ? decided.answers.answers.flatMap(({ ref, status }) =>
+                status === "decided" ? [ref] : [],
               )
             : [],
-        ]);
+        );
+        const suggestions = withSavedAnswers(
+          [
+            ...pending.suggestions,
+            ...read.questions.flatMap(({ ref, question, options: listed, note }) =>
+              note === undefined || settled.has(ref)
+                ? []
+                : [{ ref, question, options: listed, note }],
+            ),
+          ],
+          saved,
+        );
         if (decided && !decided.ok && !suggestions.length)
           return { ...none, unavailable: decided.reason };
         const byRef = new Map(read.questions.map((question) => [question.ref, question.question]));
@@ -1331,7 +1350,7 @@ export function installNativeTransferBackground(options: {
           // The choice questions the fill would leave to the candidate (ADR-061) stay here for the
           // choice step; the panel is told only how many there are.
           const { choices, suggestions, inspectedFormHash, ...rest } = result as typeof result & {
-            choices?: { ref: string; question: string; options: string[] }[];
+            choices?: AskedQuestion[];
             suggestions?: Suggestion[];
             inspectedFormHash?: string;
           };
