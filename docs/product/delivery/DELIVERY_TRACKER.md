@@ -76,6 +76,8 @@ The owner answered the open questions in chat. Recorded decisions:
 
 2026-12-23 (owner confirmation, D3.2-006): the owner's live run was recorded as submitted without asking and is listed once under Applied jobs; D3.2-006 is complete. D3.2 stays in progress with 17 of 19 tasks complete and 2 of 5 exit criteria ticked. Open: D3.2-019, D3.2-020 and three exit criteria. The job site was not named, so the Ashby criterion stays open. The recorded report was answered 503 after it was saved; not fixed.
 
+2026-12-30 (D3.2-020): complete, accepted by the owner. Released 2026-12-23; seven live requests passed the final check, by counts only. A person's check of the text sent to AI is added for launch as D6-026. D3.2 stays in progress with 18 of 19 tasks complete. Open: D3.2-019 and three exit criteria.
+
 Still needing the owner: an AWS sign-in for the deployment, the Stripe account values (`STRIPE_SECRET_KEY`, `STRIPE_WEBHOOK_SECRETS`, `STRIPE_PRO_PRICE_ID`, `BILLING_APP_BASE_URL`), counsel, the independent assessor, and staging and production accounts and Auth0 tenants (D6-013, D6-014, D6-021).
 
 ## D3 — High-quality application preparation

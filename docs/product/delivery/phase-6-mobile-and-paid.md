@@ -47,6 +47,7 @@ cache, WAF, or ALB controls supported by evidence.
 | D6-023 | Prepare the extension's exact production release candidate and its configuration (accountable pending-item retention duration, UGC policy version, signing key overlap), and build the guarded operator for the live domain and version disable-and-re-enable drill. | Ready | Engineering; product owner | D6-021; D6-014 | Prerequisite for D6-017 and D6-019. The retention duration, policy version, and keys need accountable approval. |
 | D6-024 | Assemble the review packages for counsel (D6-016) and the independent assessor (D6-015): scope, data flows, exposure inventory, threat model, rules of engagement, test roles, and evidence index, without recording secrets. | Ready | Engineering; product owner | D6-022; assessor and counsel selected | Packages only; no legal or security conclusion is inferred. |
 | D6-025 | Prepare launch operations: monitored support channel, alarm routing, incident and rollback runbooks, vulnerability intake, and the go/no-go checklist. Restore and kill-switch drills removed 2026-10-21. | Ready | Engineering writes; product owner staffs | D6-021; D6-013 | Support-email setup and monitoring were deferred from D2 and are needed for the store listing. |
+| D6-026 | A person verifies that no personal details are sent to AI: with a made-up candidate whose details are planted in the Profile, resume, saved answers and form questions, a tool shows the exact text each kind of AI request would send (tailored resume, cover letter, free-text answer, choice answer standard and sensitive), and a person reads it and records pass or fail for each. | Ready | Engineering builds; product owner reads | D3.2-020; exact launch candidate | Owner request 2026-12-30. Synthetic data only, run outside the deployed app, so no request text is ever logged. Include the gaps in the [ADR-061](../../adr/061-choice-answers-decided-by-jev.md) amendment of 2026-12-23. A detail found in the text is fixed or accepted in writing by the owner before launch. |
 
 ## Exit criteria
 
@@ -65,6 +66,8 @@ cache, WAF, or ALB controls supported by evidence.
 - [ ] Qualified counsel has reviewed the then-current nationwide-US product, providers, data
       flows, terms/notices, external actions, and exact public-launch candidate; every
       release-blocking condition is closed or the affected capability remains disabled.
+- [ ] A person has read the exact text of every kind of AI request for a made-up candidate and
+      confirmed it holds no personal details (D6-026).
 - [ ] The final public product name and production domain are owned, screened, approved, and consistently configured across web, mobile, extension, OAuth, email, stores, and support.
 - [ ] On-demand staging exists for the independent assessor. Capacity and recovery measurement was removed 2026-10-21.
 - [ ] Dedicated staging and production Auth0 tenants are isolated from development, staging has
@@ -87,6 +90,7 @@ cache, WAF, or ALB controls supported by evidence.
 
 | Date | Update | Tasks | Evidence |
 |---|---|---|---|
+| 2026-12-30 | Added D6-026 and its exit criterion: a person checks that no personal details are sent to AI. Not started. | D6-026 | Owner request 2026-12-30 |
 | 2026-10-21 | Owner removed non-security testing and acceptance work: D6-019 Removed; D6-009, D6-010, D6-013 and D6-025 reduced to their security, privacy and launch-readiness parts. D6-015, D6-016, D6-014 and the security parts of D6-010/D6-018 are unchanged. | D6-009, D6-010, D6-013, D6-019, D6-025 | Owner direction 2026-10-21 |
 | 2026-09-28 | D6 started. Wrote the production launch plan after the owner asked to put all deferred Phase 2 items into production: the extension needs the whole platform in production, no production account, Auth0 tenant, name, counsel, or assessor exists yet, and each is listed as an owner input. Added D6-020 to D6-025 (plan, production Terraform, exposure inventory, extension release candidate and disable-drill operator, review packages, launch operations). | D6-020 to D6-025 | [production launch plan](d6-production-launch-plan.md) |
 | 2026-08-17 | Clarified that mobile renders/consumes D3 Applications truth and D5 Notifications inbox/delivery truth rather than inheriting a D1 history or inbox owner. This allocation does not start D6. | D6-003 | [ADR-024](../../adr/024-application-history-and-inbox-phase-ownership.md) |
