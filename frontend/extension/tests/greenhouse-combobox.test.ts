@@ -6,6 +6,7 @@ import { commandFieldsFromPacket } from "../lib/command-fields";
 import { acceptableLabels, exactOption } from "../lib/greenhouse/combobox";
 import { fillGreenhouseFields } from "../lib/greenhouse/fill";
 import { inspectGreenhouseApplication } from "../lib/greenhouse/inspect";
+import { greenhouseProvider } from "../lib/greenhouse/provider";
 
 const URL = "https://boards.greenhouse.io/synthetic/jobs/123";
 const options = (...labels: string[]) =>
@@ -273,6 +274,61 @@ describe("a Yes/No question the candidate answered", () => {
   it("still answers Yes for a question that names another country", async () => {
     const { result } = await ask(true, "Are you eligible to work in the U.S. or Canada?");
     expect(result.selected).toEqual(["f0"]);
+  });
+});
+
+describe("a dropdown that lists a saved answer under another name", () => {
+  const saved = (fieldKey: string, value: string) => ({ fieldKey, value, needsUserAction: false });
+  const run = async (id: string, question: string, labels: string[], packet: object[]) => {
+    const page = dropdownPage(labels, id, question);
+    const inspection = inspectGreenhouseApplication(document, URL);
+    const before = greenhouseProvider.answered?.(inspection.resolve("f0"));
+    await fillGreenhouseFields(inspection, packet as never, authority());
+    return {
+      before,
+      after: greenhouseProvider.answered?.(inspection.resolve("f0")),
+      shown: page.control.querySelector(".select__single-value")?.textContent,
+    };
+  };
+  const RESIDENCE = "Please select the country where you currently reside.";
+
+  it("chooses the same country and only then says the question is answered", async () => {
+    const result = await run(
+      "question_1",
+      RESIDENCE,
+      ["Australia", "UK", "US", "Other"],
+      [saved("contact.address.country", "US")],
+    );
+    expect(result).toEqual({ before: false, after: true, shown: "US" });
+  });
+  it("leaves a country that is not listed, and does not say it is answered", async () => {
+    const result = await run(
+      "question_1",
+      RESIDENCE,
+      ["Australia", "US", "Other"],
+      [saved("contact.address.country", "BR")],
+    );
+    expect(result).toEqual({ before: false, after: false, shown: undefined });
+  });
+  it("chooses the listed gender, and leaves one the list does not have", async () => {
+    const listed = ["Male", "Female", "Decline To Self Identify"];
+    const gender = (value: string) =>
+      run("gender", "Gender", listed, [saved("demographic.gender", value)]);
+    expect((await gender("Woman")).shown).toBe("Female");
+    expect((await gender("I prefer not to say")).shown).toBe("Decline To Self Identify");
+    expect((await gender("Another gender identity")).shown).toBeUndefined();
+  });
+  it("chooses a place only when its city, state and country are all the saved ones", async () => {
+    const home = [
+      saved("contact.address.city", "Austin"),
+      saved("contact.address.region", "Texas"),
+      saved("contact.address.country", "US"),
+    ];
+    const place = (labels: string[]) => run("candidate-location", "Location (City)", labels, home);
+    expect(
+      (await place(["Austin, Minnesota, United States", "Austin, Texas, United States"])).shown,
+    ).toBe("Austin, Texas, United States");
+    expect((await place(["Austin, Minnesota, United States"])).shown).toBeUndefined();
   });
 });
 

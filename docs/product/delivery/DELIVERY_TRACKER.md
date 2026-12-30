@@ -455,6 +455,8 @@ D3.1-003 is complete: the Profile section, answer and import-draft contracts are
 
 2026-12-30 (D7-013): live on a real Stripe job, an early Fill reached the form by itself and filled it up to the voluntary questions, where it stopped: Greenhouse adds a race question after "No" to Hispanic or Latino, and the form check refused any change. That one optional question is now expected, and filled from the approved answer. Tried on Stripe's public form with made-up answers and nothing sent; not yet in the installed extension.
 
+2026-12-30 (D7-013): the owner's Stripe run finished but left questions the saved answers cover, and ticked empty dropdowns. Now filled: Location (City), country of residence, city and state, current or previous employer and title, and a gender or "prefer not to say" listed under another name (fixed lists, never a nearest match). A dropdown is ticked only when it shows an answer. Sponsorship for a job in more than one country, past employment at the company and message opt-ins stay with the candidate. Tried on Stripe's public form with made-up answers and nothing sent; not yet in the installed extension.
+
 2026-10-17: development shutdown is verified (database, NAT, EIP, interface endpoints, routes, rules,
 mappings, tasks and queues all zero; Docker/WSL off; PC on). Final snapshot
 `ai-job-apply-development-shutdown-20261017204046` and its safety snapshot are available/encrypted with

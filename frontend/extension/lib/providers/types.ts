@@ -136,6 +136,12 @@ export interface ApplicationProvider {
    */
   controlsSatisfied(controls: readonly Element[], required: boolean): boolean;
   /**
+   * Whether the page shows an answer in these controls, for what the candidate is told. For a
+   * provider whose `controlsSatisfied` cannot see a custom dropdown's choice and leaves it to the
+   * page's own validation; when absent, `controlsSatisfied` says it.
+   */
+  answered?(controls: readonly Element[]): boolean;
+  /**
    * A provider that confirms by moving the same document to another URL (client-side navigation)
    * says which one. Only honored after the one click; any other URL change stops the run.
    */

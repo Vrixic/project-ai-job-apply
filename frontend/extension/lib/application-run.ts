@@ -243,13 +243,15 @@ export async function executeApplication(options: {
         /* Progress is shown to the candidate only; it never decides the run. */
       }
     };
+    const holdsAnswer = (controls: readonly Element[]) =>
+      provider.answered?.(controls) ?? provider.controlsSatisfied(controls, true);
     {
       const read = inspection;
       progress({
         kind: "plan",
         items: progressItems(plan, read.form.fields, (ref) => {
           try {
-            return provider.controlsSatisfied(read.resolve(ref), true);
+            return holdsAnswer(read.resolve(ref));
           } catch {
             return false;
           }
@@ -273,6 +275,16 @@ export async function executeApplication(options: {
     });
     for (const ref of [...filled.filled, ...(filled.selected ?? [])])
       progress({ kind: "filled", ref });
+    // The page may answer one question from another (a phone's country from its number).
+    for (const action of plan.actions) {
+      if (action.kind !== "require_user") continue;
+      try {
+        if (holdsAnswer(inspection.resolve(action.ref)))
+          progress({ kind: "filled", ref: action.ref });
+      } catch {
+        /* Shown to the candidate only; the checks below decide the run. */
+      }
+    }
     const expectedFills = plan.actions.filter(
       (action) => action.kind === "fill" || action.kind === "select",
     );
@@ -297,7 +309,7 @@ export async function executeApplication(options: {
         (ref) =>
           !selectedRefs.has(ref) &&
           !answeredText(inspection?.resolve(ref) ?? []) &&
-          !provider.controlsSatisfied(inspection?.resolve(ref) ?? [], true),
+          !holdsAnswer(inspection?.resolve(ref) ?? []),
       ).length;
       if (needs > 0) notes.push(`needs:${needs}`);
       for (const fieldKey of unplaced) notes.push(`unplaced:${fieldKey}`);

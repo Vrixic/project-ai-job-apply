@@ -1,4 +1,5 @@
 import type { ApplicationFormModel, FormField } from "./form-model.js";
+import { CITY_STATE, LATEST_COMPANY, LATEST_TITLE, PLACE } from "./saved-answers.js";
 
 interface Synonym {
   key: string;
@@ -59,6 +60,20 @@ const SYNONYMS: readonly Synonym[] = [
       /^(?!.*\b(?:authori[sz]\w*|eligible|sponsor\w*|citizen\w*)\b).*\bcountry\b.*\b(?:reside|live|based|located)\b/u,
     ],
   },
+  {
+    // Greenhouse's own "Location (City)" list, which is searched for a whole place.
+    key: PLACE,
+    patterns: [/^candidate\s+location$/u],
+    types: ["unknown"],
+  },
+  {
+    key: CITY_STATE,
+    patterns: [
+      /^(?!.*\bcountry\b).*\bcity\s+(?:and|&|or|\/)\s+state\s+(?:do\s+you|are\s+you)\s+(?:currently\s+)?(?:reside|live|located|based)(?:\s+in)?$/u,
+      /^(?:current\s+)?city\s*(?:,|and|&|\/)\s*state$/u,
+    ],
+    types: ["text"],
+  },
   { key: "links.linkedin", patterns: [/\blinkedin\b/u] },
   { key: "links.github", patterns: [/\bgithub\b/u] },
   { key: "links.portfolio", patterns: [/\bportfolio\b/u] },
@@ -75,6 +90,20 @@ const SYNONYMS: readonly Synonym[] = [
   {
     key: "employment.current_title",
     patterns: [/\bcurrent\s+(?:job\s+)?(?:title|position|role)\b/u],
+  },
+  {
+    key: LATEST_COMPANY,
+    patterns: [
+      /^(?:(?:who|what)\s+(?:is|was)\s+)?(?:your\s+)?(?:(?:current\s*(?:or|and\/or|\/)\s*)(?:most\s+recent|previous|last|former)|most\s+recent)\s+(?:company|employer)(?:\s+name)?$/u,
+    ],
+    types: ["text"],
+  },
+  {
+    key: LATEST_TITLE,
+    patterns: [
+      /^(?:what\s+(?:is|was)\s+)?(?:your\s+)?(?:(?:current\s*(?:or|and\/or|\/)\s*)(?:most\s+recent|previous|last|former)|most\s+recent)\s+(?:job\s+title|title|position|role)$/u,
+    ],
+    types: ["text"],
   },
   { key: "education.school", patterns: [/^(?:school|university|college)(?:\s+name)?$/u] },
   { key: "education.degree", patterns: [/^degree(?:\s+type)?$/u] },
@@ -226,6 +255,25 @@ function matchesFor(field: FormField): Map<string, number> {
   return matches;
 }
 
+const COUNTRY = "contact.address.country";
+
+/**
+ * The country list of a phone number is labelled "Country" too. Beside a question that asks where
+ * the candidate lives, the bare "Country" right before the phone is the phone's, not a second claim.
+ */
+function phoneCountry(
+  entries: readonly { field: FormField; matches: ReadonlyMap<string, number> }[],
+): FormField | undefined {
+  const claims = entries.filter((entry) => entry.matches.has(COUNTRY));
+  const bare = claims.filter(({ field }) => normalize(field.label || field.name) === "country");
+  if (claims.length !== 2 || bare.length !== 1) return undefined;
+  const after = entries
+    .slice(entries.indexOf(bare[0] as (typeof entries)[number]) + 1)
+    // The list's own search box sits between them.
+    .find(({ field }) => normalize(field.label) !== "search");
+  return after?.matches.has("contact.phone") ? bare[0]?.field : undefined;
+}
+
 /**
  * Maps form controls to taxonomy keys. Conflicting keys within one control and keys claimed by
  * more than one control are ambiguous and mapped to none: the candidate decides, the SDK never picks.
@@ -233,14 +281,16 @@ function matchesFor(field: FormField): Map<string, number> {
 export function mapFormFields(form: ApplicationFormModel): FieldMapping[] {
   const matches = form.fields.map((field) => ({ field, matches: matchesFor(field) }));
   const claims = new Map<string, number>();
+  const phones = phoneCountry(matches);
   for (const entry of matches) {
+    if (entry.field === phones) continue;
     for (const key of entry.matches.keys()) claims.set(key, (claims.get(key) ?? 0) + 1);
   }
   return matches.map(({ field, matches: candidates }): FieldMapping => {
     if (candidates.size === 0)
       return { ref: field.ref, fieldKey: null, confidence: 0, reason: "unmapped" };
     const [key, confidence] = candidates.entries().next().value as [string, number];
-    if (candidates.size !== 1 || (claims.get(key) ?? 0) > 1) {
+    if (field === phones || candidates.size !== 1 || (claims.get(key) ?? 0) > 1) {
       return { ref: field.ref, fieldKey: null, confidence: 0, reason: "ambiguous" };
     }
     return { ref: field.ref, fieldKey: key, confidence, reason: "matched" };

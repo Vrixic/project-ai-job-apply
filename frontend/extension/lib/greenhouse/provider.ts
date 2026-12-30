@@ -1,6 +1,7 @@
 import { oneShownWithText } from "../providers/shown";
 import type { ApplicationProvider } from "../providers/types";
 import { chooseGreenhouseOption, greenhouseUnansweredChoice } from "./choice";
+import { dropdownAnswered } from "./combobox";
 import { fillGreenhouseFields } from "./fill";
 import {
   greenhouseApplicationIdentity,
@@ -110,6 +111,17 @@ export const greenhouseProvider: ApplicationProvider = {
     return (
       (first as HTMLInputElement | HTMLTextAreaElement | HTMLSelectElement).value.trim() !== ""
     );
+  },
+  answered(controls) {
+    const [control] = controls;
+    const view = control?.ownerDocument.defaultView;
+    const dropdown =
+      view &&
+      control instanceof view.HTMLInputElement &&
+      control.getAttribute("role") === "combobox"
+        ? dropdownAnswered(control)
+        : undefined;
+    return dropdown ?? this.controlsSatisfied(controls, true);
   },
   isConfirmationUrl,
   attachmentAccepted(root, fileName) {
