@@ -32,6 +32,9 @@ const JOB = "00000000-0000-7000-8000-000000000002";
 const DOC = "00000000-0000-7000-8000-000000000030";
 const GEN = "00000000-0000-7000-8000-000000000020";
 const CONTENT_HASH = "c".repeat(64);
+const LETTER = "00000000-0000-7000-8000-0000000000c1";
+const LETTER_GEN = "00000000-0000-7000-8000-000000000021";
+const LETTER_HASH = "f".repeat(64);
 const PDF_BYTES = Buffer.from("%PDF-1.4 synthetic resume");
 const PDF_BASE64 = PDF_BYTES.toString("base64");
 const PDF_SHA256 = createHash("sha256").update(PDF_BYTES).digest("hex");
@@ -55,6 +58,10 @@ class FakeBff {
   calls: Array<{ method: string; url: string; body?: Record<string, unknown> }> = [];
   material: ApplicationTemporaryMaterial | undefined;
   failPreview = false;
+  /** Holds every resume read until it settles, as a slow connection does. */
+  resumeGate: Promise<void> | undefined;
+  /** The one cover letter the server is writing or has finished. */
+  letter: { state: "queued" | "succeeded" | "failed"; result?: unknown } | undefined;
   /** The extension's report lands just before the candidate's own answer does. */
   recordedMeanwhile = false;
 
@@ -206,6 +213,48 @@ class FakeBff {
     });
   }
 
+  /** Asking for a letter rebuilds the packet around the live resume, as the service does. */
+  private rebuild(materials: ApplicationTemporaryMaterial[], letterHash?: string) {
+    const previous = this.app?.currentPacket;
+    const next = this.packet("generate");
+    this.app = this.base("review_required", {
+      currentPacket: {
+        ...next,
+        fields: previous?.fields ?? next.fields,
+        artifactHashes: {
+          ...(materials.some((item) => item.kind === "tailored_resume")
+            ? { resume: CONTENT_HASH }
+            : {}),
+          ...(letterHash ? { coverLetter: letterHash } : {}),
+        },
+        temporaryMaterials: materials,
+      },
+      ...(this.app?.resumeGeneration ? { resumeGeneration: this.app.resumeGeneration } : {}),
+    });
+    return this.app;
+  }
+  private liveResume() {
+    return (this.app?.currentPacket?.temporaryMaterials ?? []).filter(
+      (item) => item.kind === "tailored_resume",
+    );
+  }
+  finishLetter() {
+    const material = {
+      schemaVersion: 1,
+      kind: "cover_letter",
+      generationId: LETTER_GEN,
+      version: 1,
+      contentSha256: LETTER_HASH,
+      completedAtMs: Date.now(),
+      expiresAtMs: Date.now() + 1_800_000,
+    } as ApplicationTemporaryMaterial;
+    const app = this.rebuild([...this.liveResume(), material], LETTER_HASH);
+    this.letter = {
+      state: "succeeded",
+      result: { packetId: app.currentPacket?.id, revision: app.revision },
+    };
+  }
+
   fetch = vi.fn<typeof fetch>(async (input, init) => {
     const url = String(input);
     const method = init?.method ?? "GET";
@@ -233,6 +282,42 @@ class FakeBff {
     if (rest === "" && method === "GET") {
       this.resolveGeneration();
       return json(this.app);
+    }
+    if (rest === "/packets" && method === "POST" && body?.coverLetter) {
+      if (this.letter?.state === "queued" || body.expectedRevision !== this.app.revision)
+        return json({ code: "application_revision_conflict" }, 409);
+      this.rebuild(this.liveResume());
+      this.letter = { state: "queued" };
+      return json({ id: LETTER, applicationId: APP, state: "queued" }, 202);
+    }
+    if (rest === `/preparations/${LETTER}` && this.letter)
+      return json({
+        id: LETTER,
+        applicationId: APP,
+        ...this.letter,
+        ...(this.letter.state === "failed" ? { errorCode: "grounding_failed" } : {}),
+      });
+    if (rest.startsWith("/cover-letter/content") && method === "GET") {
+      const material = this.app.currentPacket?.temporaryMaterials?.find(
+        (item) => item.kind === "cover_letter",
+      );
+      if (!material) return json({ code: "application_packet_stale" }, 409);
+      return json({
+        status: "ready",
+        matchesPacket: true,
+        reviewRequired: true,
+        documentId: LETTER_GEN,
+        version: 1,
+        contentSha256: LETTER_HASH,
+        paragraphs: [{ text: "Synthetic letter text.", factIds: [DOC] }],
+        model: {
+          provider: "bedrock",
+          model: "us.anthropic.claude-sonnet-4-6",
+          version: "us.anthropic.claude-sonnet-4-6",
+        },
+        promptVersion: "1",
+        temporaryMaterial: material,
+      });
     }
     if (rest === "/packets" && method === "POST") {
       if (this.app.status === "approved") return json({ code: "application_state_conflict" }, 409);
@@ -306,6 +391,7 @@ class FakeBff {
       return json(this.app);
     }
     if (rest.startsWith("/resume/content") && method === "GET") {
+      await this.resumeGate;
       const query = new URL(url, "http://localhost").searchParams;
       const packet = this.app.currentPacket;
       if (this.failPreview) return json({ code: "applications_unavailable" }, 503);
@@ -449,6 +535,7 @@ afterEach(() => {
   vi.useRealTimers();
   Reflect.deleteProperty(window, "chrome");
   dropUploadedResume();
+  window.localStorage.clear();
 });
 
 async function mount(
@@ -699,20 +786,6 @@ describe("ApplicationsWorkspace: cover letter", () => {
 
   it("keeps the resume on screen while the cover letter is written", async () => {
     const bff = new FakeBff();
-    const base = bff.fetch.getMockImplementation();
-    bff.fetch.mockImplementation(async (input, init) => {
-      const body = typeof init?.body === "string" ? JSON.parse(init.body) : undefined;
-      if (String(input).endsWith("/packets") && body?.coverLetter)
-        return new Response(
-          JSON.stringify({
-            id: "00000000-0000-7000-8000-0000000000c1",
-            applicationId: bff.app?.id,
-            state: "queued",
-          }),
-          { status: 202, headers: { "content-type": "application/json" } },
-        );
-      return base?.(input, init) as Promise<Response>;
-    });
     await mount(bff, { coverLetterPreparationEnabled: true });
     await click("Generate cover letter");
     expect(container.textContent).toContain("Your resume for this job");
@@ -721,6 +794,137 @@ describe("ApplicationsWorkspace: cover letter", () => {
     expect(container.textContent).not.toContain("Cover letter (optional)");
     expect(button("Generate resume")?.disabled).toBe(true);
     expect(button("Apply")?.disabled).toBe(true);
+  });
+
+  /** An application whose generated resume is ready, as the page finds it after a reload. */
+  async function withResume(bff: FakeBff) {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    await mount(bff, { coverLetterPreparationEnabled: true });
+    await click("Generate resume");
+    await advance(6_500);
+    expect(container.querySelector('[role="img"]')).not.toBeNull();
+  }
+  async function reload(bff: FakeBff) {
+    act(() => root.unmount());
+    root = createRoot(container);
+    await mount(bff, { coverLetterPreparationEnabled: true });
+  }
+  const letterRequests = (bff: FakeBff) => bff.packetRequests().filter((body) => body?.coverLetter);
+  const resumeReads = (bff: FakeBff) =>
+    bff.calls.filter((call) => call.url.includes("/resume/content")).length;
+
+  it("still loads the resume when the cover letter is requested before it has loaded", async () => {
+    const bff = new FakeBff();
+    await withResume(bff);
+    let release = () => undefined as void;
+    bff.resumeGate = new Promise((resolve) => {
+      release = resolve;
+    });
+    await reload(bff);
+    expect(container.textContent).toContain("Loading your resume");
+    await click("Generate cover letter");
+    expect(container.textContent).toContain("Loading your resume");
+    release();
+    await settle();
+    expect(container.querySelector('[role="img"]')).not.toBeNull();
+    expect(container.querySelector('[role="alert"]')).toBeNull();
+    expect(container.textContent).toContain("Your cover letter");
+    bff.finishLetter();
+    await advance(2_100);
+    expect(container.textContent).toContain("Synthetic letter text.");
+    expect(container.querySelector('[role="img"]')).not.toBeNull();
+    expect(button("Apply")?.disabled).toBe(false);
+  });
+
+  it("keeps a resume already on screen, without reading it again, through the whole letter", async () => {
+    const bff = new FakeBff();
+    await withResume(bff);
+    const reads = resumeReads(bff);
+    await click("Generate cover letter");
+    bff.finishLetter();
+    await advance(2_100);
+    expect(container.textContent).toContain("Synthetic letter text.");
+    expect(container.querySelector('[role="img"]')).not.toBeNull();
+    expect(resumeReads(bff)).toBe(reads);
+    expect(button("Apply")?.disabled).toBe(false);
+  });
+
+  it("makes the cover letter wait, in words, while the resume is being generated", async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    const bff = new FakeBff();
+    await mount(bff, { coverLetterPreparationEnabled: true });
+    await click("Generate resume");
+    expect(button("Generate cover letter")?.disabled).toBe(true);
+    expect(container.textContent).toContain("Your resume is being generated first.");
+    await advance(6_500);
+    expect(container.querySelector('[role="img"]')).not.toBeNull();
+    expect(button("Generate cover letter")?.disabled).toBe(false);
+  });
+
+  it("shows a cover letter still being written after a reload, then the letter, without a click", async () => {
+    const bff = new FakeBff();
+    await withResume(bff);
+    await click("Generate cover letter");
+    await reload(bff);
+    expect(statusText()).toMatch(/Writing your cover letter|Cover letter queued/u);
+    expect(button("Generate cover letter")).toBeUndefined();
+    bff.finishLetter();
+    await advance(2_100);
+    expect(container.textContent).toContain("Synthetic letter text.");
+    expect(letterRequests(bff)).toHaveLength(1);
+  });
+
+  it("shows the status instead of nothing when this browser did not know a letter was being written", async () => {
+    const bff = new FakeBff();
+    await withResume(bff);
+    await click("Generate cover letter");
+    window.localStorage.clear();
+    await reload(bff);
+    await click("Generate cover letter");
+    expect(statusText()).toContain("already being written");
+    expect(button("Generate cover letter")).toBeUndefined();
+    bff.finishLetter();
+    await advance(3_100);
+    expect(container.textContent).toContain("Synthetic letter text.");
+    expect(statusText()).not.toContain("already being written");
+  });
+
+  it("offers another try when a letter it cannot follow does not arrive", async () => {
+    const bff = new FakeBff();
+    await withResume(bff);
+    await click("Generate cover letter");
+    window.localStorage.clear();
+    await reload(bff);
+    await click("Generate cover letter");
+    bff.letter = { state: "failed" };
+    await advance(5 * 60_000);
+    expect(container.querySelector('[role="alert"]')?.textContent).toContain("did not arrive");
+    await click("Generate cover letter");
+    expect(bff.letter?.state).toBe("queued");
+  });
+
+  it("says why a letter failed after a reload and lets the candidate try again", async () => {
+    const bff = new FakeBff();
+    await withResume(bff);
+    await click("Generate cover letter");
+    bff.letter = { state: "failed" };
+    await reload(bff);
+    expect(container.querySelector('[role="alert"]')?.textContent).toContain(
+      "could not verify this draft",
+    );
+    await click("Generate cover letter");
+    expect(bff.letter?.state).toBe("queued");
+    expect(letterRequests(bff)).toHaveLength(2);
+  });
+
+  it("starts the letter when the application only changed since the page read it", async () => {
+    const bff = new FakeBff();
+    await withResume(bff);
+    if (bff.app) bff.app = { ...bff.app, revision: bff.app.revision + 1 };
+    await click("Generate cover letter");
+    expect(bff.letter?.state).toBe("queued");
+    expect(container.querySelector('[role="alert"]')).toBeNull();
+    expect(statusText()).toMatch(/Writing your cover letter|Cover letter queued/u);
   });
 
   it("does not request a cover letter when only the resume is generated", async () => {

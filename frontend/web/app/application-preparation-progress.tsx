@@ -1,9 +1,10 @@
 "use client";
 
 import type { Application, ApplicationPacketPreparation } from "@ai-job-apply/api-contracts";
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { readApplicationPreparation } from "../lib/application-preparation-client";
 import { applicationsCall } from "../lib/applications-client";
+import { GENERATION_POLL_LIMIT_MS } from "../lib/apply-flow";
 
 const maximumReads = 120;
 const maximumPollingMs = 240_000;
@@ -13,10 +14,13 @@ const pollIntervalMs = 2_000;
 export function ApplicationPreparationProgress({
   preparation,
   onResolved,
+  onMissing,
   fetchImplementation,
 }: {
   preparation: ApplicationPacketPreparation;
   onResolved(operation: ApplicationPacketPreparation, current: Application): void;
+  /** The server knows no such letter, so there is nothing to follow. */
+  onMissing(): void;
   fetchImplementation?: typeof globalThis.fetch;
 }) {
   const [cycle, setCycle] = useState(0);
@@ -80,6 +84,10 @@ export function ApplicationPreparationProgress({
           options,
         );
         if (controller.signal.aborted) return;
+        if (!result.ok && result.status === 404) {
+          onMissing();
+          return;
+        }
         if (!result.ok || result.kind !== "preparation") {
           pause(
             "We could not check on your cover letter. Check again; it will not start a second letter.",
@@ -104,7 +112,7 @@ export function ApplicationPreparationProgress({
       clearTimeout(timer);
       wake?.();
     };
-  }, [preparation, cycle, onResolved, fetchImplementation]);
+  }, [preparation, cycle, onResolved, onMissing, fetchImplementation]);
 
   return (
     <section aria-label="Your cover letter" className="resume-step">
@@ -118,6 +126,67 @@ export function ApplicationPreparationProgress({
           Check again
         </button>
       ) : null}
+    </section>
+  );
+}
+
+/**
+ * A cover letter the server is already writing but this browser did not start, or lost track of: the
+ * request was refused because one is under way. Its own operation is unknown here, so the page
+ * follows the application until the letter is in it. This never starts a letter.
+ */
+export function CoverLetterAlreadyRunning({
+  applicationId,
+  onArrived,
+  onGaveUp,
+  fetchImplementation,
+}: {
+  applicationId: string;
+  onArrived(current: Application): void;
+  onGaveUp(): void;
+  fetchImplementation?: typeof globalThis.fetch;
+}) {
+  const callbacks = useRef({ onArrived, onGaveUp });
+  callbacks.current = { onArrived, onGaveUp };
+  useEffect(() => {
+    const controller = new AbortController();
+    const startedAt = Date.now();
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    const read = async () => {
+      const result = await applicationsCall("GET", `/api/platform/applications/${applicationId}`, {
+        signal: controller.signal,
+        ...(fetchImplementation ? { fetch: fetchImplementation } : {}),
+      });
+      if (controller.signal.aborted) return;
+      if (
+        result.ok &&
+        result.application.id === applicationId &&
+        result.application.currentPacket?.temporaryMaterials?.some(
+          (item) => item.kind === "cover_letter",
+        )
+      ) {
+        callbacks.current.onArrived(result.application);
+        return;
+      }
+      if (Date.now() - startedAt > GENERATION_POLL_LIMIT_MS) {
+        callbacks.current.onGaveUp();
+        return;
+      }
+      timer = setTimeout(() => void read(), 3_000);
+    };
+    timer = setTimeout(() => void read(), 3_000);
+    return () => {
+      controller.abort();
+      clearTimeout(timer);
+    };
+  }, [applicationId, fetchImplementation]);
+
+  return (
+    <section aria-label="Your cover letter" className="resume-step">
+      <h3>Your cover letter</h3>
+      <p role="status">
+        A cover letter is already being written for this job. It will appear here by itself.
+      </p>
     </section>
   );
 }

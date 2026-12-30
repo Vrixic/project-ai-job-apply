@@ -461,6 +461,8 @@ D3.1-003 is complete: the Profile section, answer and import-draft contracts are
 
 2026-12-30 (D7-013): questions Jev cannot answer on a one-page form get a suggestion the candidate presses: worked at this employer (from the work history), sponsorship for a job in several countries (the saved United States answer), and WhatsApp or text messages (picked once, then saved to the Profile). Fixed rules, no AI (ADR-061 and ADR-062 amendments). Not yet in the installed extension.
 
+2026-12-30 (D3.2-006): on the job page, a cover letter requested while the resume was still loading no longer breaks the resume, and a letter still being written is picked up after a reload with its status shown, without a second request. While a resume is being generated the cover letter waits, and the page says so. Website only; tested against a simulated server, not live.
+
 2026-10-17: development shutdown is verified (database, NAT, EIP, interface endpoints, routes, rules,
 mappings, tasks and queues all zero; Docker/WSL off; PC on). Final snapshot
 `ai-job-apply-development-shutdown-20261017204046` and its safety snapshot are available/encrypted with

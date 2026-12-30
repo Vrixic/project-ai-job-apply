@@ -44,11 +44,19 @@ import {
   announceNativeMaterialSignOut,
   NATIVE_MATERIAL_SIGN_OUT_CHANNEL,
 } from "../lib/native-material-sign-out-signal";
+import {
+  forgetPendingCoverLetter,
+  pendingCoverLetter,
+  rememberPendingCoverLetter,
+} from "../lib/pending-cover-letter";
 import { resumeFileName } from "../lib/resume-file-name";
 import { SALARY_FIELD_KEY } from "../lib/salary-expectation";
 import { dropUploadedResume } from "../lib/uploaded-resume-cache";
 import { ApplicationBasicsDialog } from "./application-basics-gate";
-import { ApplicationPreparationProgress } from "./application-preparation-progress";
+import {
+  ApplicationPreparationProgress,
+  CoverLetterAlreadyRunning,
+} from "./application-preparation-progress";
 import { type ApplicationReviewActions, ApplicationReviewPanel } from "./application-review-panel";
 import {
   acknowledgementsForApply,
@@ -131,6 +139,14 @@ export function ApplicationsWorkspace({
   );
 }
 
+/** Whether the packet holds a generated cover letter that has not reached its fixed expiry. */
+function carriesLiveLetter(application: Application): boolean {
+  const letter = application.currentPacket?.temporaryMaterials?.find(
+    (item) => item.kind === "cover_letter",
+  );
+  return letter !== undefined && Date.now() < materialDeadline(letter);
+}
+
 /** Whether the popup about an unfinished Profile already opened by itself since the page loaded. */
 let basicsAnnounced = false;
 export function resetBasicsAnnouncement(): void {
@@ -185,6 +201,11 @@ function JobApplicationWorkspace({
   const [lookupFailed, setLookupFailed] = useState(false);
   const [lookupAttempt, setLookupAttempt] = useState(0);
   const [preparation, setPreparation] = useState<ApplicationPacketPreparation>();
+  /** The server is writing a letter this page holds no operation for. */
+  const [letterAlreadyRunning, setLetterAlreadyRunning] = useState(false);
+  const letterPending = Boolean(preparation) || letterAlreadyRunning;
+  /** Where the running action reports a failure: beside the cover letter, or at the foot. */
+  const reportFailure = useRef<(message: string) => void>(setNotice);
   const [acknowledged, setAcknowledged] = useState<ReadonlySet<string>>(new Set());
   const [shownResumeHash, setShownResumeHash] = useState<string>();
   const [pollExpired, setPollExpired] = useState(false);
@@ -270,13 +291,20 @@ function JobApplicationWorkspace({
   const preparationResolved = useCallback(
     (operation: ApplicationPacketPreparation, current: Application) => {
       acceptApplication(current);
+      forgetPendingCoverLetter(operation.applicationId);
       setPreparation(undefined);
+      setLetterAlreadyRunning(false);
       const failed = operation.state === "failed";
       setCoverLetterNotice(failed ? preparationFailureCopy(operation.errorCode) : undefined);
-      setNotice(failed ? undefined : "Your cover letter is ready.");
+      setNotice(!failed && carriesLiveLetter(current) ? "Your cover letter is ready." : undefined);
     },
     [acceptApplication],
   );
+  const openedId = application?.id;
+  const preparationMissing = useCallback(() => {
+    if (openedId) forgetPendingCoverLetter(openedId);
+    setPreparation(undefined);
+  }, [openedId]);
   const options = {
     get signal() {
       return lifetime.current.signal;
@@ -332,7 +360,8 @@ function JobApplicationWorkspace({
   // biome-ignore lint/correctness/useExhaustiveDependencies: reset only when the packet identity changes.
   useEffect(() => {
     setAcknowledged(new Set());
-    setShownResumeHash(undefined);
+    // The same file under a new packet (a cover letter was added) has already been seen.
+    setShownResumeHash((shown) => (shown === packet?.artifactHashes.resume ? shown : undefined));
     // Only a hand-off for another packet is withdrawn; the current packet's own is kept.
     if (handoffPacket.current !== undefined && handoffPacket.current !== packet?.packetHash) {
       handoffPacket.current = undefined;
@@ -371,7 +400,23 @@ function JobApplicationWorkspace({
     void lookup().then((found) => {
       if (controller.signal.aborted) return;
       clearTimeout(timeout);
-      if (found.ok && found.application) setApplication(found.application);
+      if (found.ok && found.application) {
+        const opened = found.application;
+        setApplication(opened);
+        // A letter requested before this page was loaded is followed again, with no click.
+        const pending = pendingCoverLetter(opened.id);
+        if (pending && carriesLiveLetter(opened)) forgetPendingCoverLetter(opened.id);
+        else if (pending) {
+          const requestedAt = new Date(pending.requestedAtMs).toISOString();
+          setPreparation({
+            id: pending.preparationId,
+            applicationId: opened.id,
+            state: "running",
+            createdAt: requestedAt,
+            updatedAt: requestedAt,
+          });
+        }
+      }
       if (applicationId && (!found.ok || !found.application)) setLookupFailed(true);
       setChecking(false);
     });
@@ -510,7 +555,7 @@ function JobApplicationWorkspace({
         window.dispatchEvent(new Event(APPLICATIONS_CHANGED_EVENT));
       return result.application;
     }
-    setNotice(result.message);
+    reportFailure.current(result.message);
     if (result.code === "application_revision_conflict" && id) await refresh(id);
     throw new Error(result.code);
   }
@@ -553,6 +598,8 @@ function JobApplicationWorkspace({
       resume: "generate" | "uploaded";
       answers?: Entries;
       includeCoverLetter?: boolean;
+      /** This is the one repeat for an application that had changed since the page read it. */
+      repeated?: boolean;
       selected?: SavedApplicationAnswerSelection;
     },
   ): Promise<Application | undefined> {
@@ -628,8 +675,37 @@ function JobApplicationWorkspace({
     );
     if (lifetime.current.signal.aborted) return undefined;
     if (result.ok && result.kind === "preparation") {
+      rememberPendingCoverLetter(current.id, result.preparation.id);
       setPreparation(result.preparation);
+      // Accepting the letter gave the application a new packet. The page must hold it, or its
+      // reads of the resume are refused for naming the old one.
+      await refresh(current.id);
       return undefined;
+    }
+    if (
+      settings.includeCoverLetter &&
+      !result.ok &&
+      result.code === "application_revision_conflict"
+    ) {
+      const latest = await applicationsCall(
+        "GET",
+        `/api/platform/applications/${current.id}`,
+        options,
+      );
+      if (lifetime.current.signal.aborted) return undefined;
+      if (latest.ok && latest.application.id === current.id) {
+        acceptApplication(latest.application);
+        // Refused although nothing changed: a letter is already being written.
+        if (latest.application.revision === current.revision) {
+          setLetterAlreadyRunning(true);
+          return undefined;
+        }
+        if (
+          !settings.repeated &&
+          generationView(latest.application, nativeMaterials, Date.now()).kind !== "preparing"
+        )
+          return prepare(await ensureEditable(latest.application), { ...settings, repeated: true });
+      }
     }
     return settle(result.ok ? { ok: true, application: result.application } : result, current.id);
   }
@@ -645,12 +721,14 @@ function JobApplicationWorkspace({
       // The notice already carries the fixed copy for this failure.
     } finally {
       starting.current = false;
+      reportFailure.current = setNotice;
       if (!lifetime.current.signal.aborted) setBusy(false);
     }
   }
 
   function generate(withCoverLetter = false) {
     void run(async () => {
+      if (withCoverLetter) reportFailure.current = setCoverLetterNotice;
       let current = await ensureApplication();
       current = await ensureEditable(current);
       const next = await prepare(current, {
@@ -682,7 +760,7 @@ function JobApplicationWorkspace({
     (application?.status !== undefined &&
       !["preparing", "review_required", "approved"].includes(application.status)) ||
     application?.packetAvailability === "withheld" ||
-    Boolean(preparation);
+    letterPending;
 
   function apply(forceUploaded = false) {
     // Nothing starts until the Profile holds the basics every application asks.
@@ -968,7 +1046,7 @@ function JobApplicationWorkspace({
   const refillPacketHash =
     application?.status === "review_required" &&
     application.packetAvailability !== "withheld" &&
-    !preparation &&
+    !letterPending &&
     !busy &&
     hasBlankProfileHistory(application)
       ? application.currentPacket?.packetHash
@@ -1059,11 +1137,15 @@ function JobApplicationWorkspace({
                 view={view}
                 nativeMaterials={nativeMaterials}
                 nowMs={clock}
-                busy={busy || Boolean(preparation)}
+                busy={busy || letterPending}
+                updating={busy}
                 fileName={application ? resumeFileNameFor(application) : ""}
                 onGenerate={() => generate()}
                 onApplyWithUploaded={() => apply(true)}
                 onPreviewShown={setShownResumeHash}
+                onReload={async () => {
+                  if (application) await refresh(application.id);
+                }}
                 {...(fetchImplementation ? { fetchImplementation } : {})}
               />
               {preparation ? (
@@ -1071,6 +1153,21 @@ function JobApplicationWorkspace({
                   key={preparation.id}
                   preparation={preparation}
                   onResolved={preparationResolved}
+                  onMissing={preparationMissing}
+                  {...(fetchImplementation ? { fetchImplementation } : {})}
+                />
+              ) : letterAlreadyRunning && application ? (
+                <CoverLetterAlreadyRunning
+                  applicationId={application.id}
+                  onArrived={(current) => {
+                    acceptApplication(current);
+                    setLetterAlreadyRunning(false);
+                    setNotice("Your cover letter is ready.");
+                  }}
+                  onGaveUp={() => {
+                    setLetterAlreadyRunning(false);
+                    setCoverLetterNotice("The cover letter did not arrive. Generate it again.");
+                  }}
                   {...(fetchImplementation ? { fetchImplementation } : {})}
                 />
               ) : (
@@ -1079,6 +1176,7 @@ function JobApplicationWorkspace({
                   application={application}
                   enabled={Boolean(coverLetterPreparationEnabled)}
                   busy={busy || checking}
+                  waitingForResume={view.kind === "preparing"}
                   onGenerate={() => {
                     setCoverLetterNotice(undefined);
                     generate(true);
@@ -1086,9 +1184,9 @@ function JobApplicationWorkspace({
                   {...(fetchImplementation ? { fetchImplementation } : {})}
                 />
               )}
-              {!preparation && coverLetterNotice ? <p role="alert">{coverLetterNotice}</p> : null}
+              {!letterPending && coverLetterNotice ? <p role="alert">{coverLetterNotice}</p> : null}
               {application &&
-              !preparation &&
+              !letterPending &&
               savedAnswerSelectionEnabled &&
               application.status === "review_required" ? (
                 <SavedApplicationAnswers
@@ -1158,7 +1256,7 @@ function JobApplicationWorkspace({
                     key={`${application.id}:${packet?.packetHash ?? ""}`}
                     fields={openQuestions}
                     idPrefix={openQuestionsId}
-                    disabled={busy || Boolean(preparation)}
+                    disabled={busy || letterPending}
                     onSave={(values) => run(() => provideEntries(application, values))}
                   />
                 ) : null}

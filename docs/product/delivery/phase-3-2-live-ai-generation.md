@@ -235,6 +235,8 @@ and extension.
 
 2026-12-28 (extension): the saved United States work authorization and sponsorship answers now fill only questions about the United States. Before, a question about another country, such as Germany, got the United States answer on Greenhouse, Lever, Ashby and Workday; other countries now use the saved work countries or are left to the candidate ([ADR-062](../../adr/062-profile-answers-for-recurring-application-questions.md) amendment). Extension tests pass on synthetic pages; not yet in the installed extension, which must be rebuilt. No AWS release needed.
 
+2026-12-30 (D3.2-006): on the job page, a cover letter requested while the resume was still loading no longer breaks the resume, and a letter still being written is picked up after a reload with its status shown, without a second request. While a resume is being generated the cover letter waits, and the page says so. Website only; tested against a simulated server, not live.
+
 ## Risks and blockers
 
 | ID | Risk | Status |
