@@ -199,3 +199,10 @@ answered with the United States answer on Greenhouse, Lever, Ashby and Workday. 
 
 The mapping of questions to field keys is unchanged. The rules are in
 `packages/ats-sdk/src/work-country.ts`.
+
+## Amendment 2026-12-30: the United States answer may be suggested for a job in several countries
+
+Owner decision 2026-12-30. The 2026-12-28 rule stands for filling: a United States answer fills only a
+question about the United States, and AI is not asked otherwise. For a sponsorship question that names no
+country, on a job posted both in the United States and elsewhere, the extension may now suggest that
+answer. It says the answer is about the United States, and uses it only when the candidate presses it.

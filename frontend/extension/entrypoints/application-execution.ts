@@ -236,8 +236,12 @@ if (!Object.hasOwn(globalThis, installed)) {
                 .flatMap(({ ref, label, options }) => {
                   const field = inspection.form.fields.find((candidate) => candidate.ref === ref);
                   const text = label.replace(/\s+/gu, " ").trim().slice(0, 1000);
-                  return field?.required &&
-                    mayAskAi({ ...field, options: [...options] }, packet) &&
+                  // One that AI may not be asked goes on only when its words alone say so: the
+                  // extension then keeps it from AI and may suggest the saved answer.
+                  const asked = field && { ...field, options: [...options] };
+                  return asked?.required &&
+                    (mayAskAi(asked, packet) ||
+                      !mayAskAi({ ...asked, name: "", label: text }, packet)) &&
                     options.length >= 2 &&
                     options.length <= 12 &&
                     new Set(options).size === options.length &&

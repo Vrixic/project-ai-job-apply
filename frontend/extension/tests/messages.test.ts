@@ -157,7 +157,15 @@ describe("extension message boundary", () => {
         reviewLink,
         ref: "f4",
         accept: true,
+        option: "",
+      },
+      {
+        action: "application_native_choice_confirm",
+        reviewLink,
+        ref: "f4",
+        accept: true,
         option: "Yes",
+        extra: true,
       },
       { action: "application_native_choices", reviewLink, answers: [] },
     ])

@@ -4,11 +4,22 @@
  * is only a proposal, and is used only when the candidate confirms that one. Every question and
  * option here is the employer's own text, so it is set as text, never as markup.
  */
+/** One answer that is used only when the candidate presses it. */
+export type ChoiceProposal = { ref: string; question: string } & (
+  | /** AI's, from the candidate's saved statement on that restricted topic. */
+  { option: string; probability: number } /** A fixed rule's, with the reason; no AI. */
+  | {
+      option: string;
+      note: string;
+    } /** Nothing to suggest: the candidate picks one of the employer's options. */
+  | { options: readonly string[]; note: string }
+);
+
 export interface ChoiceResult {
   asked: number;
   /** `saved`: from the candidate's own saved answer to the same question, not decided by AI. */
   applied: ReadonlyArray<{ question: string; option: string; saved?: boolean }>;
-  proposals: ReadonlyArray<{ ref: string; question: string; option: string; probability: number }>;
+  proposals: readonly ChoiceProposal[];
   left: number;
   /** Why the Gateway could not decide: the questions simply stay the candidate's. */
   unavailable?: string;
@@ -47,10 +58,18 @@ export function isChoiceResult(value: unknown): value is ChoiceResult {
         typeof item.ref === "string" &&
         /^[A-Za-z0-9_-]{1,40}$/u.test(item.ref) &&
         text(item.question, 1000) &&
-        text(item.option, 200) &&
-        typeof item.probability === "number" &&
-        item.probability >= 0 &&
-        item.probability <= 1
+        (item.note === undefined
+          ? text(item.option, 200) &&
+            typeof item.probability === "number" &&
+            item.probability >= 0 &&
+            item.probability <= 1
+          : text(item.note, 400) &&
+            (item.options === undefined
+              ? text(item.option, 200)
+              : Array.isArray(item.options) &&
+                item.options.length >= 2 &&
+                item.options.length <= 12 &&
+                item.options.every((option) => text(option, 200))))
       );
     }) &&
     (record.unavailable === undefined || typeof record.unavailable === "string")
@@ -59,7 +78,7 @@ export function isChoiceResult(value: unknown): value is ChoiceResult {
 
 /**
  * The sentence for the panel's status line; the list below it carries the detail. Once the candidate
- * has answered every restricted proposal, `confirmed` says how many were chosen on the page.
+ * has answered every proposal, `confirmed` says how many were chosen on the page.
  */
 export function choiceSummary(
   result: ChoiceResult,
@@ -72,16 +91,20 @@ export function choiceSummary(
       : " AI answers for the choice questions are not available right now, so they are yours to answer.";
   const parts: string[] = [];
   const saved = result.applied.filter((entry) => entry.saved).length;
-  const chosen = result.applied.length - saved + (confirmed?.chosen ?? 0);
+  const chosen = result.applied.length - saved;
   if (saved)
     parts.push(`${saved} ${saved === 1 ? "answer was" : "answers were"} filled from your Profile.`);
   if (chosen)
     parts.push(
       `AI chose ${chosen} ${chosen === 1 ? "answer" : "answers"}: check ${chosen === 1 ? "it" : "them"} on the page and change any that is wrong.`,
     );
+  if (confirmed?.chosen)
+    parts.push(
+      `${confirmed.chosen} ${confirmed.chosen === 1 ? "answer" : "answers"} you confirmed ${confirmed.chosen === 1 ? "is" : "are"} on the page.`,
+    );
   if (result.proposals.length && !confirmed)
     parts.push(
-      `${result.proposals.length} restricted ${result.proposals.length === 1 ? "answer waits" : "answers wait"} for your confirmation below.`,
+      `${result.proposals.length} ${result.proposals.length === 1 ? "answer waits" : "answers wait"} for your confirmation below.`,
     );
   const own = result.left + (confirmed?.declined ?? 0);
   if (own > 0)
@@ -92,7 +115,7 @@ export function choiceSummary(
 }
 
 export interface ChoiceResultsView {
-  /** Resolves "done" when every restricted proposal is answered, "cancelled" if the view is closed first. */
+  /** Resolves "done" when every proposal is answered, "cancelled" if the view is closed first. */
   settled: Promise<"done" | "cancelled">;
   dispose(): void;
 }
@@ -100,14 +123,17 @@ export interface ChoiceResultsView {
 export function showChoiceResults(
   after: HTMLElement,
   result: ChoiceResult,
-  /** Resolves true when the answer is now chosen on the page. */
-  confirm: (ref: string, accept: boolean) => Promise<boolean>,
+  /**
+   * Resolves true when the answer is now chosen on the page, "not_saved" when it is but could not
+   * also be kept in the Profile. `option` is the one pressed when none was suggested.
+   */
+  confirm: (ref: string, accept: boolean, option?: string) => Promise<boolean | "not_saved">,
 ): ChoiceResultsView {
   const doc = after.ownerDocument;
   const box = doc.createElement("div");
   box.dataset.choiceResults = "";
   box.setAttribute("role", "group");
-  box.setAttribute("aria-label", "Answers chosen by AI");
+  box.setAttribute("aria-label", "Suggested answers");
   let open = result.proposals.length;
   let finish: (outcome: "done" | "cancelled") => void = () => undefined;
   const settled = new Promise<"done" | "cancelled">((resolve) => {
@@ -136,29 +162,53 @@ export function showChoiceResults(
     const row = doc.createElement("div");
     row.dataset.choiceProposal = proposal.ref;
     const text = doc.createElement("p");
-    text.textContent = `Restricted question: ${shorten(proposal.question, 140)} AI suggests "${shorten(proposal.option, 60)}" (${Math.round(proposal.probability * 100)}% sure, from your own saved statement). Nothing is chosen until you confirm.`;
-    const use = doc.createElement("button");
-    use.type = "button";
-    use.dataset.choiceUse = proposal.ref;
-    use.textContent = "Use this answer";
+    const asked = shorten(proposal.question, 140);
+    const heading: HTMLElement[] = [];
+    if ("note" in proposal) {
+      const question = doc.createElement("p");
+      question.className = "choice-question";
+      // Without the employer's mark for a required question.
+      question.textContent = asked.replace(/\s*\*$/u, "");
+      heading.push(question);
+      text.textContent = proposal.note;
+    } else
+      text.textContent = `Restricted question: ${asked} AI suggests "${shorten(proposal.option, 60)}" (${Math.round(proposal.probability * 100)}% sure, from your own saved statement). Nothing is chosen until you confirm.`;
+    const picks = "options" in proposal ? proposal.options : [undefined];
+    const uses = picks.map((option) => {
+      const use = doc.createElement("button");
+      use.type = "button";
+      use.dataset.choiceUse = proposal.ref;
+      // Options with nothing suggested look alike: none is the panel's pick.
+      if (option !== undefined) use.className = "secondary";
+      use.textContent =
+        option !== undefined
+          ? shorten(option, 60)
+          : "note" in proposal && "option" in proposal
+            ? `Use "${shorten(proposal.option, 60)}"`
+            : "Use this answer";
+      use.addEventListener("click", () => void answer(true, option));
+      return use;
+    });
     const skip = doc.createElement("button");
     skip.type = "button";
     skip.dataset.choiceSkip = proposal.ref;
     skip.className = "secondary";
     skip.textContent = "I will answer it myself";
-    row.append(text, use, skip);
+    row.append(...heading, text, ...uses, skip);
     const settle = (message: string) => {
-      row.replaceChildren();
+      row.replaceChildren(...heading);
       const done = doc.createElement("p");
       done.textContent = message;
       row.append(done);
     };
-    const answer = async (accept: boolean) => {
-      use.disabled = true;
+    const answer = async (accept: boolean, option?: string) => {
+      for (const use of uses) use.disabled = true;
       skip.disabled = true;
-      let applied = false;
+      let applied: boolean | "not_saved" = false;
       try {
-        applied = await confirm(proposal.ref, accept);
+        applied = await (option === undefined
+          ? confirm(proposal.ref, accept)
+          : confirm(proposal.ref, accept, option));
       } catch {
         applied = false;
       }
@@ -167,12 +217,13 @@ export function showChoiceResults(
       settle(
         !accept
           ? "Left to you."
-          : applied
-            ? "Chosen on the page: check it."
-            : "It could not be chosen: answer it yourself on the page.",
+          : applied === "not_saved"
+            ? "Chosen on the page: check it. It could not be saved for next time."
+            : applied
+              ? "Chosen on the page: check it."
+              : "It could not be chosen: answer it yourself on the page.",
       );
     };
-    use.addEventListener("click", () => void answer(true));
     skip.addEventListener("click", () => void answer(false));
     box.append(row);
   }

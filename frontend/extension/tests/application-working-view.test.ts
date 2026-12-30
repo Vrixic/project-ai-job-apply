@@ -247,7 +247,7 @@ describe("the working view", () => {
   it("shows the questions that need the candidate without a ring, and carries on after them", async () => {
     await press("[data-native-fill]");
     await answer("application_native_apply", { ok: false, stage: "page-not-ready", choosable: 1 });
-    expect(line()).toContain("Asking AI");
+    expect(line()).toContain("Looking for answers");
     await answer("application_native_choices", {
       ok: true,
       asked: 1,

@@ -25,6 +25,8 @@ export type ExtensionMessage =
       reviewLink: string;
       ref: string;
       accept: boolean;
+      /** The option the candidate pressed, for a question that suggests none. */
+      option?: string;
     }
   /** The candidate's answer to one restricted proposal made during a run of several pages. */
   | { action: "application_native_step_choice"; ref: string; accept: boolean }
@@ -144,7 +146,10 @@ export function parseExtensionMessage(value: unknown): ExtensionMessage | undefi
       ? { action: record.action, ref: record.ref, accept: record.accept }
       : undefined;
   if (record.action === "application_native_choice_confirm") {
-    return Object.keys(record).length === 4 &&
+    const option = record.option;
+    return Object.keys(record).length === (option === undefined ? 4 : 5) &&
+      (option === undefined ||
+        (typeof option === "string" && option.length >= 1 && option.length <= 200)) &&
       typeof record.reviewLink === "string" &&
       record.reviewLink.length <= 1024 &&
       typeof record.ref === "string" &&
@@ -155,6 +160,7 @@ export function parseExtensionMessage(value: unknown): ExtensionMessage | undefi
           reviewLink: record.reviewLink,
           ref: record.ref,
           accept: record.accept,
+          ...(option === undefined ? {} : { option }),
         }
       : undefined;
   }

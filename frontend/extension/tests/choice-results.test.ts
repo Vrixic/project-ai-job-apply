@@ -31,7 +31,7 @@ describe("choiceSummary", () => {
   it("says what AI chose, what waits for confirmation and what is still the candidate's", () => {
     const text = choiceSummary(result);
     expect(text).toContain("AI chose 1 answer");
-    expect(text).toContain("1 restricted answer waits for your confirmation");
+    expect(text).toContain("1 answer waits for your confirmation");
     expect(text).toContain("1 choice question still needs your own answer");
   });
 
@@ -71,5 +71,38 @@ describe("showChoiceResults", () => {
     await vi.waitFor(() =>
       expect(document.querySelector("[data-choice-proposal=f4]")?.textContent).toBe("Left to you."),
     );
+  });
+
+  it("shows why an answer is suggested, and the employer's options when none is", async () => {
+    document.body.innerHTML = '<p id="status"></p>';
+    const mixed = {
+      asked: 2,
+      applied: [],
+      proposals: [
+        { ref: "f1", question: "Worked here?", option: "No", note: "Not in your history." },
+        { ref: "f2", question: "WhatsApp?", options: ["Yes", "No"], note: "Saved for next time." },
+      ],
+      left: 0,
+    };
+    expect(isChoiceResult(mixed)).toBe(true);
+    const confirm = vi.fn(async (ref: string) => (ref === "f2" ? ("not_saved" as const) : true));
+    const view = showChoiceResults(
+      document.getElementById("status") as HTMLElement,
+      mixed,
+      confirm,
+    );
+    const row = (ref: string) => document.querySelector(`[data-choice-proposal=${ref}]`);
+    expect(row("f1")?.textContent).toBe(
+      'Worked here?Not in your history.Use "No"I will answer it myself',
+    );
+    expect(document.body.textContent).not.toContain("AI");
+    const picks = Array.from(document.querySelectorAll<HTMLButtonElement>("[data-choice-use=f2]"));
+    expect(picks.map((pick) => pick.textContent)).toEqual(["Yes", "No"]);
+    expect(confirm).not.toHaveBeenCalled();
+    picks[1]?.click();
+    await vi.waitFor(() => expect(row("f2")?.textContent).toContain("could not be saved"));
+    expect(confirm).toHaveBeenCalledWith("f2", true, "No");
+    document.querySelector<HTMLButtonElement>("[data-choice-use=f1]")?.click();
+    await expect(view.settled).resolves.toBe("done");
   });
 });

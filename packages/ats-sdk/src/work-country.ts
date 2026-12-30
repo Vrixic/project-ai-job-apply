@@ -416,6 +416,44 @@ export function workCountryAnswer(
 }
 
 /**
+ * The saved United States sponsorship answer, when it may be suggested for a job that is also posted
+ * elsewhere (ADR-062 amendment 2026-12-30): the question names no country, and at least one of the
+ * job's places is certainly in the United States. Only ever a suggestion the candidate confirms.
+ */
+export function unitedStatesAnswerMayApply(
+  field: Pick<FormField, "label" | "options">,
+  values: Values,
+): boolean | undefined {
+  const text = field.label.toLowerCase();
+  if (!/\bsponsor\w*\b/u.test(text) || /\b(?:not|without|unless|type|kind|status)\b/u.test(text))
+    return undefined;
+  // As for a job in the United States alone: any other place or doubt in the wording leaves it.
+  const asked = questionCountries({ ...field, name: "" }, ["United States"]);
+  if (!asked || asked.named) return undefined;
+  const places = locationsOf(values).flatMap((location) =>
+    plain(location).split(/\s*(?:[;|/\n•]|\b(?:or|and)\b)\s*/u),
+  );
+  const certain = (place: string) => {
+    const countries = place ? jobCountries([place]) : undefined;
+    return countries !== undefined && onlyUnitedStates(countries);
+  };
+  const here = places.filter((place) => {
+    if (certain(place)) return true;
+    // Offices listed in one line: "Toronto, Atlanta, Chicago". Two parts are a list only when one of
+    // them is a known city elsewhere; "Austin, Ireland" is not one.
+    const parts = place.split(",").map((part) => part.trim());
+    const list =
+      parts.length > 2 ||
+      (parts.length === 2 && parts.some((part) => ABROAD.some(([, cities]) => cities.test(part))));
+    return list && parts.some(certain);
+  });
+  // A job in the United States alone is answered, not suggested.
+  const everywhere = jobCountries(locationsOf(values));
+  if (!here.length || (everywhere && onlyUnitedStates(everywhere))) return undefined;
+  return yesNo(values.get(SPONSORSHIP));
+}
+
+/**
  * Whether AI may be asked for this question (ADR-061). It reads one saved statement: the list of
  * countries for work authorization, but the United States answer for sponsorship, or when there is
  * no list. That answer must not become a proposal for another country.

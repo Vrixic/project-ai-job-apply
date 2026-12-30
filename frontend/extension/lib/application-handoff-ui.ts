@@ -882,7 +882,7 @@ export function mountApplicationHandoff() {
           choiceView = undefined;
           step(
             own,
-            "Asking AI about the choice questions you would otherwise answer…",
+            "Looking for answers to the choice questions you would otherwise answer…",
             cancelAfter(own),
           );
           let outcome: unknown;
@@ -905,24 +905,30 @@ export function mountApplicationHandoff() {
             choiceText = choiceSummary(result);
             if (result.applied.length || result.proposals.length) {
               const confirmed = { chosen: 0, declined: 0 };
-              const view = showChoiceResults(status, result, async (ref, accept) => {
+              const view = showChoiceResults(status, result, async (ref, accept, option) => {
                 if (accept) own.wrote = true;
                 const answer = await ask(
-                  { action: "application_native_choice_confirm", reviewLink, ref, accept },
+                  {
+                    action: "application_native_choice_confirm",
+                    reviewLink,
+                    ref,
+                    accept,
+                    ...(option === undefined ? {} : { option }),
+                  },
                   ANSWER_MS.choices,
                 );
                 const chosen = answer?.ok === true && answer.applied === true;
                 if (chosen) confirmed.chosen += 1;
                 else confirmed.declined += 1;
-                return chosen;
+                return chosen && answer?.remembered === false ? "not_saved" : chosen;
               });
               choiceView = view;
               if (result.proposals.length) {
                 working.asking(() => view.dispose());
-                write("Confirm or skip the restricted answers below. The fill starts after that.");
+                write("Confirm or skip the answers below. The fill starts after that.");
                 if ((await view.settled) === "cancelled") own.cancelled = true;
                 if (stopped(own)) return;
-                // Every restricted answer is settled now: say what was chosen, not what waited.
+                // Every answer is settled now: say what was chosen, not what waited.
                 choiceText = choiceSummary(result, confirmed);
               }
             }

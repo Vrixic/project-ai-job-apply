@@ -722,7 +722,8 @@ describe("manual handoff UI", () => {
     ]);
     finish({ ok: true, result: "challenge_required", notes: ["steps:4", "review"] });
     await flush();
-    expect(control("[data-handoff-status]").textContent).toContain("AI chose 2 answers");
+    expect(control("[data-handoff-status]").textContent).toContain("AI chose 1 answer");
+    expect(control("[data-handoff-status]").textContent).toContain("1 answer you confirmed");
   });
 
   it("allows Clear during a pending Apply and blocks duplicate Apply", async () => {

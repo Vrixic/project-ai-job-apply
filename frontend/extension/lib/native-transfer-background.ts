@@ -42,6 +42,7 @@ import {
   OPEN_PANEL_REQUEST,
   openSidePanel,
 } from "./side-panel";
+import { MESSAGES_QUESTION, type Suggestion, withSavedAnswers } from "./open-question-suggestions";
 import { createStepChoiceSession } from "./step-choices";
 import type { StepQuestionPick } from "./step-question-pick";
 import { askToRestart } from "./step-restart";
@@ -52,6 +53,9 @@ const unavailable = () => Error("NativeMaterialTransferUnavailable");
 
 /** The whole drafting step for one page: a few seconds a question, up to five questions. */
 const DRAFT_BUDGET_MS = 110_000;
+
+/** What the candidate is asked to confirm; `option` is absent when they pick one of `options`. */
+type Proposal = Pick<Suggestion, "question" | "option" | "remember"> & { options?: string[] };
 
 /** Reading the unanswered choices, asking the Gateway and choosing the decided ones for one page. */
 const CHOICE_STEP_BUDGET_MS = 90_000;
@@ -87,6 +91,8 @@ export function installNativeTransferBackground(options: {
         formHash: string;
         expiresAt: number;
         questions: { ref: string; question: string; options: string[] }[];
+        /** Answers a fixed rule can suggest: these questions are never sent to AI. */
+        suggestions: Suggestion[];
       }
     | undefined;
   let proposals:
@@ -94,7 +100,7 @@ export function installNativeTransferBackground(options: {
         page: string;
         formHash: string;
         expiresAt: number;
-        items: Map<string, { question: string; option: string }>;
+        items: Map<string, Proposal>;
       }
     | undefined;
   // The website asked for the panel when Apply was pressed, and has not armed the extension yet.
@@ -1057,7 +1063,7 @@ export function installNativeTransferBackground(options: {
         if (!pending || pending.page !== page || Date.now() >= pending.expiresAt)
           return { ok: true, asked: 0, applied: [], proposals: [], left: 0 };
         const read = { formHash: pending.formHash, questions: pending.questions };
-        const asked = read.questions.length;
+        const asked = read.questions.length + pending.suggestions.length;
         const none = { ok: true, asked, applied: [], proposals: [], left: asked };
         where = "choices-decide";
         let session: Awaited<ReturnType<typeof options.identity>>;
@@ -1066,21 +1072,32 @@ export function installNativeTransferBackground(options: {
         } catch {
           return { ...none, unavailable: "signin" };
         }
-        const decided = await decideChoiceAnswers({
-          apiOrigin: options.apiOrigin,
-          accessToken: session.accessToken,
-          applicationId: held.page.applicationId,
-          questions: read.questions,
-          signal: controller.signal,
-        });
-        if (!decided.ok) return { ...none, unavailable: decided.reason };
+        const [decided, suggestions] = await Promise.all([
+          read.questions.length
+            ? decideChoiceAnswers({
+                apiOrigin: options.apiOrigin,
+                accessToken: session.accessToken,
+                applicationId: held.page.applicationId,
+                questions: read.questions,
+                signal: controller.signal,
+              })
+            : undefined,
+          pending.suggestions.length
+            ? savedAnswers.list(session.accessToken, controller.signal).then(
+                (saved) => withSavedAnswers(pending.suggestions, saved),
+                () => pending.suggestions,
+              )
+            : [],
+        ]);
+        if (decided && !decided.ok && !suggestions.length)
+          return { ...none, unavailable: decided.reason };
         const byRef = new Map(read.questions.map((question) => [question.ref, question.question]));
         const standard: { ref: string; option: string }[] = [];
         const restricted = new Map<
           string,
           { question: string; option: string; probability: number }
         >();
-        for (const answer of decided.answers.answers) {
+        for (const answer of decided?.ok ? decided.answers.answers : []) {
           if (answer.status !== "decided") continue;
           const question = byRef.get(answer.ref) ?? "";
           if (answer.category === "standard")
@@ -1115,30 +1132,40 @@ export function installNativeTransferBackground(options: {
             if (option !== undefined) chosen.push({ ref, option });
           }
         }
-        proposals = restricted.size
-          ? {
-              page: `${held.page.tabId}:${held.page.documentId}`,
-              formHash: read.formHash,
-              expiresAt: Date.now() + PROPOSAL_MS,
-              items: new Map(
-                [...restricted].map(([ref, entry]) => [
-                  ref,
-                  { question: entry.question, option: entry.option },
+        proposals =
+          restricted.size || suggestions.length
+            ? {
+                page: `${held.page.tabId}:${held.page.documentId}`,
+                formHash: read.formHash,
+                expiresAt: Date.now() + PROPOSAL_MS,
+                items: new Map<string, Proposal>([
+                  ...[...restricted].map(
+                    ([ref, { question, option }]) => [ref, { question, option }] as const,
+                  ),
+                  ...suggestions.map((suggestion) => [suggestion.ref, suggestion] as const),
                 ]),
-              ),
-            }
-          : undefined;
+              }
+            : undefined;
         return {
           ok: true,
           asked,
           applied: chosen.map(({ ref, option }) => ({ question: byRef.get(ref) ?? "", option })),
-          proposals: [...restricted].map(([ref, entry]) => ({
-            ref,
-            question: entry.question,
-            option: entry.option,
-            probability: Math.round(entry.probability * 100) / 100,
-          })),
-          left: asked - chosen.length - restricted.size,
+          proposals: [
+            ...[...restricted].map(([ref, entry]) => ({
+              ref,
+              question: entry.question,
+              option: entry.option,
+              probability: Math.round(entry.probability * 100) / 100,
+            })),
+            ...suggestions.map(({ ref, question, note, option, options: pick }) => ({
+              ref,
+              question,
+              note,
+              ...(option === undefined ? { options: pick } : { option }),
+            })),
+          ],
+          left: asked - chosen.length - restricted.size - suggestions.length,
+          ...(decided && !decided.ok ? { unavailable: decided.reason } : {}),
         };
       } catch {
         throw Object.assign(unavailable(), { stage: where });
@@ -1147,11 +1174,11 @@ export function installNativeTransferBackground(options: {
       }
     },
     /**
-     * The candidate's answer to one restricted proposal (ADR-061). Only a proposal this extension made
+     * The candidate's answer to one restricted proposal or one suggestion (ADR-061). Only a proposal this extension made
      * for this exact page, and has not yet had answered, can be confirmed; the page checks it against
      * its own form again before anything is chosen. Declining just forgets it.
      */
-    async confirmChoice(reviewLink: string, ref: string, accept: boolean) {
+    async confirmChoice(reviewLink: string, ref: string, accept: boolean, picked?: string) {
       const controller = new AbortController();
       const timer = setTimeout(() => controller.abort(), CHOICE_STEP_BUDGET_MS);
       let where = "confirm-selection";
@@ -1169,7 +1196,8 @@ export function installNativeTransferBackground(options: {
         )
           return { ok: true, applied: false };
         pending.items.delete(ref);
-        if (!accept) return { ok: true, applied: false };
+        const option = item.option ?? item.options?.find((entry) => entry === picked);
+        if (!accept || option === undefined) return { ok: true, applied: false };
         where = "confirm-apply";
         const nonce = hexNonce();
         const reply = await messagePage(
@@ -1180,13 +1208,19 @@ export function installNativeTransferBackground(options: {
             employerUrl: held.page.employerUrl,
             deadline: Date.now() + 55_000,
             formHash: pending.formHash,
-            answers: [{ ref, option: item.option }],
+            answers: [{ ref, option }],
           },
           controller.signal,
         );
         if (!validateApplicationExecutionChoicesApplyResult(reply) || reply.nonce !== nonce)
           throw unavailable();
-        return { ok: true, applied: reply.applied.includes(ref) };
+        const applied = reply.applied.includes(ref);
+        if (!applied || !item.remember) return { ok: true, applied };
+        // The candidate was told that this press is also kept for the next application.
+        const kept = await savedAnswers
+          .save([{ question: MESSAGES_QUESTION, answer: option }])
+          .catch(() => ({ saved: 0 }));
+        return { ok: true, applied, remembered: kept.saved === 1 };
       } catch {
         throw Object.assign(unavailable(), { stage: where });
       } finally {
@@ -1296,17 +1330,19 @@ export function installNativeTransferBackground(options: {
         if (unspent) {
           // The choice questions the fill would leave to the candidate (ADR-061) stay here for the
           // choice step; the panel is told only how many there are.
-          const { choices, inspectedFormHash, ...rest } = result as typeof result & {
+          const { choices, suggestions, inspectedFormHash, ...rest } = result as typeof result & {
             choices?: { ref: string; question: string; options: string[] }[];
+            suggestions?: Suggestion[];
             inspectedFormHash?: string;
           };
           pendingChoices =
-            choices?.length && inspectedFormHash
+            (choices?.length || suggestions?.length) && inspectedFormHash
               ? {
                   page: `${owned.selection.tabId}:${owned.selection.documentId}`,
                   formHash: inspectedFormHash,
                   expiresAt: Date.now() + PROPOSAL_MS,
-                  questions: choices,
+                  questions: choices ?? [],
+                  suggestions: suggestions ?? [],
                 }
               : undefined;
           return rest;
