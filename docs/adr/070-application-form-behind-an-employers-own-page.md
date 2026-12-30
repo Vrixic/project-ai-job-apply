@@ -1,7 +1,7 @@
 # ADR-070: Autofill for a form behind an employer's own page
 
-Status: Accepted by the owner, 2026-12-29. Built, with synthetic pages only. Not in the installed
-extension yet.
+Status: Accepted by the owner, 2026-12-29. The owner filled a real Stripe form with it on 2026-12-30.
+Amended 2026-12-30: the panel goes to the form by itself (see "Amendment" below).
 
 Amends [ADR-045](045-manual-approved-application-handoff.md) (which page belongs to an application),
 [ADR-053](053-candidate-approved-submission-greenhouse-and-ashby.md) (confirmation of an embedded
@@ -67,6 +67,25 @@ Read on public pages on 2026-12-29, nothing submitted:
    submit. The confirmation page of an embedded Greenhouse form
    (`/embed/job_app/confirmation` with the same employer and posting) is added, so a submission
    there is recorded like any other.
+
+## Amendment, 2026-12-30: the panel goes to the form by itself
+
+The owner tried it on a real Stripe job and asked that pressing the employer's Apply button and
+opening the form should not be the candidate's work. This replaces "on the candidate's press" in
+decision 5. After the icon click on the employer's page the extension now does both:
+
+1. **From the job's page to the employer's apply page.** If the job's stored page holds no form, the
+   extension follows its "Apply" link in the same tab. It must be a link whose words start with
+   "Apply", on exactly the same host, whose address carries every id of the job's stored address, and
+   the only such page. The approval is checked first. Anything else is left to the candidate.
+2. **To the form.** The one form found under decisions 3 and 4 opens by itself.
+
+- **A button that is not a link is never pressed.** On some sites it sends an application at once.
+  The panel asks the candidate to press it.
+- **Each step happens once for one pending Apply.** A candidate who goes back stays there, and "Open
+  the application form" is offered as before.
+- The proofs, the approval checks and the choice between filling for review and submitting are
+  unchanged. Nothing is filled until the candidate presses Fill.
 
 ## What this does not do
 

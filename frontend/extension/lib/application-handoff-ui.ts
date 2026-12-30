@@ -551,18 +551,24 @@ export function mountApplicationHandoff() {
   if (nativeInstructions && extensionConfiguration.applicationExecutionEnabled)
     nativeInstructions.hidden = false;
   // A job shared from the employer's own website: its form may be on one of the four systems, behind
-  // the page on screen (ADR-070). The panel names what was found; the candidate opens it.
+  // the page on screen (ADR-070). The panel goes there by itself, once for a pending Apply.
   const openForm = section.querySelector<HTMLButtonElement>("[data-native-open-form]");
   const lookForForm = async (own: Press, reviewLink: string) => {
-    let found: unknown;
+    let found: { ok?: unknown; stage?: unknown } | undefined;
     // Many employer pages add the form by script a moment after they load.
     for (let look = 0; look < FORM_LOOKS; look++) {
       if (look) await new Promise((resolve) => setTimeout(resolve, FORM_LOOK_AGAIN_MS));
       if (own.silent || own.ended) break;
       found = await ask({ action: "application_native_find_form", reviewLink }, ANSWER_MS.page);
-      if ((found as { stage?: unknown } | undefined)?.stage !== "form-none") break;
+      if (found?.stage !== "form-none" || own.silent || own.ended) break;
+      // The job's own page holds no form, but may link to the employer's apply page.
+      const followed = await ask(
+        { action: "application_native_follow_apply", reviewLink },
+        ANSWER_MS.page,
+      );
+      if (followed?.ok) return { followed: true };
     }
-    return found as { ok?: unknown; stage?: unknown } | undefined;
+    return { found };
   };
   const runButtons = section.querySelectorAll<HTMLButtonElement>(
     "[data-native-fill], [data-native-apply]",
@@ -603,9 +609,19 @@ export function mountApplicationHandoff() {
     working.end();
     write(text, tone);
   };
+  /** The employer page is being opened: the view stays until it is prepared, a step of its own. */
+  const awaitPage = (own: Press, late: string) => {
+    if (press !== own) return;
+    press = undefined;
+    busy = false;
+    own.button.disabled = false;
+    opening = setTimeout(() => endOpening(late, "error"), OPENING_MS);
+  };
+  const FORM_LATE =
+    "The application form has not finished opening. Check the employer tab. When the form is there, press Use this employer page.";
   /**
-   * Looks for the form behind the page in front and says what comes next: open it, or why there is
-   * none to open. Returns the stage when there was nothing to say, or the page changed meanwhile.
+   * Looks for the form behind the page in front and goes to it, or says why there is none to open.
+   * What was opened by itself once is offered after that. Returns the stage when there was nothing to say, or the page changed meanwhile.
    */
   const offerForm = async (
     own: Press,
@@ -617,8 +633,18 @@ export function mountApplicationHandoff() {
       "Looking for the application form behind this page…",
       cancelNow(own, () => page),
     );
-    const found = await lookForForm(own, reviewLink);
+    const { found, followed } = await lookForForm(own, reviewLink);
     if (own.silent || own.ended) return { said: true };
+    if (followed) {
+      preparedFor = page?.key;
+      showRunButtons(false);
+      step(own, "Opening the employer's application page…");
+      awaitPage(
+        own,
+        "The employer's application page has not finished opening. Check the employer tab, then press Use this employer page.",
+      );
+      return { said: true };
+    }
     const foundText = formFoundText(found);
     const refusedText = formRefusedText(found?.stage);
     if (foundText || refusedText) {
@@ -628,6 +654,16 @@ export function mountApplicationHandoff() {
     // The candidate may have moved on while the page was being read.
     const same = page !== undefined && (await activeTabKey())?.key === page.key;
     if (foundText && same) {
+      step(own, "Opening the application form…");
+      const opened = await ask(
+        { action: "application_native_open_form", reviewLink, automatic: true },
+        ANSWER_MS.page,
+      ).catch(() => undefined);
+      if (own.silent || own.ended) return { said: true };
+      if (opened?.ok) {
+        awaitPage(own, FORM_LATE);
+        return { said: true };
+      }
       tell(own, foundText);
       if (openForm) openForm.hidden = false;
       return { said: true };
@@ -673,20 +709,8 @@ export function mountApplicationHandoff() {
         "error",
       );
     } finally {
-      if (waiting && press === own) {
-        // The view stays until the form's page is prepared, which is a step of its own.
-        press = undefined;
-        busy = false;
-        openForm.disabled = false;
-        opening = setTimeout(
-          () =>
-            endOpening(
-              "The application form has not finished opening. Check the employer tab. When the form is there, press Use this employer page.",
-              "error",
-            ),
-          OPENING_MS,
-        );
-      } else release(own);
+      if (waiting) awaitPage(own, FORM_LATE);
+      else release(own);
     }
   });
   section
@@ -1228,7 +1252,7 @@ export function mountApplicationHandoff() {
       if (page && !page.visible) {
         if (preparedFor === undefined) showRunButtons(false);
         const next =
-          "Your application is ready. Open the employer page; if nothing happens, click the ApplyDash icon on it.";
+          "Your application is ready. To continue, open the employer page and click the ApplyDash icon in Chrome's toolbar.";
         endOpening(next);
         write(next);
         return;

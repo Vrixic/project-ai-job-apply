@@ -1,12 +1,14 @@
 // @vitest-environment jsdom
 // @ts-expect-error jsdom ships no types; only its documents are used, typed below.
 import { JSDOM } from "jsdom";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import {
   addressNamesPosting,
   employerSitePage,
   findApplicationForm,
+  findApplyPage,
   formPageProblem,
+  readApplyLinks,
   readFormAddresses,
   readFormPageNames,
   sameApplicationForm,
@@ -32,6 +34,48 @@ function form(address: string) {
 }
 const job = (title: string, name: string) => ({ title, company: { id: "x", name } });
 const page = (title: string, headings: string[] = []) => ({ title, headings });
+
+describe("findApplyPage", () => {
+  it("is the one page of the same site that names the job's id", () => {
+    expect(findApplyPage(LISTING, [`${APPLY}?utm_source=x#top`, `${APPLY}/`])).toBe(APPLY);
+  });
+
+  it.each<[string, string, string[]]>([
+    ["another job", LISTING, [APPLY.replace("8144196", "8144197")]],
+    ["another host", LISTING, [APPLY.replace("acme.example.com", "apply.acme.example.com")]],
+    ["a lookalike host", LISTING, [APPLY.replace(".com/", ".com.evil.example/")]],
+    ["two pages", LISTING, [APPLY, `${APPLY}/easy`]],
+    ["the job's own page", LISTING, [`${LISTING}#apply`]],
+    ["a script or plain http", LISTING, ["javascript:apply()", APPLY.replace("https", "http")]],
+    ["a job without an id", "https://acme.example.com/careers/engineer", [APPLY]],
+    [
+      "only one of two ids",
+      "https://acme.example.com/office12345/jobs/8144196",
+      ["https://acme.example.com/office12345/jobs/8144197/apply"],
+    ],
+  ])("is not chosen for %s", (_name, source, links) => {
+    expect(findApplyPage(source, links)).toBeUndefined();
+  });
+});
+
+it("reads links that say Apply, never a button or another link", () => {
+  const { window } = new JSDOM(
+    `<a href="/apply/8144196"> Apply for this role</a><a href="/apply/8144196">Apply now</a>
+     <a href="/easy/8144196" aria-label="Apply to Engineer"><svg></svg></a>
+     <a href="/applying">Applying tips</a><a href="/how">How to apply</a><a>Apply</a>
+     <button formaction="/send/8144196">Apply now</button>`,
+    { url: "https://acme.example.com/careers" },
+  );
+  vi.stubGlobal("document", window.document);
+  try {
+    expect(readApplyLinks()).toEqual([
+      "https://acme.example.com/apply/8144196",
+      "https://acme.example.com/easy/8144196",
+    ]);
+  } finally {
+    vi.unstubAllGlobals();
+  }
+});
 
 describe("findApplicationForm", () => {
   it("builds the form address of the one posting the page names", () => {

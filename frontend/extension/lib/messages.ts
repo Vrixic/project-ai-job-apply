@@ -14,8 +14,10 @@ export type ExtensionMessage =
     }
   /** Looks for the one application form behind the employer's own page on screen (ADR-070). */
   | { action: "application_native_find_form"; reviewLink: string }
-  /** Opens the form that was found, on the candidate's press. */
-  | { action: "application_native_open_form"; reviewLink: string }
+  /** Follows the employer's own Apply link from the job's page, once for a pending Apply. */
+  | { action: "application_native_follow_apply"; reviewLink: string }
+  /** Opens the form that was found: on the candidate's press, or by itself once. */
+  | { action: "application_native_open_form"; reviewLink: string; automatic?: true }
   | { action: "application_native_draft"; reviewLink: string }
   | { action: "application_native_choices"; reviewLink: string }
   | {
@@ -99,11 +101,18 @@ export function parseExtensionMessage(value: unknown): ExtensionMessage | undefi
       record.reviewLink.length <= 1024
       ? { action: record.action, reviewLink: record.reviewLink, reconnect: true }
       : undefined;
+  if (record.action === "application_native_open_form" && record.automatic === true)
+    return Object.keys(record).length === 3 &&
+      typeof record.reviewLink === "string" &&
+      record.reviewLink.length <= 1024
+      ? { action: record.action, reviewLink: record.reviewLink, automatic: true }
+      : undefined;
   if (
     record.action === "application_handoff_read" ||
     record.action === "application_native_select" ||
     record.action === "application_native_apply" ||
     record.action === "application_native_find_form" ||
+    record.action === "application_native_follow_apply" ||
     record.action === "application_native_open_form" ||
     record.action === "application_native_draft" ||
     record.action === "application_native_choices" ||

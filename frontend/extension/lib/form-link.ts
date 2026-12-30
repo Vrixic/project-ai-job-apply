@@ -141,6 +141,34 @@ export function employerSitePage(
   );
 }
 
+/** The words of an address that look like an id: five characters or more, with a digit. */
+function idWords(address: string): string[] {
+  const url = new URL(address);
+  return `${url.pathname}${url.search}`
+    .toLowerCase()
+    .split(/[^a-z0-9]+/u)
+    .filter((word) => word.length >= MINIMUM_ID && /\d/u.test(word));
+}
+
+/**
+ * The employer's own apply page for the job whose stored address is on screen, from the page's
+ * "Apply" links: exactly the same host, every id of the job's address, and only one such page.
+ * Anything else is left to the candidate.
+ */
+export function findApplyPage(sourceUrl: string, links: readonly string[]): string | undefined {
+  const ids = idWords(sourceUrl);
+  if (!ids.length || links.length > MAXIMUM_ADDRESSES) return undefined;
+  const pages = new Set<string>();
+  for (const link of links) {
+    const page = websiteJobUrl(link);
+    if (!page || page === sourceUrl || new URL(page).host !== new URL(sourceUrl).host) continue;
+    const named = new Set(idWords(page));
+    if (ids.every((id) => named.has(id))) pages.add(page);
+  }
+  const [page] = pages;
+  return pages.size === 1 ? page : undefined;
+}
+
 /** Whether an address is a page of exactly this form's posting. */
 export function sameApplicationForm(form: ApplicationForm, pageUrl: string): boolean {
   const page = applicationForm(pageUrl);
@@ -272,6 +300,24 @@ export function readFormAddresses(): string[] {
       )
     )
       addresses.add(address);
+    // One more than is ever accepted, so a page with too many is refused, not cut.
+    if (addresses.size > 100) break;
+  }
+  return [...addresses];
+}
+
+/**
+ * The addresses of the page's links whose words start with "Apply". A button is never read: pressing
+ * one could send something. Serialized by chrome.scripting: self-contained.
+ */
+export function readApplyLinks(): string[] {
+  const addresses = new Set<string>();
+  for (const link of document.querySelectorAll<HTMLAnchorElement>("a[href]")) {
+    const named = [link.textContent, link.getAttribute("aria-label")].some((text) =>
+      /^apply(?![a-z])/iu.test((text ?? "").trim()),
+    );
+    if (named && typeof link.href === "string" && link.href.length <= 2048)
+      addresses.add(link.href);
     // One more than is ever accepted, so a page with too many is refused, not cut.
     if (addresses.size > 100) break;
   }
