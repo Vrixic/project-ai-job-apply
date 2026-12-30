@@ -171,8 +171,8 @@ A field labelled as a signature stays the candidate's. See ADR-063.
 
 ## Amendment (2026-12-23): the question, its options and personal saved answers are covered too
 
-A review with synthetic data found text the 2026-12-10 change did not cover. Built and unit-tested, not
-released:
+A review with synthetic data found text the 2026-12-10 change did not cover. Built, unit-tested and
+released to AWS development on 2026-12-23:
 
 1. **Question and options.** They were sent as the employer wrote them and never checked, so a form that
    greets the candidate by name or offers their phone number as a choice sent it, also with a sensitive
@@ -187,7 +187,7 @@ released:
    every request refused.
 6. **Spellings.** The scrubber shared with resumes (ADR-059) finds the candidate's name with accents added
    or dropped, split at its hyphen, in lower case, run together or in a script without spaces, and phone
-   numbers in national and international formats. Resumes get this with their next image.
+   numbers in national and international formats. Resumes have this since image r8 (2026-12-23).
 
 7. **Evidence.** Just before a request is sent, the Gateway logs one line with counts only: the kind of
    request, how many questions, how many replaced values by type and how many personal saved answers were
