@@ -197,3 +197,23 @@ released:
 Not closed: another person's name without a title; the home city; a street address without a house number;
 a personal site that is not in the Profile, written without a path; an employer named in a sensitive
 question by another name than the job's. The timing of requests is unchanged from the 2026-12-10 amendment.
+
+## Amendment (2026-12-30): suggestions that need no AI
+
+Owner decision 2026-12-30. On a form of one page, three kinds of Yes/No question that Jev cannot answer
+get a suggestion from a fixed rule. The panel shows the reason, and nothing is chosen on the page until
+the candidate presses the answer. These questions are not sent to Jev.
+
+1. **Worked at this employer.** "No" when the approved work history does not name the employer, "Yes" when
+   it does. No suggestion without a saved history, when the history may be cut off, when another
+   employer's name contains this one, or when the question also asks about other people, contract work or
+   a period.
+2. **Sponsorship for a job in several countries.** The saved United States answer, only when the question
+   names no country and at least one of the job's places is certainly in the United States (ADR-062
+   amendment of the same day).
+3. **WhatsApp or text messages from an employer.** The candidate picks Yes or No, is told the choice is
+   also saved, and it is suggested next time. It is an ordinary saved answer in the Profile, where it can
+   be changed. Marketing messages and terms are left alone.
+
+A saved answer to the very same question is suggested before any of these. Applications of several pages
+(ADR-063) do not have these suggestions yet.

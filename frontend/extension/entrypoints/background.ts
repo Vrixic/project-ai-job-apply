@@ -1175,7 +1175,12 @@ chrome.runtime.onMessage.addListener((rawMessage, sender, sendResponse) => {
       }
       if (message.action === "application_native_choice_confirm") {
         if (!nativeTransfer) throw Error("NativeMaterialTransferUnavailable");
-        return await nativeTransfer.confirmChoice(message.reviewLink, message.ref, message.accept);
+        return await nativeTransfer.confirmChoice(
+          message.reviewLink,
+          message.ref,
+          message.accept,
+          message.option,
+        );
       }
       if (message.action === "application_native_save_answers") {
         if (!nativeTransfer) throw Error("NativeMaterialTransferUnavailable");

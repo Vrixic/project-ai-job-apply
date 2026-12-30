@@ -25,6 +25,7 @@ import { RECOVERY_BUDGET_MS, runBudgetMs } from "./execution-budget";
 import { formLinkAccepts, formPageProblem, readFormPageNames } from "./form-link";
 import type { NativeTransferSelection, TransferredNativeFile } from "./native-material-transfer";
 import { sameNativeTransferBinding } from "./native-transfer-binding";
+import { splitOpenQuestions } from "./open-question-suggestions";
 import { providerForUrl } from "./providers";
 import { SUBMIT_PRESSED } from "./submission-watch-protocol";
 
@@ -92,6 +93,7 @@ export async function executeApprovedApplication(options: {
   let jobTitle = "";
   // From the same job: where it is, for work authorization questions that name no country.
   let jobLocations: readonly string[] = [];
+  let company = "";
   let commandSent = false;
   let resultSent = false;
   let command: ApplicationExecutionCommand | undefined;
@@ -257,6 +259,7 @@ export async function executeApprovedApplication(options: {
       throw unavailable();
     jobTitle = job.title;
     jobLocations = job.locations;
+    company = job.company.name;
     const encoded = new TextEncoder().encode(activeJobRevisionDigestInput(job));
     const digest = new Uint8Array(await bounded(crypto.subtle.digest("SHA-256", encoded)));
     encoded.fill(0);
@@ -510,6 +513,12 @@ export async function executeApprovedApplication(options: {
       inspection.needs === undefined
     )
       throw unavailable();
+    // Of the choice questions left open, what a saved answer suggests and what AI may be asked.
+    const open = splitOpenQuestions(inspection.choices ?? [], {
+      fields: commandFieldsFromPacket(originalPacket, jobLocations),
+      company,
+    });
+    const choosable = open.ask.length + open.suggest.length;
     // Nothing has been started: no attempt exists, so nothing is recorded and nothing needs
     // reconciling. A submit run stops while a question only the candidate can answer is empty. A fill
     // for review never needs the question answered, but offers to have the answer engine write the
@@ -519,8 +528,7 @@ export async function executeApprovedApplication(options: {
       !stepped &&
       (options.fillOnly
         ? !options.skipDraftOffer &&
-          ((inspection.draftable ?? 0) > 0 ||
-            (!options.skipChoices && (inspection.choices?.length ?? 0) > 0))
+          ((inspection.draftable ?? 0) > 0 || (!options.skipChoices && choosable > 0))
         : !inspection.challengePresent && (inspection.needs ?? 0) > 0)
     ) {
       stage = "page-not-ready";
@@ -535,10 +543,11 @@ export async function executeApprovedApplication(options: {
         ...(inspection.draftNoAi ? { draftNoAi: true } : {}),
         // The required choice questions the fill would leave to the candidate (ADR-061). The
         // background keeps them for the choice step and passes only their count on.
-        ...(inspection.choices?.length
+        ...(choosable
           ? {
-              choosable: inspection.choices.length,
-              choices: inspection.choices,
+              choosable,
+              choices: open.ask,
+              suggestions: open.suggest,
               inspectedFormHash: inspection.formHash,
             }
           : {}),

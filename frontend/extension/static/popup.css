@@ -757,6 +757,39 @@ textarea {
   font-weight: 700;
 }
 
+/* One answer that waits for the candidate's press. */
+[data-choice-proposal] {
+  background: var(--surface);
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  display: flex;
+  flex-wrap: wrap;
+  font-size: 13px;
+  gap: 8px;
+  line-height: 1.4;
+  margin-block: 8px;
+  padding: 12px;
+}
+
+[data-choice-proposal] > p {
+  flex-basis: 100%;
+  margin: 0;
+  overflow-wrap: anywhere;
+}
+
+[data-choice-proposal] > p.choice-question {
+  font-size: 14px;
+  font-weight: 700;
+}
+
+[data-choice-proposal] > button {
+  flex: 1 1 40%;
+}
+
+[data-choice-proposal] > button[data-choice-skip] {
+  flex-basis: 100%;
+}
+
 .visually-hidden {
   border: 0;
   clip-path: inset(50%);
