@@ -340,7 +340,10 @@ describe("a job shared from the employer's own website (ADR-070)", () => {
   const open = () => document.querySelector<HTMLButtonElement>("[data-native-open-form]");
   const calls = (action: string) => send.mock.calls.filter(([m]) => m.action === action);
   let find: () => unknown;
+  /** The extension holds no selected page when Fill is pressed. */
+  let lost: boolean;
   beforeEach(() => {
+    lost = false;
     tab = { id: 7, url: LISTING, status: "complete" };
     find = () => ({ ok: false, stage: "form-none" });
     send.mockImplementation(async (message) => {
@@ -350,6 +353,8 @@ describe("a job shared from the employer's own website (ADR-070)", () => {
           ? { ok: true, resume: "uploaded" }
           : { ok: false, stage: "employer-tab" };
       if (message.action === "application_native_find_form") return find();
+      if (message.action === "application_native_apply" && lost)
+        return { ok: false, stage: "selection-or-resume:none" };
       if (message.action === "application_native_open_form") {
         tab = { ...tab, url: EMBED };
         return { ok: true };
@@ -385,6 +390,44 @@ describe("a job shared from the employer's own website (ADR-070)", () => {
     await settle();
     expect(status()).toContain("Employer tab selected");
     expect(calls("application_native_apply")).toHaveLength(0);
+  });
+
+  const fill = () => document.querySelector<HTMLButtonElement>("[data-native-fill]");
+  const apply = () => document.querySelector<HTMLButtonElement>("[data-native-apply]");
+
+  it("shows Fill and Submit only once there is a form to fill", async () => {
+    find = () => found;
+    mountApplicationHandoff();
+    await settle();
+    expect([fill()?.hidden, apply()?.hidden, open()?.hidden]).toEqual([true, true, false]);
+    open()?.click();
+    await settle();
+    tabChanged();
+    await settle();
+    expect(status()).toContain("Employer tab selected");
+    expect([fill()?.hidden, apply()?.hidden, open()?.hidden]).toEqual([false, false, true]);
+  });
+
+  it("hides Fill while the panel waits for the icon click", async () => {
+    tab = { id: 7 };
+    mountApplicationHandoff();
+    await settle();
+    expect(status()).toContain("click the ApplyDash icon");
+    expect(fill()?.hidden).toBe(true);
+  });
+
+  it("answers Fill on the employer's own page with the form to open, every time", async () => {
+    find = () => found;
+    lost = true;
+    mountApplicationHandoff();
+    await settle();
+    for (let press = 0; press < 2; press++) {
+      fill()?.click();
+      await settle();
+      expect(status()).toContain("AI Engineer at Acme is on Greenhouse");
+      expect(status()).not.toContain("lost track");
+      expect(open()?.hidden).toBe(false);
+    }
   });
 
   it("finds a form the page adds a moment after it loads", async () => {

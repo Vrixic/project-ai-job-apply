@@ -422,6 +422,43 @@ export function mountApplicationHandoff() {
     }
     return found as { ok?: unknown; stage?: unknown } | undefined;
   };
+  const runButtons = section.querySelectorAll<HTMLButtonElement>(
+    "[data-native-fill], [data-native-apply]",
+  );
+  /** Fill and Submit are shown only while there can be a form to fill, never on an employer's own page. */
+  const showRunButtons = (shown: boolean) => {
+    if (!extensionConfiguration.applicationExecutionEnabled) return;
+    for (const button of runButtons) button.hidden = !shown;
+  };
+  /**
+   * Looks for the form behind the page in front and says what comes next: open it, or why there is
+   * none to open. Returns the stage when there was nothing to say, or the page changed meanwhile.
+   */
+  const offerForm = async (
+    page: { key: string } | undefined,
+    reviewLink: string,
+  ): Promise<{ said: boolean; stage?: unknown }> => {
+    status.textContent = "Looking for the application form behind this page...";
+    const found = await lookForForm(reviewLink);
+    const foundText = formFoundText(found);
+    const refusedText = formRefusedText(found?.stage);
+    if (foundText || refusedText) {
+      preparedFor = page?.key;
+      showRunButtons(false);
+    }
+    // The candidate may have moved on while the page was being read.
+    const same = page !== undefined && (await activeTabKey())?.key === page.key;
+    if (foundText && same) {
+      status.textContent = foundText;
+      if (openForm) openForm.hidden = false;
+      return { said: true };
+    }
+    if (refusedText) {
+      status.textContent = refusedText;
+      return { said: true };
+    }
+    return { said: false, stage: found?.stage };
+  };
   openForm?.addEventListener("click", async () => {
     if (busy) return;
     busy = true;
@@ -467,6 +504,7 @@ export function mountApplicationHandoff() {
           return;
         }
         const preparing = action === "select" ? await activeTabKey() : undefined;
+        if (action === "select") showRunButtons(true);
         // The fill takes several seconds: say so, instead of leaving the last message up.
         if (action === "fill")
           status.textContent =
@@ -670,6 +708,8 @@ export function mountApplicationHandoff() {
           response.stage === "reconnect>employer-tab" ||
           response.stage === "reconnect>employer-tabs-0"
         ) {
+          // Usually no form was ever open: the candidate is still on the employer's own page.
+          if ((await offerForm(await activeTabKey(), input.value)).said) return;
           status.textContent =
             "ApplyDash lost track of the employer page and could not find it again: open the employer's application tab in this window, then press the button again. Nothing was filled or submitted.";
           return;
@@ -757,18 +797,9 @@ export function mountApplicationHandoff() {
           return;
         }
         if (action === "select" && response.stage === "employer-tab") {
-          status.textContent = "Looking for the application form behind this page...";
-          const found = await lookForForm(input.value);
-          const foundText = formFoundText(found);
-          // The candidate may have moved on while the page was being read.
-          const same = preparing !== undefined && (await activeTabKey())?.key === preparing.key;
-          if (foundText || formRefusedText(found?.stage)) preparedFor = preparing?.key;
-          if (foundText && same) {
-            status.textContent = foundText;
-            if (openForm) openForm.hidden = false;
-            return;
-          }
-          throw Object.assign(Error(), { stage: found?.stage ?? response.stage });
+          const offered = await offerForm(preparing, input.value);
+          if (offered.said) return;
+          throw Object.assign(Error(), { stage: offered.stage ?? response.stage });
         }
         if (!response.ok) throw Object.assign(Error(), { stage: response.stage });
         if (action === "select") preparedFor = preparing?.key;
@@ -891,6 +922,7 @@ export function mountApplicationHandoff() {
       // The extension holds the supported employer sites; any other page is opened to it by the
       // toolbar icon. Nothing is selected or cleared yet.
       if (page && !page.visible) {
+        if (preparedFor === undefined) showRunButtons(false);
         status.textContent =
           "Your application is ready. Open the employer page; if nothing happens, click the ApplyDash icon on it.";
         return;
@@ -937,6 +969,8 @@ export function mountApplicationHandoff() {
     content?.replaceChildren();
     if (status) status.textContent = message;
     if (input) input.value = "";
+    if (openForm) openForm.hidden = true;
+    showRunButtons(true);
     busy = false;
     if (load) load.disabled = false;
     return chrome.runtime

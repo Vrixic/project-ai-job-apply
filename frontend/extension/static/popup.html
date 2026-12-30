@@ -36,6 +36,7 @@
 
       <section id="application-handoff" class="card" aria-labelledby="application-handoff-heading" hidden>
         <h2 id="application-handoff-heading">Application review handoff</h2>
+        <p data-handoff-status role="status" aria-live="polite"></p>
         <p>Open the matching employer page. Paste the application review link copied from ApplyDash.</p>
         <label for="application-review-link">Application review link</label>
         <input id="application-review-link" type="url" maxlength="1024" autocomplete="off" />
@@ -49,7 +50,6 @@
         <p data-native-instructions hidden>Press Fill and submit. This fills your approved answers, attaches your resume and submits the application once. If the form has required questions only you can answer, you choose: have AI write them from your profile, or fill the rest and answer and submit yourself. Sensitive questions (attestations, signatures) are always yours. If a challenge or anything unexpected appears, nothing is submitted and you finish by hand. An uncertain result requires review.</p>
         <p>Question capture is explicit and excludes entered answers. Clipboard copies remain under your control.</p>
         <button type="button" data-handoff-clear>Clear application preview</button>
-        <p data-handoff-status role="status" aria-live="polite"></p>
         <div data-handoff-content></div>
         <p>Draft documents stay in ApplyDash. Copying creates clipboard content under your control; the platform cannot delete copies you paste or submit.</p>
       </section>
