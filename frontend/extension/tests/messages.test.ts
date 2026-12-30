@@ -177,7 +177,7 @@ it("accepts a look for the form and its opening with the review link and nothing
     expect(parseExtensionMessage({ ...message, formUrl: "https://evil.example" })).toBeUndefined();
     const automatic = { ...message, automatic: true };
     expect(parseExtensionMessage(automatic)).toEqual(
-      action === "application_native_open_form" ? automatic : undefined,
+      action === "application_native_find_form" ? undefined : automatic,
     );
   }
 });

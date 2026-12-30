@@ -451,6 +451,8 @@ D3.1-003 is complete: the Profile section, answer and import-draft contracts are
 
 2026-12-30 (D7-013): the owner filled a real Stripe form this way. The panel now also follows the employer's own Apply link and opens the form by itself, each once per Apply (ADR-070 amendment). Tested on synthetic pages and the Apply step on Stripe's public pages; the whole path is not yet tried in the installed extension.
 
+2026-12-30 (D7-013): the Fill buttons no longer disappear on an employer's own page. Pressed before the form is open, Fill for my review starts by itself once it is; Fill and submit asks for the press again. Tested with a simulated worker, not live.
+
 2026-10-17: development shutdown is verified (database, NAT, EIP, interface endpoints, routes, rules,
 mappings, tasks and queues all zero; Docker/WSL off; PC on). Final snapshot
 `ai-job-apply-development-shutdown-20261017204046` and its safety snapshot are available/encrypted with

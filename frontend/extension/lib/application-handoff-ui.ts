@@ -40,6 +40,8 @@ const ANSWER_MS = {
 } as const;
 /** How long an opened application form may take to load before the panel stops waiting for it. */
 const OPENING_MS = 45_000;
+/** How long an early press of Fill waits for the application form. */
+const WANTED_MS = 5 * 60_000;
 /** How soon Cancel asks again when the run it is meant for has not started yet. */
 const CANCEL_AGAIN_MS = 250;
 
@@ -302,6 +304,22 @@ export function mountApplicationHandoff() {
   let choiceView: ChoiceResultsView | undefined;
   /** The page the application was last prepared for: the tab, and its address once visible. */
   let preparedFor: string | undefined;
+  /**
+   * Fill was pressed before the application form was in front. The press is kept while the panel, or
+   * the candidate, goes there, and the fill then starts by itself. A submit is never started this
+   * way: the panel only says that the form is ready for it.
+   */
+  interface Wanted {
+    action: "fill" | "apply";
+    reviewLink: string;
+    until: number;
+    /** What this press has opened already: it opens each page once, so nothing can go in circles. */
+    followed?: true;
+    opened?: true;
+  }
+  let wanted: Wanted | undefined;
+  const wantedFor = (reviewLink: string) =>
+    wanted?.reviewLink === reviewLink && Date.now() < wanted.until ? wanted : undefined;
   // Live fill progress from the employer page, shown only while this panel's own run is waiting.
   let fillView: FillProgressView | undefined;
   let runWaiting = false;
@@ -403,6 +421,7 @@ export function mountApplicationHandoff() {
   };
   /** Cancel for a step that only reads: the panel is back at once and the answer is ignored. */
   const cancelNow = (own: Press, page: () => { key: string } | undefined) => () => {
+    wanted = undefined;
     // Not started again by itself on the same page.
     preparedFor = page()?.key ?? preparedFor;
     own.cancelled = true;
@@ -553,7 +572,7 @@ export function mountApplicationHandoff() {
   // A job shared from the employer's own website: its form may be on one of the four systems, behind
   // the page on screen (ADR-070). The panel goes there by itself, once for a pending Apply.
   const openForm = section.querySelector<HTMLButtonElement>("[data-native-open-form]");
-  const lookForForm = async (own: Press, reviewLink: string) => {
+  const lookForForm = async (own: Press, reviewLink: string, waiting: Wanted | undefined) => {
     let found: { ok?: unknown; stage?: unknown } | undefined;
     // Many employer pages add the form by script a moment after they load.
     for (let look = 0; look < FORM_LOOKS; look++) {
@@ -563,20 +582,19 @@ export function mountApplicationHandoff() {
       if (found?.stage !== "form-none" || own.silent || own.ended) break;
       // The job's own page holds no form, but may link to the employer's apply page.
       const followed = await ask(
-        { action: "application_native_follow_apply", reviewLink },
+        {
+          action: "application_native_follow_apply",
+          reviewLink,
+          ...(waiting && !waiting.followed ? {} : { automatic: true }),
+        },
         ANSWER_MS.page,
       );
-      if (followed?.ok) return { followed: true };
+      if (followed?.ok) {
+        if (waiting) waiting.followed = true;
+        return { followed: true };
+      }
     }
     return { found };
-  };
-  const runButtons = section.querySelectorAll<HTMLButtonElement>(
-    "[data-native-fill], [data-native-apply]",
-  );
-  /** Fill and Submit are shown only while there can be a form to fill, never on an employer's own page. */
-  const showRunButtons = (shown: boolean) => {
-    if (!extensionConfiguration.applicationExecutionEnabled) return;
-    for (const button of runButtons) button.hidden = !shown;
   };
   /** Two answers only say what to press next; the others are refusals. */
   const refusedTone = (stage: unknown) =>
@@ -628,16 +646,16 @@ export function mountApplicationHandoff() {
     page: { key: string } | undefined,
     reviewLink: string,
   ): Promise<{ said: boolean; stage?: unknown }> => {
+    const waiting = wantedFor(reviewLink);
     step(
       own,
       "Looking for the application form behind this page…",
       cancelNow(own, () => page),
     );
-    const { found, followed } = await lookForForm(own, reviewLink);
+    const { found, followed } = await lookForForm(own, reviewLink, waiting);
     if (own.silent || own.ended) return { said: true };
     if (followed) {
       preparedFor = page?.key;
-      showRunButtons(false);
       step(own, "Opening the employer's application page…");
       awaitPage(
         own,
@@ -649,18 +667,22 @@ export function mountApplicationHandoff() {
     const refusedText = formRefusedText(found?.stage);
     if (foundText || refusedText) {
       preparedFor = page?.key;
-      showRunButtons(false);
     }
     // The candidate may have moved on while the page was being read.
     const same = page !== undefined && (await activeTabKey())?.key === page.key;
     if (foundText && same) {
       step(own, "Opening the application form…");
       const opened = await ask(
-        { action: "application_native_open_form", reviewLink, automatic: true },
+        {
+          action: "application_native_open_form",
+          reviewLink,
+          ...(waiting && !waiting.opened ? {} : { automatic: true }),
+        },
         ANSWER_MS.page,
       ).catch(() => undefined);
       if (own.silent || own.ended) return { said: true };
       if (opened?.ok) {
+        if (waiting) waiting.opened = true;
         awaitPage(own, FORM_LATE);
         return { said: true };
       }
@@ -669,7 +691,19 @@ export function mountApplicationHandoff() {
       return { said: true };
     }
     if (refusedText) {
-      tell(own, refusedText, refusedTone(found?.stage));
+      const next = refusedTone(found?.stage) === undefined;
+      if (!next) wanted = undefined;
+      tell(
+        own,
+        waiting && found?.stage === "form-page-access"
+          ? `One step first: open the employer page and click the ApplyDash icon in Chrome's toolbar. ${
+              waiting.action === "fill"
+                ? "Filling starts by itself after that."
+                : "The panel then opens the application form."
+            }`
+          : refusedText,
+        refusedTone(found?.stage),
+      );
       return { said: true };
     }
     return { said: false, stage: found?.stage };
@@ -719,6 +753,7 @@ export function mountApplicationHandoff() {
       if (!extensionConfiguration.applicationExecutionEnabled) return;
       const button = currentTarget as HTMLButtonElement;
       button.disabled = true;
+      wanted = undefined;
       if (openForm) openForm.hidden = true;
       endOpening("");
       // Whatever was pressed before goes no further; a run already sent still reports how it ended.
@@ -755,6 +790,8 @@ export function mountApplicationHandoff() {
     button.addEventListener("click", async () => {
       const own = begin(button);
       if (!own) return;
+      let fillNow = false;
+      if (action !== "select") wanted = undefined;
       let preparing: Awaited<ReturnType<typeof activeTabKey>>;
       // Before anything is awaited, so the press is seen the moment it is made.
       if (action === "select" && input.value)
@@ -782,7 +819,6 @@ export function mountApplicationHandoff() {
         }
         const reviewLink = input.value;
         if (action === "select") {
-          showRunButtons(true);
           preparing = await activeTabKey();
           if (own.silent || own.ended) return;
         }
@@ -996,7 +1032,9 @@ export function mountApplicationHandoff() {
           response.stage === "reconnect>employer-tabs-0"
         ) {
           // Usually no form was ever open: the candidate is still on the employer's own page.
+          if (action !== "select") wanted = { action, reviewLink, until: Date.now() + WANTED_MS };
           if ((await offerForm(own, await activeTabKey(), reviewLink)).said) return;
+          wanted = undefined;
           tell(
             own,
             "ApplyDash lost track of the employer page and could not find it again: open the employer's application tab in this window, then press the button again. Nothing was filled or submitted.",
@@ -1112,6 +1150,16 @@ export function mountApplicationHandoff() {
         if (!response.ok) throw Object.assign(Error(), { stage: response.stage });
         if (own.ended) return;
         preparedFor = preparing?.key;
+        const next = wantedFor(reviewLink)?.action;
+        wanted = undefined;
+        fillNow = next === "fill";
+        if (next === "apply") {
+          tell(
+            own,
+            "The application form is open and ready. Press Fill and submit my application to send it.",
+          );
+          return;
+        }
         tell(
           own,
           response.resume === "uploaded"
@@ -1119,6 +1167,7 @@ export function mountApplicationHandoff() {
             : "Employer tab selected for one minute. Your generated resume is sent from the application workspace tab automatically; keep that tab open. Transfer availability still depends on adapter acceptance.",
         );
       } catch (error) {
+        if (action === "select") wanted = undefined;
         // Clear or sign-out already said so; only an Apply that may have started still matters.
         if (own.ended && action !== "apply") return;
         const noAnswer = (error as { stage?: unknown } | undefined)?.stage === NO_ANSWER;
@@ -1169,6 +1218,9 @@ export function mountApplicationHandoff() {
         );
       } finally {
         release(own);
+        // The press that was made before the form was in front goes on now.
+        if (fillNow && !own.cancelled && !own.ended && !own.silent)
+          section.querySelector<HTMLButtonElement>("[data-native-fill]")?.click();
       }
     });
   }
@@ -1250,7 +1302,6 @@ export function mountApplicationHandoff() {
       // The extension holds the supported employer sites; any other page is opened to it by the
       // toolbar icon. Nothing is selected or cleared yet.
       if (page && !page.visible) {
-        if (preparedFor === undefined) showRunButtons(false);
         const next =
           "Your application is ready. To continue, open the employer page and click the ApplyDash icon in Chrome's toolbar.";
         endOpening(next);
@@ -1313,6 +1364,7 @@ export function mountApplicationHandoff() {
       working.end();
     }
     withdrawQuestions();
+    wanted = undefined;
     generation++;
     clearTimeout(timer);
     clearTimeout(preparingTimer);
@@ -1329,7 +1381,6 @@ export function mountApplicationHandoff() {
     else if (!kept) write(message, message ? "error" : undefined);
     if (input) input.value = "";
     if (openForm) openForm.hidden = true;
-    showRunButtons(true);
     busy = running;
     if (load) load.disabled = false;
     return chrome.runtime
