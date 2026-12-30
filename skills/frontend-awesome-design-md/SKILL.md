@@ -8,6 +8,9 @@ description: Select and apply a local DESIGN.md reference when frontend work cal
 Use this skill for visual direction, not product requirements or implementation authority. Preserve
 the platform's existing accessibility, security, privacy, and candidate-truth boundaries.
 
+The existing candidate UI has its own rules in `skills/applydash-ui/SKILL.md`, which take precedence.
+Use this skill there only when the owner has asked for a redesign.
+
 ## Select narrowly
 
 The reference catalog is under `design-md/`. If the user names a reference, read only that

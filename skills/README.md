@@ -12,6 +12,7 @@ the full architecture in every prompt.
 | [`build-vertical-slice`](build-vertical-slice/SKILL.md) | Contract-first implementation spanning platform layers |
 | [`deploy-aws-platform`](deploy-aws-platform/SKILL.md) | AWS/Terraform bootstrap, planning, deployment, verification, rollback, and restore |
 | [`govern-delivery`](govern-delivery/SKILL.md) | Evidence-gated phase and master-tracker maintenance |
+| [`applydash-ui`](applydash-ui/SKILL.md) | ApplyDash's own design rules, required for any candidate-facing UI change |
 | [`frontend-awesome-design-md`](frontend-awesome-design-md/SKILL.md) | Focused local DESIGN.md references for visual direction |
 | [`frontend-design`](frontend-design/SKILL.md) | Router for bundled frontend design and redesign workflows |
 | [`web-design-guidelines`](web-design-guidelines/SKILL.md) | UI accessibility, usability, and interface-guideline reviews |
