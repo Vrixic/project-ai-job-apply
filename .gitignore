@@ -125,3 +125,6 @@ crash.log
 ### Test artifacts
 test-results/
 playwright-report/
+
+### Design mock-ups (local only, never committed)
+/design-mockups/
