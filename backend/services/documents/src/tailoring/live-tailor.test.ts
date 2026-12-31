@@ -202,6 +202,20 @@ describe("parseLiveAnswer", () => {
     expect([...(answer?.rewrites ?? [])]).toEqual([[wanted[0], "Built a payments API"]]);
   });
 
+  it("fills a short choice up with the candidate's own next bullets instead of refusing the whole answer", () => {
+    // Real model output of 2026-12-30: one bullet kept of an entry of two, so the whole resume fell back.
+    const kept = globexIds[1] as string;
+    const answer = parseLiveAnswer(
+      choice([wanted[1] as string], [kept], { [kept]: "Wrote PostgreSQL migration tooling" }),
+      entries,
+    );
+    expect(answer?.selection.get(acme.id)).toEqual([wanted[1], acmeIds[0], acmeIds[1]]);
+    expect(answer?.selection.get(globex.id)).toEqual([kept, globexIds[0]]);
+    expect([...(answer?.rewrites ?? [])]).toEqual([[kept, "Wrote PostgreSQL migration tooling"]]);
+    const tailored = tailoredFromAnswer(ast, job, answer as LiveAnswer);
+    expect(verifyTailoredFactuality(ast, tailored)).toEqual([]);
+  });
+
   it("rejects everything else", () => {
     const valid = choice(wanted);
     const cases: [string, unknown][] = [
@@ -222,11 +236,9 @@ describe("parseLiveAnswer", () => {
         "duplicate bullet",
         choice([wanted[0] as string, wanted[0] as string, ...wanted.slice(1, 5)]),
       ],
-      ["too few", choice(wanted.slice(0, 2))],
       ["too many", choice(acmeIds.slice(0, 7))],
       ["non string id", choice([...wanted.slice(0, 5), 7 as unknown as string])],
       ["extra field on item", { entries: [{ ...valid.entries[0], why: "x" }, valid.entries[1]] }],
-      ["no bullets for a small entry", choice(wanted, [])],
       [
         "extra field on a bullet",
         {
@@ -520,7 +532,7 @@ describe("createLiveTailor", () => {
   it("returns undefined, so the caller falls back, for every failure", async () => {
     const refusals = [
       gateway({ entries: [] }),
-      gateway(asSent(choice(acmeIds.slice(0, 2)))),
+      gateway(asSent(choice(acmeIds.slice(0, 7)))),
       // An answer that names the document's own node ids, which the model is never shown.
       gateway(choice(wanted)),
       gateway(null),

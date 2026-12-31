@@ -603,3 +603,12 @@ carried a piece of a project link, and one ordinary bullet turned "cross-team" i
     can still be the wrong one; that rests on the candidate's review.
     A third run added only the employer to seven vague bullets ("Worked on dashboards at" the employer); such a
     wording is now refused.
+54. **A short answer is filled up, not refused.** When the model leaves out a bullet of a short entry (repeated in five
+    of five runs of one case), the entry is filled up to its minimum with the candidate's own next bullets in their
+    own words. Before, the whole answer was refused and the candidate got the deterministic resume without knowing.
+    Too many bullets, an unknown id or a missing entry still refuse the answer.
+
+Last run of the eight cases with all of this: eight answers used, 20 of 48 vague bullets made specific, no detail
+or number of unrelated work seen. Most of the others had nothing on the same subject to draw on, or were refused.
+Ordinary words of the job are still allowed in a bullet that is not vague, by the owner's direction of 2026-12-01;
+the runs showed such words can claim too much ("rendering performance coverage"), which is an open owner decision.
