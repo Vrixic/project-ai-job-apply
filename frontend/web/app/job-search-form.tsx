@@ -12,7 +12,6 @@ import {
   useSyncExternalStore,
 } from "react";
 import { APPLICATIONS_CHANGED_EVENT, listAppliedApplications } from "../lib/applications-client";
-import { unconfirmedShareLabel } from "../lib/job-origin";
 import { clearLastJobSearch, readLastJobSearch, saveLastJobSearch } from "../lib/last-job-search";
 import { addSavedJobIds, savedJobIds, subscribeSavedJobIds } from "../lib/saved-job-ids";
 import { JobPostingSlot } from "./job-posting-slot";
@@ -678,7 +677,6 @@ export function JobSearchForm({
                     job.locations.length > 0 ? job.locations.join(" · ") : "Location flexible"
                   }
                   date={{ label: "Verified", value: job.lastVerifiedAt }}
-                  note={job.unconfirmedShare ? unconfirmedShareLabel : undefined}
                   action={saveButton(job.id)}
                 />
               </li>

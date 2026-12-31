@@ -497,6 +497,8 @@ D3.1-003 is complete: the Profile section, answer and import-draft contracts are
 
 2026-12-31 (D3.2-019): resume image `native-resume:9` and the Gateway are released on AWS development with the vague-bullet and project-link fixes. No resume has been made on it yet; the owner's look at one is left.
 
+2026-12-31 (D7-013): by the owner's direction, no candidate screen says that a job was shared by a user or not confirmed with the employer (ADR-073). Removed from the job list, the job page and the public job page; the extension no longer promises the label, which needs a new extension build. The website part goes live when it is merged.
+
 2026-10-17: development shutdown is verified (database, NAT, EIP, interface endpoints, routes, rules,
 mappings, tasks and queues all zero; Docker/WSL off; PC on). Final snapshot
 `ai-job-apply-development-shutdown-20261017204046` and its safety snapshot are available/encrypted with

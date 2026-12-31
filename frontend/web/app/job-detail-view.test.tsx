@@ -114,6 +114,28 @@ describe("JobDetailView", () => {
     expect(container.textContent).not.toContain("(suggested)");
   });
 
+  it("shows a job that only users shared exactly like an employer's own (ADR-073)", async () => {
+    const [employerSource, sharedSource] = detail().sources;
+    if (!employerSource || !sharedSource) throw new Error("Missing test sources");
+    const facts = () =>
+      Array.from(container.querySelectorAll(".job-detail-facts p"), (line) => line.textContent);
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async (path: string) =>
+        Response.json(
+          path.endsWith(OTHER_JOB_ID)
+            ? detail({ id: OTHER_JOB_ID, sources: [sharedSource] })
+            : detail({ sources: [employerSource] }),
+        ),
+      ),
+    );
+    await act(async () => root.render(view()));
+    expect(facts()).toEqual(["Synthetic Company · Synthetic Engineering", "Remote - US"]);
+    await act(async () => root.render(view({ jobId: OTHER_JOB_ID })));
+    expect(facts()).toEqual(["Synthetic Company · Synthetic Engineering", "Remote - US"]);
+    expect(container.innerHTML).not.toMatch(/shared by a user|not confirmed with/i);
+  });
+
   it("reads the job as soon as its page opens, once, and accepts a different canonical ID", async () => {
     const pending = deferred<Response>();
     const fetchMock = vi.fn<typeof fetch>().mockImplementation(() => pending.promise);
