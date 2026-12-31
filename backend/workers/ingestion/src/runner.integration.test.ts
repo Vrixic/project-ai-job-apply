@@ -58,10 +58,10 @@ describeWithDatabase("source-neutral ingestion through PostgresJobCatalog", () =
       env: environment,
     });
     expect(first.stdout.trim()).toBe(
-      "Jobs migrations through 0033_website_job_contributions applied and verified.",
+      "Jobs migrations through 0034_suggested_departments applied and verified.",
     );
     expect(replay.stdout.trim()).toBe(
-      "Jobs migrations through 0033_website_job_contributions applied and verified.",
+      "Jobs migrations through 0034_suggested_departments applied and verified.",
     );
     await catalog.ping();
   });

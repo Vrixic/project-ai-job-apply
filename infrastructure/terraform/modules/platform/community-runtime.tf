@@ -12,6 +12,10 @@ locals {
   d2_any_employer_enabled = (
     local.d2_community_enabled && var.d2_community_runtime.any_employer_enabled
   )
+  # ADR-072: departments for published jobs that have none. Needs the AI review's key and network path.
+  d2_department_choice_enabled = (
+    local.d2_ai_review_enabled && var.d2_community_runtime.department_choice_enabled
+  )
   d2_development_contributions_enabled = (
     local.d2_community_enabled &&
     var.environment == "development" &&
@@ -123,7 +127,8 @@ locals {
       SOURCE_VETTING_ENABLED   = "true"
       OPENAI_API_KEY_SECRET_ID = aws_secretsmanager_secret.openai_api_key[0].arn
     } : {},
-    local.d2_any_employer_enabled ? { D2_COMMUNITY_ANY_EMPLOYER_ENABLED = "true" } : {}
+    local.d2_any_employer_enabled ? { D2_COMMUNITY_ANY_EMPLOYER_ENABLED = "true" } : {},
+    local.d2_department_choice_enabled ? { JOB_DEPARTMENT_CHOICE_ENABLED = "true" } : {}
   ) : {}
   # Include JSON syntax and escaped nested JSON: key/value byte sums undercount
   # AWS's measured environment size. Base64 arithmetic preserves UTF-8 bytes.

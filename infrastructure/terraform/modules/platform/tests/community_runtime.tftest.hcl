@@ -2045,6 +2045,7 @@ run "d2_shared_job_review_switches_are_off_by_default" {
       !contains(keys(local.d2_community_scheduled_environment), "SOURCE_VETTING_ENABLED") &&
       !contains(keys(local.d2_community_scheduled_environment), "OPENAI_API_KEY_SECRET_ID") &&
       !contains(keys(local.d2_community_scheduled_environment), "D2_COMMUNITY_ANY_EMPLOYER_ENABLED") &&
+      !contains(keys(local.d2_community_scheduled_environment), "JOB_DEPARTMENT_CHOICE_ENABLED") &&
       length(aws_secretsmanager_secret.openai_api_key) == 0 &&
       length([for statement in data.aws_iam_policy_document.d2_community_scheduled[0].statement : statement if statement.sid == "ReadAiReviewProviderKey"]) == 0 &&
       length(aws_cloudwatch_metric_alarm.d2_community_application_failures) == 5
@@ -2080,6 +2081,7 @@ run "d2_ai_review_reaches_only_the_scheduled_function" {
       aws_lambda_function.d2_community_scheduled[0].environment[0].variables.SOURCE_VETTING_ENABLED == "true" &&
       aws_lambda_function.d2_community_scheduled[0].environment[0].variables.OPENAI_API_KEY_SECRET_ID == "arn:aws:secretsmanager:us-east-2:111122223333:secret:synthetic-openai" &&
       !contains(keys(aws_lambda_function.d2_community_scheduled[0].environment[0].variables), "D2_COMMUNITY_ANY_EMPLOYER_ENABLED") &&
+      !contains(keys(aws_lambda_function.d2_community_scheduled[0].environment[0].variables), "JOB_DEPARTMENT_CHOICE_ENABLED") &&
       !contains(keys(aws_lambda_function.d2_trust_signal[0].environment[0].variables), "OPENAI_API_KEY_SECRET_ID") &&
       !contains(keys(local.gateway_environment_complete), "OPENAI_API_KEY_SECRET_ID") &&
       length(aws_cloudwatch_metric_alarm.d2_community_application_failures) == 7
@@ -2094,6 +2096,35 @@ run "d2_ai_review_reaches_only_the_scheduled_function" {
     )
     error_message = "Only the scheduled role may read exactly the provider key."
   }
+}
+
+run "d2_department_choice_is_a_separate_switch" {
+  command = plan
+
+  variables {
+    d2_community_runtime = merge(var.d2_active_runtime_fixture, {
+      ai_review_enabled                = true
+      department_choice_enabled        = true
+      lambda_timeout_seconds           = 120
+      queue_visibility_timeout_seconds = 180
+    })
+  }
+
+  assert {
+    condition = (
+      local.d2_community_scheduled_environment.JOB_DEPARTMENT_CHOICE_ENABLED == "true" &&
+      !contains(keys(aws_lambda_function.d2_trust_signal[0].environment[0].variables), "JOB_DEPARTMENT_CHOICE_ENABLED")
+    )
+    error_message = "Department choice must reach only the scheduled function, and only when named."
+  }
+}
+
+run "d2_department_choice_needs_the_ai_review" {
+  command = plan
+  variables {
+    d2_community_runtime = merge(var.d2_active_runtime_fixture, { department_choice_enabled = true })
+  }
+  expect_failures = [var.d2_community_runtime]
 }
 
 run "d2_any_employer_is_a_separate_switch" {
@@ -2136,17 +2167,19 @@ run "d2_shutdown_keeps_the_provider_key_and_stops_the_review" {
   command = plan
   variables {
     d2_community_runtime = merge(var.d2_active_runtime_fixture, {
-      enabled                 = false
-      provider_private_egress = false
-      ai_review_enabled       = true
-      any_employer_enabled    = true
+      enabled                   = false
+      provider_private_egress   = false
+      ai_review_enabled         = true
+      any_employer_enabled      = true
+      department_choice_enabled = true
     })
   }
   assert {
     condition = (
       length(aws_secretsmanager_secret.openai_api_key) == 1 &&
       !contains(keys(local.d2_community_scheduled_environment), "SOURCE_VETTING_ENABLED") &&
-      !contains(keys(local.d2_community_scheduled_environment), "D2_COMMUNITY_ANY_EMPLOYER_ENABLED")
+      !contains(keys(local.d2_community_scheduled_environment), "D2_COMMUNITY_ANY_EMPLOYER_ENABLED") &&
+      !contains(keys(local.d2_community_scheduled_environment), "JOB_DEPARTMENT_CHOICE_ENABLED")
     )
     error_message = "Shutting the runtime down must stop both features without deleting the provider key."
   }

@@ -95,6 +95,25 @@ describe("JobDetailView", () => {
     <JobDetailView jobId={props.jobId ?? JOB_ID} authenticated={props.authenticated ?? true} />
   );
 
+  it("marks a department we chose, and leaves the employer's own alone", async () => {
+    const { department: _department, ...unnamed } = detail();
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async (path: string) =>
+        Response.json(
+          path.endsWith(OTHER_JOB_ID)
+            ? detail({ id: OTHER_JOB_ID })
+            : { ...unnamed, suggestedDepartment: "Healthcare" },
+        ),
+      ),
+    );
+    await act(async () => root.render(view()));
+    expect(container.textContent).toContain("Synthetic Company · Healthcare (suggested)");
+    await act(async () => root.render(view({ jobId: OTHER_JOB_ID })));
+    expect(container.textContent).toContain("Synthetic Company · Synthetic Engineering");
+    expect(container.textContent).not.toContain("(suggested)");
+  });
+
   it("reads the job as soon as its page opens, once, and accepts a different canonical ID", async () => {
     const pending = deferred<Response>();
     const fetchMock = vi.fn<typeof fetch>().mockImplementation(() => pending.promise);

@@ -64,6 +64,8 @@ function harness(
     runTrustDelivery?: ReturnType<typeof vi.fn>;
     sourceReview?: { run: ReturnType<typeof vi.fn> };
     providerRecovery?: { inspect: ReturnType<typeof vi.fn>; retry: ReturnType<typeof vi.fn> };
+    departmentChoice?: { run: ReturnType<typeof vi.fn> };
+    departmentQueue?: { inspect: ReturnType<typeof vi.fn>; queueMissing: ReturnType<typeof vi.fn> };
   } = {},
 ) {
   const consume = overrides.consume ?? vi.fn(async () => ({ handled: 1, copied: 1, requeued: 1 }));
@@ -101,6 +103,10 @@ function harness(
     ...(overrides.providerRecovery
       ? { providerRecovery: overrides.providerRecovery as never }
       : {}),
+    ...(overrides.departmentChoice
+      ? { departmentChoice: overrides.departmentChoice as never }
+      : {}),
+    ...(overrides.departmentQueue ? { departmentQueue: overrides.departmentQueue as never } : {}),
     now: () => new Date(now),
     logger,
   });
@@ -136,6 +142,76 @@ describe("D2 community Lambda", () => {
     run.mockClear();
     await expect(handlers.scheduled(scheduledEvent())).rejects.toThrow("batch");
     expect(run).not.toHaveBeenCalled();
+  });
+
+  it("chooses departments last, and a failure there changes nothing else (ADR-072)", async () => {
+    const order: string[] = [];
+    const answers: boolean[] = [];
+    const run = vi.fn(async (mayContinue: () => boolean) => {
+      order.push("departments");
+      answers.push(mayContinue());
+      return { chosen: 2, caughtAll: 1, retried: 0 };
+    });
+    const sourceReview = {
+      run: vi.fn(async () => {
+        order.push("review");
+        return { examined: 0, results: [] };
+      }),
+    };
+    const { handlers, logger } = harness({ sourceReview, departmentChoice: { run } });
+    for (const remaining of [24_999, 25_000])
+      await handlers.scheduled(scheduledEvent(), { getRemainingTimeInMillis: () => remaining });
+    expect(answers).toEqual([false, true]);
+    expect(order.slice(0, 2)).toEqual(["review", "departments"]);
+    expect(logger.info).toHaveBeenLastCalledWith(
+      expect.objectContaining({ DepartmentsChosen: 2, DepartmentsCaughtAll: 1 }),
+      "d2_community_scheduled_batch",
+    );
+    run.mockRejectedValueOnce(new Error("private detail"));
+    await expect(handlers.scheduled(scheduledEvent())).resolves.toMatchObject({ enabled: true });
+    expect(logger.info).toHaveBeenLastCalledWith(
+      expect.objectContaining({ DepartmentChoiceFailed: 1, ScheduledBatchSucceeded: 1 }),
+      "d2_community_scheduled_batch",
+    );
+    expect(JSON.stringify(logger.info.mock.calls)).not.toContain("private detail");
+  });
+
+  it("queues existing postings only on an exact, inspected command (ADR-072)", async () => {
+    const fingerprint = "a".repeat(64);
+    const departmentQueue = {
+      inspect: vi.fn(async () => ({ schemaVersion: 1, missing: 3, fingerprint })),
+      queueMissing: vi.fn(async () => ({ queued: 3 })),
+    };
+    const { handlers, runJobsBatch } = harness({ departmentQueue });
+    const command = {
+      action: "queue-job-departments",
+      expectedFingerprint: fingerprint,
+      confirmation: "QUEUE-INSPECTED-JOB-DEPARTMENTS",
+    };
+    for (const wrong of [
+      { action: "inspect-job-departments", unexpected: true },
+      { action: "inspect-job-departments", scheduleRuleArn: "wrong" },
+      { ...command, confirmation: "yes" },
+      { ...command, expectedFingerprint: "invalid" },
+    ])
+      await expect(handlers.scheduled(scheduledEvent(wrong))).rejects.toThrow(
+        "D2CommunityDepartmentCommandRejected",
+      );
+    expect(departmentQueue.inspect).not.toHaveBeenCalled();
+    expect(departmentQueue.queueMissing).not.toHaveBeenCalled();
+    await expect(
+      handlers.scheduled(scheduledEvent({ action: "inspect-job-departments" })),
+    ).resolves.toEqual({ schemaVersion: 1, missing: 3, fingerprint });
+    await expect(handlers.scheduled(scheduledEvent(command))).resolves.toEqual({ queued: 3 });
+    expect(departmentQueue.queueMissing).toHaveBeenCalledWith(fingerprint, new Date(now));
+    departmentQueue.queueMissing.mockRejectedValueOnce(new Error("private detail"));
+    await expect(handlers.scheduled(scheduledEvent(command))).rejects.toThrow(
+      "D2CommunityDepartmentsUnavailableOrSnapshotChanged",
+    );
+    await expect(harness().handlers.scheduled(scheduledEvent(command))).rejects.toThrow(
+      "D2CommunityDepartmentCommandRejected",
+    );
+    expect(runJobsBatch).not.toHaveBeenCalled();
   });
 
   it("inspects and retries only exact rule-bound maintenance commands without running a batch", async () => {

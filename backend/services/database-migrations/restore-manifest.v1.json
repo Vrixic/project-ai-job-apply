@@ -375,6 +375,10 @@
         {
           "version": "0033_website_job_contributions",
           "checksum": "9a14cc48ebf301005ac62e7398a0caefc7c1b5bfbc614cafcf31c3e53945e4d8"
+        },
+        {
+          "version": "0034_suggested_departments",
+          "checksum": "a081efe80704dc11ee1be68a362d3e6af87b6ccbb20e394a0d21e374aaba957b"
         }
       ],
       "relations": [

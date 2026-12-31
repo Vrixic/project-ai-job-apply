@@ -247,6 +247,7 @@ import {
 } from "./applications-http.js";
 import { withNativeMaterialCredential } from "./native-material-availability.js";
 import type { NativeMaterialWithdrawalApi } from "./native-owner-material-cleanup.js";
+import { shownDepartment } from "./shown-department.js";
 import type { RawBodyRequest, StripeBillingGateway } from "./stripe-billing.js";
 import { temporaryMaterialRequestSignal } from "./temporary-material-http.js";
 import {
@@ -2965,12 +2966,18 @@ class CandidateController {
     if (!job) {
       throw new HttpException("Active job was not found", HttpStatus.NOT_FOUND);
     }
+    const { include } = (request.query ?? {}) as Record<string, unknown>;
     return {
       id: job.id,
       company: job.company,
       title: job.title,
       locations: job.locations,
+      // The employer's own value only: the extension checks an approved application against it.
       ...(job.department ? { department: job.department } : {}),
+      // Only on request: installed extensions refuse a job with a field they do not know (ADR-072).
+      ...(job.suggestedDepartment && include === "suggestedDepartment"
+        ? { suggestedDepartment: job.suggestedDepartment }
+        : {}),
       description: job.description,
       status: "active",
       firstObservedAt: job.firstObservedAt.toISOString(),
@@ -3075,7 +3082,7 @@ class CandidateController {
         company: job.company,
         title: job.title,
         locations: job.locations,
-        ...(job.department ? { department: job.department } : {}),
+        ...shownDepartment(job),
         status: "active",
         firstObservedAt: job.firstObservedAt.toISOString(),
         lastVerifiedAt: job.lastVerifiedAt.toISOString(),

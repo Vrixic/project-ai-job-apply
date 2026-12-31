@@ -10,6 +10,7 @@ describe("JobCatalogSavedJobResolver", () => {
       company: { id: uuidv7(), name: "Synthetic Company" },
       title: "Synthetic Engineer",
       locations: ["Remote - US"],
+      suggestedDepartment: "Engineering",
       description: "must not cross the saved-job boundary",
       status: "active",
       firstObservedAt: new Date("2026-08-15T12:00:00.000Z"),
@@ -40,6 +41,7 @@ describe("JobCatalogSavedJobResolver", () => {
                     company: job.company,
                     title: job.title,
                     locations: job.locations,
+                    suggestedDepartment: "Engineering",
                     status: "active",
                     firstObservedAt: job.firstObservedAt,
                     lastVerifiedAt: job.lastVerifiedAt,
@@ -60,6 +62,12 @@ describe("JobCatalogSavedJobResolver", () => {
       new Date("2026-08-15T12:00:00.000Z"),
     );
     expect(summary?.id).toBe(job.id);
+    // A chosen department is shown as the department, never as a field older readers refuse.
+    expect(summary).toMatchObject({ department: "Engineering" });
+    expect(summary).not.toHaveProperty("suggestedDepartment");
+    const { items } = await resolver.resolveActiveJobSummaries([job.id], new Date());
+    expect(items[0]?.job).toMatchObject({ department: "Engineering" });
+    expect(items[0]?.job).not.toHaveProperty("suggestedDepartment");
     expect(summary).not.toHaveProperty("description");
     expect(summary).not.toHaveProperty("sources");
     await expect(resolver.getCatalogRevision()).resolves.toBe("19");

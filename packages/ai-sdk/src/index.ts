@@ -1,4 +1,5 @@
 export * from "./bedrock.js";
+export * from "./department-choice.js";
 export * from "./gateway.js";
 export * from "./generation.js";
 export * from "./grounding.js";

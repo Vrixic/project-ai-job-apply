@@ -1952,6 +1952,35 @@ describe("candidate API", () => {
     expect(store.resolveUserCalls).toBe(identityWritesBeforeJobReads);
   });
 
+  it("keeps a chosen department out of the detail the extension checks (ADR-072)", async () => {
+    const token = await issuer.issue("candidate-department-reader", { scope: "jobs:read" });
+    const read = async (query = "") => {
+      const response = await app.inject({
+        method: "GET",
+        url: `/v1/jobs/${catalog.job.id}${query}`,
+        headers: { authorization: `Bearer ${token}` },
+      });
+      expect(response.statusCode).toBe(200);
+      return response.json();
+    };
+    const active = vi.spyOn(catalog, "getActiveJob");
+    try {
+      const { department: _department, ...unnamed } = catalog.job;
+      active.mockResolvedValue(unnamed);
+      const before = await read();
+      active.mockResolvedValue({ ...unnamed, suggestedDepartment: "Healthcare" });
+      // Installed extensions refuse unknown fields and hash `department` into the job revision.
+      expect(await read()).toEqual(before);
+      expect(await read("?include=other")).toEqual(before);
+      expect(await read("?include=suggestedDepartment")).toEqual({
+        ...before,
+        suggestedDepartment: "Healthcare",
+      });
+    } finally {
+      active.mockRestore();
+    }
+  });
+
   it.each([false, true])(
     "serializes PostgreSQL detail timestamp strings into the canonical contract (alias=%s)",
     async (alias) => {

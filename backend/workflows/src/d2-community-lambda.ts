@@ -12,6 +12,8 @@ import {
   type ContributionProcessingRuntimeConfiguration,
   type ContributionRecoverySnapshot,
   type ContributionTrustDecisionSignalConsumer,
+  type DepartmentChoicePass,
+  type DepartmentChoiceSnapshot,
   runContributionProcessingRuntimeBatch,
 } from "@ai-job-apply/jobs-service";
 import type {
@@ -29,6 +31,8 @@ import {
 const MAXIMUM_NUDGE_BYTES = 4_096;
 /** One AI review can take 30 seconds to time out; never start one that could be cut off. */
 const MINIMUM_REVIEW_MILLISECONDS = 40_000;
+/** One department choice times out after 15 seconds. */
+const MINIMUM_DEPARTMENT_MILLISECONDS = 25_000;
 const UUID_PATTERN = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/u;
 const QUEUE_ARN_PATTERN =
   /^arn:(aws|aws-us-gov|aws-cn):sqs:([a-z0-9-]+):([0-9]{12}):[A-Za-z0-9_-]{1,80}$/u;
@@ -67,6 +71,15 @@ interface EnabledD2CommunityLambdaConfiguration {
   sourceReview?: Readonly<{
     run(mayContinue: () => boolean): Promise<AutomatedVettingPass>;
   }>;
+  /** Departments for published postings that have none (ADR-072). Absent unless switched on. */
+  departmentChoice?: Readonly<{
+    run(mayContinue: () => boolean): Promise<DepartmentChoicePass>;
+  }>;
+  /** Operator commands that put postings already in the catalog in that queue. */
+  departmentQueue?: {
+    inspect(now: Date): Promise<DepartmentChoiceSnapshot>;
+    queueMissing(fingerprint: string, now: Date): Promise<{ queued: number }>;
+  };
   trustSignal: Pick<ContributionTrustDecisionSignalConsumer, "consume">;
   providerRecovery?: {
     inspect(): Promise<ContributionRecoverySnapshot>;
@@ -116,6 +129,24 @@ async function runSourceReview(
     AiReviewUnavailable: count("unavailable"),
     AiReviewQueueFailed: pass.queueUnavailable ? 1 : 0,
   });
+}
+
+/** Counts only. A failure is counted and goes no further: the run's other work is already done. */
+async function runDepartmentChoice(
+  choice: NonNullable<EnabledD2CommunityLambdaConfiguration["departmentChoice"]>,
+  mayContinue: () => boolean,
+): Promise<Readonly<Record<string, number>>> {
+  try {
+    const pass = await choice.run(mayContinue);
+    return Object.freeze({
+      DepartmentsChosen: pass.chosen,
+      DepartmentsCaughtAll: pass.caughtAll,
+      DepartmentsRetried: pass.retried,
+      DepartmentChoiceFailed: 0,
+    });
+  } catch {
+    return Object.freeze({ DepartmentChoiceFailed: 1 });
+  }
 }
 
 function exactKeys(value: Record<string, unknown>, keys: readonly string[]): boolean {
@@ -309,6 +340,8 @@ export function createD2CommunityLambdaHandlers(
     typeof configuration.trustDelivery.runner?.runBatch !== "function" ||
     (configuration.sourceReview !== undefined &&
       typeof configuration.sourceReview.run !== "function") ||
+    (configuration.departmentChoice !== undefined &&
+      typeof configuration.departmentChoice.run !== "function") ||
     typeof configuration.trustSignal?.consume !== "function"
   ) {
     throw new TypeError("Every D2 community Lambda dependency must be injected");
@@ -327,8 +360,47 @@ export function createD2CommunityLambdaHandlers(
       event: unknown,
       context?: Pick<Context, "getRemainingTimeInMillis">,
     ): Promise<
-      D2CommunityScheduledMetrics | ContributionRecoverySnapshot | { requeued: number }
+      | D2CommunityScheduledMetrics
+      | ContributionRecoverySnapshot
+      | DepartmentChoiceSnapshot
+      | { requeued: number }
+      | { queued: number }
     > => {
+      if (
+        record(event) &&
+        (event.action === "inspect-job-departments" || event.action === "queue-job-departments")
+      ) {
+        const queue = event.action === "queue-job-departments";
+        if (
+          !exactKeys(event, [
+            "schemaVersion",
+            "action",
+            "scheduleRuleArn",
+            ...(queue ? ["expectedFingerprint", "confirmation"] : []),
+          ]) ||
+          event.schemaVersion !== 1 ||
+          event.scheduleRuleArn !== configuration.boundary.scheduleRuleArn ||
+          !configuration.departmentQueue ||
+          (queue &&
+            (typeof event.expectedFingerprint !== "string" ||
+              !/^[a-f0-9]{64}$/u.test(event.expectedFingerprint) ||
+              event.confirmation !== "QUEUE-INSPECTED-JOB-DEPARTMENTS"))
+        ) {
+          throw new Error("D2CommunityDepartmentCommandRejected");
+        }
+        const at = exactDate(configuration.now());
+        try {
+          return queue
+            ? await configuration.departmentQueue.queueMissing(
+                event.expectedFingerprint as string,
+                at,
+              )
+            : await configuration.departmentQueue.inspect(at);
+        } catch {
+          // A driver error may retain bound identifiers: never propagate it to Lambda logs.
+          throw new Error("D2CommunityDepartmentsUnavailableOrSnapshotChanged");
+        }
+      }
       if (
         record(event) &&
         (event.action === "inspect-provider-verification" ||
@@ -400,10 +472,20 @@ export function createD2CommunityLambdaHandlers(
               MINIMUM_REVIEW_MILLISECONDS,
           )
         : {};
+      // Last, and only for postings already published, so it can hold nothing up.
+      const departments = configuration.departmentChoice
+        ? await runDepartmentChoice(
+            configuration.departmentChoice,
+            () =>
+              (context?.getRemainingTimeInMillis() ?? Number.POSITIVE_INFINITY) >=
+              MINIMUM_DEPARTMENT_MILLISECONDS,
+          )
+        : {};
       configuration.logger.info(
         d2CommunityEmf(
           {
             ...review,
+            ...departments,
             JobsClaimed: jobs.processing.claimed,
             JobsCompleted: jobs.processing.completed,
             JobsRetried: jobs.processing.retried,

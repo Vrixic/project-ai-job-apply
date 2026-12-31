@@ -588,6 +588,7 @@ variable "d2_community_runtime" {
     development_contributor_self_check_enabled     = optional(bool, false)
     ai_review_enabled                              = optional(bool, false)
     any_employer_enabled                           = optional(bool, false)
+    department_choice_enabled                      = optional(bool, false)
     artifact_s3_key                                = string
     artifact_s3_object_version                     = string
     artifact_sha256                                = string
@@ -893,6 +894,11 @@ variable "d2_community_runtime" {
       var.d2_community_runtime.lambda_timeout_seconds >= 120
     )
     error_message = "AI review of shared jobs (ADR-066) starts no review with less than 40 seconds left, after its ordinary batch. Set lambda_timeout_seconds to at least 120."
+  }
+
+  validation {
+    condition     = !var.d2_community_runtime.department_choice_enabled || var.d2_community_runtime.ai_review_enabled
+    error_message = "AI-chosen departments (ADR-072) use the AI review's provider key, network path and time limit. Turn on ai_review_enabled with department_choice_enabled."
   }
 
   validation {

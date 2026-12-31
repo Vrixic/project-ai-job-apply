@@ -42,6 +42,7 @@ const migrationVersions = [
   "0031_shared_job_safety",
   "0032_catalog_delisting",
   "0033_website_job_contributions",
+  "0034_suggested_departments",
 ] as const;
 const migrations = await Promise.all(
   migrationVersions.map(async (version) => {
@@ -1266,6 +1267,18 @@ try {
         AND data_type = 'timestamp with time zone' AND is_nullable = 'YES') AS present
   `;
   if (!delisting?.present) throw new Error("The catalog delisting column is missing");
+  const [departments] = await client<Array<{ columns: number; constraints: number }>>`
+    SELECT (SELECT count(*)::int FROM information_schema.columns
+      WHERE table_schema = 'jobs' AND table_name = 'canonical_jobs' AND column_name IN (
+        'suggested_department', 'suggested_department_record', 'department_choice_due_at',
+        'department_choice_attempts')) AS columns,
+      (SELECT count(*)::int FROM pg_constraint
+        WHERE conrelid = 'jobs.canonical_jobs'::regclass AND convalidated AND conname IN (
+          'canonical_jobs_suggested_department_ck',
+          'canonical_jobs_department_choice_attempts_ck')) AS constraints
+  `;
+  if (departments?.columns !== 4 || departments.constraints !== 2)
+    throw new Error("Suggested department shape is invalid");
   const [refreshShape] = await client<
     Array<{
       columns: number;

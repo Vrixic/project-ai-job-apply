@@ -12,7 +12,7 @@ export async function GET(
   const rejected = rejectJobDetailInput(request, jobId);
   if (rejected) return rejected;
   const response = await forwardPlatformRequest(
-    `/v1/jobs/${jobId}`,
+    `/v1/jobs/${jobId}?include=suggestedDepartment`,
     { method: "GET", signal: request.signal },
     {
       auth0: getLazyAuth0Session(),
