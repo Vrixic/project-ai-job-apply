@@ -467,6 +467,8 @@ D3.1-003 is complete: the Profile section, answer and import-draft contracts are
 
 2026-12-30 (D3.2-006): on the job page, a cover letter requested while the resume was still loading no longer breaks the resume, and a letter still being written is picked up after a reload with its status shown, without a second request. While a resume is being generated the cover letter waits, and the page says so. Website only; tested against a simulated server, not live.
 
+2026-12-30 (D7-013): the extension panel hides the whole application card while it has no application link, so a page opened only to share a job shows only sharing. It stays while a fill, a result or approved files still need the candidate (ADR-045 amendment). Not yet in the installed extension.
+
 2026-10-17: development shutdown is verified (database, NAT, EIP, interface endpoints, routes, rules,
 mappings, tasks and queues all zero; Docker/WSL off; PC on). Final snapshot
 `ai-job-apply-development-shutdown-20261017204046` and its safety snapshot are available/encrypted with

@@ -1,0 +1,286 @@
+// @vitest-environment jsdom
+import { readFile } from "node:fs/promises";
+import { resolve } from "node:path";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { LINK } from "./application-handoff-fixture";
+
+vi.mock("../lib/config", () => ({
+  extensionConfiguration: {
+    applicationHandoffWebOrigin: "https://candidate.example",
+    applicationExecutionEnabled: true,
+  },
+}));
+
+import { mountApplicationHandoff } from "../lib/application-handoff-ui";
+
+const FILLED = { ok: true, outcome: "review_required", result: "challenge_required" };
+const PLAN = {
+  kind: "plan",
+  items: [{ ref: "f0", label: "First name", required: true, status: "waiting" }],
+};
+/** What the worker answers when it is asked for a waiting application. */
+let intent: Record<string, unknown>;
+let run: ((value: unknown) => void) | undefined;
+let heard: ((message: unknown, sender: unknown) => unknown)[];
+let tabChanged: () => void;
+let visibility: DocumentVisibilityState;
+let added: [EventTarget, string, EventListenerOrEventListenerObject][];
+
+const find = <T extends HTMLElement>(selector: string) => {
+  const element = document.querySelector<T>(selector);
+  if (!element) throw new Error(`Missing ${selector}`);
+  return element;
+};
+const card = () => !find("#application-handoff").hidden;
+const paste = () => find<HTMLButtonElement>("#application-handoff-paste");
+const field = () => find<HTMLInputElement>("#application-review-link");
+const line = () => find("[data-handoff-status]").textContent ?? "";
+const settle = () => vi.advanceTimersByTimeAsync(300);
+const press = async (selector: string) => {
+  find<HTMLButtonElement>(selector).click();
+  await settle();
+};
+const type = async (value: string) => {
+  field().value = value;
+  field().dispatchEvent(new Event("input", { bubbles: true }));
+  await settle();
+};
+const progress = async (event: unknown) => {
+  for (const listener of heard)
+    listener({ schema: "application-fill-progress.v1", event }, { id: "me", tab: { id: 7 } });
+  await settle();
+};
+const setVisible = async (value: DocumentVisibilityState) => {
+  visibility = value;
+  document.dispatchEvent(new Event("visibilitychange"));
+  await settle();
+};
+const open = async () => {
+  mountApplicationHandoff();
+  await settle();
+};
+/** A link arrives while the panel is open, as when the website arms the extension. */
+const arrive = async (more: object = {}) => {
+  intent = { ok: true, reviewLink: LINK, ...more };
+  tabChanged();
+  await settle();
+};
+
+beforeEach(async () => {
+  vi.useFakeTimers();
+  intent = { ok: true };
+  run = undefined;
+  heard = [];
+  added = [];
+  visibility = "visible";
+  vi.spyOn(document, "visibilityState", "get").mockImplementation(() => visibility);
+  vi.stubGlobal("chrome", {
+    runtime: {
+      id: "me",
+      sendMessage: vi.fn(async ({ action }: { action: string }) =>
+        action === "application_pending_intent"
+          ? intent
+          : action === "application_native_apply"
+            ? new Promise((done) => {
+                run = done;
+              })
+            : action === "application_handoff_read"
+              ? { ok: false }
+              : { ok: true, resume: "uploaded" },
+      ),
+      onMessage: { addListener: (listener: (typeof heard)[number]) => heard.push(listener) },
+    },
+    storage: { onChanged: { addListener: vi.fn() } },
+    tabs: {
+      query: vi.fn(async () => [
+        { id: 7, url: "https://job-boards.greenhouse.io/example/jobs/1", status: "complete" },
+      ]),
+      onActivated: {
+        addListener: (listener: () => void) => {
+          tabChanged = listener;
+        },
+      },
+    },
+  });
+  // The panel's own markup, so the card, its parts and the control outside it are the real ones.
+  const html = await readFile(resolve(import.meta.dirname, "../static/popup.html"), "utf8");
+  document.body.innerHTML =
+    new DOMParser().parseFromString(html, "text/html").querySelector("main")?.outerHTML ?? "";
+  for (const target of [window, document]) {
+    const original = target.addEventListener.bind(target);
+    vi.spyOn(target, "addEventListener").mockImplementation(((
+      name: string,
+      listener: EventListenerOrEventListenerObject,
+    ) => {
+      added.push([target, name, listener]);
+      original(name, listener);
+    }) as typeof target.addEventListener);
+  }
+});
+afterEach(() => {
+  for (const [target, name, listener] of added) target.removeEventListener(name, listener);
+  vi.restoreAllMocks();
+  vi.unstubAllGlobals();
+  vi.useRealTimers();
+  delete document.documentElement.dataset.applicationWorking;
+  delete document.documentElement.dataset.applicationState;
+  document.body.replaceChildren();
+});
+
+describe("the application card without a link", () => {
+  it("is not there when the panel opens, and the sharing part is", async () => {
+    await open();
+    expect(card()).toBe(false);
+    expect(paste().hidden).toBe(false);
+    expect(find("#inspect").closest("[hidden]")).toBeNull();
+  });
+
+  it("appears by itself when a link arrives in the open panel", async () => {
+    await open();
+    await arrive();
+    expect(card()).toBe(true);
+    expect(field().value).toBe(LINK);
+    expect(paste().hidden).toBe(true);
+    expect(line()).toContain("Employer tab selected");
+  });
+
+  it("shows that an application is being prepared, and goes when none comes", async () => {
+    intent = { ok: true, preparingUntilMs: Date.now() + 5_000 };
+    await open();
+    expect(card()).toBe(true);
+    expect(line()).toContain("Preparing your application");
+    intent = { ok: true };
+    await vi.advanceTimersByTimeAsync(6_000);
+    expect(card()).toBe(false);
+  });
+
+  it("goes when the link is cleared, and gives the keyboard a place to be", async () => {
+    await open();
+    await arrive();
+    intent = { ok: true };
+    find("[data-handoff-clear]").focus();
+    await press("[data-handoff-clear]");
+    expect(field().value).toBe("");
+    expect(card()).toBe(false);
+    expect(document.activeElement).toBe(find("#inspect"));
+  });
+
+  it("comes back with a waiting application after the panel was hidden", async () => {
+    await open();
+    await arrive();
+    await setVisible("hidden");
+    expect(field().value).toBe("");
+    await setVisible("visible");
+    expect(field().value).toBe(LINK);
+    expect(card()).toBe(true);
+  });
+});
+
+describe("pasting a link by hand", () => {
+  it("opens the card on the field, and closes it again", async () => {
+    await open();
+    await press("#application-handoff-paste");
+    expect(card()).toBe(true);
+    expect(document.activeElement).toBe(field());
+    expect(paste().getAttribute("aria-expanded")).toBe("true");
+    paste().focus();
+    await press("#application-handoff-paste");
+    expect(card()).toBe(false);
+    expect(paste().getAttribute("aria-expanded")).toBe("false");
+  });
+
+  it("keeps the card for a pasted link, until the field is emptied and left", async () => {
+    await open();
+    await press("#application-handoff-paste");
+    await type(LINK);
+    expect(paste().hidden).toBe(true);
+    await type("");
+    expect(card()).toBe(true);
+    field().blur();
+    await settle();
+    expect(card()).toBe(false);
+    expect(paste().hidden).toBe(false);
+  });
+
+  it("stays through a load that fails, with the reason", async () => {
+    await open();
+    await press("#application-handoff-paste");
+    await type(LINK);
+    await press("[data-handoff-load]");
+    expect(field().value).toBe("");
+    expect(line()).not.toBe("");
+    expect(card()).toBe(true);
+  });
+});
+
+describe("what is not finished stays in reach without a link", () => {
+  const start = async () => {
+    await open();
+    await arrive();
+    await press("[data-native-fill]");
+    await progress(PLAN);
+    intent = { ok: true };
+  };
+
+  it("keeps a running fill on screen, and how it ended", async () => {
+    await start();
+    await setVisible("hidden");
+    await setVisible("visible");
+    expect(field().value).toBe("");
+    expect(card()).toBe(true);
+    expect(find("[data-fill-cancel]").closest("[hidden]")).toBeNull();
+    run?.(FILLED);
+    await settle();
+    expect(card()).toBe(true);
+    expect(line()).toContain("Filled for your review");
+  });
+
+  it("keeps the questions a finished fill left to the candidate", async () => {
+    await start();
+    await progress({ kind: "left", ref: "f0" });
+    run?.(FILLED);
+    await settle();
+    await press("[data-handoff-clear]");
+    expect(line()).toBe("");
+    expect(card()).toBe(true);
+  });
+
+  it("goes after a fill that ended complete, once it is cleared", async () => {
+    await start();
+    await progress({ kind: "filled", ref: "f0" });
+    run?.(FILLED);
+    await settle();
+    await press("[data-handoff-clear]");
+    expect(card()).toBe(false);
+  });
+
+  it("keeps an error", async () => {
+    await start();
+    run?.({ ok: false, stage: "page-inspect" });
+    await settle();
+    await type("");
+    expect(find("[data-handoff-status]").dataset.tone).toBe("error");
+    expect(card()).toBe(true);
+  });
+
+  it("keeps Clear approved file transfer while the extension holds files, and says so", async () => {
+    await open();
+    await arrive();
+    intent = { ok: true, filesHeld: true };
+    await press("[data-handoff-clear]");
+    expect(card()).toBe(true);
+    expect(line()).toContain("still holds the approved files");
+    intent = { ok: true };
+    await press("[data-native-clear]");
+    expect(line()).toContain("Approved file transfer cleared");
+    await press("[data-handoff-clear]");
+    expect(card()).toBe(false);
+  });
+
+  it("shows held files when the panel is opened again without a link", async () => {
+    intent = { ok: true, filesHeld: true };
+    await open();
+    expect(card()).toBe(true);
+    expect(find("[data-native-clear]").hidden).toBe(false);
+  });
+});
