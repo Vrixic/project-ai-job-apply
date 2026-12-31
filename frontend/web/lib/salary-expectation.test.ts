@@ -1,11 +1,5 @@
 import { describe, expect, it } from "vitest";
-import {
-  formatSalary,
-  parseSalaryInput,
-  SALARY_QUESTION,
-  salaryRecord,
-  savedSalary,
-} from "./salary-expectation";
+import { parseSalaryInput, SALARY_QUESTION, salaryRecord, savedSalary } from "./salary-expectation";
 
 describe("parseSalaryInput", () => {
   it.each([
@@ -56,9 +50,5 @@ describe("the saved salary", () => {
 
   it("is undefined when what is saved cannot be read", () => {
     expect(savedSalary([answer(SALARY_QUESTION, "lots")])).toBeUndefined();
-  });
-
-  it("shows with thousands separators", () => {
-    expect(formatSalary(120_000)).toBe("120,000");
   });
 });

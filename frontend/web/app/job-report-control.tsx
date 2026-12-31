@@ -201,9 +201,7 @@ export function JobReportControl({ jobId }: { jobId: string }) {
             ))}
           </select>
         </label>
-        <p className="field-help">
-          Reports are reviewed. They do not automatically remove a job or pause a source.
-        </p>
+        <p className="field-help">We review every report.</p>
         <button
           type="submit"
           className="secondary-button"

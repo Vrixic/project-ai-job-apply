@@ -93,10 +93,7 @@ function putCalls(fetchMock: ReturnType<typeof vi.fn<typeof fetch>>) {
 
 async function fillValidPreferences(container: HTMLElement, role = "Platform Engineer") {
   await act(async () => {
-    setControlValue(
-      labelledControl<HTMLTextAreaElement>(container, "Target role 1", "textarea"),
-      role,
-    );
+    setControlValue(labelledControl<HTMLInputElement>(container, "Target role 1", "input"), role);
     labelledControl<HTMLInputElement>(container, "Remote", 'input[type="checkbox"]').click();
     labelledControl<HTMLInputElement>(container, "Full-time", 'input[type="checkbox"]').click();
   });
@@ -174,7 +171,7 @@ describe("preference save request lifecycle", () => {
     // Jobs/Resume/Settings sections) can otherwise leave pending at this instant.
     await act(async () => vi.advanceTimersByTimeAsync(0));
     expect(container.textContent).toContain("Preferences saved.");
-    expect(vi.getTimerCount()).toBe(1);
+    expect(vi.getTimerCount()).toBe(0);
     await act(async () => root.render(renderFoundation(false)));
     expect(vi.getTimerCount()).toBe(0);
     await act(async () => vi.advanceTimersByTimeAsync(20_000));
@@ -251,7 +248,7 @@ describe("preference save request lifecycle", () => {
 
     await act(async () =>
       setControlValue(
-        labelledControl<HTMLTextAreaElement>(container, "Target role 1", "textarea"),
+        labelledControl<HTMLInputElement>(container, "Target role 1", "input"),
         "Principal Engineer",
       ),
     );
@@ -298,17 +295,14 @@ describe("preference save request lifecycle", () => {
       new Headers(requestsAfterSuccess[1]?.[1]?.headers).get("idempotency-key"),
     );
     await act(async () =>
-      setControlValue(
-        labelledControl<HTMLTextAreaElement>(container, "Target role 1", "textarea"),
-        "",
-      ),
+      setControlValue(labelledControl<HTMLInputElement>(container, "Target role 1", "input"), ""),
     );
     await submitPreferences(container);
     expect(putCalls(fetchMock)).toHaveLength(3);
     expect(container.textContent).toContain("Add at least one target role.");
     await act(async () =>
       setControlValue(
-        labelledControl<HTMLTextAreaElement>(container, "Target role 1", "textarea"),
+        labelledControl<HTMLInputElement>(container, "Target role 1", "input"),
         "Platform Engineer",
       ),
     );

@@ -7,10 +7,8 @@ import {
 
 const fields = {
   query: "  distributed systems  ",
-  title: " Software Engineer ",
   company: " Example Corp ",
   location: " New York, NY ",
-  verifiedWithinDays: "30",
   sort: "relevance" as const,
 };
 
@@ -19,10 +17,8 @@ describe("job search browser state", () => {
     expect(buildJobSearchRequest(fields)).toEqual({
       query: "distributed systems",
       filters: {
-        title: "Software Engineer",
         company: "Example Corp",
         location: "New York, NY",
-        verifiedWithinDays: 30,
       },
       sort: "relevance",
       pageSize: 10,
@@ -34,10 +30,8 @@ describe("job search browser state", () => {
       buildJobSearchRequest(
         {
           query: " ",
-          title: "",
           company: "",
           location: "",
-          verifiedWithinDays: "",
           sort: "freshness",
         },
         "opaque-cursor",

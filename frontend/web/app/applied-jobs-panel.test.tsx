@@ -101,7 +101,6 @@ describe("AppliedJobsPanel", () => {
     act(() => window.dispatchEvent(new Event(APPLICATIONS_CHANGED_EVENT)));
     await flush();
     expect(container.textContent).toContain("Fullstack Engineer");
-    expect(container.textContent).toContain("Submission confirmed by you");
   });
   it("reports incomplete history when the upstream cursor loops", async () => {
     vi.stubGlobal(

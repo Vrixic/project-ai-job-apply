@@ -1,6 +1,5 @@
 "use client";
 
-import type { EntitlementSummary } from "@ai-job-apply/api-contracts";
 import { useEffect, useState } from "react";
 import { useEntitlementSummary } from "./use-entitlement-summary";
 
@@ -29,11 +28,7 @@ const messages: Record<string, string> = {
 const shortDate = (instant: string) =>
   new Date(instant).toLocaleDateString("en-US", { dateStyle: "medium", timeZone: "UTC" });
 
-function describeLimit(summary: EntitlementSummary): string | undefined {
-  const count = summary.limits?.maxStoredResumes;
-  if (count === undefined) return undefined;
-  return `Stored resumes: up to ${count} on ${summary.plan === "pro" ? "Pro" : "Free"}.`;
-}
+const resumes = (count: number) => `${count} ${count === 1 ? "resume" : "resumes"}`;
 
 export function PlanBilling({
   authenticated,
@@ -46,12 +41,15 @@ export function PlanBilling({
   const { view, retry, refresh } = useEntitlementSummary(authenticated);
   const [pending, setPending] = useState<Action>();
   const [message, setMessage] = useState<string>();
+  // The payment can be confirmed a little later, so checking again is offered only after one.
+  const [paymentMade, setPaymentMade] = useState(false);
 
   // Stripe returns here after checkout; the plan changes when the verified webhook arrives.
   // biome-ignore lint/correctness/useExhaustiveDependencies: runs once on arrival from Stripe.
   useEffect(() => {
     const returned = new URLSearchParams(window.location.search).get("plan");
     if (returned === "success") {
+      setPaymentMade(true);
       setMessage(
         "Thanks. Your plan updates as soon as the payment is confirmed; we are checking now.",
       );
@@ -63,6 +61,7 @@ export function PlanBilling({
 
   if (!authenticated) return null;
   const summary = view.status === "ready" ? view.summary : undefined;
+  const limit = summary?.limits?.maxStoredResumes;
 
   /** Asks the platform to read the subscription from Stripe, in case the webhook is late. */
   async function sync() {
@@ -120,12 +119,8 @@ export function PlanBilling({
   return (
     <section className="plan-billing" aria-labelledby="plan-billing-heading">
       <div className="section-heading">
-        <div>
-          <span className="eyebrow">Billing</span>
-          <h2 id="plan-billing-heading">Your plan</h2>
-        </div>
+        <h2 id="plan-billing-heading">Your plan</h2>
       </div>
-      <p>Pro has the same features as Free and lets you keep more resumes.</p>
       {summary && (
         <>
           <p>
@@ -137,6 +132,8 @@ export function PlanBilling({
                 <time dateTime={summary.accessThrough}>{shortDate(summary.accessThrough)}</time>
               </>
             )}
+            {limit === undefined ? "." : `: ${resumes(limit)}.`}
+            {summary.plan === "free" ? " Pro: more resumes, same features." : null}
           </p>
           {summary.accessState === "grace" && summary.graceThrough && (
             <p role="alert">
@@ -145,7 +142,6 @@ export function PlanBilling({
               Manage subscription to check your payment.
             </p>
           )}
-          {describeLimit(summary) && <p>{describeLimit(summary)}</p>}
           <div className="button-row">
             {summary.plan === "free" ? (
               <button
@@ -164,9 +160,11 @@ export function PlanBilling({
                 {pending === "portal" ? "Opening portal…" : "Manage subscription"}
               </button>
             )}
-            <button type="button" disabled={pending !== undefined} onClick={() => void sync()}>
-              {pending === "sync" ? "Checking…" : "Check payment status"}
-            </button>
+            {(paymentMade || summary.accessState === "grace") && (
+              <button type="button" disabled={pending !== undefined} onClick={() => void sync()}>
+                {pending === "sync" ? "Checking…" : "Check payment status"}
+              </button>
+            )}
           </div>
         </>
       )}

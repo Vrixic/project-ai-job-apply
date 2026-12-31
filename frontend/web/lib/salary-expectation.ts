@@ -51,8 +51,3 @@ export function savedSalary(records: readonly SavedAnswer[]): number | undefined
   const parsed = parseSalaryInput(record.answer);
   return parsed.ok ? parsed.amount : undefined;
 }
-
-/** A salary as it is shown back: 120,000. */
-export function formatSalary(amount: number): string {
-  return amount.toLocaleString("en-US");
-}

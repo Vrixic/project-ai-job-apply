@@ -9,7 +9,12 @@ export function ResumePageClient({ authenticated }: { authenticated: boolean }) 
     view.status === "ready" ? view.summary.limits?.maxStoredResumes : undefined;
 
   return (
-    <section aria-label="Resume">
+    <section aria-labelledby="resume-heading">
+      <h2 id="resume-heading">Resume</h2>
+      <p>
+        Details found in your resume appear as suggestions in your profile. Nothing joins your
+        profile until you save it.
+      </p>
       <ResumeUploadForm authenticated={authenticated} maxStoredResumes={maxStoredResumes} />
     </section>
   );

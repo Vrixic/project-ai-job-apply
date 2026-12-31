@@ -15,6 +15,14 @@ const validateExportAccess = compileComponentValidator("CandidateDataExportAcces
 const validateDeletion = compileComponentValidator("AccountDeletionRequest");
 const requestTimeoutMilliseconds = 20_000;
 
+const exportStateText: Readonly<Record<CandidateDataExport["state"], string>> = {
+  queued: "Your export is waiting to start.",
+  building: "Your export is being prepared.",
+  ready: "Your export is ready.",
+  expired: "Your export expired. Reload this page to request a new one.",
+  failed: "Your export could not be prepared. Reload this page to request a new one.",
+};
+
 interface Intent {
   idempotencyKey: string;
   body: string;
@@ -163,8 +171,8 @@ export function CandidateRightsPanel({ authenticated }: { authenticated: boolean
       setDataExport(result);
       setMessage(
         result.export.state === "ready"
-          ? "Your export is ready. The download link works for a limited time."
-          : `Your export is ${result.export.state.replaceAll("_", " ")}.`,
+          ? "The download link works for a limited time."
+          : "Export status checked.",
       );
     });
   };
@@ -272,7 +280,7 @@ export function CandidateRightsPanel({ authenticated }: { authenticated: boolean
           </button>
         ) : (
           <div className="candidate-rights-actions">
-            <p>Export status: {dataExport.export.state.replaceAll("_", " ")}</p>
+            <p>{exportStateText[dataExport.export.state]}</p>
             <button type="button" disabled={busy !== null} onClick={refreshExport}>
               Check export status
             </button>

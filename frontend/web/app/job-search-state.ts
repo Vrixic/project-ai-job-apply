@@ -6,10 +6,8 @@ import type {
 
 export interface JobSearchFields {
   query: string;
-  title: string;
   company: string;
   location: string;
-  verifiedWithinDays: string;
   sort: "relevance" | "freshness";
 }
 
@@ -20,15 +18,11 @@ function optionalText(value: string): string | undefined {
 
 export function buildJobSearchRequest(fields: JobSearchFields, cursor?: string): JobSearchRequest {
   const query = optionalText(fields.query);
-  const title = optionalText(fields.title);
   const company = optionalText(fields.company);
   const location = optionalText(fields.location);
-  const verifiedWithinDays = optionalText(fields.verifiedWithinDays);
   const filters = {
-    ...(title ? { title } : {}),
     ...(company ? { company } : {}),
     ...(location ? { location } : {}),
-    ...(verifiedWithinDays ? { verifiedWithinDays: Number(verifiedWithinDays) } : {}),
   };
 
   return {

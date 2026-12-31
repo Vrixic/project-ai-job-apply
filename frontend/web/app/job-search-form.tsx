@@ -30,10 +30,8 @@ const applicationsUiEnabled = process.env.NEXT_PUBLIC_APPLICATIONS_UI === "enabl
 
 const initialFields: JobSearchFields = {
   query: "",
-  title: "",
   company: "",
   location: "",
-  verifiedWithinDays: "",
   sort: "relevance",
 };
 
@@ -534,16 +532,6 @@ export function JobSearchForm({
         Filters
       </button>
       <label className="job-filter">
-        <span>Title</span>
-        <input
-          maxLength={200}
-          placeholder="Exact job title"
-          value={fields.title}
-          onChange={(event) => update("title", event.target.value)}
-          disabled={!authenticated || searching}
-        />
-      </label>
-      <label className="job-filter">
         <span>Company</span>
         <input
           maxLength={200}
@@ -558,19 +546,6 @@ export function JobSearchForm({
           maxLength={200}
           value={fields.location}
           onChange={(event) => update("location", event.target.value)}
-          disabled={!authenticated || searching}
-        />
-      </label>
-      <label className="job-filter job-filter-narrow">
-        <span>Verified within</span>
-        <input
-          type="number"
-          min={1}
-          max={365}
-          inputMode="numeric"
-          placeholder="Days"
-          value={fields.verifiedWithinDays}
-          onChange={(event) => update("verifiedWithinDays", event.target.value)}
           disabled={!authenticated || searching}
         />
       </label>
@@ -626,7 +601,7 @@ export function JobSearchForm({
   const hiddenApplied = items.length - visibleItems.length;
   const loaded =
     submittedFields && !searching && items.length > 0
-      ? `${visibleItems.length} job${visibleItems.length === 1 ? "" : "s"} loaded.${
+      ? `${visibleItems.length} job${visibleItems.length === 1 ? "" : "s"}.${
           hiddenApplied > 0
             ? ` ${hiddenApplied} you already applied to ${hiddenApplied === 1 ? "is" : "are"} in Applied.`
             : ""
@@ -662,7 +637,7 @@ export function JobSearchForm({
       {visibleItems.length > 0 ? <h2 className="visually-hidden">Search results</h2> : null}
       {visibleItems.length > 0 && (
         <>
-          <JobColumns date="Verified" action="Save" />
+          <JobColumns date="Last checked" />
           <ol className="job-results" aria-label="Job search results">
             {visibleItems.map((job) => (
               <li key={job.id}>
@@ -676,7 +651,7 @@ export function JobSearchForm({
                   location={
                     job.locations.length > 0 ? rowLocation(job.locations) : "Location flexible"
                   }
-                  date={{ label: "Verified", value: job.lastVerifiedAt }}
+                  date={{ label: "Last checked", value: job.lastVerifiedAt }}
                   action={saveButton(job.id)}
                 />
               </li>

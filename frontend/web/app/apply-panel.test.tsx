@@ -349,5 +349,5 @@ it("requires a fresh explicit form match before recording a form-bound approved 
   expect(button("It was not submitted").disabled).toBe(true);
   await act(async () => button("I submitted it").click());
   expect(record).not.toHaveBeenCalled();
-  expect(dialog()?.textContent).toContain("Before submitting on the employer site");
+  expect(dialog()?.textContent).toContain("questions are still the ones you approved");
 });

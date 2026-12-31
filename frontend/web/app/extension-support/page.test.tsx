@@ -7,19 +7,18 @@ beforeAll(() => vi.stubGlobal("React", React));
 afterAll(() => vi.unstubAllGlobals());
 
 describe("extension support page", () => {
-  it("states the development boundary and end-user add flow", () => {
+  it("explains how to add a job with the buttons the extension has", () => {
     const markup = renderToStaticMarkup(<ExtensionSupportPage />);
-    expect(markup).toContain("Development access only");
     expect(markup).toContain("Inspect current tab");
-    expect(markup).toContain("Add job to shared database once");
-    expect(markup).toContain("Acknowledgement is not publication");
-    expect(markup).toContain("Manage an accepted contribution");
-    expect(markup).toContain("No monitored public support channel is active");
+    expect(markup).toContain("Add job to shared database");
+    expect(markup).not.toMatch(/development|diagnostic|acknowledgement|provider/iu);
   });
 
   it("never solicits secrets or misstates the page as monitored support", () => {
     const markup = renderToStaticMarkup(<ExtensionSupportPage />);
-    expect(markup).toContain("Do not send access tokens");
+    expect(markup).toContain(
+      "Never send anyone your passwords, access tokens or private documents",
+    );
     expect(markup).not.toMatch(/mailto:|tel:|https?:\/\//u);
     expect(markup).not.toContain("Contact support");
     expect(markup).not.toMatch(/[—–]/u);
@@ -36,14 +35,12 @@ describe("extension support page", () => {
     ]) {
       expect(markup).not.toContain(diagnostic);
     }
-    expect(markup).toContain("before public release");
-    expect(markup).toContain("No public support channel is currently active");
     expect(markup).not.toContain("Recent contributions");
     expect(markup).not.toContain("Choose Refresh to");
   });
 
   it("has route-specific metadata", () => {
     expect(metadata.title).toContain("Extension help");
-    expect(metadata.description).toContain("public job contribution controls");
+    expect(metadata.description).toContain("How to add a job");
   });
 });

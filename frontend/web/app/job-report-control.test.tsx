@@ -358,7 +358,7 @@ describe("JobReportControl", () => {
     await act(async () => selectValue(container, "job_inaccurate"));
     await act(async () => submit(container));
     expect(container.textContent).toContain("already reported");
-    expect(container.textContent).toContain("do not automatically remove");
+    expect(container.textContent).toContain("We review every report");
     expect(container.querySelector<HTMLButtonElement>('button[type="submit"]')?.textContent).toBe(
       "Reported",
     );

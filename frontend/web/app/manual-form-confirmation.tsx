@@ -19,7 +19,7 @@ export type ManualFormObservation = NonNullable<
   StartManualApplicationSubmissionRequest["observedForm"]
 >;
 const FAILURE =
-  "The current employer form could not be confirmed. Capture it again; changed questions require preparing and reviewing a new packet.";
+  "We could not confirm the employer's form. Copy its questions again. If they changed, start over so you can check your answers first.";
 
 /** Candidate attestation only. It neither fills nor submits an employer form. */
 export function ManualFormConfirmation({
@@ -141,7 +141,7 @@ export function ManualFormConfirmation({
       if (token !== generation.current || controller.signal.aborted) return;
       setObservation({ form: binding, capturedAtEpochMs: captured.capturedAt, confirmed: true });
       setNotice(
-        `The question structure matches your approved packet. Confirm below before continuing.${captured.form.challengePresent ? ` ${CHALLENGE_SUBMISSION_NOTICE}` : ""}`,
+        `The questions match the application you approved. Confirm below before continuing.${captured.form.challengePresent ? ` ${CHALLENGE_SUBMISSION_NOTICE}` : ""}`,
       );
     } catch {
       if (token === generation.current) clear(FAILURE);
@@ -158,11 +158,11 @@ export function ManualFormConfirmation({
     <div>
       <h4>Confirm the current employer form</h4>
       <p>
-        Before submitting on the employer site, use the extension's Application review handoff to
-        copy the current question structure. Paste it here and confirm the match. This expires 60
-        seconds after capture.
+        Before you submit on the employer's site, press Copy employer question structure in the
+        extension, then paste it here within 60 seconds. We check that the questions are still the
+        ones you approved.
       </p>
-      <label htmlFor={id}>Current employer question structure</label>
+      <label htmlFor={id}>The employer's questions, copied from the extension</label>
       <textarea
         id={id}
         value={draft}

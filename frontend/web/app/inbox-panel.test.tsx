@@ -107,18 +107,11 @@ describe("InboxPanel (ADR-055)", () => {
     expect(text).toContain("Confirm whether it was submitted");
     expect(text).toContain("Needs attention");
     expect(text).toContain("Application submitted");
-    expect(text).toContain("1 unread");
     expect(text).not.toMatch(/interview|offer|rejected|recruiter|hired/iu);
-    // Only an unread item offers Mark as seen.
     expect(container.querySelectorAll("li")).toHaveLength(2);
-    expect(
-      Array.from(container.querySelectorAll("button")).filter((b) =>
-        /mark as seen/i.test(b.textContent ?? ""),
-      ),
-    ).toHaveLength(1);
   });
 
-  it("marks an item as seen and dismisses another, updating the count", async () => {
+  it("marks an unread item as seen when it is opened, and dismisses another", async () => {
     const first = item("1");
     const second = item("2", { kind: "application_confirmed", urgency: "low" });
     const fetchMock = vi.fn<typeof fetch>(async (input, init) => {
@@ -130,17 +123,18 @@ describe("InboxPanel (ADR-055)", () => {
       return Response.json({ items: [first, second], unreadCount: 2 });
     });
     vi.stubGlobal("fetch", fetchMock);
-    await render();
-    await act(async () => button(/mark as seen/i)?.click());
+    const navigate = vi.fn();
+    await act(async () => root.render(<InboxPanel authenticated navigate={navigate} />));
     await act(async () => {});
-    expect(container.textContent).toContain("1 unread");
+    await act(async () => button(/open application/i)?.click());
+    await act(async () => {});
+    expect(navigate).toHaveBeenCalledTimes(1);
     const dismissals = Array.from(container.querySelectorAll("button")).filter((b) =>
       /dismiss/i.test(b.textContent ?? ""),
     );
     await act(async () => dismissals[1]?.click());
     await act(async () => {});
     expect(container.querySelectorAll("li")).toHaveLength(1);
-    expect(container.textContent).toContain("All caught up.");
     const posts = fetchMock.mock.calls.filter(([, init]) => init?.method === "POST");
     expect(posts.map(([url]) => String(url))).toEqual([
       `/api/platform/notifications/${first.id}/acknowledgement`,

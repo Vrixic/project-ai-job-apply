@@ -280,11 +280,10 @@ export function SavedJobsPanel({
       <h2 id="saved-jobs-heading" className="visually-hidden" ref={headingRef} tabIndex={-1}>
         Saved jobs
       </h2>
-      <p className="jobs-hint">Only you can see this list.</p>
       {loading && items.length === 0 && <p>Loading saved jobs…</p>}
       {items.length > 0 && (
         <>
-          <JobColumns action="Remove" />
+          <JobColumns />
           <ol className="job-results" aria-label="Saved jobs">
             {items.map((saved) => {
               const available = saved.availability.state === "available";

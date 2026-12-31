@@ -136,14 +136,6 @@ export function NotificationSettings({ authenticated }: { authenticated: boolean
     draft.quietEnabled &&
     (startMinute === undefined || endMinute === undefined || startMinute === endMinute);
 
-  const sendTest = () =>
-    run(async () => {
-      const response = await call("POST", "/delivery/test");
-      if (response.status === 429) return "Too many test notifications. Try again in an hour.";
-      if (response.status !== 201) return "Could not send a test notification.";
-      return "Test sent. It is in your inbox now. If you turned email on, it arrives within about a minute.";
-    });
-
   const save = () =>
     run(async () => {
       const response = await call("PUT", "/preferences", {
@@ -165,10 +157,7 @@ export function NotificationSettings({ authenticated }: { authenticated: boolean
   return (
     <section className="notification-settings" aria-labelledby="notification-settings-heading">
       <div className="section-heading">
-        <div>
-          <span className="eyebrow">Notifications</span>
-          <h2 id="notification-settings-heading">How you hear about updates</h2>
-        </div>
+        <h2 id="notification-settings-heading">How you hear about updates</h2>
       </div>
       <p>
         Your inbox always keeps every update. You can also get an email. It contains no details
@@ -240,9 +229,6 @@ export function NotificationSettings({ authenticated }: { authenticated: boolean
           onClick={() => void save()}
         >
           Save notification settings
-        </button>
-        <button type="button" disabled={busy} onClick={() => void sendTest()}>
-          Send a test notification
         </button>
       </div>
       <div aria-live="polite">{message && <p role="status">{message}</p>}</div>

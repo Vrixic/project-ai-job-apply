@@ -56,8 +56,8 @@ function button(container: HTMLElement, name: string): HTMLButtonElement {
   return result;
 }
 
-function targetRole(container: HTMLElement): HTMLTextAreaElement {
-  const result = container.querySelector<HTMLTextAreaElement>("textarea");
+function targetRole(container: HTMLElement): HTMLInputElement {
+  const result = container.querySelector<HTMLInputElement>("input");
   if (!result) throw new Error("Expected target-role input");
   return result;
 }
@@ -214,7 +214,7 @@ describe("saved-preference load lifecycle", () => {
 
     await act(async () => root.render(renderFoundation()));
     expect(targetRole(container).value).toBe("Legacy Platform Engineer");
-    expect(container.textContent).toContain("legacy sponsorship answer");
+    expect(container.textContent).toContain("older answer about visa sponsorship");
 
     const form = container.querySelector<HTMLFormElement>('form[aria-label="Job preferences"]');
     await act(async () =>
@@ -222,7 +222,7 @@ describe("saved-preference load lifecycle", () => {
     );
     expect(writes).toBe(0);
     expect(container.textContent).toContain(
-      "Saving is unavailable until that answer moves to the restricted-data boundary.",
+      "this tab cannot be saved until that answer is moved out",
     );
   });
 

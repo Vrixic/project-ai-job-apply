@@ -128,16 +128,7 @@ export function AppliedJobsPanel({
                       : undefined
                   }
                   date={{ label: "Applied", value: confirmedAt(application) }}
-                  note={
-                    <>
-                      {job ? null : "This job can no longer be viewed. "}
-                      {application.attempts.some(
-                        (attempt) => attempt.confirmation?.kind === "user_attested",
-                      )
-                        ? "Submission confirmed by you."
-                        : "Submission confirmation recorded."}
-                    </>
-                  }
+                  note={job ? undefined : "This job can no longer be viewed."}
                 />
               </li>
             ))}

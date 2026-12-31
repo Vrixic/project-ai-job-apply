@@ -19,10 +19,8 @@ const job = (id: string) =>
 const search = (overrides: Partial<LastJobSearch> = {}): LastJobSearch => ({
   fields: {
     query: "engineer",
-    title: "",
     company: "",
     location: "",
-    verifiedWithinDays: "7",
     sort: "freshness",
   },
   items: [job("1"), job("2")],

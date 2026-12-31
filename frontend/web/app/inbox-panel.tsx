@@ -17,13 +17,25 @@ const copy: Record<NotificationItem["kind"], { title: string; detail: string }> 
   },
   application_confirmed: {
     title: "Application submitted",
-    detail: "This application is recorded as submitted. Nothing needs doing.",
+    detail: "This application is recorded as submitted.",
   },
   test_notification: {
     title: "Test notification",
-    detail: "You asked for this from your notification settings. Nothing needs doing.",
+    detail: "You asked for this from your notification settings.",
   },
 };
+
+/** Short, with the year only when it is not this one. */
+function shortTime(value: string): string {
+  const date = new Date(value);
+  return date.toLocaleString(undefined, {
+    month: "short",
+    day: "numeric",
+    hour: "numeric",
+    minute: "2-digit",
+    ...(date.getFullYear() === new Date().getFullYear() ? {} : { year: "numeric" }),
+  });
+}
 
 type View =
   | { status: "loading" }
@@ -85,10 +97,10 @@ export function InboxPanel({
     if (authenticated) void load();
   }, [authenticated, load]);
 
-  async function act(item: NotificationItem, command: "acknowledgement" | "dismissal") {
+  async function dismiss(item: NotificationItem) {
     setBusy(item.id);
     try {
-      const response = await fetch(`/api/platform/notifications/${item.id}/${command}`, {
+      const response = await fetch(`/api/platform/notifications/${item.id}/dismissal`, {
         method: "POST",
         cache: "no-store",
       });
@@ -117,13 +129,22 @@ export function InboxPanel({
     }
   }
 
+  /** Opening an item is seeing it. A failure here never keeps the application from opening. */
+  async function markSeen(item: NotificationItem) {
+    if (item.state !== "unread") return;
+    await fetch(`/api/platform/notifications/${item.id}/acknowledgement`, {
+      method: "POST",
+      cache: "no-store",
+    }).catch(() => undefined);
+  }
+
   /** Opens the job the item is about, with its application, rather than the whole job list. */
   async function open(item: NotificationItem) {
     setBusy(item.id);
-    const result = await applicationsCall(
-      "GET",
-      `/api/platform/applications/${item.applicationId}`,
-    );
+    const [result] = await Promise.all([
+      applicationsCall("GET", `/api/platform/applications/${item.applicationId}`),
+      markSeen(item),
+    ]);
     navigate(
       result.ok
         ? `/jobs?job=${encodeURIComponent(result.application.canonicalJobId)}&application=${encodeURIComponent(item.applicationId)}`
@@ -151,9 +172,6 @@ export function InboxPanel({
       ) : null}
       {view.status === "ready" && view.items.length > 0 ? (
         <>
-          <p role="status">
-            {view.unreadCount === 0 ? "All caught up." : `${view.unreadCount} unread`}
-          </p>
           <ul className="inbox-list">
             {view.items.map((item) => (
               <li key={item.id} data-state={item.state} data-urgency={item.urgency}>
@@ -165,7 +183,7 @@ export function InboxPanel({
                 </h3>
                 <p>{copy[item.kind].detail}</p>
                 <p>
-                  <time dateTime={item.createdAt}>{new Date(item.createdAt).toLocaleString()}</time>
+                  <time dateTime={item.createdAt}>{shortTime(item.createdAt)}</time>
                 </p>
                 <div className="inbox-actions">
                   {item.kind === "test_notification" ? null : (
@@ -177,19 +195,10 @@ export function InboxPanel({
                       Open application
                     </button>
                   )}
-                  {item.state === "unread" ? (
-                    <button
-                      type="button"
-                      disabled={busy === item.id}
-                      onClick={() => void act(item, "acknowledgement")}
-                    >
-                      Mark as seen
-                    </button>
-                  ) : null}
                   <button
                     type="button"
                     disabled={busy === item.id}
-                    onClick={() => void act(item, "dismissal")}
+                    onClick={() => void dismiss(item)}
                   >
                     Dismiss
                   </button>

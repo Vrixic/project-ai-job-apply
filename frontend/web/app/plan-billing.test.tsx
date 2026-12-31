@@ -80,8 +80,8 @@ describe("PlanBilling", () => {
       Response.json({ url: "https://checkout.stripe.com/c/pay/cs_test" }, { status: 201 }),
     );
     const navigate = await render();
-    expect(container.textContent).toContain("Stored resumes: up to 1 on Free.");
-    expect(container.textContent).toContain("lets you keep more resumes");
+    expect(container.textContent).toContain("Free: 1 resume. Pro: more resumes, same features.");
+    expect(button(/check payment status/i)).toBeUndefined();
     expect(button(/manage subscription/i)).toBeUndefined();
     await act(async () => button(/upgrade to pro/i)?.click());
     await act(async () => {});
@@ -99,7 +99,7 @@ describe("PlanBilling", () => {
     );
     const navigate = await render();
     expect(container.textContent).toContain("through Nov 20, 2026");
-    expect(container.textContent).toContain("Stored resumes: up to 2 on Pro.");
+    expect(container.textContent).toContain("2 resumes.");
     expect(button(/upgrade/i)).toBeUndefined();
     await act(async () => button(/manage subscription/i)?.click());
     await act(async () => {});

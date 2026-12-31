@@ -1029,7 +1029,6 @@ describe("ResumeUploadForm delete (ADR-033)", () => {
     documents: ResumeDocument[],
     onDelete: (url: string, init?: RequestInit) => Promise<Response>,
     maxStoredResumes = 1,
-    onDocumentDeleted?: () => void,
   ) {
     const calls: string[] = [];
     vi.stubGlobal(
@@ -1041,13 +1040,7 @@ describe("ResumeUploadForm delete (ADR-033)", () => {
       }),
     );
     await act(async () =>
-      root.render(
-        <ResumeUploadForm
-          authenticated
-          maxStoredResumes={maxStoredResumes}
-          onDocumentDeleted={onDocumentDeleted}
-        />,
-      ),
+      root.render(<ResumeUploadForm authenticated maxStoredResumes={maxStoredResumes} />),
     );
     await flushAsyncWork();
     return calls;
@@ -1117,26 +1110,6 @@ describe("ResumeUploadForm delete (ADR-033)", () => {
     expect(input?.disabled).toBe(false);
     expect(window.document.activeElement).toBe(input);
     expect(container.textContent).not.toContain("Your plan includes");
-  });
-
-  it("tells the page once after a delete so the review list drops the suggestions, and never on a refusal", async () => {
-    const deleted = vi.fn();
-    await mount([parsed], async () => new Response(null, { status: 204 }), 1, deleted);
-    await click(button("Delete synthetic-resume.pdf"));
-    await click(button("Confirm delete"));
-    expect(deleted).toHaveBeenCalledTimes(1);
-    await act(async () => root.render(<div />));
-
-    const refused = vi.fn();
-    await mount(
-      [parsed],
-      async () => Response.json({ code: "resume_not_deletable" }, { status: 409 }),
-      1,
-      refused,
-    );
-    await click(button("Delete synthetic-resume.pdf"));
-    await click(button("Confirm delete"));
-    expect(refused).not.toHaveBeenCalled();
   });
 
   it("shows fixed copy, keeps the resume listed, and never echoes upstream text when the server refuses", async () => {

@@ -19,7 +19,7 @@ function shortDate(value: string): string {
 }
 
 /** Column names above a job list. Every row says the same in its own words, so readers skip them. */
-export function JobColumns({ date, action }: { date?: string; action?: string }) {
+export function JobColumns({ date }: { date?: string }) {
   return (
     <div className="job-columns" aria-hidden="true">
       <span>Job</span>
@@ -27,7 +27,6 @@ export function JobColumns({ date, action }: { date?: string; action?: string })
       <span>Department</span>
       <span>Location</span>
       <span>{date}</span>
-      <span>{action}</span>
     </div>
   );
 }

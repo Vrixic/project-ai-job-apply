@@ -133,7 +133,6 @@ describe("ProfileArea", () => {
       "Experience",
       "Skills",
       "Answers",
-      "Resume",
       "Preferences",
       "Equal employment",
     ]);
@@ -143,6 +142,9 @@ describe("ProfileArea", () => {
     expect(container.querySelector('[role="tab"][aria-selected="true"]')?.textContent).toBe(
       "Personal",
     );
+    // Beside the suggestions themselves the banner would only repeat them.
+    await click("Skills1 (1 to review)");
+    expect(container.textContent).not.toContain("waiting for your review");
     await click("Preferences");
     expect(container.textContent).toContain("Preferences panel");
   });

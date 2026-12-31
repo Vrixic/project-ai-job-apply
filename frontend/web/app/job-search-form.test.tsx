@@ -134,7 +134,7 @@ describe("JobSearchForm", () => {
       root = createRoot(container);
       await act(async () => root.render(<JobSearchForm authenticated />));
       expect(shownTitles()).toEqual([firstJob.title, restartedJob.title]);
-      expect(container.textContent).toContain("2 jobs loaded.");
+      expect(container.textContent).toContain("2 jobs.");
       expect(
         Array.from(container.querySelectorAll("button")).some(
           (entry) => entry.textContent === "Load more jobs",
@@ -287,7 +287,7 @@ describe("JobSearchForm", () => {
     await act(async () =>
       initial.resolve(jsonResponse({ items: [firstJob], nextCursor: "signed.body" })),
     );
-    expect(container.querySelector('[aria-live="polite"]')?.textContent).toBe("1 job loaded.");
+    expect(container.querySelector('[aria-live="polite"]')?.textContent).toBe("1 job.");
     expect(container.textContent).toContain(firstJob.title);
 
     const loadMore = Array.from(container.querySelectorAll("button")).find((button) =>
@@ -308,7 +308,7 @@ describe("JobSearchForm", () => {
     await act(async () => restarted.resolve(jsonResponse({ items: [restartedJob] })));
     expect(container.textContent).toContain(restartedJob.title);
     expect(container.textContent).not.toContain(firstJob.title);
-    expect(container.querySelector('[aria-live="polite"]')?.textContent).toBe("1 job loaded.");
+    expect(container.querySelector('[aria-live="polite"]')?.textContent).toBe("1 job.");
     expect(submit?.disabled).toBe(false);
   });
 

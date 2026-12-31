@@ -142,7 +142,6 @@ function PacketReview({
   acknowledged: ReadonlySet<string>;
   onToggle(fieldKey: string): void;
 }) {
-  const headingId = useId();
   const active = useRef(false);
   const [busy, setBusy] = useState(false);
   const [message, setMessage] = useState<string>();
@@ -174,68 +173,69 @@ function PacketReview({
     return null;
 
   return (
-    <section aria-labelledby={headingId}>
-      <h3 id={headingId}>Before you apply</h3>
+    <section aria-label="Your application">
+      {editable ? <h3>Before you apply</h3> : null}
       {statusCopy ? <p>{statusCopy}</p> : null}
       {application.packetAvailability === "withheld" ? (
         <p role="status">
-          A saved answer changed, was removed or expired. The previous packet is withheld.
-          {editable
-            ? " Generate or apply again to build a new packet with your current answers."
-            : " Your submission status is retained below."}
+          A saved answer changed, was removed or expired, so the answers prepared for this
+          application are no longer shown.
+          {editable ? " Generate or apply again to use your current answers." : null}
         </p>
       ) : null}
-      <fieldset disabled={busy}>
-        <legend>Answers and checks</legend>
-        {showAnswers && groups.needsInput.length > 0 ? (
-          <section aria-label="Answers that need your input">
-            <h4>We need your answer</h4>
-            <ul>
-              {groups.needsInput.map((field) => (
-                <FieldRow
-                  key={field.fieldKey}
-                  application={application}
-                  field={field}
-                  acknowledged={false}
-                  onToggle={() => undefined}
-                  onProvide={(value) =>
-                    run(
-                      () => actions.onProvideEntry({ fieldKey: field.fieldKey, value }),
-                      "Answer saved.",
-                    )
-                  }
-                />
-              ))}
-            </ul>
-          </section>
-        ) : null}
-        {showAnswers && confirm.length > 0 ? (
-          <section aria-label="Items to confirm">
-            <h4>Check these answers</h4>
-            <ul>
-              {confirm.map((field) => (
-                <FieldRow
-                  key={field.fieldKey}
-                  application={application}
-                  field={field}
-                  acknowledged={acknowledged.has(field.fieldKey)}
-                  onToggle={() => onToggle(field.fieldKey)}
-                  onProvide={(value) =>
-                    run(
-                      () => actions.onProvideEntry({ fieldKey: field.fieldKey, value }),
-                      "Answer saved.",
-                    )
-                  }
-                />
-              ))}
-            </ul>
-          </section>
-        ) : null}
+      {showAnswers ? (
+        <fieldset disabled={busy}>
+          <legend>Answers and checks</legend>
+          {groups.needsInput.length > 0 ? (
+            <section aria-label="Answers that need your input">
+              <h4>We need your answer</h4>
+              <ul>
+                {groups.needsInput.map((field) => (
+                  <FieldRow
+                    key={field.fieldKey}
+                    application={application}
+                    field={field}
+                    acknowledged={false}
+                    onToggle={() => undefined}
+                    onProvide={(value) =>
+                      run(
+                        () => actions.onProvideEntry({ fieldKey: field.fieldKey, value }),
+                        "Answer saved.",
+                      )
+                    }
+                  />
+                ))}
+              </ul>
+            </section>
+          ) : null}
+          {confirm.length > 0 ? (
+            <section aria-label="Items to confirm">
+              <h4>Check these answers</h4>
+              <ul>
+                {confirm.map((field) => (
+                  <FieldRow
+                    key={field.fieldKey}
+                    application={application}
+                    field={field}
+                    acknowledged={acknowledged.has(field.fieldKey)}
+                    onToggle={() => onToggle(field.fieldKey)}
+                    onProvide={(value) =>
+                      run(
+                        () => actions.onProvideEntry({ fieldKey: field.fieldKey, value }),
+                        "Answer saved.",
+                      )
+                    }
+                  />
+                ))}
+              </ul>
+            </section>
+          ) : null}
 
-        <p role="status" aria-live="polite">
-          {message}
-        </p>
-      </fieldset>
+          <p role="status" aria-live="polite">
+            {message}
+          </p>
+        </fieldset>
+      ) : null}
       {showHistory ? <HistoryReview history={history} /> : null}
     </section>
   );

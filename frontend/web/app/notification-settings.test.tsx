@@ -130,38 +130,6 @@ describe("NotificationSettings", () => {
     expect(container.textContent).toContain("could not confirm it yet");
   });
 
-  it("sends a test notification and reports a rate limit plainly", async () => {
-    stubFetch((method, path) =>
-      method === "POST" && path === "/delivery/test"
-        ? Response.json({ id: ITEM }, { status: 201 })
-        : undefined,
-    );
-    await render();
-    await click(/send a test notification/i);
-    expect(calls).toContainEqual({ method: "POST", path: "/delivery/test" });
-    expect(container.querySelector('[role="status"]')?.textContent).toContain("Test sent");
-
-    stubFetch((method, path) =>
-      method === "POST" && path === "/delivery/test"
-        ? Response.json({}, { status: 429 })
-        : undefined,
-    );
-    await click(/send a test notification/i);
-    expect(container.querySelector('[role="status"]')?.textContent).toContain(
-      "Try again in an hour",
-    );
-
-    stubFetch((method, path) =>
-      method === "POST" && path === "/delivery/test"
-        ? Response.json({}, { status: 503 })
-        : undefined,
-    );
-    await click(/send a test notification/i);
-    expect(container.querySelector('[role="status"]')?.textContent).toContain(
-      "Could not send a test notification",
-    );
-  });
-
   it("names the account address and explains an address that could not be delivered to", async () => {
     state.delivery = delivery({ email: { address: "person@example.com", state: "verified" } });
     stubFetch();
