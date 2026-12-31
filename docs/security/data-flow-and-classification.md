@@ -516,6 +516,9 @@ this does not prove availability through a total identity/database outage.
 This is a source and local-test boundary only. Jobs migration `0007`, the gateway release, and the
 web UI are not deployed or accepted through a managed-OIDC browser session.
 
+2026-12-31: the website's part of this flow (the web match BFF and its page copy) is removed
+([ADR-074](../adr/074-no-preference-comparison-on-the-website.md)). The Gateway route remains.
+
 ```mermaid
 flowchart LR
   Candidate5[Candidate browser] -->|server-held session; job UUID only| MatchBFF[Web match BFF]

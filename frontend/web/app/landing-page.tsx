@@ -11,10 +11,6 @@ const CAPABILITIES = [
     body: "Your resume and cover letter are written for the specific job, using only what is in your own resume and profile.",
   },
   {
-    title: "Honest matching",
-    body: "See how a job compares with your preferences, in plain words. No inflated match scores.",
-  },
-  {
     title: "Works where you already apply",
     body: "Our Chrome extension fills in application forms on Greenhouse, Lever, Ashby and Workday.",
   },

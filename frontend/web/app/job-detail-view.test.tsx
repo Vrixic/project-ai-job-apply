@@ -168,7 +168,7 @@ describe("JobDetailView", () => {
     expect(container.textContent).toContain("Synthetic Engineer");
     expect(container.textContent).toContain("Job details loaded.");
     expect(document.activeElement?.textContent).toBe("Synthetic Engineer");
-    expect(container.textContent).toContain("Compare with my preferences");
+    expect(container.textContent).not.toContain("Compare with my preferences");
     expect(container.textContent).toContain("Report a problem with this job");
     expect(container.querySelector("script")).toBeNull();
     expect(container.querySelector(".job-description-text")?.textContent).toBe(

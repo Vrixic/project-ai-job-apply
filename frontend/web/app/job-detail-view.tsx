@@ -8,7 +8,6 @@ import { ApplicationsWorkspace } from "./applications-workspace";
 import { JobDescriptionView } from "./job-description-view";
 import { JobPostingSlot } from "./job-posting-slot";
 import { JobReportControl } from "./job-report-control";
-import { MatchAssessmentPanel } from "./match-assessment-panel";
 
 // Applications is shown only when the deployment turns the surface on at build time; the platform
 // still refuses callers whose token lacks the Applications permissions.
@@ -50,7 +49,7 @@ function failureMessage(status: number): string {
 }
 
 /**
- * One open job: the apply flow, its match evidence, its description and a link to its posting. The details load as soon as the
+ * One open job: the apply flow, its description and a link to its posting. The details load as soon as the
  * page opens (there is nothing to expand), and a job or session change drops whatever was loaded
  * before a late answer can be shown.
  */
@@ -263,7 +262,6 @@ export function JobDetailView({
                     requireBasics
                   />
                 ) : null}
-                <MatchAssessmentPanel jobId={jobId} />
                 <JobDescriptionView
                   key={result.detail.id}
                   description={result.detail.description}

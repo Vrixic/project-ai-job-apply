@@ -1,6 +1,5 @@
 import { describe, expect, it, vi } from "vitest";
 import { validateJobReportResponse } from "./job-report-bff";
-import { validateMatchAssessmentResponse } from "./match-assessment-bff";
 import { forwardPlatformRequest } from "./platform-api";
 
 const privateCanary = "synthetic-private-upstream-detail-never-cross";
@@ -388,19 +387,15 @@ describe("platform BFF", () => {
   );
 
   it.each([
-    ["report", 404, "job_report_target_unavailable", "Job is unavailable"],
-    ["report", 409, "job_already_reported", "Job already reported"],
-    ["report", 409, "job_report_limit_reached", "Job-report limit reached"],
-    ["report", 503, "job_reporting_unavailable", "Job reporting unavailable"],
-    ["match", 404, "match_job_unavailable", "Job is unavailable"],
-    ["match", 409, "match_preferences_required", "Job preferences are required"],
-    ["match", 409, "match_preferences_require_review", "Job preferences require review"],
-    ["match", 503, "match_assessment_unavailable", "Match assessment unavailable"],
+    [404, "job_report_target_unavailable", "Job is unavailable"],
+    [409, "job_already_reported", "Job already reported"],
+    [409, "job_report_limit_reached", "Job-report limit reached"],
+    [503, "job_reporting_unavailable", "Job reporting unavailable"],
   ])(
-    "preserves declared report and match controls without upstream values: %s %s %s",
-    async (surface, status, code, title) => {
+    "preserves declared report controls without upstream values: %s %s",
+    async (status, code, title) => {
       const response = await forwardPlatformRequest(
-        surface === "report" ? "/v1/jobs/synthetic/reports" : "/v1/jobs/synthetic/match-assessment",
+        "/v1/jobs/synthetic/reports",
         { method: "POST", body: "{}" },
         {
           auth0: authenticated,
@@ -408,10 +403,11 @@ describe("platform BFF", () => {
           fetch: async () => upstreamProblem(status, code),
         },
       );
-      const downstream =
-        surface === "report"
-          ? await validateJobReportResponse(response.clone(), "synthetic", "job_closed")
-          : await validateMatchAssessmentResponse(response.clone(), "synthetic");
+      const downstream = await validateJobReportResponse(
+        response.clone(),
+        "synthetic",
+        "job_closed",
+      );
 
       expect(response.status).toBe(status);
       expect(downstream.status).toBe(status);

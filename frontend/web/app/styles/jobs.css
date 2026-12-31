@@ -690,49 +690,6 @@
   font-size: 0.875rem;
 }
 
-.match-assessment {
-  margin-top: 24px;
-}
-
-.match-assessment-result {
-  display: grid;
-  gap: 8px;
-  max-width: 72ch;
-  margin-top: 12px;
-  padding: 16px 18px;
-  border-radius: var(--radius-card);
-  background: var(--tint);
-}
-
-.match-assessment-result p,
-.match-assessment-result ul {
-  margin: 0;
-}
-
-.match-assessment-result ul {
-  display: grid;
-  grid-template-columns: max-content minmax(0, 1fr);
-  gap: 6px 14px;
-  padding: 0;
-}
-
-.match-assessment-result li {
-  display: grid;
-  grid-template-columns: subgrid;
-  grid-column: 1 / -1;
-  align-items: baseline;
-}
-
-.match-assessment-result li > span {
-  color: var(--accent);
-  font-size: 0.875rem;
-  font-weight: 600;
-}
-
-.match-assessment-result li > span::first-letter {
-  text-transform: uppercase;
-}
-
 .job-report-control {
   max-width: 480px;
   margin-top: 28px;

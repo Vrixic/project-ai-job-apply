@@ -13,9 +13,7 @@ browser JavaScript. `proxy.ts` owns the Auth0 authorization-code callback and se
 The D1 job-search panel posts bounded filters through `api/platform/jobs/search`, renders only
 active canonical summaries, and follows opaque keyset cursors. Search values never enter the
 gateway URL, and the search request, result ordering, and result inclusion make no
-personalized-match claim. Each result composes the existing owner-self match-evidence panel, which
-does not request private evidence until the candidate explicitly selects `Compare with my preferences`.
-The panel does not automatically filter or reorder results, produce a score, or gate saving.
+personalized-match claim. No page compares a job with the candidate's preferences (ADR-074).
 
 A result's title opens that job (`/jobs?job=<id>`) beside the list, or over it on a phone. It reads
 `api/platform/jobs/[jobId]` as it opens through the server-held session and existing `jobs:read`
@@ -23,8 +21,8 @@ permission. It accepts the existing canonical detail projection, including an al
 different canonical identifier. Descriptions render literally, while provenance and observation
 times accompany validated HTTPS source links with no referrer; rendering never fetches a provider
 page. The page has loading and fixed error states, manual retry, and abort/generation fencing across
-job, authentication, and unmount transitions. It does not change search ordering, saving, reports,
-or match evidence. These source and local-test changes do not establish hosted or managed-OIDC
+job, authentication, and unmount transitions. It does not change search ordering, saving, or
+reports. These source and local-test changes do not establish hosted or managed-OIDC
 acceptance or activate the separate anonymous API and indexing gates.
 
 Each active search result also offers an authenticated fixed-reason report control through
