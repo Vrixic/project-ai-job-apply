@@ -501,6 +501,10 @@ textarea {
   white-space: normal;
 }
 
+.field-row[data-field="description"] .field-value {
+  white-space: pre-line;
+}
+
 .field-value.is-collapsed {
   display: -webkit-box;
   overflow: hidden;

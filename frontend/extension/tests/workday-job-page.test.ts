@@ -500,7 +500,7 @@ describe("an employer's own careers page in front of Workday (ADR-064 amendment)
   it("is shared as the Workday posting it names, with the page's own details", () => {
     expect(loadEmployerPage()).toMatchObject({
       company: "Synthetic Employer",
-      description: "Team: Core & tools Build things.",
+      description: "Team:\nCore & tools\nBuild things.",
       externalJobId: "Platform-Engineer_JR-0101",
       pageVariant: "workday-job-posting-v1",
       provider: "workday",

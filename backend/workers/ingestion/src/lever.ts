@@ -8,6 +8,8 @@ import type {
 import {
   descriptionWithoutLayout,
   legacyPageDescriptionDigests,
+  type PageDescriptionPreview,
+  pageDescriptionPreview,
 } from "./page-preview-compatibility.js";
 import { parsePublicDescriptionHtml } from "./provider-description.js";
 import {
@@ -104,11 +106,6 @@ function workMode(value: unknown): SourceJobObservation["workMode"] | undefined 
   throw new Error("The Lever workplace type is invalid");
 }
 
-interface LeverPagePreview {
-  digests: readonly string[];
-  matches(pageDescription: string): boolean;
-}
-
 /**
  * Lever's page data carries a pay line, such as "$150,000 - $180,000 a year", that its API gives
  * only as numbers. The line must state exactly those numbers and that period, and nothing else.
@@ -132,7 +129,7 @@ function isPayLine(value: string, salaryRange: unknown): boolean {
 
 function fullDescription(
   job: Record<string, unknown>,
-  onPreview?: (preview: LeverPagePreview) => void,
+  onPreview?: (preview: PageDescriptionPreview) => void,
 ): string {
   const parts: string[] = [];
   const previewParts: string[] = [];
@@ -216,16 +213,17 @@ function fullDescription(
     const start = descriptionWithoutLayout(previewParts.slice(0, beforePay).join("\n"));
     const end = descriptionWithoutLayout(previewParts.slice(beforePay).join("\n"));
     const closing = descriptionWithoutLayout(previewParts.slice(afterPay).join("\n"));
+    const whole = pageDescriptionPreview(previewParts.join("\n"), firstHeading, false);
     onPreview({
       digests: Object.freeze([
         ...new Set([
           ...legacyPageDescriptionDigests(previewParts.join(""), firstHeading),
-          ...legacyPageDescriptionDigests(previewParts.join("\n"), firstHeading),
+          ...whole.digests,
         ]),
       ]),
       matches: (pageDescription) => {
         const page = descriptionWithoutLayout(pageDescription);
-        if (page === start + end) return true;
+        if (whole.matches(pageDescription)) return true;
         // Lever leaves its pay section off the page when the posting has no pay range.
         if (!job.salaryRange && page === start + closing) return true;
         return (
@@ -248,7 +246,7 @@ function parseJob(
     companyName: string;
     verifiedCompanyDomain?: string;
   }>,
-  onPreview?: (preview: LeverPagePreview) => void,
+  onPreview?: (preview: PageDescriptionPreview) => void,
 ): SourceJobObservation {
   if (!value || typeof value !== "object" || Array.isArray(value)) {
     throw new Error("The Lever job record is invalid");
@@ -286,7 +284,7 @@ export class LeverPostingsAdapter implements IngestionSourceAdapter {
   readonly #fetch: Fetch;
   readonly #requestTimeoutMs: number;
   readonly #maximumResponseBytes: number;
-  readonly #pagePreviews = new WeakMap<SourceJobObservation, LeverPagePreview>();
+  readonly #pagePreviews = new WeakMap<SourceJobObservation, PageDescriptionPreview>();
 
   pagePreviewDescriptionDigests(
     observation: SourceJobObservation,
@@ -375,7 +373,7 @@ export class LeverPostingsAdapter implements IngestionSourceAdapter {
       provider: "Lever",
     });
     if (result.kind === "retry") return result;
-    let preview: LeverPagePreview | undefined;
+    let preview: PageDescriptionPreview | undefined;
     const observation = parseJob(
       result.payload,
       {

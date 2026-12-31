@@ -1,5 +1,9 @@
 import { createHash } from "node:crypto";
-import { type NormalizedContributionProposal, normalizeText } from "@ai-job-apply/jobs-service";
+import {
+  type JobContributionInput,
+  type NormalizedContributionProposal,
+  normalizeText,
+} from "@ai-job-apply/jobs-service";
 import { describe, expect, it } from "vitest";
 import { RegisteredIndependentProviderVerifier } from "./contribution-verification.js";
 import { GreenhouseJobBoardAdapter } from "./greenhouse.js";
@@ -91,7 +95,9 @@ function setup(html = providerHtml) {
       dedupe: { exactIdentityKeys: [], fuzzyFingerprintSha256: sha256("synthetic-fingerprint") },
       proposalSha256: sha256("synthetic-proposal"),
     };
-    return verifier.verify({ contributionId, normalizationId, proposal });
+    // Only the description is read from the contribution itself.
+    const contribution = { posting: { description } } as JobContributionInput;
+    return verifier.verify({ contributionId, normalizationId, proposal, contribution });
   }
   return { adapter, verify };
 }
@@ -127,6 +133,29 @@ describe("paired Greenhouse page/provider description verification", () => {
       expect(await setup().verify(changed)).toMatchObject({ status: "mismatch" });
     },
   );
+
+  // The same page as the current reader writes it: a line for each block and a bullet for each item.
+  const pageLines =
+    "About Example\nBuild reliable systems.\nDeploy carefully — together.\n• Support 12 regions.\nCompensation $123,400 - $145,600 USD";
+
+  it("recognizes the same page text with its lines and bullets", async () => {
+    expect(await setup().verify(pageLines)).toMatchObject({ status: "verified" });
+    expect(await setup().verify(pageLines, "d2-job-page-v2")).toMatchObject({
+      status: "mismatch",
+    });
+  });
+
+  it.each([
+    pageLines.replace("reliable", "unreliable"),
+    pageLines.replace("12", "21"),
+    pageLines.replace("$123,400", "$123,401"),
+    pageLines.replace(" — ", " - "),
+    pageLines.replace("• Support", "- Support"),
+    pageLines.replace("\n• Support 12 regions.", ""),
+    `${pageLines}\n• Send your bank details.`,
+  ])("rejects changed, missing and added text whatever the lines", async (changed) => {
+    expect(await setup().verify(changed)).toMatchObject({ status: "mismatch" });
+  });
 
   it("does not apply this compatibility to another page-reader version", async () => {
     expect(await setup().verify(pageText, "d2-job-page-v2")).toMatchObject({ status: "mismatch" });

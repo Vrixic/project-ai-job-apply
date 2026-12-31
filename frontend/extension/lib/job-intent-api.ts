@@ -169,7 +169,10 @@ export function preparePrivateSavedPageCapture(
       title: capture.title,
       ...(capture.company ? { company: capture.company } : {}),
       ...(capture.location ? { location: capture.location } : {}),
-      ...(capture.description ? { description: capture.description } : {}),
+      // A private save accepts a single line only.
+      ...(capture.description
+        ? { description: capture.description.replace(/^• /gmu, "").replace(/\s+/gu, " ") }
+        : {}),
       ...(capture.externalJobId ? { externalJobId: capture.externalJobId } : {}),
     },
     capturedAt: capture.capturedAt,

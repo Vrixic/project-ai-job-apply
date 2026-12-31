@@ -7,7 +7,10 @@ import type {
   SourcePollContext,
   SourcePollResult,
 } from "./contract.js";
-import { greenhouseLegacyPageDescriptionDigests } from "./page-preview-compatibility.js";
+import {
+  type PageDescriptionPreview,
+  pageDescriptionPreview,
+} from "./page-preview-compatibility.js";
 
 const boardTokenPattern = /^[a-z0-9][a-z0-9_-]{1,62}$/;
 const sourceIdPattern = /^greenhouse-[a-z0-9][a-z0-9-]{2,52}$/;
@@ -48,7 +51,10 @@ function canonicalText(value: unknown, label: string, maximum = maximumTextLengt
   return normalized;
 }
 
-function htmlToPlainText(value: unknown, onPreview?: (digests: readonly string[]) => void): string {
+function htmlToPlainText(
+  value: unknown,
+  onPreview?: (preview: PageDescriptionPreview) => void,
+): string {
   let html = canonicalText(value, "The Greenhouse job content");
   // The provider can wrap its HTML in one or two entity-encoding layers. Decode only the
   // outer envelope before parsing; entities inside actual markup remain text, not new tags.
@@ -152,7 +158,7 @@ function htmlToPlainText(value: unknown, onPreview?: (digests: readonly string[]
       }
       heading = headingParts.join("");
     }
-    onPreview(greenhouseLegacyPageDescriptionDigests(pageParts.join(""), heading));
+    onPreview(pageDescriptionPreview(pageParts.join(""), heading, true));
   }
   return canonicalText(
     parts
@@ -193,7 +199,7 @@ function parseJob(
       "boardToken" | "companyName" | "verifiedCompanyDomain" | "postingUrl"
     >
   >,
-  onPreview?: (digests: readonly string[]) => void,
+  onPreview?: (preview: PageDescriptionPreview) => void,
 ): SourceJobObservation {
   if (!value || typeof value !== "object" || Array.isArray(value)) {
     throw new Error("The Greenhouse job record is invalid");
@@ -292,15 +298,26 @@ export class GreenhouseJobBoardAdapter implements IngestionSourceAdapter {
   readonly #fetch: Fetch;
   readonly #requestTimeoutMs: number;
   readonly #maximumResponseBytes: number;
-  readonly #pagePreviews = new WeakMap<SourceJobObservation, readonly string[]>();
+  readonly #pagePreviews = new WeakMap<SourceJobObservation, PageDescriptionPreview>();
 
   pagePreviewDescriptionDigests(
     observation: SourceJobObservation,
     captureAdapterVersion: string,
   ): readonly string[] {
     return captureAdapterVersion === "d2-job-page-v1"
-      ? (this.#pagePreviews.get(observation) ?? [])
+      ? (this.#pagePreviews.get(observation)?.digests ?? [])
       : [];
+  }
+
+  matchesPageDescription(
+    observation: SourceJobObservation,
+    captureAdapterVersion: string,
+    pageDescription: string,
+  ): boolean {
+    return (
+      captureAdapterVersion === "d2-job-page-v1" &&
+      (this.#pagePreviews.get(observation)?.matches(pageDescription) ?? false)
+    );
   }
 
   constructor(options: GreenhouseJobBoardAdapterOptions) {
@@ -398,7 +415,7 @@ export class GreenhouseJobBoardAdapter implements IngestionSourceAdapter {
     );
     if (!(response instanceof Response)) return response;
     const payload = await readBoundedJson(response, this.#maximumResponseBytes);
-    let previewDigests: readonly string[] = [];
+    let preview: PageDescriptionPreview | undefined;
     const observation = parseJob(
       payload,
       {
@@ -406,14 +423,14 @@ export class GreenhouseJobBoardAdapter implements IngestionSourceAdapter {
         companyName: this.#companyName,
         ...this.#company,
       },
-      (digests) => {
-        previewDigests = digests;
+      (value) => {
+        preview = value;
       },
     );
     if (observation.externalJobId !== externalJobId) {
       throw new Error("The Greenhouse exact response identity does not match its request");
     }
-    this.#pagePreviews.set(observation, previewDigests);
+    if (preview) this.#pagePreviews.set(observation, preview);
     return { kind: "success", observations: [observation], withdrawals: [] };
   }
 }

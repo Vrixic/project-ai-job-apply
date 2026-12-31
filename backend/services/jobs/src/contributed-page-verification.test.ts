@@ -154,6 +154,28 @@ describe("a posting on any other website (ADR-069)", () => {
     contribution: website(url),
   });
 
+  it("keeps the description's lines, which change neither its hash nor the proposal", async () => {
+    const lines = "Duties:\n• Ship work.\n• Review code.";
+    const oneLine = lines.replaceAll("\n", " ");
+    const withText = (description: string) => {
+      const contribution = website();
+      contribution.posting.description = description;
+      return {
+        ...websiteRequest(),
+        contribution,
+        proposal: normalizeContributionForProcessing(contribution),
+      };
+    };
+    expect(withText(lines).proposal).toEqual(withText(oneLine).proposal);
+    const [kept, flat] = await Promise.all(
+      [lines, oneLine].map((text) => verifier().verifier.verify(withText(text))),
+    );
+    if (kept?.status !== "verified" || flat?.status !== "verified")
+      throw new Error("Expected both to be recorded");
+    expect(kept.providerObservation.description).toBe(lines);
+    expect(kept.verifiedContentSha256).toBe(flat.verifiedContentSha256);
+  });
+
   it("is recorded as an unconfirmed page known by its address, without any provider read", async () => {
     const provider = vi.fn();
     const { verifier: contributed, findExact } = verifier();

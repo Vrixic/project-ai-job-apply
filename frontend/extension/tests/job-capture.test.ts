@@ -230,6 +230,26 @@ describe("strict public job capture", () => {
     expect(cutAtSpace?.[field]).toBe("x".repeat(maximum - 1));
   });
 
+  it("keeps lines in the description only", () => {
+    const capture = sanitizeSnapshot(
+      {
+        canonicalUrl: "https://jobs.ashbyhq.com/example/posting-42",
+        company: "Example\nCompany",
+        description: "  Build \t systems.\r\n\n \u200b\n• Ship\u0000work. ",
+        location: "Example\nCity",
+        title: "Platform\nEngineer",
+      },
+      "ashby",
+      "ashby-job-board-v1",
+    );
+    expect(capture).toMatchObject({
+      company: "Example Company",
+      description: "Build systems.\n• Ship work.",
+      location: "Example City",
+      title: "Platform Engineer",
+    });
+  });
+
   it.each([
     `${"x".repeat(12_001)} complete synthetic tail`,
     "x".repeat(50_000),

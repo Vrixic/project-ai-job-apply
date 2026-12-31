@@ -6,6 +6,11 @@ afterEach(() => {
   vi.unstubAllGlobals();
 });
 
+/** An element that holds only text. */
+function textElement(textContent: string) {
+  return { childNodes: [{ nodeType: 3, textContent }], firstElementChild: null, textContent };
+}
+
 function stubLeverWorkplaceCategory(
   category: string,
   hostname = "jobs.lever.co",
@@ -22,7 +27,7 @@ function stubLeverWorkplaceCategory(
   vi.stubGlobal("document", {
     querySelector(selector: string) {
       const textContent = values.get(selector);
-      return textContent ? { firstElementChild: null, textContent } : null;
+      return textContent ? textElement(textContent) : null;
     },
     querySelectorAll() {
       return structuredMode
@@ -122,7 +127,7 @@ describe("explicit current-page inspection", () => {
     vi.stubGlobal("document", {
       querySelector(selector: string) {
         const textContent = values.get(selector);
-        return textContent ? { firstElementChild: null, textContent } : null;
+        return textContent ? textElement(textContent) : null;
       },
       querySelectorAll() {
         return [];
@@ -152,7 +157,7 @@ describe("explicit current-page inspection", () => {
     vi.stubGlobal("document", {
       querySelector(selector: string) {
         const textContent = values.get(selector);
-        return textContent ? { href: textContent, textContent } : null;
+        return textContent ? { href: textContent, ...textElement(textContent) } : null;
       },
       querySelectorAll() {
         return [];
@@ -172,13 +177,18 @@ describe("explicit current-page inspection", () => {
     vi.stubGlobal("location", {
       href: "https://jobs.ashbyhq.com/example/ashby-posting-id",
     });
+    const heading = { nodeType: 1, tagName: "H2", ...textElement("About Example") };
     vi.stubGlobal(
       "DOMParser",
       class {
         parseFromString() {
           return {
             body: {
-              firstElementChild: { tagName: "H2", textContent: "About Example" },
+              childNodes: [
+                heading,
+                { nodeType: 3, textContent: "About Example Public job description" },
+              ],
+              firstElementChild: heading,
               textContent: "About Example About Example Public job description",
             },
           };

@@ -19,8 +19,9 @@ export function captureWebsiteJobPage(): RawPageSnapshot {
 
   const page = new URL(location.href);
 
-  const squash = (value: string | null | undefined): string =>
-    (value ?? "").replace(/\s+/gu, " ").trim();
+  const squashed = (value: string | null | undefined): string =>
+    (value ?? "").replace(/\s+/gu, " ");
+  const squash = (value: string | null | undefined): string => squashed(value).trim();
   const key = (value: string): string => value.toLowerCase().replace(/[^\p{L}\p{N}]+/gu, "");
   const isData = (value: unknown): value is Data =>
     Boolean(value) && typeof value === "object" && !Array.isArray(value);
@@ -34,7 +35,7 @@ export function captureWebsiteJobPage(): RawPageSnapshot {
       " <",
     );
   /** The text of page data, which careers sites often write with its markup already escaped. */
-  const plain = (value: string): string => {
+  const pageData = (value: string): HTMLElement => {
     let body = parse(spaced(value));
     for (let pass = 0; pass < 2; pass += 1) {
       const text = body.textContent ?? "";
@@ -43,7 +44,53 @@ export function captureWebsiteJobPage(): RawPageSnapshot {
     }
     for (const hidden of body.querySelectorAll("script, style, noscript, template"))
       hidden.remove();
-    return squash(body.textContent);
+    return body;
+  };
+  const plain = (value: string): string => squash(pageData(value).textContent);
+  const ITEM = "\u0000";
+  const ITEM_END = "\u0001";
+  const block =
+    /^(?:address|article|aside|blockquote|br|dd|details|div|dl|dt|figcaption|figure|h[1-6]|hr|li|main|ol|p|pre|section|summary|table|tr|ul)$/iu;
+  /**
+   * The lines of a text whose blocks end in a line break. A list item gets a bullet, because the
+   * browser draws its own and it is not in the text. Only layout is added, never a word.
+   */
+  const lines = (text: string): string => {
+    const result: string[] = [];
+    let item = false;
+    for (const part of text.split("\n")) {
+      if (part.includes(ITEM_END)) item = false;
+      if (part.includes(ITEM)) item = true;
+      const line = squash(part.replaceAll(ITEM, "").replaceAll(ITEM_END, ""));
+      if (!line) continue;
+      // Some employers type the bullet themselves.
+      result.push(item && !/^(?:[•●▪◦‣]|[*–-]\s)/u.test(line) ? `• ${line}` : line);
+      item = false;
+    }
+    return result.join("\n");
+  };
+  /** What stands before and after an element's text when its lines are kept. */
+  const edges = (element: Element, otherwise: string): [string, string] =>
+    /^li$/iu.test(element.tagName)
+      ? [`\n${ITEM}`, `\n${ITEM_END}`]
+      : block.test(element.tagName)
+        ? ["\n", "\n"]
+        : [otherwise, otherwise];
+  /** The lines of page data. Data without any markup already has its lines, if it has them at all. */
+  const plainLines = (value: string): string => {
+    const body = pageData(value);
+    if (body.childElementCount === 0) return lines(body.textContent ?? "");
+    const parts: string[] = [];
+    const walk = (node: Node): void => {
+      if (node.nodeType === 3) parts.push(squashed(node.textContent));
+      if (node.nodeType !== 1) return;
+      const [before, after] = edges(node as Element, "");
+      parts.push(before);
+      for (const child of node.childNodes) walk(child);
+      parts.push(after);
+    };
+    for (const child of body.childNodes) walk(child);
+    return lines(parts.join(""));
   };
   const textValue = (value: unknown): string | undefined => {
     const single = first(value);
@@ -198,14 +245,14 @@ export function captureWebsiteJobPage(): RawPageSnapshot {
 
   // --- The visible page ------------------------------------------------------------------------
   /** The text a person can read under an element, without menus, forms and other jobs. */
-  const readable = (root: Element): string => {
+  const readableParts = (root: Element, keepLines: boolean): string => {
     const parts: string[] = [];
     let length = 0;
     const walk = (node: Node): void => {
       if (length > MAXIMUM_SOURCE) return;
       if (node.nodeType === 3) {
         const text = node.textContent ?? "";
-        parts.push(text);
+        parts.push(squashed(text));
         length += text.length;
         return;
       }
@@ -228,13 +275,16 @@ export function captureWebsiteJobPage(): RawPageSnapshot {
         /^(?:a|abbr|b|bdi|bdo|cite|code|em|font|i|kbd|mark|q|s|small|span|strong|sub|sup|time|u|wbr)$/iu.test(
           element.tagName,
         );
-      if (!inline) parts.push(" ");
+      const gap = inline ? "" : " ";
+      const [before, after] = keepLines ? edges(element, gap) : [gap, gap];
+      parts.push(before);
       for (const child of element.childNodes) walk(child);
-      if (!inline) parts.push(" ");
+      parts.push(after);
     };
     walk(root);
-    return squash(parts.join(""));
+    return parts.join("");
   };
+  const readable = (root: Element): string => squash(readableParts(root, false));
   const generalHeading =
     /^(?:careers?|jobs?|job (?:details?|description|search|openings?)|(?:all |current |open |our )*(?:jobs|roles|positions|openings|vacancies|opportunities)|search(?: jobs| results)?|join (?:us|our team)|home|welcome|apply(?: now)?|page not found|not found|error|sign in|log in)\b[^\p{L}\p{N}]*$/iu;
   const jobWords = [
@@ -286,10 +336,15 @@ export function captureWebsiteJobPage(): RawPageSnapshot {
     }
   }
   let pageText: string | undefined;
+  let pageTextRoot: Element | undefined;
   const visibleText = (): string => {
     if (pageText === undefined) {
+      pageTextRoot = area;
       pageText = area ? readable(area) : "";
-      if (pageText.length < 400 && document.body) pageText = readable(document.body);
+      if (pageText.length < 400 && document.body) {
+        pageTextRoot = document.body;
+        pageText = readable(document.body);
+      }
     }
     return pageText;
   };
@@ -612,22 +667,34 @@ export function captureWebsiteJobPage(): RawPageSnapshot {
   if (jobPlace) result.location = jobPlace;
 
   // --- Description -----------------------------------------------------------------------------
+  // Every choice below is made on the text as one line. Its lines are added last.
   let description: string | undefined;
+  let descriptionLines = (): string => "";
   const structuredDescription = first(posting?.description);
   if (typeof structuredDescription === "string") {
     if (structuredDescription.length > MAXIMUM_SOURCE)
       result.descriptionUnavailableReason = "source_too_large";
-    else description = plain(structuredDescription) || undefined;
+    else {
+      description = plain(structuredDescription) || undefined;
+      descriptionLines = () => plainLines(structuredDescription);
+    }
   }
   // Some sites put only a summary in their data. The whole posting is then the one on screen.
   if (!result.descriptionUnavailableReason && (description?.length ?? 0) < 600) {
     const shown = visibleText();
-    if (shown.length > 400 && shown.length > (description?.length ?? 0) * 2) description = shown;
+    if (shown.length > 400 && shown.length > (description?.length ?? 0) * 2) {
+      description = shown;
+      descriptionLines = () => (pageTextRoot ? lines(readableParts(pageTextRoot, true)) : "");
+    }
   }
   // Part of a description is never presented as the whole.
   if (description && description.length > MAXIMUM_DESCRIPTION)
     result.descriptionUnavailableReason = "too_long";
-  else if (description) result.description = description;
+  else if (description) {
+    const text = descriptionLines();
+    // The layout may add a little. It never makes a description too long to share.
+    result.description = text && text.length <= MAXIMUM_DESCRIPTION ? text : description;
+  }
 
   // Sites also mark hybrid jobs as remote. The page's own words win over the marking.
   if (remote && !/\bhybrid\b/iu.test(`${title ?? ""} ${jobPlace ?? ""} ${description ?? ""}`))
