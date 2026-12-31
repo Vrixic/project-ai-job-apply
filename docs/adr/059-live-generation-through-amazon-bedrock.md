@@ -576,3 +576,39 @@ packet failed keeps its task until the 30-minute expiry. An application with an 
 left to the existing rules. Settlement takes up to about two minutes after the limit (one sweep to stop, one
 to observe). Covered by `native-material-disposal.test.ts` and
 `native-resume-generation-store.integration.test.ts`.
+
+## Amendment 2026-12-30: what real output on vague bullets showed
+
+Eight runs of the live model (`us.anthropic.claude-sonnet-4-6`) on the owner's resume, with bullets made vague for
+the test, two synthetic jobs. 15 of 46 vague bullets were made specific; the checks refused the others, mostly
+because the prompt asked for the job's words and a strong verb while the vague rule forbids both. Six of the 15
+carried a piece of a project link, and one ordinary bullet turned "cross-team" into "cross-platform".
+
+50. **The prompt no longer contradicts itself** (`resume_tailoring` 2.3.0). Rewording in the job's words does not
+    apply to a vague bullet. Each one is sent with `start`, the opening words it must keep, decided in code
+    (`vagueOpening`). An improvement with nothing said about how or by how much ("Improved engine performance") is
+    vague too.
+51. **More checks in the rewrite gate, none loosened.** For every bullet: no new link. For a bullet that has
+    evidence: every number and named thing stays, a measured change keeps its direction, a hyphenated word gets
+    no new part, and no word that widens the scope is added ("internal", "enterprise"). This replaces the allowance to leave evidence out of a reworded bullet.
+52. **Links leave whole.** A contact link such as `github.com/name` made the scrubber cut `github.com` out of a
+    longer link and send the rest of its path (`/organization/project`). The whole link is now removed, and entry
+    headers go out without link and contact tokens. The Gateway uses the same scrubber (ADR-061).
+53. **A detail stays with its own work** (narrows decision 23). A second run of the same eight cases with decisions
+    50 to 52 made 29 of 48 specific, with no link, but some joined true details of different work ("platform tools
+    processing 200K+ builds daily", the volume of another bullet's system). A vague bullet may now draw only on its
+    entry's header (not on the job title's role word) and on bullets about the same subject, decided in code by shared
+    words and a short list of topics (`relatedBullets`) and sent to the model as `from`. It keeps its own subject and
+    never borrows a number. More vague bullets therefore stay as written. A detail of a bullet on the same subject
+    can still be the wrong one; that rests on the candidate's review.
+    A third run added only the employer to seven vague bullets ("Worked on dashboards at" the employer); such a
+    wording is now refused.
+54. **A short answer is filled up, not refused.** When the model leaves out a bullet of a short entry (repeated in five
+    of five runs of one case), the entry is filled up to its minimum with the candidate's own next bullets in their
+    own words. Before, the whole answer was refused and the candidate got the deterministic resume without knowing.
+    Too many bullets, an unknown id or a missing entry still refuse the answer.
+
+Last run of the eight cases with all of this: eight answers used, 20 of 48 vague bullets made specific, no detail
+or number of unrelated work seen. Most of the others had nothing on the same subject to draw on, or were refused.
+Ordinary words of the job are still allowed in a bullet that is not vague, by the owner's direction of 2026-12-01;
+the runs showed such words can claim too much ("rendering performance coverage"), which is an open owner decision.

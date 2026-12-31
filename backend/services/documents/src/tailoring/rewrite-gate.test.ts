@@ -31,13 +31,13 @@ describe("rewriteProblem", () => {
     for (const rewrite of [
       "Built a TypeScript and Node.js payments API for 40 partners, cutting errors by 18%",
       // The bullet may open with another action it states, in another form.
-      "Cut errors by 18% by building a payments API in TypeScript serving 40 partners",
-      "Served 40 partners with a payments API built in TypeScript",
+      "Cut errors by 18% by building a payments API in TypeScript and Node.js serving 40 partners",
+      "Served 40 partners with a payments API in TypeScript and Node.js, cutting errors by 18%",
       // A named thing of the same entry may be said in this bullet.
-      "Built a payments API on AWS in TypeScript, serving 40 partners",
-      "Built a payments API with CI/CD in TypeScript for 40 partners",
+      "Built a payments API on AWS in TypeScript and Node.js for 40 partners, cutting errors by 18%",
+      "Built a TypeScript/Node.js payments API with CI/CD for 40 partners, cutting errors by 18%",
       // A sentence may open with a capital; that names nothing.
-      "Built a payments API in TypeScript. Served 40 partners",
+      "Built a payments API in TypeScript and Node.js. Served 40 partners, cutting errors by 18%",
     ])
       expect(problem(rewrite), rewrite).toBeUndefined();
   });
@@ -85,6 +85,62 @@ describe("rewriteProblem", () => {
   });
 });
 
+// Each case is a kind of wording the real model wrote on 2026-12-30, here in synthetic words.
+describe("evidence of a bullet that has it", () => {
+  const studio: AstEntry = {
+    id: "s",
+    lines: [node("Engineer - Example Studio (C++) example.com/studio/tool", "s1")],
+    bullets: [
+      node("Reduced render latency by 20% on Example Console through shader profiling", "s2"),
+      node("Built dashboards for 3 teams, speeding up cross-team debugging", "s3"),
+      node("Worked on various platform features", "s4"),
+    ],
+  };
+  const check = entryRewriteGate(studio);
+  const [latency, dashboards, vague] = studio.bullets.map((bullet) => bullet.text) as [
+    string,
+    string,
+    string,
+  ];
+
+  it("refuses wording that loses a number or a named thing", () => {
+    expect(check(latency, "Reduced render latency by 20% through shader profiling")).toBe(
+      "lost_evidence",
+    );
+    expect(check(dashboards, "Built dashboards for teams, speeding up cross-team debugging")).toBe(
+      "lost_evidence",
+    );
+  });
+
+  it("refuses wording that hides which way a measured change went", () => {
+    expect(
+      check(latency, "Profiling shaders changed render latency by 20% on Example Console"),
+    ).toBe("lost_change");
+    expect(
+      check(latency, "Profiled shaders, reducing render latency by 20% on Example Console"),
+    ).toBeUndefined();
+  });
+
+  it("refuses a compound word with a new part, even one the entry uses elsewhere", () => {
+    expect(
+      check(dashboards, "Built dashboards for 3 teams, speeding up cross-platform debugging"),
+    ).toBe("new_compound");
+  });
+
+  it("refuses a word that widens the scope of the work", () => {
+    expect(
+      check(dashboards, "Built internal dashboards for 3 teams, speeding up cross-team debugging"),
+    ).toBe("new_scope");
+  });
+
+  it("refuses a link the bullet did not have, for vague bullets too", () => {
+    expect(check(vague, "Worked on platform features in C++ example.com/studio/tool")).toBe(
+      "new_link",
+    );
+    expect(check(vague, "Worked on platform features in C++")).toBeUndefined();
+  });
+});
+
 // Synthetic entry with vague bullets next to bullets that state the details (amendment 2026-12-09).
 const labs: AstEntry = {
   id: "v",
@@ -106,16 +162,28 @@ describe("vague bullets", () => {
         "Helped improve performance",
         "Helped improve orders API performance by adding Redis caching",
       ],
-      ["Helped improve performance", "Helped cut p95 latency by 40% on the orders API"],
-      [
-        "Responsible for backend tasks",
-        "Responsible for backend order services in Go and PostgreSQL",
-      ],
+      ["Helped improve performance", "Helped cut p95 latency on the orders API"],
       ["Worked on various projects", "Worked on order services and the orders API"],
-      // No detail to add: the meaning is kept and only the wording is tightened.
-      ["Responsible for backend tasks", "Responsible for backend tasks and services"],
     ] as const)
       expect(gate(original, rewrite), rewrite).toBeUndefined();
+  });
+
+  it("may not take a detail from a bullet about other work, or a number from any", () => {
+    for (const [original, rewrite, problem] of [
+      ["Responsible for backend tasks", "Responsible for backend Redis caching", "new_named_term"],
+      ["Helped improve performance", "Helped improve performance in Go", "new_named_term"],
+      ["Helped improve performance", "Helped improve orders API performance by 40%", "new_number"],
+      // The employer is no detail: the header already shows it.
+      ["Worked on various projects", "Worked on projects at Example Labs", "ungrounded_word"],
+      // The job title is not who the work was for.
+      ["Helped improve performance", "Helped improve performance for engineers", "ungrounded_word"],
+    ] as const)
+      expect(gate(original, rewrite), rewrite).toBe(problem);
+  });
+
+  it("keeps what the bullet is about", () => {
+    expect(gate("Worked on backend caching", "Worked on the orders API")).toBe("lost_subject");
+    expect(gate("Worked on various projects", "Worked on Redis caching")).toBeUndefined();
   });
 
   it("refuses a number, tool or word the entry does not state", () => {
@@ -127,7 +195,7 @@ describe("vague bullets", () => {
       ["Helped improve performance", "Helped improve performance with Kafka", "new_named_term"],
       [
         "Responsible for backend tasks",
-        "Responsible for backend services on Kubernetes",
+        "Responsible for backend tasks on Kubernetes",
         "new_named_term",
       ],
       [

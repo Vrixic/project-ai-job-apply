@@ -24,6 +24,8 @@ const WEAK_OPENERS: readonly RegExp[] = [
   /^(?:handled|did|performed|dealt\s+with)\b/u,
   /^(?:duties|tasks|responsibilities)\s+(?:included|include|involved)\b/u,
   /^(?:gained|got)\s+(?:experience|exposure)\b/u,
+  // An improvement with nothing said about how or by how much ("Improved engine performance").
+  /^(?:improved|enhanced|optimi[sz]ed|increased|boosted)(?=(?:\s+[\p{L}-]+){1,3}[.]?$)/u,
 ];
 
 /** Words and phrases that stand in for the specifics a bullet should state. */
@@ -61,6 +63,20 @@ export function isVagueBullet(body: string): boolean {
   const text = body.trim().toLowerCase().replace(/\s+/gu, " ");
   if (!text || hasSpecifics(body)) return false;
   return WEAK_OPENERS.some((opener) => opener.test(text)) || FILLER.test(text);
+}
+
+/**
+ * The words a vague bullet's new wording has to open with: its weak opener ("Worked on", "Helped"), or
+ * its first word when only filler makes it vague. Undefined for an empty text.
+ */
+export function vagueOpening(body: string): string | undefined {
+  const text = body.trim().replace(/\s+/gu, " ");
+  const lower = text.toLowerCase();
+  for (const opener of WEAK_OPENERS) {
+    const match = opener.exec(lower);
+    if (match) return text.slice(0, match[0].length);
+  }
+  return text.split(" ")[0] || undefined;
 }
 
 /**
