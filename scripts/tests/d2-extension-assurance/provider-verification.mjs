@@ -82,6 +82,13 @@ function pair(kind, { variant = "blocks", mode = "remote", structured = true } =
     salaryPlain,
     closingPlain,
   ].join("\n\n");
+  // Lever's lists come as HTML, and the server marks their items. Ashby's plain text stays as sent.
+  const savedDescription =
+    provider === "lever"
+      ? fullDescription
+          .replace("\nSupport 12", "\n• Support 12")
+          .replace("\nMeasure", "\n• Measure")
+      : fullDescription;
   const primaryAddress = {
     addressLocality: "New York",
     addressRegion: "NY",
@@ -164,6 +171,7 @@ function pair(kind, { variant = "blocks", mode = "remote", structured = true } =
     payload,
     descriptionHtml,
     fullDescription,
+    savedDescription,
     structured,
     apiUrl:
       provider === "lever"
@@ -389,7 +397,7 @@ export { AshbyJobBoardAdapter } from "./backend/workers/ingestion/src/ashby.ts";
       assert.equal(harness.requests.length, 1);
       assert.equal(result.providerObservation.externalJobId, postingId);
       assert.equal(result.providerObservation.locations.length, 2);
-      assert.equal(result.providerObservation.description, fixture.fullDescription);
+      assert.equal(result.providerObservation.description, fixture.savedDescription);
       assert.ok(!JSON.stringify(result).includes("pagePreviewDescriptionDigests"));
       assert.ok(!JSON.stringify(result).includes("<h2>"));
       stats.verified += 1;

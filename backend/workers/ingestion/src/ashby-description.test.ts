@@ -27,7 +27,7 @@ describe("Ashby-only independent native HTML corroboration", () => {
 
   it("retains the original exact whole-plaintext path before native annotations", () => {
     const parsed = parsePublicDescriptionHtml(html);
-    expect(parseCorroboratedAshbyDescriptionHtml(html, parsed.plainText)).toEqual(parsed);
+    expect(parseCorroboratedAshbyDescriptionHtml(html, parsed.unmarkedText)).toEqual(parsed);
     expect(parseCorroboratedAshbyDescriptionHtml(html, native.replaceAll("\n", " \t "))).toEqual(
       parsed,
     );
