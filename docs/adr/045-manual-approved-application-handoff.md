@@ -153,3 +153,19 @@ prepares it again), polls a blank tab for at most thirty, and leaves a link the 
 themselves alone. Select, Fill and Apply do nothing, and say to press Apply on the website, while the
 link is empty (an empty link made "Use this employer page" stop at its first step, `employer-tab`).
 
+## Amendment: no application card without a link (2026-12-30)
+
+Owner direction: "the application review handoff should not appear if the application link is empty".
+One installed build both shares jobs and fills applications, so the whole card is hidden while its
+link is empty and the panel shows only the sharing part. The card appears when the website arms the
+extension, without reopening the panel, and goes when the link is cleared.
+
+It stays without a link while something of an application is unfinished: a step in progress, a
+message or error, a question waiting for the candidate, a fill that left questions, or a page or
+files the extension still holds (`application_pending_intent` answers `filesHeld`, a flag only). A
+panel that was hidden and shown again asks once more for the waiting application, because hiding it
+empties the link.
+
+Pasting by hand stays possible through one text button outside the card, "Paste an application
+link". It is the only way in for the question capture that comes before Apply (ADR-046) and for a
+build without application execution.

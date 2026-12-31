@@ -117,6 +117,7 @@ try {
   const page = await context.newPage();
   page.on("pageerror", (error) => violations.push(error.message));
   await page.goto("https://extension.example/popup.html");
+  await page.getByRole("button", { name: "Paste an application link", exact: true }).click();
   await page.getByLabel("Application review link").fill(LINK);
   await page.getByRole("button", { name: "Load approved answers", exact: true }).click();
   const copy = page.getByRole("button", { name: "Copy authorization.us_authorized", exact: true });
