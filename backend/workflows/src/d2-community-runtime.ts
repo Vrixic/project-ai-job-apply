@@ -7,18 +7,19 @@ import {
   SourceRegistry,
 } from "@ai-job-apply/ingestion-worker";
 import {
+  ContributedPageVerifier,
   ContributionTrustDecisionSignalConsumer,
   contributionCapabilitySourceFromEnvironment,
   createJobCatalogDatabase,
   IdentifierOnlyContributionProcessingEventPublisher,
   PostgresContributionProcessingQueueStore,
   PostgresContributionProcessingStore,
-  RoutedContributionVerifier,
-  ContributedPageVerifier,
   PostgresContributionRecoveryStore,
   PostgresContributionReviewEvidenceReader,
+  PostgresDepartmentChoiceStore,
   PostgresJobCatalog,
   ProfileCurrentContributionConsentAdapter,
+  RoutedContributionVerifier,
 } from "@ai-job-apply/jobs-service";
 import { createLogger } from "@ai-job-apply/observability";
 import {
@@ -39,6 +40,7 @@ import type {
   D2TrustSignalLambdaConfiguration,
 } from "./d2-community-lambda.js";
 import { d2CommunityEmf } from "./d2-community-observability.js";
+import { createDepartmentChoice } from "./department-choice.js";
 import { parseProviderSourceConfigurations } from "./ingestion-lambda.js";
 import { createAutomatedSourceVetting, openAiKeyReader } from "./source-vetting.js";
 
@@ -411,8 +413,11 @@ export async function createConfiguredD2CommunityLambdaConfiguration(
     throw new Error("D2CommunityAnyEmployerRejected");
   }
   // ADR-066: off unless exactly `true`. A switch without a usable key is refused before any work.
-  const readReviewKey =
-    environment.SOURCE_VETTING_ENABLED === "true"
+  const reviewEnabled = environment.SOURCE_VETTING_ENABLED === "true";
+  // ADR-072: its own switch, so either can run without the other.
+  const departmentChoiceEnabled = environment.JOB_DEPARTMENT_CHOICE_ENABLED === "true";
+  const readModelKey =
+    reviewEnabled || departmentChoiceEnabled
       ? openAiKeyReader(
           {
             secretId: environment.OPENAI_API_KEY_SECRET_ID,
@@ -421,6 +426,7 @@ export async function createConfiguredD2CommunityLambdaConfiguration(
           dependencies.reviewFetch,
         )
       : undefined;
+  const readReviewKey = reviewEnabled ? readModelKey : undefined;
   const configuredSources = parseProviderSourceConfigurations(
     environment.D2_COMMUNITY_PROVIDER_SOURCES_JSON ?? "[]",
     providerActivationAllowed,
@@ -535,6 +541,7 @@ export async function createConfiguredD2CommunityLambdaConfiguration(
         now,
       })
     : undefined;
+  const departmentStore = new PostgresDepartmentChoiceStore(client);
   const trustDecision = new AuthoritativeContributionTrustDecisionAdapter(
     trustService,
     signalStore,
@@ -643,6 +650,20 @@ export async function createConfiguredD2CommunityLambdaConfiguration(
           }),
         }
       : {}),
+    ...(departmentChoiceEnabled && readModelKey
+      ? {
+          departmentChoice: Object.freeze(
+            createDepartmentChoice({
+              store: departmentStore,
+              readKey: readModelKey,
+              enabled: () => environment.JOB_DEPARTMENT_CHOICE_ENABLED === "true",
+              now,
+              fetch: dependencies.reviewFetch,
+            }),
+          ),
+        }
+      : {}),
+    departmentQueue: departmentStore,
     trustSignal: new ContributionTrustDecisionSignalConsumer(
       signalStore,
       processingStore,

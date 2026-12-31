@@ -287,6 +287,8 @@ export { AshbyJobBoardAdapter } from "./backend/workers/ingestion/src/ashby.ts";
     return result.capture;
   }
 
+  // The processor gives the check the shared job itself along with its proposal.
+  const contributions = new WeakMap();
   async function prepare(captured, fields = optionalFields) {
     assert.ok(captured, "Expected exact-provider detection of the generated page");
     const intent = api.createPendingIntent({
@@ -312,7 +314,9 @@ export { AshbyJobBoardAdapter } from "./backend/workers/ingestion/src/ashby.ts";
     assert.ok(!JSON.stringify(body).includes("SYNTHETIC_PRIVATE_FORM_VALUE"));
     assert.ok(!JSON.stringify(body).includes("REQ-42"));
     stats.payloadsPrepared += 1;
-    return api.normalizeContributionForProcessing(body);
+    const proposal = api.normalizeContributionForProcessing(body);
+    contributions.set(proposal, body);
+    return proposal;
   }
 
   function verifier(fixture, payload = fixture.payload, responseStatus = 200) {
@@ -385,7 +389,12 @@ export { AshbyJobBoardAdapter } from "./backend/workers/ingestion/src/ashby.ts";
 
   async function verify(fixture, proposal, expected, payload, responseStatus) {
     const harness = verifier(fixture, payload, responseStatus);
-    const result = await harness.instance.verify({ contributionId, normalizationId, proposal });
+    const result = await harness.instance.verify({
+      contributionId,
+      normalizationId,
+      proposal,
+      contribution: contributions.get(proposal),
+    });
     // Verifier failure isolation must not hide a broken transport assertion in a rejection case.
     assert.deepEqual(harness.requestGuardErrors, []);
     assert.equal(
@@ -442,7 +451,8 @@ export { AshbyJobBoardAdapter } from "./backend/workers/ingestion/src/ashby.ts";
         );
         assert.notEqual(shortenedHtml, changed.html);
         const shortenedCapture = await capture(changed, shortenedHtml);
-        assert.equal(shortenedCapture.description, shortenedText);
+        // One paragraph is one line.
+        assert.equal(shortenedCapture.description, shortenedText.replaceAll("\n", " "));
         await verify(changed, await prepare(shortenedCapture), "mismatch");
         const tailChangedHtml = changed.html.replace(
           "Equal opportunity for all.",

@@ -24,6 +24,7 @@ import {
   PostgresContributionProcessingStore,
   PostgresContributionPublicationReconciler,
   PostgresContributionReviewEvidenceReader,
+  PostgresDepartmentChoiceStore,
   PostgresJobCatalog,
   PostgresJobContributionStore,
   RoutedContributionVerifier,
@@ -40,6 +41,7 @@ import { v7 as uuidv7 } from "uuid";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { AuthoritativeContributionTrustDecisionAdapter } from "./contribution-trust-adapter.js";
 import { createConfiguredD2CommunityLambdaConfiguration } from "./d2-community-runtime.js";
+import { createDepartmentChoice } from "./department-choice.js";
 
 // Use a separately disposable loopback cluster: Jobs' public-reader role audits cluster-wide
 // CONNECT grants, so a database on an already migrated shared integration cluster is not isolated.
@@ -648,6 +650,46 @@ describeWithDatabase("composed PostgreSQL D2 Trust-to-Jobs lifecycle", () => {
           kind: "trust_accepted_contributed_page",
         },
       ]);
+
+      // The share named no department. The job is public before the AI is asked for one, and stays
+      // public when that fails (ADR-072).
+      const choose = async (answer: typeof globalThis.fetch, at: Date) =>
+        createDepartmentChoice({
+          store: new PostgresDepartmentChoiceStore(client as NonNullable<typeof client>),
+          readKey: async () => "synthetic-key",
+          enabled: () => true,
+          now: () => at,
+          fetch: answer,
+        }).run(() => true);
+      expect(active).not.toHaveProperty("suggestedDepartment");
+      expect(
+        (await choose(async () => new Response(null, { status: 500 }), now())).retried,
+      ).toBeGreaterThan(0);
+      expect(await catalog.getActiveJob(published.publication.jobId, now())).toEqual(active);
+      expect(
+        (
+          await choose(
+            async () =>
+              Response.json({
+                status: "completed",
+                model: "gpt-6-luna",
+                output: [
+                  {
+                    type: "message",
+                    role: "assistant",
+                    status: "completed",
+                    content: [{ type: "output_text", text: '{"department":"Engineering"}' }],
+                  },
+                ],
+              }),
+            new Date(Date.now() + 11 * 60_000),
+          )
+        ).chosen,
+      ).toBeGreaterThan(0);
+      expect(await catalog.getActiveJob(published.publication.jobId, now())).toEqual({
+        ...active,
+        suggestedDepartment: "Engineering",
+      });
     },
   );
 

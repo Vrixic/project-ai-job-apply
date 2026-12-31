@@ -21,6 +21,8 @@ import {
   normalizeText,
   suspectStaleFailureThreshold,
 } from "../domain/canonical-job.js";
+import type { JobDepartment } from "../job-departments.js";
+import { shownSuggestion } from "./department-choice.js";
 
 export interface CatalogObservation extends JobObservation {
   rawSnapshot?: postgres.JSONValue;
@@ -68,7 +70,10 @@ export interface ActiveJobRecord {
   };
   title: string;
   locations: string[];
+  /** The employer's own words only. Applications are bound to this value. */
   department?: string;
+  /** From our list, present only when the employer named no department (ADR-072). */
+  suggestedDepartment?: JobDepartment;
   description: string;
   status: "active";
   firstObservedAt: Date;
@@ -100,7 +105,10 @@ export interface ActiveJobSummaryRecord {
   company: ActiveJobRecord["company"];
   title: string;
   locations: string[];
+  /** The employer's own words only. Applications are bound to this value. */
   department?: string;
+  /** From our list, present only when the employer named no department (ADR-072). */
+  suggestedDepartment?: JobDepartment;
   status: "active";
   firstObservedAt: Date;
   lastVerifiedAt: Date;
@@ -278,6 +286,7 @@ interface ActiveJobRow {
   title: string;
   locations: string[];
   department: string | null;
+  suggestedDepartment: string | null;
   description: string;
   status: "active";
   firstObservedAt: Date | string;
@@ -302,6 +311,7 @@ interface ActiveJobSearchRow {
   title: string;
   locations: string[];
   department: string | null;
+  suggestedDepartment: string | null;
   firstObservedAt: Date | string;
   lastVerifiedAt: Date | string;
   expiresAt: Date | string;
@@ -664,6 +674,11 @@ async function resolveCanonicalJobIdWithClient(
 }
 
 /** The job can be found and applied to at this time. */
+function suggestion(row: Parameters<typeof shownSuggestion>[0]) {
+  const suggestedDepartment = shownSuggestion(row);
+  return suggestedDepartment ? { suggestedDepartment } : {};
+}
+
 function isLive(job: { status: JobStatus; expiresAt: Date }, now: Date): boolean {
   return ["active", "suspect_stale"].includes(job.status) && job.expiresAt > now;
 }
@@ -1469,7 +1484,8 @@ export class PostgresJobCatalog {
         SELECT canonical.requested_id AS "requestedJobId", job.id,
           company.id AS "companyId", company.display_name AS "companyName",
           company.verified_domain AS "companyVerifiedDomain", job.title, job.locations,
-          job.department, job.first_observed_at AS "firstObservedAt",
+          job.department, job.suggested_department AS "suggestedDepartment",
+          job.first_observed_at AS "firstObservedAt",
           job.last_verified_at AS "lastVerifiedAt", job.expires_at AS "expiresAt",
           '0'::text AS "rankKey"
         FROM canonical
@@ -1492,6 +1508,7 @@ export class PostgresJobCatalog {
             title: row.title,
             locations: row.locations,
             ...(row.department ? { department: row.department } : {}),
+            ...suggestion(row),
             status: "active",
             firstObservedAt: normalizeJobSearchTimestamp(row.firstObservedAt, "first-observed"),
             lastVerifiedAt: normalizeJobSearchTimestamp(row.lastVerifiedAt, "last-verified"),
@@ -1528,6 +1545,7 @@ export class PostgresJobCatalog {
         job.title,
         job.locations,
         job.department,
+        job.suggested_department AS "suggestedDepartment",
         job.description,
         job.status,
         job.first_observed_at AS "firstObservedAt",
@@ -1569,6 +1587,7 @@ export class PostgresJobCatalog {
       title: row.title,
       locations: row.locations,
       ...(row.department ? { department: row.department } : {}),
+      ...suggestion(row),
       description: row.description,
       status: "active",
       firstObservedAt: normalizeJobSearchTimestamp(row.firstObservedAt, "first-observed"),
@@ -1710,6 +1729,7 @@ export class PostgresJobCatalog {
           job.title,
           job.locations,
           job.department,
+          job.suggested_department AS "suggestedDepartment",
           job.first_observed_at AS "firstObservedAt",
           job.last_verified_at AS "lastVerifiedAt",
           job.expires_at AS "expiresAt",
@@ -1768,6 +1788,7 @@ export class PostgresJobCatalog {
         title,
         locations,
         department,
+        "suggestedDepartment",
         "firstObservedAt",
         "lastVerifiedAt",
         "expiresAt",
@@ -1820,6 +1841,7 @@ export class PostgresJobCatalog {
           title: row.title,
           locations: row.locations,
           ...(row.department ? { department: row.department } : {}),
+          ...suggestion(row),
           status: "active",
           firstObservedAt: row.firstObservedAt,
           lastVerifiedAt: row.lastVerifiedAt,

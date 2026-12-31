@@ -95,6 +95,25 @@ describe("JobDetailView", () => {
     <JobDetailView jobId={props.jobId ?? JOB_ID} authenticated={props.authenticated ?? true} />
   );
 
+  it("marks a department we chose, and leaves the employer's own alone", async () => {
+    const { department: _department, ...unnamed } = detail();
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async (path: string) =>
+        Response.json(
+          path.endsWith(OTHER_JOB_ID)
+            ? detail({ id: OTHER_JOB_ID })
+            : { ...unnamed, suggestedDepartment: "Healthcare" },
+        ),
+      ),
+    );
+    await act(async () => root.render(view()));
+    expect(container.textContent).toContain("Synthetic Company · Healthcare (suggested)");
+    await act(async () => root.render(view({ jobId: OTHER_JOB_ID })));
+    expect(container.textContent).toContain("Synthetic Company · Synthetic Engineering");
+    expect(container.textContent).not.toContain("(suggested)");
+  });
+
   it("reads the job as soon as its page opens, once, and accepts a different canonical ID", async () => {
     const pending = deferred<Response>();
     const fetchMock = vi.fn<typeof fetch>().mockImplementation(() => pending.promise);
@@ -130,13 +149,11 @@ describe("JobDetailView", () => {
     expect(container.textContent).toContain("Compare with my preferences");
     expect(container.textContent).toContain("Report a problem with this job");
     expect(container.querySelector("script")).toBeNull();
-    expect(container.querySelector(".job-description-original")?.textContent).toBe(
-      detail().description,
+    expect(container.querySelector(".job-description-text")?.textContent).toBe(
+      detail().description.replace("\n", ""),
     );
-    expect(container.textContent).toContain("Test job");
-    expect(container.textContent).toContain("Shared by a user, not confirmed with the employer");
-    expect(container.textContent).toContain("Open until");
-    expect(container.querySelectorAll("a")).toHaveLength(2);
+    expect(container.textContent).not.toContain("Where this job was found");
+    expect(container.querySelectorAll("a")).toHaveLength(1);
     for (const link of Array.from(container.querySelectorAll("a"))) {
       expect(link.getAttribute("href")).toMatch(/^https:\/\//);
       expect(link.target).toBe("_blank");

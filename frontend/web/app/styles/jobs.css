@@ -469,6 +469,10 @@
   margin: 0 -12px 8px 20px;
 }
 
+.jobs-posting {
+  display: contents;
+}
+
 .jobs-close {
   display: inline-flex;
   align-items: center;
@@ -584,6 +588,15 @@
   overflow-wrap: anywhere;
 }
 
+/* A heading with nothing under it, above the section that follows. */
+.job-detail-content .job-description-group {
+  margin: 0;
+  padding: 14px 0;
+  border-top: 1px solid var(--line);
+  font-size: 1.0625rem;
+  overflow-wrap: anywhere;
+}
+
 /* The first words of a closed section, on one line. */
 .job-description-preview {
   display: block;
@@ -669,35 +682,9 @@
   min-height: 44px;
 }
 
-.job-description-facts,
-.job-description-original {
-  color: var(--text-muted);
-}
-
 .job-description-facts {
-  font-size: 0.875rem;
-}
-
-.job-description-original {
-  white-space: pre-wrap;
-}
-
-.job-detail-sources {
-  display: grid;
-  gap: 14px;
-  margin: 0;
-  padding: 0;
-  list-style: none;
-}
-
-.job-detail-sources a {
-  overflow-wrap: anywhere;
-}
-
-.job-detail-sources p {
-  margin: 0;
   color: var(--text-muted);
-  font-size: 0.9375rem;
+  font-size: 0.875rem;
 }
 
 .match-assessment {
@@ -995,12 +982,15 @@
   }
 
   .jobs-detail-bar {
-    flex-direction: row;
-    justify-content: space-between;
+    flex-flow: row wrap;
     float: none;
     margin: 0 -20px;
     padding: 8px 20px 4px 8px;
     background: var(--page);
+  }
+
+  .jobs-detail-bar .jobs-close {
+    margin-right: auto;
   }
 
   .jobs[data-job] .jobs-close-back {
@@ -1045,5 +1035,21 @@
   .app-shell:has(.dashboard-subtabs) .app-topbar-brand {
     max-width: calc(100% - 222px);
     font-size: 1.125rem;
+  }
+}
+
+/* Beside two buttons on a phone there is only room for "Back"; screen readers still get it all. */
+@media (max-width: 479px) {
+  .jobs-close-where {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+    white-space: nowrap;
+  }
+
+  .jobs-detail-bar .secondary-button {
+    padding: 6px 16px;
   }
 }

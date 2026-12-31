@@ -3,6 +3,7 @@ import { fileURLToPath } from "node:url";
 import { promisify } from "node:util";
 import { v7 as uuidv7 } from "uuid";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { PostgresPublicJobDetailReader } from "../public-detail.js";
 import {
   InvalidModerationCursorError,
   JobAlreadyReportedError,
@@ -10,7 +11,6 @@ import {
   JobReportLimitError,
   JobReportTargetUnavailableError,
 } from "../reporting.js";
-import { PostgresPublicJobDetailReader } from "../public-detail.js";
 import type { CatalogObservation } from "./catalog.js";
 import { createJobCatalogDatabase, PostgresJobCatalog } from "./catalog.js";
 import { PostgresJobModerationStore, PostgresJobReportStore } from "./reporting.js";
@@ -59,7 +59,7 @@ describeWithDatabase("Jobs reporting and moderation persistence", () => {
       env: { ...process.env, DATABASE_URL: databaseUrl },
     });
     expect(result.stdout.trim()).toBe(
-      "Jobs migrations through 0033_website_job_contributions applied and verified.",
+      "Jobs migrations through 0034_suggested_departments applied and verified.",
     );
     await reports.ping();
   });

@@ -1,12 +1,7 @@
 import { createHash } from "node:crypto";
-import { contributionPolicyDomain } from "../workday-posting.js";
-import { isContributedPageProvider } from "../contributed-page-verification.js";
-import {
-  type ContributionVerificationOrigin,
-  contributionVerificationOrigins,
-} from "../contribution-processing.js";
 import type postgres from "postgres";
 import { v7 as uuidv7 } from "uuid";
+import { isContributedPageProvider } from "../contributed-page-verification.js";
 import {
   DEVELOPMENT_CONTRIBUTION_OPERATION_LEASE_MS,
   developmentContributionDescriptorForLease,
@@ -29,18 +24,24 @@ import type {
   PreparedTerminalReconciliation,
   TrustContributionDecision,
 } from "../contribution-processing.js";
+import {
+  type ContributionVerificationOrigin,
+  contributionVerificationOrigins,
+} from "../contribution-processing.js";
 import type { NormalizedContributionProposal } from "../contribution-processing-policy.js";
 import type {
   ContributionProcessingQueueItem,
   ContributionProcessingQueueStore,
 } from "../contribution-processing-runner.js";
 import { canonicalizeJobUrl } from "../domain/canonical-job.js";
+import { contributionPolicyDomain } from "../workday-posting.js";
 import {
   type CatalogObservation,
   ConflictingObservationError,
   type PostgresJobCatalog,
   ProbableDuplicateObservationError,
 } from "./catalog.js";
+import { queueDepartmentChoice } from "./department-choice.js";
 
 interface LoadedRow {
   contributionId: string;
@@ -1282,6 +1283,7 @@ export class PostgresContributionPublicationReconciler
             WHERE id = ${row.verificationId} AND job_id IS NULL AND source_id IS NULL
           `;
         }
+        await queueDepartmentChoice(transaction, recorded.job.id, now);
         await transaction`
           UPDATE jobs.job_contribution_reconciliations
           SET state = 'applied', job_id = ${recorded.job.id}, source_id = ${sourceId}, updated_at = ${now}

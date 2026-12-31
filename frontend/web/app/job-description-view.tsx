@@ -1,12 +1,19 @@
 import { type ReactNode, useEffect, useMemo, useRef, useState } from "react";
-import { type DescriptionBlock, splitJobDescription } from "../lib/job-description";
+import {
+  type DescriptionBlock,
+  type DescriptionSection,
+  splitJobDescription,
+} from "../lib/job-description";
 
 // A list longer than this shows its first items and a button for the rest.
 const longList = 10;
 const shownItems = 8;
 
 const noticesId = "notices";
-const originalId = "original";
+
+/** A heading directly followed by another heading has nothing to fold. */
+const hasText = (section: DescriptionSection) =>
+  section.blocks.length > 0 || section.facts.length > 0;
 
 function PointList({ items, heading }: { items: readonly string[]; heading: string }) {
   const [all, setAll] = useState(items.length <= longList);
@@ -88,7 +95,6 @@ function Fold({
 
 /**
  * The posting in the employer's own sections, with the work and the first requirements open.
- * The untouched text is always here too, because the sections are found by rules that can miss.
  */
 export function JobDescriptionView({
   description,
@@ -97,16 +103,16 @@ export function JobDescriptionView({
   description: string;
   companyName: string;
 }) {
-  const { intro, sections, notices, hidden } = useMemo(
+  const { intro, sections, notices } = useMemo(
     () => splitJobDescription(description, companyName),
     [description, companyName],
   );
   const [openIds, setOpenIds] = useState<ReadonlySet<string>>(() => {
     const first = [
-      sections.findIndex((section) => section.kind === "duties"),
-      sections.findIndex((section) => section.kind === "needs"),
+      sections.findIndex((section) => section.kind === "duties" && hasText(section)),
+      sections.findIndex((section) => section.kind === "needs" && hasText(section)),
     ].filter((index) => index >= 0);
-    return new Set((first.length ? first : [0]).map(String));
+    return new Set((first.length ? first : [sections.findIndex(hasText)]).map(String));
   });
   const toggle = (id: string) => (open: boolean) =>
     setOpenIds((current) => {
@@ -116,7 +122,9 @@ export function JobDescriptionView({
       else next.delete(id);
       return next;
     });
-  const allOpen = sections.every((_, index) => openIds.has(String(index)));
+  const allOpen = sections.every(
+    (section, index) => !hasText(section) || openIds.has(String(index)),
+  );
   const setAll = () =>
     setOpenIds((current) => {
       const next = new Set(current);
@@ -126,14 +134,12 @@ export function JobDescriptionView({
       }
       return next;
     });
-  // One short paragraph already is the original text.
-  const showOriginal = hidden || sections.length > 0 || notices.length > 0 || intro.length > 1;
 
   return (
     <section className="job-description" aria-labelledby="job-description-heading">
       <div className="job-description-heading">
         <h3 id="job-description-heading">Job description</h3>
-        {sections.length > 1 ? (
+        {sections.filter(hasText).length > 1 ? (
           <button type="button" className="link-button" onClick={setAll}>
             {allOpen ? "Close all" : "Open all"}
           </button>
@@ -144,27 +150,34 @@ export function JobDescriptionView({
           <Blocks blocks={intro} heading="the job description" />
         </div>
       ) : null}
-      {sections.map((section, index) => (
-        <Fold
+      {sections.map((section, index) =>
+        hasText(section) ? (
+          <Fold
+            // biome-ignore lint/suspicious/noArrayIndexKey: a posting's sections never change order
+            key={index}
+            open={openIds.has(String(index))}
+            onToggle={toggle(String(index))}
+            summary={
+              <>
+                <h4>{section.heading}</h4>
+                <span className="job-description-preview" aria-hidden="true">
+                  {section.preview}
+                </span>
+              </>
+            }
+          >
+            {section.facts.length > 0 ? (
+              <p className="job-description-facts">{section.facts.join(" · ")}</p>
+            ) : null}
+            <Blocks blocks={section.blocks} heading={section.heading} />
+          </Fold>
+        ) : (
           // biome-ignore lint/suspicious/noArrayIndexKey: a posting's sections never change order
-          key={index}
-          open={openIds.has(String(index))}
-          onToggle={toggle(String(index))}
-          summary={
-            <>
-              <h4>{section.heading}</h4>
-              <span className="job-description-preview" aria-hidden="true">
-                {section.preview}
-              </span>
-            </>
-          }
-        >
-          {section.facts.length > 0 ? (
-            <p className="job-description-facts">{section.facts.join(" · ")}</p>
-          ) : null}
-          <Blocks blocks={section.blocks} heading={section.heading} />
-        </Fold>
-      ))}
+          <h4 key={index} className="job-description-group">
+            {section.heading}
+          </h4>
+        ),
+      )}
       {notices.length > 0 ? (
         <Fold
           open={openIds.has(noticesId)}
@@ -172,15 +185,6 @@ export function JobDescriptionView({
           summary="Equal opportunity and other notices"
         >
           <Blocks blocks={notices} heading="the notices" />
-        </Fold>
-      ) : null}
-      {showOriginal ? (
-        <Fold
-          open={openIds.has(originalId)}
-          onToggle={toggle(originalId)}
-          summary="Original text, word for word"
-        >
-          <p className="job-description-original">{description}</p>
         </Fold>
       ) : null}
     </section>

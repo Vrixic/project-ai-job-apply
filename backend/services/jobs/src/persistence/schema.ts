@@ -10,11 +10,13 @@ import {
   jsonb,
   pgSchema,
   primaryKey,
+  smallint,
   text,
   timestamp,
   uniqueIndex,
   uuid,
 } from "drizzle-orm/pg-core";
+import type { ContributionProvider, JobContributionInput } from "../contribution.js";
 import type {
   DuplicateClassification,
   DuplicateResolution,
@@ -31,7 +33,6 @@ import type {
   ModerationResolution,
   ModerationResolutionReason,
 } from "../reporting.js";
-import type { ContributionProvider, JobContributionInput } from "../contribution.js";
 
 const jobs = pgSchema("jobs");
 const tsvector = customType<{ data: string }>({ dataType: () => "tsvector" });
@@ -87,6 +88,11 @@ export const canonicalJobs = jobs.table(
     validThrough: timestamp("valid_through", { withTimezone: true }),
     /** Set: out of search and the public pages; saved jobs and applications still open it. */
     delistedAt: timestamp("delisted_at", { withTimezone: true }),
+    /** Chosen from our own list when the employer named no department (ADR-072). */
+    suggestedDepartment: text("suggested_department"),
+    suggestedDepartmentRecord: jsonb("suggested_department_record"),
+    departmentChoiceDueAt: timestamp("department_choice_due_at", { withTimezone: true }),
+    departmentChoiceAttempts: smallint("department_choice_attempts").notNull().default(0),
     datePosted: timestamp("date_posted", { withTimezone: true }),
     applicationUrl: text("application_url"),
     structuredLocations: jsonb("structured_locations").$type<JobStructuredLocation[]>(),

@@ -15,7 +15,14 @@ const VETTING_SCHEMA = {
   },
 };
 
-function requestBody(request: ProviderRequest) {
+/** What one kind of question about a public posting is allowed to answer, and at what length. */
+interface PostingFormat {
+  name: string;
+  schema: Record<string, unknown>;
+  maxOutputTokens: number;
+}
+
+function requestBody(request: ProviderRequest, format: PostingFormat) {
   return {
     model: "gpt-6-luna",
     instructions: request.system,
@@ -28,20 +35,28 @@ function requestBody(request: ProviderRequest) {
     reasoning: { effort: "low" },
     // Reasoning tokens count here too. A tight limit would cut off long postings every time; the
     // answer itself is bounded by maxOutputChars below.
-    max_output_tokens: 2_048,
+    max_output_tokens: format.maxOutputTokens,
     text: {
       format: {
         type: "json_schema",
-        name: "source_vetting_v2",
+        name: format.name,
         strict: true,
-        schema: VETTING_SCHEMA,
+        schema: format.schema,
       },
     },
   };
 }
 
-/** Foreground-only provider port for source vetting. Compose it only through SourceVettingGateway. */
-export class OpenAiSourceVettingProvider implements ModelProvider {
+interface OpenAiPostingOptions {
+  /** Explicit activation, separate from having credentials. Defaults off. */
+  enabled?: () => boolean;
+  apiKey: () => string | undefined;
+  /** Tests inject a transport; production composition uses native fetch. */
+  fetch?: typeof fetch;
+}
+
+/** Foreground-only provider port for questions about a public job posting, never candidate data. */
+class OpenAiPostingProvider implements ModelProvider {
   readonly identity = Object.freeze({
     provider: "openai",
     model: "gpt-6-luna",
@@ -49,13 +64,8 @@ export class OpenAiSourceVettingProvider implements ModelProvider {
   });
 
   constructor(
-    private readonly options: {
-      /** Explicit activation, separate from having credentials. Defaults off. */
-      enabled?: () => boolean;
-      apiKey: () => string | undefined;
-      /** Tests inject a transport; production composition uses native fetch. */
-      fetch?: typeof fetch;
-    },
+    private readonly options: OpenAiPostingOptions,
+    private readonly format: PostingFormat,
   ) {}
 
   async complete(request: ProviderRequest): Promise<{ text: string }> {
@@ -70,7 +80,7 @@ export class OpenAiSourceVettingProvider implements ModelProvider {
         redirect: "error",
         signal: request.signal,
         headers: { Authorization: `Bearer ${apiKey}`, "Content-Type": "application/json" },
-        body: JSON.stringify(requestBody(request)),
+        body: JSON.stringify(requestBody(request, this.format)),
       });
       if (!response.ok) {
         await response.body?.cancel().catch(() => undefined);
@@ -85,5 +95,28 @@ export class OpenAiSourceVettingProvider implements ModelProvider {
       if (error instanceof ModelGatewayError) throw error;
       throw new ModelGatewayError("PROVIDER_FAILED");
     }
+  }
+}
+
+/** Compose it only through SourceVettingGateway. */
+export class OpenAiSourceVettingProvider extends OpenAiPostingProvider {
+  constructor(options: OpenAiPostingOptions) {
+    super(options, { name: "source_vetting_v2", schema: VETTING_SCHEMA, maxOutputTokens: 2_048 });
+  }
+}
+
+/** Compose it only through DepartmentChoiceGateway, with the same list (ADR-072). */
+export class OpenAiDepartmentProvider extends OpenAiPostingProvider {
+  constructor(departments: readonly string[], options: OpenAiPostingOptions) {
+    super(options, {
+      name: "job_department_v1",
+      schema: {
+        type: "object",
+        additionalProperties: false,
+        required: ["department"],
+        properties: { department: { type: "string", enum: [...departments] } },
+      },
+      maxOutputTokens: 1_024,
+    });
   }
 }

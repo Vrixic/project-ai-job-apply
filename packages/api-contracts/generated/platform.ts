@@ -2861,6 +2861,8 @@ export interface components {
             title: string;
             locations: string[];
             department?: string;
+            /** @description Chosen from ApplyDash's own list when the employer named no department. Returned only for include=suggestedDepartment, and never part of a job revision. */
+            suggestedDepartment?: string;
             description: string;
             /** @enum {string} */
             status: "active";
@@ -5157,7 +5159,10 @@ export interface operations {
     };
     getCanonicalJob: {
         parameters: {
-            query?: never;
+            query?: {
+                /** @description Ask for `suggestedDepartment`. Without it the response holds only the employer's own values. */
+                include?: "suggestedDepartment";
+            };
             header?: never;
             path: {
                 jobId: string;
