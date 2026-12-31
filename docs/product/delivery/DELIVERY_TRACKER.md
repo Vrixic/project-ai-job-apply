@@ -477,6 +477,8 @@ D3.1-003 is complete: the Profile section, answer and import-draft contracts are
 
 2026-12-30: Dependency audit passes again after new advisories: ws, js-yaml, glob and minimatch (mobile Expo tooling only) and grpc-js (telemetry) raised to fixed upstream releases.
 
+2026-12-31 (D3.2-019): resume image `native-resume:9` and the Gateway are released on AWS development with the vague-bullet and project-link fixes. No resume has been made on it yet; the owner's look at one is left.
+
 2026-10-17: development shutdown is verified (database, NAT, EIP, interface endpoints, routes, rules,
 mappings, tasks and queues all zero; Docker/WSL off; PC on). Final snapshot
 `ai-job-apply-development-shutdown-20261017204046` and its safety snapshot are available/encrypted with
