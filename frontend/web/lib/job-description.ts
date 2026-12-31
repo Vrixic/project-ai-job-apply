@@ -3,9 +3,9 @@
  *
  * Shared jobs arrive as one line without breaks, and job-board text keeps its lines but not its
  * heading or bullet marks. The rules here therefore only recognize well-known headings and
- * sentence ends. They never change a word: an unknown heading stays in the text before it, and
- * text left out of the sections is reported in `hidden`, because the page always offers the
- * original text as well.
+ * sentence ends. They never change a word: an unknown heading stays in the text before it, and a
+ * heading with nothing under it is kept without blocks. Only the website's own links, such as
+ * "Back to search results", are left out.
  */
 
 export type DescriptionKind = "about" | "duties" | "needs" | "pay" | "other";
@@ -25,8 +25,6 @@ export type JobDescription = {
   sections: readonly DescriptionSection[];
   /** Equal opportunity and similar closing words. */
   notices: readonly DescriptionBlock[];
-  /** Something of the original, such as the website's own links, is only in the original text. */
-  hidden: boolean;
 };
 
 const headings: Record<DescriptionKind, readonly string[]> = {
@@ -443,7 +441,6 @@ export function splitJobDescription(description: string, companyName = ""): JobD
       : [{ text: line }];
   });
 
-  let hidden = false;
   const parts: { heading?: string; kind: DescriptionKind; lines: string[] }[] = [
     { kind: "about", lines: [] },
   ];
@@ -456,7 +453,6 @@ export function splitJobDescription(description: string, companyName = ""): JobD
   if (lead && parts.length > 1 && !/[.!?]/u.test(lead.lines.join(" "))) {
     if (websiteWords.test(lead.lines.join(" "))) {
       lead.lines = [];
-      hidden = true;
     }
   }
   const last = parts.at(-1);
@@ -466,7 +462,6 @@ export function splitJobDescription(description: string, companyName = ""): JobD
     const end = /(?<=[.!?])\s+([^.!?]{8,200})$/u.exec(lastLine);
     if (end?.[1] && websiteWords.test(end[1])) {
       last.lines[last.lines.length - 1] = lastLine.slice(0, end.index);
-      hidden = true;
     }
   }
 
@@ -497,10 +492,7 @@ export function splitJobDescription(description: string, companyName = ""): JobD
       part.lines[0] = (part.lines[0] ?? "").slice(match[0].length);
       match = factLine.exec(part.lines[0]);
     }
-    if (!part.heading || part.lines.length === 0) {
-      hidden = true;
-      continue;
-    }
+    if (!part.heading) continue;
     sections.push({
       heading: part.heading,
       kind: part.kind,
@@ -509,5 +501,5 @@ export function splitJobDescription(description: string, companyName = ""): JobD
       preview: preview(part.lines),
     });
   }
-  return { intro: blocksOf("about", lead?.lines ?? []), sections, notices, hidden };
+  return { intro: blocksOf("about", lead?.lines ?? []), sections, notices };
 }

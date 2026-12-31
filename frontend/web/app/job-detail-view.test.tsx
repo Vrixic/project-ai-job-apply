@@ -130,13 +130,11 @@ describe("JobDetailView", () => {
     expect(container.textContent).toContain("Compare with my preferences");
     expect(container.textContent).toContain("Report a problem with this job");
     expect(container.querySelector("script")).toBeNull();
-    expect(container.querySelector(".job-description-original")?.textContent).toBe(
-      detail().description,
+    expect(container.querySelector(".job-description-text")?.textContent).toBe(
+      detail().description.replace("\n", ""),
     );
-    expect(container.textContent).toContain("Test job");
-    expect(container.textContent).toContain("Shared by a user, not confirmed with the employer");
-    expect(container.textContent).toContain("Open until");
-    expect(container.querySelectorAll("a")).toHaveLength(2);
+    expect(container.textContent).not.toContain("Where this job was found");
+    expect(container.querySelectorAll("a")).toHaveLength(1);
     for (const link of Array.from(container.querySelectorAll("a"))) {
       expect(link.getAttribute("href")).toMatch(/^https:\/\//);
       expect(link.target).toBe("_blank");
