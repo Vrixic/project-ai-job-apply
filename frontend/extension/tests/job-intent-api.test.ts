@@ -191,6 +191,18 @@ describe("background-only contribution consent transport", () => {
     },
   );
 
+  it("shares a description's lines as they are and saves them privately as one line", async () => {
+    const pending = intent();
+    pending.capture.description = "Duties:\n• Ship work.\n• Review code.";
+    pending.approvedFields = ["description"];
+    const { body } = await prepareContribution(pending, "d2-synthetic-policy.v1", "0.2.0");
+    expect(body.posting.description).toBe(pending.capture.description);
+    // The service that keeps private saves refuses line breaks.
+    expect(preparePrivateSavedPageCapture(pending).snapshot.description).toBe(
+      "Duties: Ship work. Review code.",
+    );
+  });
+
   it("maps selected capture fields to the exact generated request and canonical order", async () => {
     const pending = intent();
     const prepared = await prepareContribution(pending, "d2-synthetic-policy.v1", "0.2.0");

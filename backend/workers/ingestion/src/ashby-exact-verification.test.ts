@@ -165,6 +165,34 @@ describe("Ashby bounded exact verification composition", () => {
     await expect(changed.verify(selected)).resolves.toMatchObject({ status: "mismatch" });
   });
 
+  it("verifies page text with its lines and bullets, and refuses any other change", async () => {
+    const descriptionPlain = "ABOUT EXAMPLE\nBuild systems.\n- Require 2 years.\n- Ship work.";
+    const descriptionHtml =
+      "<h2>About Example</h2><p>Build systems.</p><ul><li><p>Require 2 years.</p></li><li><p>Ship work.</p></li></ul>";
+    const { adapter } = harness(
+      JSON.stringify({
+        apiVersion: "1",
+        jobs: [job(postingId, { descriptionPlain, descriptionHtml })],
+      }),
+    );
+    const result = await adapter.pollExact({ ...context(), externalJobId: postingId });
+    if (result.kind !== "success" || !result.observations[0])
+      throw new Error("Expected observation");
+    const observation = result.observations[0];
+    const page = "About Example\nBuild systems.\n• Require 2 years.\n• Ship work.";
+    const matches = (text: string, version = "d2-job-page-v1") =>
+      adapter.matchesPageDescription(observation, version, text);
+    expect(matches(page)).toBe(true);
+    expect(matches(page, "d2-job-page-v2")).toBe(false);
+    for (const changed of [
+      page.replace("2 years", "3 years"),
+      page.replace("Ship", "Skip"),
+      page.replace("\n• Ship work.", ""),
+      `${page}\nPay a fee.`,
+    ])
+      expect(matches(changed), changed).toBe(false);
+  });
+
   it("verifies the target beyond both old board limits while general ingestion remains capped", async () => {
     const jobs = Array.from({ length: 130 }, (_, index) =>
       job(`synthetic-${index}`, {

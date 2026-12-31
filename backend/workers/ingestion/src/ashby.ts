@@ -7,7 +7,10 @@ import type {
   SourcePollContext,
   SourcePollResult,
 } from "./contract.js";
-import { legacyPageDescriptionDigests } from "./page-preview-compatibility.js";
+import {
+  type PageDescriptionPreview,
+  pageDescriptionPreview,
+} from "./page-preview-compatibility.js";
 import { parseCorroboratedAshbyDescriptionHtml } from "./provider-description.js";
 import {
   canonicalProviderText,
@@ -195,7 +198,7 @@ function parseJob(
     companyName: string;
     verifiedCompanyDomain?: string;
   }>,
-  onPreview?: (digests: readonly string[]) => void,
+  onPreview?: (preview: PageDescriptionPreview) => void,
 ): ParsedAshbyJob {
   if (!value || typeof value !== "object" || Array.isArray(value)) {
     throw new Error("The Ashby job record is invalid");
@@ -233,7 +236,7 @@ function parseJob(
     // The independently fetched HTML may explain textContent block boundaries only when
     // it corroborates the complete provider plaintext, never changed words or numbers.
     if (html) {
-      onPreview?.(legacyPageDescriptionDigests(html.textContent, html.firstHeading));
+      onPreview?.(pageDescriptionPreview(html.textContent, html.firstHeading, false));
     }
   }
   return {
@@ -273,7 +276,7 @@ export class AshbyJobBoardAdapter implements IngestionSourceAdapter {
   readonly #fetch: Fetch;
   readonly #requestTimeoutMs: number;
   readonly #maximumResponseBytes: number;
-  readonly #pageDescriptions = new WeakMap<SourceJobObservation, readonly string[]>();
+  readonly #pagePreviews = new WeakMap<SourceJobObservation, PageDescriptionPreview>();
 
   constructor(options: AshbyJobBoardAdapterOptions) {
     if (!sourceIdPattern.test(options.sourceId) || !jobBoardPattern.test(options.jobBoardName)) {
@@ -293,8 +296,19 @@ export class AshbyJobBoardAdapter implements IngestionSourceAdapter {
     captureAdapterVersion: string,
   ): readonly string[] {
     return captureAdapterVersion === "d2-job-page-v1"
-      ? (this.#pageDescriptions.get(observation) ?? [])
+      ? (this.#pagePreviews.get(observation)?.digests ?? [])
       : [];
+  }
+
+  matchesPageDescription(
+    observation: SourceJobObservation,
+    captureAdapterVersion: string,
+    pageDescription: string,
+  ): boolean {
+    return (
+      captureAdapterVersion === "d2-job-page-v1" &&
+      (this.#pagePreviews.get(observation)?.matches(pageDescription) ?? false)
+    );
   }
 
   async pollExact(context: SourceExactPollContext): Promise<SourcePollResult> {
@@ -322,15 +336,15 @@ export class AshbyJobBoardAdapter implements IngestionSourceAdapter {
     // Missing/partial board data never establishes closure. Only an explicit, exact
     // unlisted record in a completely validated response can supply a withdrawal.
     if (result.job === null) return { kind: "retry", reason: "source_unavailable" };
-    let previewDigests: readonly string[] = [];
+    let preview: PageDescriptionPreview | undefined;
     const parsed = parseJob(
       result.job,
       {
         jobBoardName: this.#jobBoardName,
         ...this.#company,
       },
-      (digests) => {
-        previewDigests = digests;
+      (value) => {
+        preview = value;
       },
     );
     if (context.signal.aborted) return { kind: "retry", reason: "source_unavailable" };
@@ -340,7 +354,7 @@ export class AshbyJobBoardAdapter implements IngestionSourceAdapter {
     if (parsed.kind === "withdrawal") {
       return { kind: "success", observations: [], withdrawals: [parsed.withdrawal] };
     }
-    this.#pageDescriptions.set(parsed.observation, previewDigests);
+    if (preview) this.#pagePreviews.set(parsed.observation, preview);
     return { kind: "success", observations: [parsed.observation], withdrawals: [] };
   }
 
@@ -366,19 +380,19 @@ export class AshbyJobBoardAdapter implements IngestionSourceAdapter {
       throw new Error("The Ashby job batch exceeds its bounded size or version");
     }
     const parsed = payload.jobs.map((job) => {
-      let previewDigests: readonly string[] = [];
+      let preview: PageDescriptionPreview | undefined;
       const parsedJob = parseJob(
         job,
         {
           jobBoardName: this.#jobBoardName,
           ...this.#company,
         },
-        (digests) => {
-          previewDigests = digests;
+        (value) => {
+          preview = value;
         },
       );
       if (parsedJob.kind === "observation") {
-        this.#pageDescriptions.set(parsedJob.observation, previewDigests);
+        if (preview) this.#pagePreviews.set(parsedJob.observation, preview);
       }
       return parsedJob;
     });

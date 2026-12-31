@@ -3,6 +3,8 @@ import type { RawPageSnapshot } from "./job-capture";
 // This function is serialized by chrome.scripting and therefore must remain self-contained.
 // It reads a strict public-job allowlist only after the user invokes the extension action.
 export function captureCurrentPublicJobPage(): RawPageSnapshot {
+  type Line = { item: boolean; text: string };
+  const MAXIMUM_DESCRIPTION = 50_000;
   let descriptionUnavailableReason: "too_long" | "source_too_large" | undefined;
   const normalize = (value: string | null | undefined): string | undefined => {
     const normalized = value?.replace(/\s+/gu, " ").trim();
@@ -51,31 +53,96 @@ export function captureCurrentPublicJobPage(): RawPageSnapshot {
     }
     return undefined;
   };
+  /**
+   * The lines a person sees under a node. A list item is marked, because its bullet is drawn by the
+   * browser and is not in the text. Only layout is added: every word stays as the page has it.
+   */
+  const linesOf = (root: Pick<Node, "childNodes">, without?: unknown): Line[] => {
+    const lines: Line[] = [];
+    let current = "";
+    let item = false;
+    const endLine = (): void => {
+      const text = current.replace(/\s+/gu, " ").trim();
+      current = "";
+      if (!text) return;
+      // Some employers type the bullet themselves.
+      lines.push({ item: item && !/^(?:[•●▪◦‣]|[*–-]\s)/u.test(text), text });
+      item = false;
+    };
+    const walk = (node: Node): void => {
+      if (node === without) return;
+      if (node.nodeType === 3) current += node.textContent ?? "";
+      if (node.nodeType !== 1) return;
+      const tag = (node as Element).tagName.toUpperCase();
+      const block =
+        /^(?:ADDRESS|ARTICLE|ASIDE|BLOCKQUOTE|BR|DD|DETAILS|DIV|DL|DT|FIGCAPTION|FIGURE|FOOTER|H[1-6]|HEADER|HR|LI|MAIN|OL|P|PRE|SECTION|SUMMARY|TABLE|TR|UL)$/u.test(
+          tag,
+        );
+      if (block) endLine();
+      if (tag === "LI") item = true;
+      if (/^T[DH]$/u.test(tag)) current += " ";
+      for (const child of node.childNodes) walk(child);
+      if (block) endLine();
+      if (tag === "LI") item = false;
+    };
+    for (const child of root.childNodes) walk(child);
+    endLine();
+    return lines;
+  };
+  const written = (lines: readonly Line[]): string =>
+    lines.map(({ item, text }) => (item ? `• ${text}` : text)).join("\n");
+  /** The same text on the lines the page shows it on. Text the page does not show stays, in place. */
+  const onLinesOf = (text: string, shown: readonly Line[]): string => {
+    const places: number[] = [];
+    for (let at = 0; at < text.length; at += 1) if (/\S/u.test(text.charAt(at))) places.push(at);
+    const words = text.replace(/\s+/gu, "");
+    const part = (from: number, to: number): string =>
+      text.slice(places[from], (places[to - 1] ?? 0) + 1);
+    const lines: Line[] = [];
+    let done = 0;
+    for (const line of shown) {
+      const wanted = line.text.replace(/\s+/gu, "");
+      const at = words.indexOf(wanted, done);
+      // A few words found further on may be another sentence.
+      if (at < 0 || (at > done && wanted.length < 20)) continue;
+      if (at > done) lines.push({ item: false, text: part(done, at) });
+      done = at + wanted.length;
+      lines.push({ item: line.item, text: part(at, done) });
+    }
+    if (done < words.length) lines.push({ item: false, text: part(done, words.length) });
+    return written(lines);
+  };
   const descriptionText = (
-    root: Pick<Element, "firstElementChild" | "textContent">,
+    root: Pick<Element, "childNodes" | "firstElementChild" | "textContent">,
   ): string | undefined => {
     // Never present a truncated prefix as the complete selected description. Check the full
     // normalized text before the optional duplicate-heading adjustment below.
     const fullText = root.textContent?.replace(/\s+/gu, " ").trim();
-    if (fullText && fullText.length > 50_000) {
+    if (fullText && fullText.length > MAXIMUM_DESCRIPTION) {
       descriptionUnavailableReason = "too_long";
       return undefined;
     }
+    // The layout may add a little. It never makes a description too long to share.
+    const laidOut = (flat: string, without?: unknown): string => {
+      const text = written(linesOf(root, without));
+      return text.length <= MAXIMUM_DESCRIPTION ? text : flat;
+    };
+    if (!fullText) return undefined;
     const firstElement = root.firstElementChild;
-    if (!fullText || !firstElement || !/^H[1-6]$/u.test(firstElement.tagName)) {
-      return fullText;
+    if (!firstElement || !/^H[1-6]$/u.test(firstElement.tagName)) {
+      return laidOut(fullText);
     }
     const heading = normalize(firstElement.textContent);
     if (!heading || !fullText.toLowerCase().startsWith(heading.toLowerCase())) {
-      return fullText;
+      return laidOut(fullText);
     }
     const afterHeading = fullText.slice(heading.length).trimStart();
     const repeatedPrefix = afterHeading.slice(0, heading.length);
     const boundary = afterHeading.at(heading.length);
     return repeatedPrefix.toLowerCase() === heading.toLowerCase() &&
       (!boundary || /[\s.,:;!?—–-]/u.test(boundary))
-      ? afterHeading || undefined
-      : fullText;
+      ? laidOut(afterHeading, firstElement) || undefined
+      : laidOut(fullText);
   };
   let structured: Record<string, unknown> | undefined;
   let oversizedStructuredSource = false;
@@ -214,9 +281,9 @@ export function captureCurrentPublicJobPage(): RawPageSnapshot {
       : value;
   const structuredDescription =
     leverPage && typeof structured?.description === "string"
-      ? structured.description.replaceAll("\\n", " ")
+      ? structured.description.replaceAll("\\n", "<br>")
       : structured?.description;
-  const description =
+  let description =
     typeof structuredDescription === "string"
       ? (() => {
           if (structuredDescription.length > 200_000) {
@@ -246,6 +313,15 @@ export function captureCurrentPublicJobPage(): RawPageSnapshot {
           }
           return undefined;
         })();
+  // Workday writes the whole description into its page data as one line. The posting on screen still
+  // has the lines.
+  const workdayShown = workdayPage
+    ? document.querySelector('[data-automation-id="jobPostingDescription"]')
+    : null;
+  if (description && !description.includes("\n") && workdayShown) {
+    const text = onLinesOf(description, linesOf(workdayShown));
+    if (text.length <= MAXIMUM_DESCRIPTION) description = text;
+  }
   if (!description && !descriptionUnavailableReason && !structured && oversizedStructuredSource) {
     descriptionUnavailableReason = "source_too_large";
   }

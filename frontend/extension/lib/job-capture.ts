@@ -118,7 +118,12 @@ function sanitizeDescription(value: unknown): {
   ) {
     return {};
   }
-  const normalized = withoutControls.replace(/\s+/gu, " ").trim();
+  // The page readers write one line for each line of the posting. Nothing else here keeps them.
+  const normalized = withoutControls
+    .split("\n")
+    .map((line) => line.replace(/\s+/gu, " ").trim())
+    .filter(Boolean)
+    .join("\n");
   if (normalized.length > LIMITS.description) {
     return { descriptionUnavailableReason: "too_long" };
   }

@@ -281,3 +281,25 @@ describe("the website switch (ADR-069)", () => {
     );
   });
 });
+
+describe("the lines and bullets of a website's description", () => {
+  const tail = `<p>${words}</p>`;
+
+  it.each([
+    ["markup", `<h3>Duties</h3><ul><li>Ship work.</li><li><p>Review code.</p></li></ul>${tail}`],
+    [
+      "escaped markup",
+      `&lt;h3&gt;Duties&lt;/h3&gt;&lt;ul&gt;&lt;li&gt;Ship work.&lt;/li&gt;&lt;li&gt;Review code.&lt;/li&gt;&lt;/ul&gt;&lt;p&gt;${words}&lt;/p&gt;`,
+    ],
+    ["plain text", `Duties\n\n• Ship work.\n• Review code.\n${words}`],
+  ])("are kept from page data written as %s", (_kind, description) => {
+    expect(read({ data: { ...posting, description } }).description).toBe(
+      `Duties\n• Ship work.\n• Review code.\n${words.replace(/\s+/gu, " ").trim()}`,
+    );
+  });
+
+  it("does not put a bullet after an empty list item", () => {
+    const description = `<ul><li></li></ul>${tail}`;
+    expect(read({ data: { ...posting, description } }).description).not.toContain("•");
+  });
+});

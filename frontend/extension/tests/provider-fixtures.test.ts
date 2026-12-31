@@ -88,6 +88,11 @@ function normalizedText(value: string | null): string {
   return (value ?? "").replace(/\s+/gu, " ").trim();
 }
 
+/** The characters of a text without spaces, line breaks and the bullets a reader adds. */
+function withoutLayout(value: string | null | undefined): string {
+  return (value ?? "").replace(/^• /gmu, "").replace(/\s+/gu, "");
+}
+
 function loadFixture(fixture: (typeof fixtures)[number]): void {
   const html = readApprovedPayload(fixture.directory, fixture.html, fixture.htmlSha256);
   document.documentElement.innerHTML = new DOMParser().parseFromString(
@@ -202,7 +207,7 @@ describe("accepted provider-derived job fixtures", () => {
 
       const capture = detectPublicJob(captureCurrentPublicJobPage());
 
-      expect(capture?.description).toBe(`${description}Public responsibilities.`);
+      expect(capture?.description).toBe(`${description.trim()}\nPublic responsibilities.`);
       expect(capture?.provider).toBe("ashby");
     },
   );
@@ -234,15 +239,20 @@ describe("accepted provider-derived job fixtures", () => {
         fixture.structuredSha256,
       );
       const structured = JSON.parse(source) as { description: string };
-      const description = normalizedText(
-        new DOMParser().parseFromString(structured.description, "text/html").body.textContent,
-      );
+      const posting = new DOMParser().parseFromString(structured.description, "text/html").body;
       const script = document.createElement("script");
       script.type = "application/ld+json";
       script.textContent = source;
       document.head.append(script);
 
       const snapshot = captureCurrentPublicJobPage();
+      const { description } = snapshot;
+      expect(withoutLayout(description)).toBe(withoutLayout(posting.textContent));
+      expect(description).toContain("\n");
+      // Workday's page data has no list items of its own.
+      expect(description?.match(/^• /gmu) ?? []).toHaveLength(
+        posting.querySelectorAll("li").length,
+      );
       expect(snapshot).toEqual({
         canonicalUrl: fixture.sourceUrl,
         ...fixture.fields,
@@ -265,10 +275,14 @@ describe("accepted provider-derived job fixtures", () => {
     const fixture = fixtures[0];
     loadFixture(fixture);
     expect(document.querySelector('script[type="application/ld+json"]')).toBeNull();
-    expect(captureCurrentPublicJobPage()).toEqual({
+    const snapshot = captureCurrentPublicJobPage();
+    expect(withoutLayout(snapshot.description)).toBe(
+      withoutLayout(document.querySelector(".content")?.textContent),
+    );
+    expect(snapshot).toEqual({
       canonicalUrl: fixture.sourceUrl,
       company: "Example Organization",
-      description: normalizedText(document.querySelector(".content")?.textContent ?? null),
+      description: expect.stringContaining("\n"),
       location: "Example City, EXAMPLE-REGION",
       title: "Example Platform Engineer",
       workMode: "remote",
@@ -290,7 +304,7 @@ describe("accepted provider-derived job fixtures", () => {
     expect(captureCurrentPublicJobPage()).toMatchObject({
       company: "Example & Sons",
       title: "Product Manager, Trust & Safety",
-      description: "Own R&D. Pay < planShip work.",
+      description: "Own R&D.\nPay < plan\n• Ship work.",
     });
   });
 
@@ -301,9 +315,22 @@ describe("accepted provider-derived job fixtures", () => {
     const snapshot = captureCurrentPublicJobPage();
     expect(snapshot).toEqual({
       canonicalUrl: fixture.sourceUrl,
-      description: normalizedText(
-        document.querySelector('[data-automation-id="jobPostingDescription"]')?.textContent ?? null,
-      ),
+      description: [
+        "Example content.",
+        "Example content. Example content.",
+        "Example content.",
+        "Example content.",
+        "Example content.",
+        "Example content.",
+        "• Example content. Example content.",
+        "• Example content. Example content.",
+        "Example content.",
+        "• Example content.",
+        "• Example content.",
+        "Example content.",
+        "Example content.",
+        "Example content.",
+      ].join("\n"),
       location: "Example City",
       title: "Example Platform Engineer",
     });
@@ -326,6 +353,102 @@ describe("accepted provider-derived job fixtures", () => {
     const snapshot = captureCurrentPublicJobPage();
     expect(snapshot).toEqual({ canonicalUrl: fixture.sourceUrl });
     expect(detectPublicJob(snapshot)).toBeUndefined();
+  });
+});
+
+describe("the lines and bullets of a description", () => {
+  const html =
+    "<h2>What you'll do</h2><p>Build\n   <b>reliable</b> systems.<br>Own them.</p>" +
+    "<ul><li>Ship work.</li><li><p>Review code.</p><p>Every day.</p></li><li>Lead<ul><li>two people</li></ul></li>" +
+    "<li></li><li>• Typed bullet</li></ul><p>Pay &lt; plan</p><table><tr><td>Hours</td><td>40</td></tr></table>";
+  const lines = [
+    "What you'll do",
+    "Build reliable systems.",
+    "Own them.",
+    "• Ship work.",
+    "• Review code.",
+    "Every day.",
+    "• Lead",
+    "• two people",
+    "• Typed bullet",
+    "Pay < plan",
+    "Hours 40",
+  ].join("\n");
+
+  function read(href: string, body: string, description?: string) {
+    document.body.innerHTML = body;
+    if (description !== undefined) {
+      const script = document.createElement("script");
+      script.type = "application/ld+json";
+      script.textContent = JSON.stringify({
+        "@type": "JobPosting",
+        title: "Engineer",
+        description,
+      });
+      document.head.append(script);
+    }
+    vi.stubGlobal("location", { href });
+    return detectPublicJob(captureCurrentPublicJobPage());
+  }
+
+  it.each([
+    ["Greenhouse", "https://job-boards.greenhouse.io/example/jobs/12345"],
+    ["Lever", "https://jobs.lever.co/example/EXAMPLE-LEVER-001"],
+    ["Ashby", "https://jobs.ashbyhq.com/example/019d04cf-1f80-7000-8000-000000000061"],
+  ])("are kept from the page data on %s", (_name, href) => {
+    expect(read(href, "", html)?.description).toBe(lines);
+  });
+
+  it("are kept from the page itself, and only in the description", () => {
+    const capture = read(
+      "https://job-boards.greenhouse.io/example/jobs/12345",
+      `<h1>Platform<br>Engineer</h1><div class="job__location"><p>Example</p>\n<p>City</p></div>
+       <div class="job__description">${html}</div>`,
+    );
+    expect(capture?.description).toBe(lines);
+    expect(capture?.title).not.toContain("\n");
+    expect(capture?.location).toBe("Example City");
+  });
+
+  it("drops a repeated first heading as before", () => {
+    const repeated =
+      "<h2>About Example</h2><p>About Example: we build.</p><ul><li>Ship work.</li></ul>";
+    expect(read("https://jobs.lever.co/example/EXAMPLE-LEVER-001", "", repeated)?.description).toBe(
+      "About Example: we build.\n• Ship work.",
+    );
+  });
+
+  it("never make a description too long to share", () => {
+    const items = `<li>${"x".repeat(499)}</li>`.repeat(100);
+    const capture = read(
+      "https://jobs.ashbyhq.com/example/019d04cf-1f80-7000-8000-000000000061",
+      "",
+      `<ul>${items}</ul>`,
+    );
+    expect(capture?.description).toBe("x".repeat(49_900));
+    expect(capture).not.toHaveProperty("descriptionUnavailableReason");
+  });
+
+  it("come from the posting on screen when Workday's page data has none", () => {
+    const shown =
+      "<p>Build things.</p><ul><li>Ship work.</li><li>Review the code of others.</li></ul><p>Only on screen, not in the data.</p>";
+    const flat =
+      "Build things.Ship work.Written only in the page data. Review the code of others.Equal opportunity.";
+    const capture = read(
+      fixtures[2].sourceUrl,
+      `<h2 data-automation-id="jobPostingHeader">Engineer</h2><div data-automation-id="jobPostingDescription">${shown}</div>`,
+      flat,
+    );
+    expect(capture?.description).toBe(
+      [
+        "Build things.",
+        "• Ship work.",
+        "Written only in the page data.",
+        "• Review the code of others.",
+        "Equal opportunity.",
+      ].join("\n"),
+    );
+    expect(withoutLayout(capture?.description)).toBe(withoutLayout(flat));
   });
 });
 
@@ -367,7 +490,7 @@ describe("an Ashby posting opened without loading its page", () => {
       expect(captureCurrentPublicJobPage()).toEqual({
         canonicalUrl: `https://jobs.ashbyhq.com/example/${shown}`,
         company: "Synthetic Employer",
-        description: "Help people.Answer >= 5 a day.",
+        description: "Help people.\nAnswer >= 5 a day.",
         title: "Synthetic Support Engineer",
         workMode: "hybrid",
       });

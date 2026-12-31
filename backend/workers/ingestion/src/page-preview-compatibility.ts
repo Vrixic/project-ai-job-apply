@@ -52,13 +52,14 @@ function comparatorPreservingDescription(value: string): string | undefined {
 
 /**
  * The characters of a description without any layout: no whitespace, no control or invisible
- * characters, and none of the literal "\n" Lever writes between sections of its page data. Every
- * visible word, number and punctuation mark stays, in order.
+ * characters, no "•" (the page reader marks list items with it, and the provider's text has no such
+ * mark), and none of the literal "\n" Lever writes between sections of its page data. Every visible
+ * word, number and other punctuation mark stays, in order.
  */
 export function descriptionWithoutLayout(value: string): string {
   return value
     .normalize("NFKC")
-    .replace(/\\n/gu, "")
+    .replace(/\\n|•/gu, "")
     .replace(/[\s\p{Cc}\u200b-\u200f\u202a-\u202e\u2060-\u206f\ufeff]+/gu, "");
 }
 
@@ -71,6 +72,33 @@ export function comparatorPreservingPreviewDescription(value: string): string | 
 export function fullPreviewDescription(value: string): string | undefined {
   const full = comparatorPreservingDescription(value);
   return full && full.length <= 50_000 ? full : undefined;
+}
+
+/** How the page reader may have written a description that the provider's own response carries. */
+export interface PageDescriptionPreview {
+  /** The one-line forms, as earlier readers sent them. */
+  digests: readonly string[];
+  /** The form with a line for each block: the same words and numbers in any layout. */
+  matches(pageDescription: string): boolean;
+}
+
+export function pageDescriptionPreview(
+  textContent: string,
+  firstHeading: string | undefined,
+  greenhouseCurrencyPresentation: boolean,
+): PageDescriptionPreview {
+  return Object.freeze({
+    digests: pageDescriptionDigests(textContent, firstHeading, greenhouseCurrencyPresentation),
+    matches: (pageDescription: string) => {
+      const page = descriptionWithoutLayout(pageDescription);
+      const oneLine = (value: string) => value.replace(/\s+/gu, " ").trim();
+      return pageRepresentations(
+        oneLine(textContent),
+        oneLine(firstHeading ?? ""),
+        greenhouseCurrencyPresentation,
+      ).some((value) => descriptionWithoutLayout(value) === page);
+    },
+  });
 }
 
 /** Historical and full v1 representations, derived only from independently fetched API HTML. */
