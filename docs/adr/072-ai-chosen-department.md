@@ -49,3 +49,9 @@ Many postings name no department, so the Department column of the job list is of
   the description. About $0.0003 a job by estimate; not measured.
 - The public job page keeps showing only the employer's department.
 - Search text does not match a chosen department.
+
+## Amendment 2026-12-31
+
+The owner asked to remove "(suggested)" from the job page as unnecessary. A chosen department is now
+shown there like an employer's own. This replaces that part of decision 7; the record of who chose it
+and the separate API field stay.

@@ -95,7 +95,7 @@ describe("JobDetailView", () => {
     <JobDetailView jobId={props.jobId ?? JOB_ID} authenticated={props.authenticated ?? true} />
   );
 
-  it("marks a department we chose, and leaves the employer's own alone", async () => {
+  it("shows a department we chose like the employer's own, with no label", async () => {
     const { department: _department, ...unnamed } = detail();
     vi.stubGlobal(
       "fetch",
@@ -108,10 +108,10 @@ describe("JobDetailView", () => {
       ),
     );
     await act(async () => root.render(view()));
-    expect(container.textContent).toContain("Synthetic Company · Healthcare (suggested)");
+    expect(container.textContent).toContain("Synthetic Company · Healthcare");
+    expect(container.textContent).not.toContain("(suggested)");
     await act(async () => root.render(view({ jobId: OTHER_JOB_ID })));
     expect(container.textContent).toContain("Synthetic Company · Synthetic Engineering");
-    expect(container.textContent).not.toContain("(suggested)");
   });
 
   it("reads the job as soon as its page opens, once, and accepts a different canonical ID", async () => {

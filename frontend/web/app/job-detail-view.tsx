@@ -195,6 +195,11 @@ export function JobDetailView({
 
   if (!authenticated) return null;
 
+  // The employer's department, or the one we chose when they named none (ADR-072).
+  const department =
+    result?.phase === "ready"
+      ? (result.detail.department ?? result.detail.suggestedDepartment)
+      : undefined;
   const postingUrl = result?.phase === "ready" ? result.detail.sources[0]?.canonicalUrl : undefined;
   const postingLink = postingUrl ? (
     <a
@@ -242,10 +247,7 @@ export function JobDetailView({
                 <div className="job-detail-facts">
                   <p>
                     {result.detail.company.name}
-                    {result.detail.department ? ` · ${result.detail.department}` : ""}
-                    {!result.detail.department && result.detail.suggestedDepartment
-                      ? ` · ${result.detail.suggestedDepartment} (suggested)`
-                      : ""}
+                    {department ? ` · ${department}` : ""}
                   </p>
                   <p>
                     {result.detail.locations.length
