@@ -91,6 +91,11 @@ decision 5. After the icon click on the employer's page the extension now does b
   proven. "Fill and submit" is not: the panel goes to the form and asks for the press again, so a
   submission never starts by itself.
 
+**2026-12-31:** a link that says "Submit Resume" or "Submit your CV" (Apple) is followed as an "Apply"
+link is, under the same checks (owner decision). Such words can also send a stored resume, so its
+address must have `apply` or `application` as one of its path parts. "Submit application" is not
+followed.
+
 ## What this does not do
 
 - A site whose address does not carry the form's posting id is refused, even if the title matches.
