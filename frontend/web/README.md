@@ -150,7 +150,7 @@ provenance and observation times with validated HTTPS links that suppress referr
 automatically fetches a provider page. Loading, fixed error copy, manual retry, and
 abort/generation fencing cover request and authentication transitions. The last search is held in
 page memory only (never in browser storage), so "Back to jobs" and the browser's Back return to its
-results. Search ordering, Save, Report, and match-evidence behavior remain unchanged. This source and local-test
+results. Search ordering, Save, and Report behavior remain unchanged. This source and local-test
 surface does not claim hosted deployment, managed-OIDC acceptance, or provider acceptance, and
 does not enable the separately gated anonymous projection or public indexing.
 
@@ -169,17 +169,8 @@ distinct `jobs:write` permission but does not grant it: the managed Auth0/Terraf
 deployment, and live browser acceptance remain later gates. No matching score, explanation, or
 application/post-submission state is shown or inferred.
 
-Available saved jobs and active search results now offer an on-demand deterministic match-evidence
-panel through a strict server-held-session BFF. Search remains non-personalized: it does not request
-private match evidence until the candidate explicitly asks on one result, and an assessment does
-not filter, reorder, score, or gate saving. The panel renders fixed constraint labels only, aborts
-and generation-fences requests across job changes, announces loading and result state, and discards
-a response whose requested identity does not match the panel. It explicitly distinguishes exact
-known conflicts from unknown evidence and does not render a score, rank, fit band, eligibility
-decision, generated prose, or application outcome. Product and QA accepted the exact immutable v1
-generated-synthetic corpus, all-or-nothing rubric, gate semantics, and fixed copy; database
-migration, artifact publication, deployment, managed-OIDC browser acceptance, broader matching
-quality, and production behavior remain open.
+The website no longer compares a job with the candidate's saved preferences (ADR-074). The Gateway
+route and the matching service remain, and only the internal `/d1-conformance` check calls them.
 
 The entitlement status slice uses the same server-held session to call one exact, bodyless
 `/api/platform/entitlements` BFF route. It renders only the current derived Free/Pro active or grace

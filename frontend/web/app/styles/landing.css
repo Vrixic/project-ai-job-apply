@@ -156,7 +156,7 @@
 
 .landing-capability-grid {
   display: grid;
-  grid-template-columns: repeat(4, minmax(0, 1fr));
+  grid-template-columns: repeat(3, minmax(0, 1fr));
   gap: 14px;
 }
 
@@ -195,12 +195,6 @@
   color: var(--text-on-page);
 }
 
-@media (max-width: 1100px) {
-  .landing-capability-grid {
-    grid-template-columns: repeat(2, minmax(0, 1fr));
-  }
-}
-
 @media (max-width: 860px) {
   .landing-page {
     padding: 0 10px;
@@ -223,13 +217,13 @@
   .landing-nav {
     display: none;
   }
-}
 
-@media (max-width: 560px) {
   .landing-capability-grid {
     grid-template-columns: 1fr;
   }
+}
 
+@media (max-width: 560px) {
   /* One way in is enough beside the logo here; joining is the first button on the page. */
   .landing-header-actions .landing-cta-button {
     display: none;

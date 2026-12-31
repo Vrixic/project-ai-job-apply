@@ -54,7 +54,6 @@ const declaredProblems = new Map<string, Readonly<DeclaredProblem>>([
     "404:job_report_target_unavailable",
     { code: "job_report_target_unavailable", title: "Job is unavailable" },
   ],
-  ["404:match_job_unavailable", { code: "match_job_unavailable", title: "Job is unavailable" }],
   ["409:idempotency_conflict", { code: "idempotency_conflict", title: "Idempotency key conflict" }],
   [
     "409:candidate_rights_state_conflict",
@@ -99,14 +98,6 @@ const declaredProblems = new Map<string, Readonly<DeclaredProblem>>([
   [
     "409:job_report_limit_reached",
     { code: "job_report_limit_reached", title: "Job-report limit reached" },
-  ],
-  [
-    "409:match_preferences_required",
-    { code: "match_preferences_required", title: "Job preferences are required" },
-  ],
-  [
-    "409:match_preferences_require_review",
-    { code: "match_preferences_require_review", title: "Job preferences require review" },
   ],
   [
     "409:saved_job_limit_reached",
@@ -201,10 +192,6 @@ const declaredProblems = new Map<string, Readonly<DeclaredProblem>>([
   [
     "503:job_reporting_unavailable",
     { code: "job_reporting_unavailable", title: "Job reporting unavailable" },
-  ],
-  [
-    "503:match_assessment_unavailable",
-    { code: "match_assessment_unavailable", title: "Match assessment unavailable" },
   ],
   [
     "503:entitlement_unavailable",

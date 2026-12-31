@@ -501,6 +501,8 @@ D3.1-003 is complete: the Profile section, answer and import-draft contracts are
 
 2026-12-31 (D7-013): by the owner's direction, no candidate screen says that a job was shared by a user or not confirmed with the employer (ADR-073). Removed from the job list, the job page and the public job page; the extension no longer promises the label, which needs a new extension build. The website part goes live when it is merged.
 
+2026-12-31 (D1-005): by the owner's direction, the website no longer compares a job with the candidate's preferences (ADR-074). The button, its results and the home page card that promised it are removed; the matching service and Gateway route stay. Goes live when it is merged.
+
 2026-10-17: development shutdown is verified (database, NAT, EIP, interface endpoints, routes, rules,
 mappings, tasks and queues all zero; Docker/WSL off; PC on). Final snapshot
 `ai-job-apply-development-shutdown-20261017204046` and its safety snapshot are available/encrypted with

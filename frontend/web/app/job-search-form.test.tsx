@@ -193,7 +193,7 @@ describe("JobSearchForm", () => {
         .querySelector("form")
         ?.dispatchEvent(new Event("submit", { bubbles: true, cancelable: true })),
     );
-    // A link per result; match evidence and reporting belong to the open job, not to the rows.
+    // A link per result; reporting belongs to the open job, not to the rows.
     const links = Array.from(container.querySelectorAll(".job-results h3 a"));
     expect(links.map((link) => link.getAttribute("href"))).toEqual([
       `/jobs?job=${firstJob.id}`,
@@ -212,11 +212,6 @@ describe("JobSearchForm", () => {
         (entry) => entry.textContent === "Save job",
       ),
     ).toHaveLength(2);
-    expect(
-      Array.from(container.querySelectorAll("button")).filter(
-        (entry) => entry.textContent === "Compare with my preferences",
-      ),
-    ).toHaveLength(0);
     expect(container.querySelectorAll(".job-report-control")).toHaveLength(0);
     expect(container.querySelectorAll('a[href^="/jobs/"]')).toHaveLength(0);
     await act(async () => root.render(<JobSearchForm authenticated={false} />));
