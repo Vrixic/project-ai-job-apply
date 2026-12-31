@@ -307,15 +307,21 @@ export function readFormAddresses(): string[] {
 }
 
 /**
- * The addresses of the page's links whose words start with "Apply". A button is never read: pressing
- * one could send something. Serialized by chrome.scripting: self-contained.
+ * The addresses of the page's links whose words start with "Apply", or say "Submit Resume" and lead
+ * to an application page. A button is never read: pressing one could send something. Serialized by chrome.scripting: self-contained.
  */
 export function readApplyLinks(): string[] {
   const addresses = new Set<string>();
   for (const link of document.querySelectorAll<HTMLAnchorElement>("a[href]")) {
-    const named = [link.textContent, link.getAttribute("aria-label")].some((text) =>
-      /^apply(?![a-z])/iu.test((text ?? "").trim()),
-    );
+    const says = (words: RegExp) =>
+      [link.textContent, link.getAttribute("aria-label")].some((text) =>
+        words.test((text ?? "").replace(/\s+/gu, " ").trim()),
+      );
+    // "Submit Resume" (Apple) could also send a stored resume, so its address must say "apply".
+    const named =
+      says(/^apply(?![a-z])/iu) ||
+      (says(/^submit (?:(?:your|a) )?(?:resume|r\u00e9sum\u00e9|cv)(?![a-z])/iu) &&
+        /\/(?:apply|application)(?:\/|$)/iu.test(link.pathname));
     if (named && typeof link.href === "string" && link.href.length <= 2048)
       addresses.add(link.href);
     // One more than is ever accepted, so a page with too many is refused, not cut.

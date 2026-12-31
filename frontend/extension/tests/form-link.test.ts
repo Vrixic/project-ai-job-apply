@@ -77,6 +77,30 @@ it("reads links that say Apply, never a button or another link", () => {
   }
 });
 
+it("reads a link that says Submit Resume only when its address is an application page", () => {
+  const { window } = new JSDOM(
+    `<a href="/app/en-us/apply/200702797-3337">Submit
+       Resume</a><a href="/x/apply/2">Submit your CV</a>
+     <a href="/send/200702797-3337">Submit Resume</a><a href="/applying/3">Submit Resume</a>
+     <a href="/x/apply/4">Submit application</a><a href="/x/apply/5">How to submit a resume</a>
+     <button formaction="/apply/6">Submit Resume</button>`,
+    { url: "https://jobs.example.com/details/200702797-3337/software-engineer" },
+  );
+  vi.stubGlobal("document", window.document);
+  try {
+    const links = readApplyLinks();
+    expect(links).toEqual([
+      "https://jobs.example.com/app/en-us/apply/200702797-3337",
+      "https://jobs.example.com/x/apply/2",
+    ]);
+    expect(
+      findApplyPage("https://jobs.example.com/details/200702797-3337/software-engineer", links),
+    ).toBe(links[0]);
+  } finally {
+    vi.unstubAllGlobals();
+  }
+});
+
 describe("findApplicationForm", () => {
   it("builds the form address of the one posting the page names", () => {
     expect(form(`${EMBED}&gh_src=tracking#app`)).toEqual({
