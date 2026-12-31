@@ -46,7 +46,8 @@ export function shareBlockedText(capture: SanitizedJobCapture): string | undefin
   // Refreshing cannot shorten a description that is over the limit.
   if (capture.descriptionUnavailableReason)
     return "This job cannot be shared because its description is too long.";
-  return `This page does not show the job's ${missing.join(" or ")}. Refresh the page, then inspect it again. If it is still missing, this job cannot be shared.`;
+  // The page may well show it, in a form the reader does not know.
+  return `We could not read the job's ${missing.join(" or ")} on this page. Refresh the page, then inspect it again. If it is still missing, this job cannot be shared.`;
 }
 
 type SharedJobReceipt = Pick<ContributionReceipt, "rejectionReason" | "state"> & {

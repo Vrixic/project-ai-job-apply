@@ -249,7 +249,7 @@ describe("what a Workday share needs", () => {
     const { company: _company, location: _location, ...rest } = capture;
     expect(shareBlockedText(capture)).toBeUndefined();
     expect(shareBlockedText(rest)).toBe(
-      "This page does not show the job's company or location. Refresh the page, then inspect it again. If it is still missing, this job cannot be shared.",
+      "We could not read the job's company or location on this page. Refresh the page, then inspect it again. If it is still missing, this job cannot be shared.",
     );
     expect(shareBlockedText({ ...rest, provider: "greenhouse" })).toBeUndefined();
   });

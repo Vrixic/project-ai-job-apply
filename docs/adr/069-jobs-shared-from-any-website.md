@@ -53,3 +53,19 @@ Some sites show the place only as a short line under the title. It is now read w
 six short lines after the title and every part of it is a known country, a place in a state of the United
 States or in a known country, or says remote or hybrid. Any other line is ignored and the location stays
 missing, as before.
+
+## Amendment (2026-12-31): several places
+
+A posting can name many places, and a list of them is longer than one place may be. The reader now
+returns each place on its own, and a share sends them one by one, up to the 20 a job can have. Beyond
+that, neighbors share an entry, so none is left out.
+
+- Under the title, a line of any length counts, and several lines one after another, as long as every
+  part is a known place. States, Canadian provinces and "Remote - Texas" count as well. A country
+  before its city ("Spain, Barcelona") counts only where the page's own markup calls it an office or
+  location. A city with no state, province or country stays missing, as do job titles and team names.
+- "Austin, TX, Denver, CO" is divided only when it can be done one way; otherwise it stays as written.
+- Page data that names several places gives all of them, not the first. When the line under the title
+  names only other countries than the data does, the line wins: some sites put their head office in the
+  data of every posting.
+- A missing value is described as one we could not read, because the page may well show it.

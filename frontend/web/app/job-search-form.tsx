@@ -15,7 +15,7 @@ import { APPLICATIONS_CHANGED_EVENT, listAppliedApplications } from "../lib/appl
 import { clearLastJobSearch, readLastJobSearch, saveLastJobSearch } from "../lib/last-job-search";
 import { addSavedJobIds, savedJobIds, subscribeSavedJobIds } from "../lib/saved-job-ids";
 import { JobPostingSlot } from "./job-posting-slot";
-import { JobColumns, JobRow } from "./job-row";
+import { JobColumns, JobRow, rowLocation } from "./job-row";
 import {
   appendJobSearchPage,
   buildJobSearchRequest,
@@ -674,7 +674,7 @@ export function JobSearchForm({
                   company={job.company.name}
                   department={job.department}
                   location={
-                    job.locations.length > 0 ? job.locations.join(" · ") : "Location flexible"
+                    job.locations.length > 0 ? rowLocation(job.locations) : "Location flexible"
                   }
                   date={{ label: "Verified", value: job.lastVerifiedAt }}
                   action={saveButton(job.id)}
