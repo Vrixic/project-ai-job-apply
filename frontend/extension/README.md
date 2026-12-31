@@ -362,7 +362,8 @@ rechecks. No clipboard-read or employer-host permission is added; default-off pe
 The web workspace independently needs `NEXT_PUBLIC_APPLICATION_EXTENSION_HANDOFF=enabled`.
 
 Copy the approved application's review link from the web workspace. Open the matching employer
-page and paste the link into “Application review handoff.” Each answer copy rechecks the
+page, press “Paste an application link” in the panel and paste the link into “Application review
+handoff” (the card is hidden while it has no link). Each answer copy rechecks the
 current account, tab, job, packet, approval and original material expiry/withdrawal. Restricted
 answers require question/context confirmation on every copy. Documents stay in the native web
 workspace; the extension performs no fill or submission. Return to the linked application to

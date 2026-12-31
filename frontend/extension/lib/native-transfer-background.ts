@@ -1262,11 +1262,13 @@ export function installNativeTransferBackground(options: {
         intent && Date.now() < intent.deadline
           ? { reviewLink: intent.reviewLink, deadline: intent.deadline }
           : await restoredIntent();
+      // Whether a page or files are still held, so the panel keeps Clear in reach without a link.
+      const held = ["none", "consumed"].includes(transfer.phase()) ? {} : { filesHeld: true };
       return pending
-        ? { ok: true, reviewLink: pending.reviewLink, expiresAtMs: pending.deadline }
+        ? { ok: true, reviewLink: pending.reviewLink, expiresAtMs: pending.deadline, ...held }
         : Date.now() < preparingUntil
-          ? { ok: true, preparingUntilMs: preparingUntil }
-          : { ok: true };
+          ? { ok: true, preparingUntilMs: preparingUntil, ...held }
+          : { ok: true, ...held };
     },
     // Private executor composition only. No content in popup snapshots or external responses.
     consume: transfer.consume,

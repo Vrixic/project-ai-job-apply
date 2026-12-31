@@ -259,10 +259,20 @@ function fillNotes(notes: unknown): string {
   return parts.length ? ` ${parts.join(" ")}` : "";
 }
 
+/** What must stay in reach without a link: open questions, and a fill that did not end complete. */
+const UNFINISHED = [
+  "[data-draft-choice]",
+  "[data-choice-use]",
+  "[data-answer-offer]",
+  "[data-handoff-content] > *",
+  '[data-fill-progress]:not([data-phase="done"])',
+  '[data-fill-progress][data-step-state="waiting"]',
+  '[data-fill-progress] [data-status="left"]',
+].join(",");
+
 export function mountApplicationHandoff() {
   const section = document.querySelector<HTMLElement>("#application-handoff");
   if (!section || !extensionConfiguration.applicationHandoffWebOrigin) return;
-  section.hidden = false;
   const privacy = document.querySelector<HTMLElement>(".privacy");
   if (privacy)
     privacy.textContent =
@@ -274,6 +284,35 @@ export function mountApplicationHandoff() {
   const status = section.querySelector<HTMLElement>("[data-handoff-status]");
   if (!input || !load || !clear || !content || !status) throw new Error("Missing handoff controls");
   const working = mountWorkingView(status);
+  const paste = document.querySelector<HTMLButtonElement>("#application-handoff-paste");
+  /** The candidate asked for the empty field, to paste a link the website told them to copy. */
+  let pasting = false;
+  /** The extension still holds this application's page or files, so Clear must stay in reach. */
+  let filesHeld = false;
+  /**
+   * The card is there only for an application: a link, or anything of one that is not finished.
+   * Otherwise the panel is for sharing a job, with one quiet way to paste a link.
+   */
+  const showCard = () => {
+    if (input.value) pasting = false;
+    const needed =
+      input.value !== "" ||
+      busy ||
+      filesHeld ||
+      opening !== undefined ||
+      status.textContent !== "" ||
+      section.querySelector(UNFINISHED) !== null;
+    // Emptied to type another link: the field does not vanish while it is being used.
+    const typing = document.activeElement === input;
+    const show = needed || pasting || typing;
+    const leaving = !show && section.contains(document.activeElement);
+    section.hidden = !show;
+    if (paste) {
+      paste.hidden = needed || (typing && !pasting);
+      paste.setAttribute("aria-expanded", String(show));
+    }
+    if (leaving) document.querySelector<HTMLElement>("#inspect")?.focus({ preventScroll: true });
+  };
   /** The panel's one status line. An error looks like one and is announced at once. */
   const write = (text: string, tone?: "error") => {
     status.setAttribute("role", tone ? "alert" : "status");
@@ -391,6 +430,7 @@ export function mountApplicationHandoff() {
     busy = false;
     own.button.disabled = false;
     working.end();
+    showCard();
   };
   /** How a press ended. Not shown over a newer press, nor after the panel stopped listening. */
   const tell = (own: Press, text: string, tone?: "error") => {
@@ -770,6 +810,7 @@ export function mountApplicationHandoff() {
         const cleared = await ask({ action: "application_native_clear" }, ANSWER_MS.quick);
         if (!cleared.ok) throw Error();
         preparedFor = undefined;
+        filesHeld = false;
         write(
           "Approved file transfer cleared. If Apply had started, review the workspace before any further submission.",
         );
@@ -1155,6 +1196,7 @@ export function mountApplicationHandoff() {
         }
         if (!response.ok) throw Object.assign(Error(), { stage: response.stage });
         if (own.ended) return;
+        filesHeld = true;
         preparedFor = preparing?.key;
         const next = wantedFor(reviewLink)?.action;
         wanted = undefined;
@@ -1263,13 +1305,21 @@ export function mountApplicationHandoff() {
   const BLANK_WAIT_MS = 30_000;
   let waitingSince: number | undefined;
   let recheckTimer: ReturnType<typeof setTimeout> | undefined;
+  const heldFiles = (answer: { ok?: unknown; filesHeld?: unknown } | undefined) => {
+    if (answer?.ok !== true) return;
+    filesHeld = answer.filesHeld === true;
+    showCard();
+  };
   const offerPendingIntent = async () => {
     if (!extensionConfiguration.applicationExecutionEnabled || busy) return;
     clearTimeout(recheckTimer);
     try {
       const response = (await chrome.runtime.sendMessage({
         action: "application_pending_intent",
-      })) as { ok?: boolean; reviewLink?: unknown; preparingUntilMs?: unknown } | undefined;
+      })) as
+        | { ok?: boolean; reviewLink?: unknown; preparingUntilMs?: unknown; filesHeld?: unknown }
+        | undefined;
+      heldFiles(response);
       if (!response?.ok || typeof response.reviewLink !== "string") {
         const waiting =
           response?.ok === true &&
@@ -1285,6 +1335,7 @@ export function mountApplicationHandoff() {
       // page is doing, and show the panel only with the link in place. A link the candidate pasted
       // themselves is left alone.
       if (!input.value || input.value === response.reviewLink) input.value = response.reviewLink;
+      showCard();
       showPreparing(undefined);
       const page = await activeTabKey();
       if (page?.key === preparedFor) return;
@@ -1342,9 +1393,9 @@ export function mountApplicationHandoff() {
   // 20 seconds keeps the worker (and so the selection) alive; closing the panel lets it all go.
   if (extensionConfiguration.applicationExecutionEnabled)
     setInterval(() => {
-      void Promise.resolve(
-        chrome.runtime.sendMessage({ action: "application_pending_intent" }),
-      ).catch(() => undefined);
+      void Promise.resolve(chrome.runtime.sendMessage({ action: "application_pending_intent" }))
+        .then(heldFiles)
+        .catch(() => undefined);
     }, WORKER_HEARTBEAT_MS);
   function withdrawQuestions() {
     pendingOffer?.cancel();
@@ -1389,6 +1440,7 @@ export function mountApplicationHandoff() {
     if (openForm) openForm.hidden = true;
     busy = running;
     if (load) load.disabled = false;
+    showCard();
     return chrome.runtime
       .sendMessage({ action: "application_handoff_clear" })
       .catch(() => undefined);
@@ -1521,7 +1573,19 @@ export function mountApplicationHandoff() {
       }
     }
   });
-  clear.addEventListener("click", () => discard());
+  clear.addEventListener("click", async () => {
+    pasting = false;
+    void discard();
+    const current = generation;
+    // A run may have used the files since this panel last knew: ask before saying they are held.
+    await ask({ action: "application_pending_intent" }, ANSWER_MS.quick)
+      .then(heldFiles)
+      .catch(() => undefined);
+    if (filesHeld && current === generation && !input.value && !busy && !status.textContent)
+      write(
+        "The link is cleared. ApplyDash still holds the approved files for this application: press Clear approved file transfer to remove them.",
+      );
+  });
   section
     .querySelector<HTMLButtonElement>("[data-handoff-form]")
     ?.addEventListener("click", async () => {
@@ -1573,6 +1637,26 @@ export function mountApplicationHandoff() {
   window.addEventListener("focus", expires);
   document.addEventListener("visibilitychange", () => {
     if (document.visibilityState === "hidden") discard("", true);
-    else expires();
+    else {
+      expires();
+      // Hiding the panel emptied the link. An application still waiting puts it, and the card, back.
+      if (!input.value) void offerPendingIntent();
+    }
   });
+  paste?.addEventListener("click", () => {
+    pasting = !pasting;
+    showCard();
+    if (pasting) input.focus();
+  });
+  input.addEventListener("input", showCard);
+  // After the focus has moved on, so an emptied field is seen as left.
+  input.addEventListener("blur", () => setTimeout(showCard));
+  // Every message, question and result is put in the card: whatever appears there shows it.
+  new MutationObserver(showCard).observe(section, {
+    attributeFilter: ["data-phase", "data-status", "data-step-state"],
+    characterData: true,
+    childList: true,
+    subtree: true,
+  });
+  showCard();
 }
