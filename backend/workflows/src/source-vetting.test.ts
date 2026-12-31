@@ -92,7 +92,7 @@ describe("createAutomatedSourceVetting (ADR-066)", () => {
         model: "gpt-6-luna",
         modelVersion: "gpt-6-luna",
         promptId: "source-vetting",
-        promptVersion: "source-vetting-v3",
+        promptVersion: "source-vetting-v4",
       },
     });
   });
