@@ -480,6 +480,18 @@ it("keeps the selection, the resume and the pending Apply through a token refres
   expect(owned.signal.aborted).toBe(false);
 });
 
+it("says that it holds files, so the panel keeps Clear in reach, until they are used or cleared", async () => {
+  const f = uploadedSetup();
+  expect(await f.composition.pendingIntent()).toEqual({ ok: true });
+  await f.composition.select(LINK);
+  expect(await f.composition.pendingIntent()).toEqual({ ok: true, filesHeld: true });
+  f.composition.consumeSelected(LINK);
+  expect(await f.composition.pendingIntent()).toEqual({ ok: true });
+  await f.composition.select(LINK);
+  f.composition.clear();
+  expect(await f.composition.pendingIntent()).toEqual({ ok: true });
+});
+
 it.each([
   ["another account", { oldValue: { identityFence: "A" }, newValue: { identityFence: "B" } }],
   ["a sign-out", { oldValue: { identityFence: "A" } }],

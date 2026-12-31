@@ -23,11 +23,11 @@ One HTTPS request per batch of up to 10 questions to `https://api.typesafe.ai/v1
 | Job preferences: work modes, preferred locations, relocation, notice period, earliest start date | Standard only | Short fields |
 | Country of residence as a two-letter code | Standard only | The code only, never the street address |
 | Saved answers that are not on a restricted topic (question and answer) | Standard only | 30 answers, dropped first when the context is too large |
-| The candidate's own saved statement on one restricted topic (work authorization, sponsorship, gender, race and ethnicity, disability, veteran status, age, attestations) | That one restricted question only. As built on 2026-12-10 (not released): with the job's posted locations for a work-authorization topic and nothing about the job otherwise. Released code still adds the job title, company and locations | A Yes or No, one of the Profile's fixed options, or two-letter country codes; anything else is not sent |
+| The candidate's own saved statement on one restricted topic (work authorization, sponsorship, gender, race and ethnicity, disability, veteran status, age, attestations) | That one restricted question only. With the job's posted locations for a work-authorization topic and nothing about the job otherwise (released 2026-12-10) | A Yes or No, one of the Profile's fixed options, or two-letter country codes; anything else is not sent |
 
 Not sent as fields: name, email, phone, street address, the resume file, any account identifier. No user
-id is sent; all requests use the one platform API key. The fact text is the candidate's own wording. In
-released code it is not scrubbed. As built on 2026-12-10 (not released), the candidate's own name, email,
+id is sent; all requests use the one platform API key. The fact text is the candidate's own wording,
+scrubbed since the release of 2026-12-10: the candidate's own name, email,
 phone, street address, postal code and links, and anything shaped like an email address, link, handle,
 phone number or document number, are replaced by tokens in the fact text, saved answers, notice period,
 preferred locations and the job's title and description; the request is refused when an identifier
@@ -123,8 +123,7 @@ The owner answered the five open questions on 2026-12-10:
 5. The Terms wording is reworded to these answers (section 5). It must not promise anything about
    TypeSafe's training or retention. Confirmed by the owner on 2026-12-10.
 
-How the code meets the condition, after the change built on 2026-12-10 (unit-tested, not released; the
-released Gateway does not have it yet):
+How the code meets the condition, after the change released to AWS development on 2026-12-10:
 
 - A restricted question travels in its own request holding only the question, its options, the
   candidate's saved statement on that topic and, for a work-authorization topic, the job's posted
@@ -145,13 +144,13 @@ What it still does not prove:
   identify a person without a name. This only blurs as traffic grows.
 - Residual 2 (other people's names): the name of another person written inside a fact without a title
   (Dr, Mr, Ms) is not detected, the same limit ADR-059 records for resumes.
-- Residual 3 (employer wording): in released code the employer's question and options are sent as
-  written, in both kinds of request, and saved answers such as a preferred name or a mailing address go
-  with the career history. Closed in code on 2026-12-23, not released
+- Residual 3 (employer wording), closed by the release of 2026-12-23: the employer's question and options
+  were sent as written, in both kinds of request, and saved answers such as a preferred name or a mailing
+  address went with the career history
   ([ADR-061](../adr/061-choice-answers-decided-by-jev.md), amendment 2026-12-23).
-- Residual 4 (spellings): in released code the candidate's own name with an accent added or dropped, split
-  at its hyphen, in lower case or run together, and phone numbers in some national formats, are not
-  recognized. Closed in code on 2026-12-23, not released. The home city, a street address without a house
+- Residual 4 (spellings), partly closed by the release of 2026-12-23: the candidate's own name with an
+  accent added or dropped, split at its hyphen, in lower case or run together, and phone numbers in some
+  national formats, were not recognized and now are. The home city, a street address without a house
   number and a personal site that is not in the Profile are still not recognized.
 
 ## 5. Draft wording for the Terms of Service (for D6-016), reworded 2026-12-10
@@ -193,5 +192,6 @@ trust.typesafe.ai/subprocessors."
 2. Never consent to training on customer data (MCA 4.1); standing rule, no action.
 3. Done 2026-12-10: the Gateway with the scrubbing and job-removal change (D3.2-020) is released on
    AWS development (source `54081750`). Four choice-answers requests succeeded there on 2026-12-23;
-   nothing logged shows what was removed from them.
+   nothing logged shows what was removed from them. Since the release of 2026-12-23 each request logs
+   counts; seven on 2026-12-30 passed the final check.
 4. The residuals in section 4 are open engineering facts, not owner actions.

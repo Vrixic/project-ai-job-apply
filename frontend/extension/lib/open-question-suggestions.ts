@@ -42,6 +42,10 @@ export interface AskedQuestion {
 
 type Reason = Pick<Suggestion, "option" | "note">;
 
+/** What the platform accepts in one request to AI. A longer list or a later question is asked here. */
+const AI_QUESTIONS = 10;
+const AI_OPTIONS = 12;
+
 /** Saved like any answer of the candidate's own: it is listed, and can be changed, in the Profile. */
 export const MESSAGES_QUESTION =
   "Do you want WhatsApp or text messages from employers about your applications?";
@@ -199,7 +203,10 @@ export function splitOpenQuestions(
       continue;
     }
     const note = openNote(item, packet.fields);
+    // One too many for AI is still asked in the panel; a consent goes nowhere, as before.
+    const fits = options.length <= AI_OPTIONS && ask.length < AI_QUESTIONS;
     if (
+      fits &&
       mayAskAi(
         { ref, name: "", label: question, type: "radio", required: true, options },
         packet.fields,

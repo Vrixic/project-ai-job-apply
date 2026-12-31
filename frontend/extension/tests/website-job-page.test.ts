@@ -120,6 +120,35 @@ describe("the general page reader (ADR-069)", () => {
     body.replace('<p class="job-location">Example City</p>', after);
   const payNote = "<div><h3>Location</h3><span>(based on market rates)</span></div>";
 
+  it.each([
+    "United States",
+    "Seattle, WA",
+    "Remote - USA",
+    "San Francisco, CA • New York, NY • United States",
+    "Toronto, Ontario, Canada",
+  ])("reads %s right under the title without a label", (place) => {
+    const html = body.replace('<p class="job-location">Example City</p>', `<div>${place}</div>`);
+    expect(read({ html }).location).toBe(place);
+  });
+  it.each(["Engineering", "Full time, Growth", "Remote", "United Statesmen", "Python, Go, SQL"])(
+    "does not take %s under the title for a place",
+    (text) => {
+      const html = body.replace('<p class="job-location">Example City</p>', `<div>${text}</div>`);
+      expect(read({ html }).location).toBeUndefined();
+    },
+  );
+  it("reads it when the title stands above the main part of the page", () => {
+    const html = `<div><h1>Platform Engineer</h1><div>United States<p><button>Apply now</button></p></div></div>${body
+      .replace("<h1>Platform Engineer</h1>", "")
+      .replace('<p class="job-location">Example City</p>', "")}`;
+    expect(read({ html }).location).toBe("United States");
+  });
+  it("does not search the posting itself for a place", () => {
+    const html = body
+      .replace('<p class="job-location">Example City</p>', "")
+      .replace("<p>Five years", "<p>Canada</p><p>Five years");
+    expect(read({ html }).location).toBeUndefined();
+  });
   it("reads a location label that is wrapped on its own, not a note about pay", () => {
     const label = "<h4><span>Location</span></h4><p><strong>Remote (Hybrid UK)</strong></p>";
     expect(read({ html: labelled(`<div>${label}</div>${payNote}`) }).location).toBe(

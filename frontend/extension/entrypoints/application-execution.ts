@@ -243,14 +243,14 @@ if (!Object.hasOwn(globalThis, installed)) {
                     (mayAskAi(asked, packet) ||
                       !mayAskAi({ ...asked, name: "", label: text }, packet)) &&
                     options.length >= 2 &&
-                    options.length <= 12 &&
+                    options.length <= 300 &&
                     new Set(options).size === options.length &&
                     options.every((option) => option.length >= 1 && option.length <= 200) &&
                     text.length >= 3
                     ? [{ ref, question: text, options: [...options] }]
                     : [];
                 })
-                .slice(0, 10);
+                .slice(0, 30);
             }
           }
           return {

@@ -25,7 +25,9 @@ export interface ChoiceResult {
   unavailable?: string;
 }
 
-const MAX_LINES = 10;
+const MAX_LINES = 30;
+/** More options than this are shown as one list to pick from, not as buttons. */
+const BUTTON_OPTIONS = 6;
 const shorten = (text: string, limit: number) =>
   text.length > limit ? `${text.slice(0, limit - 1)}…` : text;
 
@@ -68,7 +70,7 @@ export function isChoiceResult(value: unknown): value is ChoiceResult {
               ? text(item.option, 200)
               : Array.isArray(item.options) &&
                 item.options.length >= 2 &&
-                item.options.length <= 12 &&
+                item.options.length <= 300 &&
                 item.options.every((option) => text(option, 200))))
       );
     }) &&
@@ -176,7 +178,14 @@ export function showChoiceResults(
       text.textContent = proposal.note;
     } else
       text.textContent = `Restricted question: ${asked} AI suggests "${shorten(proposal.option, 60)}" (${Math.round(proposal.probability * 100)}% sure, from your own saved statement). Nothing is chosen until you confirm.`;
-    const picks = "options" in proposal ? proposal.options : [undefined];
+    const long = "options" in proposal && proposal.options.length > BUTTON_OPTIONS;
+    const picks = "options" in proposal && !long ? proposal.options : [undefined];
+    const list = long ? doc.createElement("select") : undefined;
+    if (list && "options" in proposal) {
+      list.setAttribute("aria-label", asked.replace(/\s*\*$/u, ""));
+      list.add(new Option("Choose an answer", ""));
+      for (const option of proposal.options) list.add(new Option(option, option));
+    }
     const uses = picks.map((option) => {
       const use = doc.createElement("button");
       use.type = "button";
@@ -189,7 +198,11 @@ export function showChoiceResults(
           : "note" in proposal && "option" in proposal
             ? `Use "${shorten(proposal.option, 60)}"`
             : "Use this answer";
-      use.addEventListener("click", () => void answer(true, option));
+      use.addEventListener("click", () => {
+        if (!list) return void answer(true, option);
+        if (list.value === "") return list.focus();
+        void answer(true, list.value);
+      });
       return use;
     });
     const skip = doc.createElement("button");
@@ -197,7 +210,7 @@ export function showChoiceResults(
     skip.dataset.choiceSkip = proposal.ref;
     skip.className = "secondary";
     skip.textContent = "I will answer it myself";
-    row.append(...heading, text, ...uses, skip);
+    row.append(...heading, text, ...(list ? [list] : []), ...uses, skip);
     const settle = (message: string) => {
       row.replaceChildren(...heading);
       const done = doc.createElement("p");
@@ -207,6 +220,7 @@ export function showChoiceResults(
     const answer = async (accept: boolean, option?: string) => {
       for (const use of uses) use.disabled = true;
       skip.disabled = true;
+      if (list) list.disabled = true;
       let applied: boolean | "not_saved" = false;
       try {
         applied = await (option === undefined

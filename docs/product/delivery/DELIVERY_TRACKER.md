@@ -76,6 +76,8 @@ The owner answered the open questions in chat. Recorded decisions:
 
 2026-12-23 (owner confirmation, D3.2-006): the owner's live run was recorded as submitted without asking and is listed once under Applied jobs; D3.2-006 is complete. D3.2 stays in progress with 17 of 19 tasks complete and 2 of 5 exit criteria ticked. Open: D3.2-019, D3.2-020 and three exit criteria. The job site was not named, so the Ashby criterion stays open. The recorded report was answered 503 after it was saved; not fixed.
 
+2026-12-30 (D3.2-020): complete, accepted by the owner. Released 2026-12-23; seven live requests passed the final check, by counts only. A person's check of the text sent to AI is added for launch as D6-026. D3.2 stays in progress with 18 of 19 tasks complete. Open: D3.2-019 and three exit criteria.
+
 Still needing the owner: an AWS sign-in for the deployment, the Stripe account values (`STRIPE_SECRET_KEY`, `STRIPE_WEBHOOK_SECRETS`, `STRIPE_PRO_PRICE_ID`, `BILLING_APP_BASE_URL`), counsel, the independent assessor, and staging and production accounts and Auth0 tenants (D6-013, D6-014, D6-021).
 
 ## D3 — High-quality application preparation
@@ -457,11 +459,15 @@ D3.1-003 is complete: the Profile section, answer and import-draft contracts are
 
 2026-12-30 (D7-013): the owner's Stripe run finished but left questions the saved answers cover, and ticked empty dropdowns. Now filled: Location (City), country of residence, city and state, current or previous employer and title, and a gender or "prefer not to say" listed under another name (fixed lists, never a nearest match). A dropdown is ticked only when it shows an answer. Sponsorship for a job in more than one country, past employment at the company and message opt-ins stay with the candidate. Tried on Stripe's public form with made-up answers and nothing sent; then confirmed by the owner in the installed extension.
 
-2026-12-30 (D7-013): live on Stripe the WhatsApp card worked, but the sponsorship and ever-employed questions were left empty and unasked. Every required choice still open on a one-page form, except consents and signatures, is now asked in the panel with the reason (ADR-061 amendment). Tested with simulated replies, not live.
+2026-12-30 (D7-013): sharing reads a place shown under the title without a label (Databricks, Airbnb), and the panel asks up to 30 open choice questions, with a list for long ones (a 35-option question on a real Datadog form). Tried on the public pages, not in the installed extension. A Greenhouse form with a "select all that apply" question (Coinbase) is still refused whole.
+
+2026-12-30 (D7-013): live on Stripe the WhatsApp card worked, but the sponsorship and ever-employed questions were left empty and unasked. Every required choice still open on a one-page form, except consents and signatures, is now asked in the panel with the reason (ADR-061 amendment). Confirmed live by the owner.
 
 2026-12-30 (D7-013): questions Jev cannot answer on a one-page form get a suggestion the candidate presses: worked at this employer (from the work history), sponsorship for a job in several countries (the saved United States answer), and WhatsApp or text messages (picked once, then saved to the Profile). Fixed rules, no AI (ADR-061 and ADR-062 amendments). Not yet in the installed extension.
 
 2026-12-30 (D3.2-006): on the job page, a cover letter requested while the resume was still loading no longer breaks the resume, and a letter still being written is picked up after a reload with its status shown, without a second request. While a resume is being generated the cover letter waits, and the page says so. Website only; tested against a simulated server, not live.
+
+2026-12-30 (D7-013): the extension panel hides the whole application card while it has no application link, so a page opened only to share a job shows only sharing. It stays while a fill, a result or approved files still need the candidate (ADR-045 amendment). Not yet in the installed extension.
 
 2026-10-17: development shutdown is verified (database, NAT, EIP, interface endpoints, routes, rules,
 mappings, tasks and queues all zero; Docker/WSL off; PC on). Final snapshot

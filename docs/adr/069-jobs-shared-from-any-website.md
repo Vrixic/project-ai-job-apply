@@ -46,3 +46,10 @@ reader for every other website.
 - A site that shows a posting only inside a frame from another site, or without an employer or a
   location, cannot be shared from that page.
 - Jobs migration 0033 is needed before the Gateway and D2 releases that name `other`.
+
+## Amendment (2026-12-30): a place under the title without a label
+
+Some sites show the place only as a short line under the title. It is now read when it is one of the first
+six short lines after the title and every part of it is a known country, a place in a state of the United
+States or in a known country, or says remote or hybrid. Any other line is ignored and the location stays
+missing, as before.
