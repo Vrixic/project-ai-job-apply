@@ -9,7 +9,10 @@ Every step below needs the owner's own yes at the time.
    checks and one index, and changes no job. The new code must not run before it: every job read
    selects the new column.
 2. **Release the functions**: the Gateway, and the scheduled and signal shared-jobs functions. They
-   may go in one plan. The website may be deployed before or after them.
+   may go in one plan. The Gateway released on 2026-12-31 (`4b3ab473`) refuses the
+   `include=suggestedDepartment` query, so another Gateway release is needed.
+   Only after it is live may the website ask for the suggested department, in
+   `frontend/web/app/api/platform/jobs/[jobId]/route.ts`. Asking sooner stops every job from opening.
 3. **Turn it on**: `department_choice_enabled = true` in `d2_community_runtime`. It needs
    `ai_review_enabled`, and uses its key, network path and time limit. New jobs without a department
    get one from now on.

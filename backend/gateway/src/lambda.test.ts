@@ -578,6 +578,30 @@ describe("API Gateway Lambda boundary", () => {
     expect(trailing.statusCode).toBe(404);
   });
 
+  it("passes on the one query a job accepts, and refuses any other (ADR-072)", async () => {
+    const inject = vi.fn().mockResolvedValue({
+      statusCode: 200,
+      body: "{}",
+      headers: { "content-type": "application/json" },
+    });
+    const handler = createApiGatewayHandler({
+      app: Promise.resolve({ inject }),
+      issuer: ISSUER,
+      audience: AUDIENCE,
+      principalBridge: createInvocationPrincipalBridge(),
+    });
+    const path = "/v1/jobs/019d04cf-1f80-7000-8000-00000000a111";
+    const status = async (rawQueryString: string) =>
+      (await invoke(handler, routedEvent("GET", path, { rawQueryString }))).statusCode;
+
+    expect(await status("")).toBe(200);
+    expect(inject.mock.calls.at(-1)?.[0].url).toBe(path);
+    expect(await status("include=suggestedDepartment")).toBe(200);
+    expect(inject.mock.calls.at(-1)?.[0].url).toBe(`${path}?include=suggestedDepartment`);
+    for (const bad of ["include=other", "include=suggestedDepartment&x=1", "x=1"])
+      expect(await status(bad)).toBe(400);
+  });
+
   it("allows the notifications inbox routes with a bounded query only on the list (D5-001)", async () => {
     const inject = vi.fn().mockResolvedValue({
       statusCode: 200,
