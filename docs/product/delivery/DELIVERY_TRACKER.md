@@ -487,6 +487,8 @@ D3.1-003 is complete: the Profile section, answer and import-draft contracts are
 
 2026-12-31: a live check found that no job opened on the website. Since #1100 it asked for the suggested department, and the Gateway's entry point refused that query. The website no longer asks, and the Gateway's code now accepts the query. That needs a Gateway release before the website can ask again; until then suggested departments do not show on the job page or in Applied. The same check fixed long job titles squeezed beside the three buttons on narrow desktop windows, and the D3 browser script, which no longer built, runs and passes again.
 
+2026-12-31 (D7-013): suggested departments are released and on in AWS development. The real model chose one for each of the 9 existing jobs that had none. The Gateway was released from `7c4ebc41`, so the website asks for the suggested department again, for the job page and Applied. This replaces the "not released" lines above.
+
 2026-12-31 (D7-013): from the job's page, Autofill now also follows a "Submit Resume" link to the employer's application page (Apple; ADR-070 amendment), under the same checks as an "Apply" link. Its address is read correctly on Apple's public job page; the form behind the sign-in is not tested. Not installed.
 
 2026-12-31: the extension keeps a shared job's line breaks and list bullets in its description, and the server's check of a shared Greenhouse, Lever or Ashby job compares the words whatever the lines. Release the server first: until then it refuses such jobs shared from the new extension. Not released and not in the installed extension.
