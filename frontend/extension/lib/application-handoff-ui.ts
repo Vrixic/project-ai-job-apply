@@ -294,33 +294,22 @@ export function mountApplicationHandoff() {
   const status = section.querySelector<HTMLElement>("[data-handoff-status]");
   if (!input || !load || !clear || !content || !status) throw new Error("Missing handoff controls");
   const working = mountWorkingView(status);
-  const paste = document.querySelector<HTMLButtonElement>("#application-handoff-paste");
-  /** The candidate asked for the empty field, to paste a link the website told them to copy. */
-  let pasting = false;
   /** The extension still holds this application's page or files, so Clear must stay in reach. */
   let filesHeld = false;
   /**
    * The card is there only for an application: a link, or anything of one that is not finished.
-   * Otherwise the panel is for sharing a job, with one quiet way to paste a link.
+   * Otherwise the panel is for sharing a job. The link is never typed: the website hands it over.
    */
   const showCard = () => {
-    if (input.value) pasting = false;
-    const needed =
+    const show =
       input.value !== "" ||
       busy ||
       filesHeld ||
       opening !== undefined ||
       status.textContent !== "" ||
       section.querySelector(UNFINISHED) !== null;
-    // Emptied to type another link: the field does not vanish while it is being used.
-    const typing = document.activeElement === input;
-    const show = needed || pasting || typing;
     const leaving = !show && section.contains(document.activeElement);
     section.hidden = !show;
-    if (paste) {
-      paste.hidden = needed || (typing && !pasting);
-      paste.setAttribute("aria-expanded", String(show));
-    }
     if (leaving) document.querySelector<HTMLElement>("#inspect")?.focus({ preventScroll: true });
   };
   /** The panel's one status line. An error looks like one and is announced at once. */
@@ -911,7 +900,7 @@ export function mountApplicationHandoff() {
         if (!input.value) {
           tell(
             own,
-            "Press Apply on the website first. The review link fills in by itself.",
+            "Press Apply on the website first. This panel then fills in by itself.",
             "error",
           );
           return;
@@ -1372,6 +1361,25 @@ export function mountApplicationHandoff() {
   const BLANK_WAIT_MS = 30_000;
   let waitingSince: number | undefined;
   let recheckTimer: ReturnType<typeof setTimeout> | undefined;
+  /** The application this panel last took over from the website, also after its link is cleared. */
+  let taken: string | undefined;
+  /** The candidate cleared this one: it does not come back while they stay on the same page. */
+  let dismissed: string | undefined;
+  /** Apply was pressed for another application: nothing of the one before stays under its link. */
+  const takeOver = (reviewLink: string) => {
+    if (taken !== undefined && taken !== reviewLink) {
+      void discard();
+      fillView?.dispose();
+      fillView = undefined;
+      clearStepChoices();
+      preparedFor = undefined;
+      waitingSince = undefined;
+    }
+    taken = reviewLink;
+    dismissed = undefined;
+    input.value = reviewLink;
+    showCard();
+  };
   const heldFiles = (answer: { ok?: unknown; filesHeld?: unknown } | undefined) => {
     if (answer?.ok !== true) return;
     filesHeld = answer.filesHeld === true;
@@ -1387,6 +1395,8 @@ export function mountApplicationHandoff() {
         | { ok?: boolean; reviewLink?: unknown; preparingUntilMs?: unknown; filesHeld?: unknown }
         | undefined;
       heldFiles(response);
+      // A button was pressed meanwhile: that step goes on, and the next look takes up the rest.
+      if (busy) return;
       if (!response?.ok || typeof response.reviewLink !== "string") {
         const waiting =
           response?.ok === true &&
@@ -1399,10 +1409,8 @@ export function mountApplicationHandoff() {
         return;
       }
       // The application is ready, so its review link is known: set it now, whatever the employer
-      // page is doing, and show the panel only with the link in place. A link the candidate pasted
-      // themselves is left alone.
-      if (!input.value || input.value === response.reviewLink) input.value = response.reviewLink;
-      showCard();
+      // page is doing, and show the panel only with the link in place. The latest Apply counts.
+      takeOver(response.reviewLink);
       showPreparing(undefined);
       const page = await activeTabKey();
       if (page?.key === preparedFor) return;
@@ -1433,12 +1441,8 @@ export function mountApplicationHandoff() {
         void offerSite(response.reviewLink);
         return;
       }
-      if (input.value !== response.reviewLink) {
-        endOpening(
-          "The application form is open. When it has loaded, press Use this employer page.",
-        );
-        return;
-      }
+      // Cleared, or replaced by a later Apply, while the page was being read.
+      if (input.value !== response.reviewLink) return;
       section.querySelector<HTMLButtonElement>("[data-native-select]")?.click();
     } catch {
       // No pending application, or the extension did not answer: the candidate can still select.
@@ -1459,10 +1463,23 @@ export function mountApplicationHandoff() {
   // Chrome stops an idle extension worker after about 30 seconds, and with it the selected page and
   // the resume, which the worker holds in memory only. While this panel is open, a quiet read every
   // 20 seconds keeps the worker (and so the selection) alive; closing the panel lets it all go.
+  // The same read picks up an application the panel missed: its notice was lost, or it came while a
+  // step was running.
   if (extensionConfiguration.applicationExecutionEnabled)
     setInterval(() => {
       void Promise.resolve(chrome.runtime.sendMessage({ action: "application_pending_intent" }))
-        .then(heldFiles)
+        .then((answer) => {
+          heldFiles(answer);
+          const link = answer?.ok === true ? answer.reviewLink : undefined;
+          if (
+            typeof link === "string" &&
+            link !== input.value &&
+            link !== dismissed &&
+            opening === undefined &&
+            document.visibilityState !== "hidden"
+          )
+            void offerPendingIntent();
+        })
         .catch(() => undefined);
     }, WORKER_HEARTBEAT_MS);
   function withdrawQuestions() {
@@ -1514,14 +1531,22 @@ export function mountApplicationHandoff() {
       .sendMessage({ action: "application_handoff_clear" })
       .catch(() => undefined);
   }
+  /** Ends what is shown of the application, and keeps its link: nobody can type it in again. */
+  function endPreview(message = "") {
+    const link = input?.value ?? "";
+    const cleared = discard(message);
+    if (input) input.value = link;
+    showCard();
+    return cleared;
+  }
   function expires() {
     if (snapshot && Date.now() >= snapshot.deadline)
-      discard("This preview expired. Load the current review link again.");
+      endPreview("This preview expired. Press Load approved answers again.");
   }
   load.addEventListener("click", async () => {
     if (busy) return;
     const link = input.value;
-    const clearing = discard();
+    const clearing = endPreview();
     busy = true;
     load.disabled = true;
     const current = generation;
@@ -1617,7 +1642,7 @@ export function mountApplicationHandoff() {
                 "Approved answer copied. Check it in the employer form before submitting yourself.",
               );
           } catch {
-            if (current === generation) discard(HANDOFF_FAILURE);
+            if (current === generation) void endPreview(HANDOFF_FAILURE);
           } finally {
             if (current === generation) {
               busy = false;
@@ -1634,7 +1659,7 @@ export function mountApplicationHandoff() {
         "Manual completion only. No fields are filled and nothing is submitted by the extension.",
       );
     } catch {
-      if (current === generation) discard(HANDOFF_FAILURE);
+      if (current === generation) void endPreview(HANDOFF_FAILURE);
     } finally {
       if (current === generation) {
         busy = false;
@@ -1643,7 +1668,7 @@ export function mountApplicationHandoff() {
     }
   });
   clear.addEventListener("click", async () => {
-    pasting = false;
+    dismissed = input.value || taken;
     void discard();
     const current = generation;
     // A run may have used the files since this panel last knew: ask before saying they are held.
@@ -1660,7 +1685,7 @@ export function mountApplicationHandoff() {
     ?.addEventListener("click", async () => {
       if (busy) return;
       const reviewLink = input.value;
-      const clearing = discard();
+      const clearing = endPreview();
       busy = true;
       load.disabled = true;
       const current = generation;
@@ -1679,7 +1704,7 @@ export function mountApplicationHandoff() {
             "Question structure copied without entered answers. Paste it into the matching application's question review within 60 seconds. Clipboard copies remain under your control.",
           );
       } catch {
-        if (current === generation) void discard(FORM_CAPTURE_FAILURE);
+        if (current === generation) void endPreview(FORM_CAPTURE_FAILURE);
       } finally {
         if (current === generation) {
           busy = false;
@@ -1712,14 +1737,6 @@ export function mountApplicationHandoff() {
       if (!input.value) void offerPendingIntent();
     }
   });
-  paste?.addEventListener("click", () => {
-    pasting = !pasting;
-    showCard();
-    if (pasting) input.focus();
-  });
-  input.addEventListener("input", showCard);
-  // After the focus has moved on, so an emptied field is seen as left.
-  input.addEventListener("blur", () => setTimeout(showCard));
   // Every message, question and result is put in the card: whatever appears there shows it.
   new MutationObserver(showCard).observe(section, {
     attributeFilter: ["data-phase", "data-status", "data-step-state"],

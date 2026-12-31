@@ -247,14 +247,6 @@ describe("the side panel follows the page in front of the candidate", () => {
       expect(status()).toContain("click the ApplyDash icon");
     });
 
-    it("is not replaced when the candidate pasted a different one", async () => {
-      mountApplicationHandoff();
-      const input = document.querySelector<HTMLInputElement>("input");
-      if (input) input.value = `${LINK}&pasted=1`;
-      await settle();
-      expect(link()).toBe(`${LINK}&pasted=1`);
-    });
-
     it("prepares a page that never finishes loading after a few seconds, not never", async () => {
       tab = { id: 7, url: EMPLOYER, status: "loading" };
       mountApplicationHandoff();
@@ -301,14 +293,6 @@ describe("the side panel follows the page in front of the candidate", () => {
     await switchTo({ id: 8, url: EMPLOYER });
     expect(selects()).toHaveLength(0);
     expect(status()).toBe("");
-  });
-
-  it("leaves a link the candidate pasted alone", async () => {
-    mountApplicationHandoff();
-    const input = document.querySelector<HTMLInputElement>("input");
-    if (input) input.value = `${LINK}&pasted=1`;
-    await settle();
-    expect(selects()).toHaveLength(0);
   });
 
   it("does not move the selection while a fill is running", async () => {

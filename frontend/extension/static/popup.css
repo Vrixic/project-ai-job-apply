@@ -372,14 +372,6 @@ textarea {
   width: 100%;
 }
 
-/* The one way to the handoff card without a link: a small text action, not a second main button. */
-#application-handoff-paste {
-  border-color: transparent;
-  color: var(--accent);
-  justify-self: start;
-  padding-inline: 2px;
-}
-
 /* The handoff card: one full-width action per row, with the submitting one standing out. */
 #application-handoff > p {
   color: var(--muted);

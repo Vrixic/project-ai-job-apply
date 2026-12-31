@@ -166,6 +166,15 @@ files the extension still holds (`application_pending_intent` answers `filesHeld
 panel that was hidden and shown again asks once more for the waiting application, because hiding it
 empties the link.
 
-Pasting by hand stays possible through one text button outside the card, "Paste an application
-link". It is the only way in for the question capture that comes before Apply (ADR-046) and for a
-build without application execution.
+Owner direction, same day: the candidate never enters the link. The paste button and the visible link
+field are removed, and the panel picks the application up by itself:
+
+- The latest Apply counts. A link from another job replaces the one in the panel and clears what was
+  shown of the earlier application; before, the panel kept the old link as if it had been pasted.
+- The 20-second read that keeps the worker alive also picks up a link the panel missed, or one that
+  came while a step was running. It does nothing while the panel is hidden, and does not bring back
+  an application the candidate cleared.
+- A failed or expired preview keeps the link, since it could not be entered again.
+
+This leaves no way in for the question capture that comes before Apply (ADR-046, off by default) and
+for a build without application execution, because the website hands over a link only at Apply.
