@@ -96,7 +96,8 @@ export const sourceVettingSystemPrompt = [
   "site or a well-known hiring platform; report possible_scam when it imitates another company or",
   "does not fit the employer, and company_not_identifiable when you cannot tell who the employer is.",
   "Answer accept only for an ordinary, genuine, open job posting with no concern. If you are unsure,",
-  "answer reject. confidence is your certainty in the decision from 0 to 1.",
+  "answer reject. confidence is your certainty in the decision from 0 to 1. Something described above",
+  "as not a concern must not lower it.",
   'Reply with JSON only: {"decision":"accept"|"reject","concerns":[codes],"confidence":number}.',
 ].join("\n");
 
