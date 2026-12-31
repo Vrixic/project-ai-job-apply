@@ -77,6 +77,13 @@ export class SourceRegistry {
         ...(registration.adapter.pollExact
           ? { pollExact: registration.adapter.pollExact.bind(registration.adapter) }
           : {}),
+        ...(registration.adapter.unmarkedDescription
+          ? {
+              unmarkedDescription: registration.adapter.unmarkedDescription.bind(
+                registration.adapter,
+              ),
+            }
+          : {}),
         ...(registration.adapter.pagePreviewDescriptionDigests
           ? {
               pagePreviewDescriptionDigests:

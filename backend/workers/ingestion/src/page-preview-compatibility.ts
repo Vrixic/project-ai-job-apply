@@ -52,8 +52,8 @@ function comparatorPreservingDescription(value: string): string | undefined {
 
 /**
  * The characters of a description without any layout: no whitespace, no control or invisible
- * characters, no "•" (the page reader marks list items with it, and the provider's text has no such
- * mark), and none of the literal "\n" Lever writes between sections of its page data. Every visible
+ * characters, no "•" (the page reader and the server mark list items with it, and the page's own text
+ * has no such mark), and none of the literal "\n" Lever writes between sections of its page data. Every visible
  * word, number and other punctuation mark stays, in order.
  */
 export function descriptionWithoutLayout(value: string): string {
@@ -80,6 +80,14 @@ export interface PageDescriptionPreview {
   digests: readonly string[];
   /** The form with a line for each block: the same words and numbers in any layout. */
   matches(pageDescription: string): boolean;
+}
+
+/** What a provider's response says about its description besides the text a job keeps. */
+export interface ReadDescription {
+  /** Absent when the provider's own two versions disagree. */
+  preview?: PageDescriptionPreview;
+  /** The description without the list marks the server adds. */
+  unmarkedDescription: string;
 }
 
 export function pageDescriptionPreview(

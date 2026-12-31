@@ -487,6 +487,8 @@ D3.1-003 is complete: the Profile section, answer and import-draft contracts are
 
 2026-12-31: the extension keeps a shared job's line breaks and list bullets in its description, and the server's check of a shared Greenhouse, Lever or Ashby job compares the words whatever the lines. Release the server first: until then it refuses such jobs shared from the new extension. Not released and not in the installed extension.
 
+2026-12-31: a Greenhouse or Lever job read by the server (and a Workday one, where that source is on) keeps its list bullets in the saved description. A saved job changes only when it is next read. Not released.
+
 2026-12-31 (D3.2-019): resume image `native-resume:9` and the Gateway are released on AWS development with the vague-bullet and project-link fixes. No resume has been made on it yet; the owner's look at one is left.
 
 2026-10-17: development shutdown is verified (database, NAT, EIP, interface endpoints, routes, rules,

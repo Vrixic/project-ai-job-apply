@@ -213,17 +213,17 @@ function providerContent(observation: CatalogObservation) {
   };
 }
 
-function descriptionDigests(observation: CatalogObservation, legacy: boolean): ReadonlySet<string> {
-  const values = [normalizeText(observation.description)];
+function descriptionDigests(description: string, legacy: boolean): ReadonlySet<string> {
+  const values = [normalizeText(description)];
   if (legacy) {
-    values.push(normalizeText(legacyPreviewDescription(observation.description)));
-    const current = comparatorPreservingPreviewDescription(observation.description);
+    values.push(normalizeText(legacyPreviewDescription(description)));
+    const current = comparatorPreservingPreviewDescription(description);
     if (current !== undefined) values.push(normalizeText(current));
-    const complete = fullPreviewDescription(observation.description);
+    const complete = fullPreviewDescription(description);
     if (complete !== undefined) values.push(normalizeText(complete));
-    const firstLine = observation.description.split(/\r?\n/u).find((line) => line.trim());
+    const firstLine = description.split(/\r?\n/u).find((line) => line.trim());
     const heading = firstLine ? normalizeText(firstLine) : "";
-    const full = normalizeText(observation.description);
+    const full = normalizeText(description);
     if (heading.length > 0 && heading.length <= 200 && full.startsWith(`${heading} ${heading} `)) {
       const deduplicated = full.slice(heading.length + 1);
       values.push(deduplicated, normalizeText(legacyPreviewDescription(deduplicated)));
@@ -239,6 +239,8 @@ function descriptionDigests(observation: CatalogObservation, legacy: boolean): R
 function contentMismatchMetrics(
   proposal: NormalizedContributionProposal,
   observation: CatalogObservation,
+  /** The provider's description without the list marks the server adds. */
+  description: string,
   pageDescriptionDigests: readonly string[] = [],
   matchesPage: () => boolean = () => false,
 ) {
@@ -272,7 +274,7 @@ function contentMismatchMetrics(
     ),
     VerificationMismatchDescription: Number(
       proposal.normalizedDescriptionSha256 !== undefined &&
-        !descriptionDigests(observation, legacy).has(proposal.normalizedDescriptionSha256) &&
+        !descriptionDigests(description, legacy).has(proposal.normalizedDescriptionSha256) &&
         !pageDescriptionDigests.includes(proposal.normalizedDescriptionSha256) &&
         !matchesPage(),
     ),
@@ -433,19 +435,25 @@ export class RegisteredIndependentProviderVerifier implements IndependentProvide
         ) {
           return { status: "unavailable", ...base };
         }
-        const mismatches = contentMismatchMetrics(proposal, observation, previewDigests, () => {
-          const page = input.contribution?.posting.description;
-          // The text itself is used only when it is the text the proposal was made from.
-          return (
-            page !== undefined &&
-            sha256(normalizeText(page)) === proposal.normalizedDescriptionSha256 &&
-            registration.adapter.matchesPageDescription?.(
-              source,
-              proposal.provenance.adapterVersion,
-              page,
-            ) === true
-          );
-        });
+        const mismatches = contentMismatchMetrics(
+          proposal,
+          observation,
+          registration.adapter.unmarkedDescription?.(source) ?? observation.description,
+          previewDigests,
+          () => {
+            const page = input.contribution?.posting.description;
+            // The text itself is used only when it is the text the proposal was made from.
+            return (
+              page !== undefined &&
+              sha256(normalizeText(page)) === proposal.normalizedDescriptionSha256 &&
+              registration.adapter.matchesPageDescription?.(
+                source,
+                proposal.provenance.adapterVersion,
+                page,
+              ) === true
+            );
+          },
+        );
         if (Object.values(mismatches).some((count) => count !== 0)) {
           try {
             this.#onContentMismatch?.(mismatches);

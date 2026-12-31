@@ -10,6 +10,7 @@ import {
   legacyPageDescriptionDigests,
   type PageDescriptionPreview,
   pageDescriptionPreview,
+  type ReadDescription,
 } from "./page-preview-compatibility.js";
 import { parsePublicDescriptionHtml } from "./provider-description.js";
 import {
@@ -129,9 +130,10 @@ function isPayLine(value: string, salaryRange: unknown): boolean {
 
 function fullDescription(
   job: Record<string, unknown>,
-  onPreview?: (preview: PageDescriptionPreview) => void,
+  onRead?: (read: ReadDescription) => void,
 ): string {
   const parts: string[] = [];
+  const unmarkedParts: string[] = [];
   const previewParts: string[] = [];
   let previewComplete = true;
   let firstHeading: string | undefined;
@@ -155,6 +157,7 @@ function fullDescription(
         const parsed = parsePublicDescriptionHtml(html);
         if (parts.length === 0) firstHeading = parsed.firstHeading;
         parts.push(parsed.plainText);
+        unmarkedParts.push(parsed.unmarkedText);
         previewParts.push(parsed.textContent);
       } else if (required && typeof value !== "string") {
         throw new Error(`${label} is invalid`);
@@ -162,13 +165,13 @@ function fullDescription(
       return;
     }
     const plainText = canonicalProviderText(value, label, maximumDescriptionLength);
-    if (onPreview) {
+    if (onRead) {
       // Auxiliary HTML must corroborate the authoritative plain section. A missing, malformed,
       // or contradictory representation cannot authorize a page-only compatibility digest.
       try {
         const parsed = parsePublicDescriptionHtml(html);
         // Only the layout may differ. For some postings Lever's two versions have different words.
-        if (descriptionWithoutLayout(parsed.plainText) !== descriptionWithoutLayout(plainText))
+        if (descriptionWithoutLayout(parsed.unmarkedText) !== descriptionWithoutLayout(plainText))
           previewComplete = false;
         if (parts.length === 0) firstHeading = parsed.firstHeading;
         previewParts.push(parsed.textContent);
@@ -177,6 +180,7 @@ function fullDescription(
       }
     }
     parts.push(plainText);
+    unmarkedParts.push(plainText);
   };
 
   // descriptionPlain already includes opening + body. Their separate fields must not be
@@ -195,6 +199,7 @@ function fullDescription(
       const content = parsePublicDescriptionHtml(list.content);
       if (parts.length === 0) firstHeading = heading;
       parts.push(`${heading}\n${content.plainText}`);
+      unmarkedParts.push(`${heading}\n${content.unmarkedText}`);
       previewParts.push(heading, content.textContent);
     }
   }
@@ -202,19 +207,23 @@ function fullDescription(
   plainSection(job.salaryDescriptionPlain, job.salaryDescription, "The Lever salary description");
   const afterPay = previewParts.length;
   plainSection(job.additionalPlain, job.additional, "The Lever closing description");
-  const description = canonicalProviderText(
-    parts.join("\n\n"),
+  const unmarkedDescription = canonicalProviderText(
+    unmarkedParts.join("\n\n"),
     "The Lever complete job description",
     maximumDescriptionLength,
   );
-  if (onPreview && previewComplete) {
+  const marked = parts.join("\n\n").normalize("NFC").trim();
+  // The list marks never make a description too long to keep.
+  const description = marked.length <= maximumDescriptionLength ? marked : unmarkedDescription;
+  let preview: PageDescriptionPreview | undefined;
+  if (onRead && previewComplete) {
     // The v1 reader observes textContent: adjacent block nodes can concatenate or retain
     // template whitespace. Preserve every independently supplied chunk in both fixed layouts.
     const start = descriptionWithoutLayout(previewParts.slice(0, beforePay).join("\n"));
     const end = descriptionWithoutLayout(previewParts.slice(beforePay).join("\n"));
     const closing = descriptionWithoutLayout(previewParts.slice(afterPay).join("\n"));
     const whole = pageDescriptionPreview(previewParts.join("\n"), firstHeading, false);
-    onPreview({
+    preview = {
       digests: Object.freeze([
         ...new Set([
           ...legacyPageDescriptionDigests(previewParts.join(""), firstHeading),
@@ -233,8 +242,9 @@ function fullDescription(
           isPayLine(page.slice(start.length, page.length - end.length), job.salaryRange)
         );
       },
-    });
+    };
   }
+  onRead?.({ unmarkedDescription, ...(preview ? { preview } : {}) });
   return description;
 }
 
@@ -246,7 +256,7 @@ function parseJob(
     companyName: string;
     verifiedCompanyDomain?: string;
   }>,
-  onPreview?: (preview: PageDescriptionPreview) => void,
+  onRead?: (read: ReadDescription) => void,
 ): SourceJobObservation {
   if (!value || typeof value !== "object" || Array.isArray(value)) {
     throw new Error("The Lever job record is invalid");
@@ -263,7 +273,7 @@ function parseJob(
     companyName: options.companyName,
     title: canonicalProviderText(job.text, "The Lever job title", 500),
     locations: locationsFromCategories(job.categories),
-    description: fullDescription(job, onPreview),
+    description: fullDescription(job, onRead),
     sourceUrl: canonicalJobUrl(job.hostedUrl, options.jobsHost, options.site, externalJobId),
     atsTenant: options.site,
     externalJobId,
@@ -284,14 +294,18 @@ export class LeverPostingsAdapter implements IngestionSourceAdapter {
   readonly #fetch: Fetch;
   readonly #requestTimeoutMs: number;
   readonly #maximumResponseBytes: number;
-  readonly #pagePreviews = new WeakMap<SourceJobObservation, PageDescriptionPreview>();
+  readonly #read = new WeakMap<SourceJobObservation, ReadDescription>();
+
+  unmarkedDescription(observation: SourceJobObservation): string | undefined {
+    return this.#read.get(observation)?.unmarkedDescription;
+  }
 
   pagePreviewDescriptionDigests(
     observation: SourceJobObservation,
     captureAdapterVersion: string,
   ): readonly string[] {
     return captureAdapterVersion === "d2-job-page-v1"
-      ? (this.#pagePreviews.get(observation)?.digests ?? [])
+      ? (this.#read.get(observation)?.preview?.digests ?? [])
       : [];
   }
 
@@ -302,7 +316,7 @@ export class LeverPostingsAdapter implements IngestionSourceAdapter {
   ): boolean {
     return (
       captureAdapterVersion === "d2-job-page-v1" &&
-      (this.#pagePreviews.get(observation)?.matches(pageDescription) ?? false)
+      (this.#read.get(observation)?.preview?.matches(pageDescription) ?? false)
     );
   }
 
@@ -373,7 +387,7 @@ export class LeverPostingsAdapter implements IngestionSourceAdapter {
       provider: "Lever",
     });
     if (result.kind === "retry") return result;
-    let preview: PageDescriptionPreview | undefined;
+    let read: ReadDescription | undefined;
     const observation = parseJob(
       result.payload,
       {
@@ -382,13 +396,13 @@ export class LeverPostingsAdapter implements IngestionSourceAdapter {
         ...this.#company,
       },
       (value) => {
-        preview = value;
+        read = value;
       },
     );
     if (observation.externalJobId !== externalJobId) {
       throw new Error("The Lever exact response identity does not match its request");
     }
-    if (preview) this.#pagePreviews.set(observation, preview);
+    if (read) this.#read.set(observation, read);
     return { kind: "success", observations: [observation], withdrawals: [] };
   }
 }

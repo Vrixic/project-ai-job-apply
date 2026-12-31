@@ -76,6 +76,11 @@ export interface IngestionSourceAdapter {
   readonly adapterVersion: string;
   poll(context: SourcePollContext): Promise<SourcePollResult>;
   pollExact?(context: SourceExactPollContext): Promise<SourcePollResult>;
+  /**
+   * The description of this exact response without the list marks the server adds, when it adds any.
+   * The share check compares a page with this text; never persisted.
+   */
+  unmarkedDescription?(observation: SourceJobObservation): string | undefined;
   /** Ephemeral, exact-response-bound preview digests; never persisted as catalog evidence. */
   pagePreviewDescriptionDigests?(
     observation: SourceJobObservation,

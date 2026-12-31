@@ -112,7 +112,7 @@ describe("paired Greenhouse page/provider description verification", () => {
       status: "verified",
       providerObservation: {
         description:
-          "About Example\nBuild reliable systems.\nDeploy carefully — together.\nSupport 12 regions.\nCompensation $123,400—$145,600 USD",
+          "About Example\nBuild reliable systems.\nDeploy carefully — together.\n• Support 12 regions.\nCompensation $123,400—$145,600 USD",
       },
     });
     expect(JSON.stringify(result)).not.toContain("pagePreviewDescriptionDigests");
@@ -143,6 +143,18 @@ describe("paired Greenhouse page/provider description verification", () => {
     expect(await setup().verify(pageLines, "d2-job-page-v2")).toMatchObject({
       status: "mismatch",
     });
+  });
+
+  it("still compares every page with the provider's text as it is without the added bullets", async () => {
+    const unmarked = pageLines
+      .replace("• ", "")
+      .replace("$123,400 - ", "$123,400\u2014")
+      .replaceAll("\n", " ");
+    for (const version of ["d2-job-page-v1", "d2-job-page-v2"])
+      expect(await setup().verify(unmarked, version)).toMatchObject({ status: "verified" });
+    expect(
+      await setup().verify(unmarked.replace("Support", "• Support"), "d2-job-page-v2"),
+    ).toMatchObject({ status: "mismatch" });
   });
 
   it.each([

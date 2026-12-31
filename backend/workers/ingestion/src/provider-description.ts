@@ -42,7 +42,10 @@ const blocks = new Set([
 ]);
 
 type PublicDescription = Readonly<{
+  /** The description as a job keeps it: a line for each block and "• " before each list item. */
   plainText: string;
+  /** The same text without the added list marks, to compare with text that never had them. */
+  unmarkedText: string;
   textContent: string;
   firstHeading?: string;
 }>;
@@ -57,31 +60,58 @@ export function parsePublicDescriptionHtml(value: unknown): PublicDescription {
   return publicDescriptionFromFragment(publicDescriptionFragment(value));
 }
 
-function publicDescriptionFromFragment(
+const listMark = "• ";
+/** Some employers type the bullet themselves. */
+const typedListMark = /^\s*(?:[•●▪◦‣]|[*–-]\s)/u;
+const visibleText = /[^\s\p{Cc}\p{Cf}]/u;
+
+export function publicDescriptionFromFragment(
   fragment: DefaultTreeAdapterTypes.DocumentFragment,
 ): PublicDescription {
-  const pending: (DefaultTreeAdapterTypes.ChildNode | string)[] = [
+  const itemEnd = Symbol("the end of a list item");
+  const pending: (DefaultTreeAdapterTypes.ChildNode | string | typeof itemEnd)[] = [
     ...fragment.childNodes,
   ].reverse();
   const plain: string[] = [];
+  const marked: string[] = [];
   const page: string[] = [];
+  const breakLine = () => {
+    plain.push("\n");
+    marked.push("\n");
+  };
+  // The mark goes before an item's first visible words, which may sit in a block of their own.
+  let markNext = false;
   let visited = 0;
   while (pending.length > 0) {
-    if (++visited > 100_000) throw new Error("The provider description HTML is too complex");
     const node = pending.pop();
+    if (node === itemEnd) {
+      markNext = false;
+      continue;
+    }
+    if (++visited > 100_000) throw new Error("The provider description HTML is too complex");
     if (typeof node === "string") {
-      plain.push(node);
+      breakLine();
     } else if (node && "value" in node) {
       plain.push(node.value);
       page.push(node.value);
+      if (markNext && visibleText.test(node.value)) {
+        marked.push(
+          typedListMark.test(node.value) ? node.value : listMark + node.value.trimStart(),
+        );
+        markNext = false;
+      } else marked.push(node.value);
     } else if (node && "tagName" in node && !skipped.has(node.tagName)) {
       if (node.tagName === "br") {
-        plain.push("\n");
+        breakLine();
         continue;
       }
       if (blocks.has(node.tagName)) {
-        plain.push("\n");
+        breakLine();
         pending.push("\n");
+      }
+      if (node.tagName === "li") {
+        markNext = true;
+        pending.push(itemEnd);
       }
       for (let index = node.childNodes.length - 1; index >= 0; index--) {
         const child = node.childNodes[index];
@@ -106,17 +136,19 @@ function publicDescriptionFromFragment(
     }
     firstHeading = headingParts.join("");
   }
-  const plainText = canonicalProviderText(
-    plain
-      .join("")
-      .replace(/[ \t]+/gu, " ")
-      .replace(/\s*\n\s*/gu, "\n")
-      .replace(/\n{3,}/gu, "\n\n"),
-    "The provider description text",
-    100_000,
-  );
+  const lines = (parts: readonly string[]) =>
+    canonicalProviderText(
+      parts
+        .join("")
+        .replace(/[ \t]+/gu, " ")
+        .replace(/\s*\n\s*/gu, "\n")
+        .replace(/\n{3,}/gu, "\n\n"),
+      "The provider description text",
+      100_000,
+    );
   return Object.freeze({
-    plainText,
+    plainText: lines(marked),
+    unmarkedText: lines(plain),
     textContent: page.join(""),
     ...(firstHeading ? { firstHeading } : {}),
   });
@@ -136,7 +168,7 @@ export function parseCorroboratedAshbyDescriptionHtml(
   const parsed = publicDescriptionFromFragment(fragment);
   const equivalent = (text: string) => text.replace(/\s+/gu, " ").trim();
   const expected = equivalent(canonicalDescription);
-  if (equivalent(parsed.plainText) === expected) return parsed;
+  if (equivalent(parsed.unmarkedText) === expected) return parsed;
   const native = ashbyNativePlainDescription(fragment, false);
   if (native !== undefined && equivalent(native) === expected) return parsed;
   // Ashby's converter also numbers ordered lists, writes a link's address only when it differs from

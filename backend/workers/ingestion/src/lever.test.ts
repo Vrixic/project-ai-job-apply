@@ -112,7 +112,7 @@ describe("LeverPostingsAdapter", () => {
       throw new Error("Expected observation");
     const observation = result.observations[0];
     expect(observation.description).toBe(
-      "Build & maintain systems.\nOwn services.\n\nRequirements\nShip truthful work.\nProtect privacy.\n\n$100,000—$120,000 annually.\n\nEveryone welcome.",
+      "Build & maintain systems.\nOwn services.\n\nRequirements\n• Ship truthful work.\n• Protect privacy.\n\n$100,000—$120,000 annually.\n\nEveryone welcome.",
     );
     expect(observation.description).not.toContain("Do not duplicate");
     const expectedChunks = [
@@ -150,7 +150,7 @@ describe("LeverPostingsAdapter", () => {
     if (result.kind !== "success" || !result.observations[0])
       throw new Error("Expected observation");
     expect(result.observations[0].description).toContain(
-      "Requirements\nShip truthful work.\nProtect privacy.",
+      "Requirements\n• Ship truthful work.\n• Protect privacy.",
     );
     expect(result.observations[0].description).toContain("Everyone welcome.");
     expect(
@@ -216,9 +216,13 @@ describe("LeverPostingsAdapter", () => {
 
     it("verifies through the registry, and never uses text the proposal was not made from", async () => {
       const id = "019d04cf-1f80-7000-8000-000000000061";
-      const verify = async (description: string, proposedFrom = description) => {
+      const verify = async (
+        description: string,
+        proposedFrom = description,
+        overrides: Record<string, unknown> = {},
+      ) => {
         const fetch = async () =>
-          jsonResponse(fullPosting({ salaryRange, workplaceType: "onsite" }));
+          jsonResponse(fullPosting({ salaryRange, workplaceType: "onsite", ...overrides }));
         const input = (text: string): JobContributionInput => ({
           schemaVersion: 1,
           contributionId: id,
@@ -264,6 +268,14 @@ describe("LeverPostingsAdapter", () => {
       };
       await expect(verify(page)).resolves.toBe("verified");
       await expect(verify(page, `${page} Extra.`)).resolves.toBe("mismatch");
+      // With no corroborating HTML the plain text is all there is to compare: without added bullets.
+      const plain =
+        "Build & maintain systems. Own services. Requirements Ship truthful work. Protect privacy. $100,000\u2014$120,000 annually. Everyone welcome.";
+      const noHtml = { description: undefined };
+      await expect(verify(plain, plain, noHtml)).resolves.toBe("verified");
+      await expect(verify(plain.replace("Ship", "• Ship"), undefined, noHtml)).resolves.toBe(
+        "mismatch",
+      );
     });
   });
 
@@ -403,7 +415,7 @@ describe("LeverPostingsAdapter", () => {
     const result = await selected.pollExact(exactContext());
     expect(result).toMatchObject({
       kind: "success",
-      observations: [{ description: "Requirements\nTruthful work." }],
+      observations: [{ description: "Requirements\n• Truthful work." }],
     });
   });
 
@@ -424,7 +436,7 @@ describe("LeverPostingsAdapter", () => {
       throw new Error("Expected observation");
     const observation = result.observations[0];
     expect(observation.description).toBe(
-      "Build & maintain systems.\nOwn services.\n\nRequirements\nShip truthful work.\nProtect privacy.\n\n$100,000—$120,000 annually.\n\nEveryone welcome.",
+      "Build & maintain systems.\nOwn services.\n\nRequirements\n• Ship truthful work.\n• Protect privacy.\n\n$100,000—$120,000 annually.\n\nEveryone welcome.",
     );
     const digests = selected.pagePreviewDescriptionDigests(observation, "d2-job-page-v1");
     expect(digests).toContain(
