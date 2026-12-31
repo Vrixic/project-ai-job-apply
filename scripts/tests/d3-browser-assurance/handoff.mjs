@@ -117,8 +117,11 @@ try {
   const page = await context.newPage();
   page.on("pageerror", (error) => violations.push(error.message));
   await page.goto("https://extension.example/popup.html");
-  await page.getByRole("button", { name: "Paste an application link", exact: true }).click();
-  await page.getByLabel("Application review link").fill(LINK);
+  // The website hands the link over in an execution build; here the test puts it in place.
+  await page.evaluate((link) => {
+    document.querySelector("#application-review-link").value = link;
+    document.querySelector("#application-handoff").hidden = false;
+  }, LINK);
   await page.getByRole("button", { name: "Load approved answers", exact: true }).click();
   const copy = page.getByRole("button", { name: "Copy authorization.us_authorized", exact: true });
   await copy.waitFor();
@@ -161,7 +164,7 @@ try {
   await copy.click();
   await page
     .getByText(
-      "Open the matching employer page and reload an approved, unexpired application review link. Sign in again if needed.",
+      "Open the matching employer page and try again. If the approval has run out, press Apply on the ApplyDash website again. Sign in again if needed.",
       { exact: true },
     )
     .waitFor();
@@ -169,7 +172,6 @@ try {
   await page.evaluate(() =>
     window.handoffSyntheticBoundary.navigate("https://employer.example/jobs/synthetic"),
   );
-  await page.getByLabel("Application review link").fill(LINK);
   await page.getByRole("button", { name: "Copy employer question structure", exact: true }).click();
   await page.getByText(/Question structure copied without entered answers/u).waitFor();
   const observedText = await page.evaluate(() => navigator.clipboard.readText());
@@ -241,7 +243,6 @@ try {
     false,
   );
   await page.bringToFront();
-  await page.getByLabel("Application review link").fill(LINK);
   await page.getByRole("button", { name: "Copy employer question structure", exact: true }).click();
   await page.getByText(/Question structure copied without entered answers/u).waitFor();
   const freshText = await page.evaluate(() => navigator.clipboard.readText());

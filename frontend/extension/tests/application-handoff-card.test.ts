@@ -32,17 +32,11 @@ const find = <T extends HTMLElement>(selector: string) => {
   return element;
 };
 const card = () => !find("#application-handoff").hidden;
-const paste = () => find<HTMLButtonElement>("#application-handoff-paste");
 const field = () => find<HTMLInputElement>("#application-review-link");
 const line = () => find("[data-handoff-status]").textContent ?? "";
 const settle = () => vi.advanceTimersByTimeAsync(300);
 const press = async (selector: string) => {
   find<HTMLButtonElement>(selector).click();
-  await settle();
-};
-const type = async (value: string) => {
-  field().value = value;
-  field().dispatchEvent(new Event("input", { bubbles: true }));
   await settle();
 };
 const progress = async (event: unknown) => {
@@ -102,7 +96,7 @@ beforeEach(async () => {
       },
     },
   });
-  // The panel's own markup, so the card, its parts and the control outside it are the real ones.
+  // The panel's own markup, so the card, its parts and the sharing part outside it are the real ones.
   const html = await readFile(resolve(import.meta.dirname, "../static/popup.html"), "utf8");
   document.body.innerHTML =
     new DOMParser().parseFromString(html, "text/html").querySelector("main")?.outerHTML ?? "";
@@ -131,7 +125,6 @@ describe("the application card without a link", () => {
   it("is not there when the panel opens, and the sharing part is", async () => {
     await open();
     expect(card()).toBe(false);
-    expect(paste().hidden).toBe(false);
     expect(find("#inspect").closest("[hidden]")).toBeNull();
   });
 
@@ -140,7 +133,6 @@ describe("the application card without a link", () => {
     await arrive();
     expect(card()).toBe(true);
     expect(field().value).toBe(LINK);
-    expect(paste().hidden).toBe(true);
     expect(line()).toContain("Employer tab selected");
   });
 
@@ -176,39 +168,78 @@ describe("the application card without a link", () => {
   });
 });
 
-describe("pasting a link by hand", () => {
-  it("opens the card on the field, and closes it again", async () => {
+describe("the link is picked up without the candidate", () => {
+  const NEXT = LINK.replace(
+    /application=[^&]+/u,
+    "application=33333333-3333-4333-8333-333333333333",
+  );
+  const beat = () => vi.advanceTimersByTimeAsync(20_300);
+  const selected = () =>
+    vi
+      .mocked(chrome.runtime.sendMessage)
+      .mock.calls.map(([message]) => message as unknown as { action: string; reviewLink: string })
+      .filter(({ action }) => action === "application_native_select")
+      .map(({ reviewLink }) => reviewLink);
+
+  it("offers no field and no button to enter one", async () => {
     await open();
-    await press("#application-handoff-paste");
-    expect(card()).toBe(true);
-    expect(document.activeElement).toBe(field());
-    expect(paste().getAttribute("aria-expanded")).toBe("true");
-    paste().focus();
-    await press("#application-handoff-paste");
-    expect(card()).toBe(false);
-    expect(paste().getAttribute("aria-expanded")).toBe("false");
+    expect(field().type).toBe("hidden");
+    expect(document.body.textContent).not.toMatch(/paste (?:an|the) application|review link/iu);
   });
 
-  it("keeps the card for a pasted link, until the field is emptied and left", async () => {
+  it("goes to the next application when Apply is pressed on another job", async () => {
+    expect(NEXT).not.toBe(LINK);
     await open();
-    await press("#application-handoff-paste");
-    await type(LINK);
-    expect(paste().hidden).toBe(true);
-    await type("");
-    expect(card()).toBe(true);
-    field().blur();
+    await arrive();
+    intent = { ok: true, reviewLink: NEXT };
+    tabChanged();
     await settle();
-    expect(card()).toBe(false);
-    expect(paste().hidden).toBe(false);
+    expect(field().value).toBe(NEXT);
+    // The same page in front is prepared again, for the new application.
+    expect(selected()).toEqual([LINK, NEXT]);
   });
 
-  it("stays through a load that fails, with the reason", async () => {
+  it("picks up a link whose notice was missed", async () => {
     await open();
-    await press("#application-handoff-paste");
-    await type(LINK);
-    await press("[data-handoff-load]");
+    intent = { ok: true, reviewLink: LINK };
+    await beat();
+    expect(field().value).toBe(LINK);
+    expect(card()).toBe(true);
+  });
+
+  it("picks up a link that came during a fill, once the fill has ended", async () => {
+    await open();
+    await arrive();
+    await press("[data-native-fill]");
+    await arrive({ reviewLink: NEXT });
+    await beat();
+    expect(field().value).toBe(LINK);
+    run?.(FILLED);
+    await settle();
+    expect(line()).toContain("Filled for your review");
+    await beat();
+    expect(field().value).toBe(NEXT);
+  });
+
+  it("does not bring back an application the candidate cleared, nor act while hidden", async () => {
+    await open();
+    await arrive();
+    await press("[data-handoff-clear]");
+    await beat();
+    expect(card()).toBe(false);
+    await arrive();
+    expect(card()).toBe(true);
+    await setVisible("hidden");
+    await beat();
     expect(field().value).toBe("");
-    expect(line()).not.toBe("");
+  });
+
+  it("keeps the link through a load that fails, with the reason", async () => {
+    await open();
+    await arrive();
+    await press("[data-handoff-load]");
+    expect(field().value).toBe(LINK);
+    expect(find("[data-handoff-status]").dataset.tone).toBe("error");
     expect(card()).toBe(true);
   });
 });
@@ -286,11 +317,12 @@ describe("what is not finished stays in reach without a link", () => {
     expect(card()).toBe(false);
   });
 
-  it("keeps an error", async () => {
+  it("keeps an error without a link", async () => {
     await start();
     run?.({ ok: false, stage: "page-inspect" });
     await settle();
-    await type("");
+    field().value = "";
+    await settle();
     expect(find("[data-handoff-status]").dataset.tone).toBe("error");
     expect(card()).toBe(true);
   });

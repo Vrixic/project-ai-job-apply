@@ -34,17 +34,14 @@
         <p id="inspect-hint" aria-live="polite">Creates a local preview from supported public job fields.</p>
       </div>
 
-      <button id="application-handoff-paste" class="quiet" type="button" aria-expanded="false" aria-controls="application-handoff" hidden>Paste an application link</button>
-
       <section id="application-handoff" class="card" aria-labelledby="application-handoff-heading" hidden>
         <h2 id="application-handoff-heading">Application review handoff</h2>
         <p data-handoff-status role="status" aria-live="polite"></p>
         <button type="button" data-native-open-form hidden>Open the application form</button>
         <button type="button" data-native-fill hidden>Fill for my review (do not submit)</button>
         <button type="button" data-native-apply hidden>Fill and submit my application</button>
-        <p>Open the matching employer page. Paste the application review link copied from ApplyDash.</p>
-        <label for="application-review-link">Application review link</label>
-        <input id="application-review-link" type="url" maxlength="1024" autocomplete="off" />
+        <!-- Set by the panel when Apply is pressed on the website. Never typed. -->
+        <input id="application-review-link" type="hidden" />
         <button type="button" data-handoff-load>Load approved answers</button>
         <button type="button" data-handoff-form>Copy employer question structure</button>
         <button type="button" data-native-select hidden>Use this employer page for my application</button>

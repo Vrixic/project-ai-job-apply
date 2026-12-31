@@ -345,8 +345,9 @@ not make the extension live-ready or store-ready.
 
 ## Manual approved application handoff (D3, default off)
 
-The same unpacked-only configuration exposes explicit “Copy employer question structure”. Paste
-an exact application review link on its current canonical employer page. Protected owner/job
+The same unpacked-only configuration exposes explicit “Copy employer question structure”. Use
+it on the application's current canonical employer page, once Apply on the website has handed the
+application to the panel. Protected owner/job
 reads bracket bounded top-frame extraction; tab/account/revision changes refuse the result.
 Only question metadata is copied, never entered answers, uploads or tokens. Challenges/oversized
 structures are refused. Paste into the web saved-answer selection surface within 60 seconds;
@@ -361,9 +362,9 @@ Only enabled handoff builds request `clipboardWrite` so copying works after slow
 rechecks. No clipboard-read or employer-host permission is added; default-off permissions stay unchanged.
 The web workspace independently needs `NEXT_PUBLIC_APPLICATION_EXTENSION_HANDOFF=enabled`.
 
-Copy the approved application's review link from the web workspace. Open the matching employer
-page, press “Paste an application link” in the panel and paste the link into “Application review
-handoff” (the card is hidden while it has no link). Each answer copy rechecks the
+The link is never typed: pressing Apply on the website hands the application to the panel, which
+shows “Application review handoff” by itself (the card is hidden while it has no link). Only an
+execution build receives it, so a build with the handoff alone has no way in. Each answer copy rechecks the
 current account, tab, job, packet, approval and original material expiry/withdrawal. Restricted
 answers require question/context confirmation on every copy. Documents stay in the native web
 workspace; the extension performs no fill or submission. Return to the linked application to
