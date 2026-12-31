@@ -75,6 +75,13 @@ function matches(pattern: RegExp, text: string): string[] {
   return [...text.matchAll(pattern)].map((match) => match[0]);
 }
 
+/** Whether the text holds a web link, with or without its scheme. */
+export function holdsLink(text: string): boolean {
+  return [SCHEME_LINK, PATH_LINK, PROFILE_HOST].some(
+    (pattern) => matches(pattern, text).length > 0,
+  );
+}
+
 /** The forms a name word is written in: as given, capitalized and upper case. A lower-case word of ordinary text
  * (`price`) is therefore not taken for the surname Price; an email or handle that holds the name is caught whole. */
 function nameForms(word: string): string[] {
@@ -185,10 +192,20 @@ function knownIdentifiers(lines: readonly string[]): KnownIdentifiers {
   const unique = [
     ...new Map(exact.map(([kind, value]) => [fold(value), [kind, value] as const])).values(),
   ].sort((left, right) => right[1].length - left[1].length);
-  const matchers: [Kind, RegExp][] = unique.map(([kind, value]) => [
-    kind,
-    new RegExp(boundary(escapeRegExp(value).replace(/\s+/gu, "\\s+")), "giu"),
-  ]);
+  // A known link takes the whole link around it: `github.com` of the contact line may not leave the
+  // `/someone/project` of a longer link, or the subdomain before it, behind.
+  const matchers: [Kind, RegExp][] = unique.map(([kind, value]) => {
+    const source = escapeRegExp(value).replace(/\s+/gu, "\\s+");
+    return [
+      kind,
+      new RegExp(
+        kind === "LINK"
+          ? `(?<![\\p{L}\\p{N}])(?:https?://)?(?:[A-Za-z0-9-]+\\.)*${source}(?![\\p{L}\\p{N}])(?:/[^\\s<>"'\\])]*)?`
+          : boundary(source),
+        "giu",
+      ),
+    ];
+  });
   const [first, last] = [words[0], words.at(-1)];
   if (first && last && words.length > 1) {
     // First and last name together in any case: run together, joined by a sign, either way round, or
@@ -324,6 +341,14 @@ export function createOutboundScrubberFromContactLines(lines: readonly string[])
       return unknown ? undefined : out;
     },
   };
+}
+
+/** Scrubbed text without the tokens of links and contact values, for lines whose job is only to say what and where. */
+export function withoutContactTokens(scrubbed: string): string {
+  return scrubbed
+    .replace(/\[\[(?:LINK|EMAIL|HANDLE|PHONE)_\d{1,4}\]\]/gu, " ")
+    .replace(/\s+/gu, " ")
+    .trim();
 }
 
 function strings(value: unknown, seen: string[], depth = 0): boolean {

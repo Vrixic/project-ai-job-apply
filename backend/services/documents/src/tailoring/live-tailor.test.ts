@@ -421,13 +421,20 @@ describe("vague bullets (amendment 2026-12-09)", () => {
     };
     expect(prompt?.system).toContain("VAGUE BULLETS");
     expect(prompt?.user).toContain(
-      JSON.stringify({ id: name(perf), text: "Helped improve performance", vague: true, max: 110 }),
+      JSON.stringify({
+        id: name(perf),
+        text: "Helped improve performance",
+        vague: true,
+        start: "Helped",
+        max: 110,
+      }),
     );
     expect(prompt?.user).toContain(
       JSON.stringify({
         id: name(backend),
         text: "Responsible for backend tasks",
         vague: true,
+        start: "Responsible for",
         max: 110,
       }),
     );

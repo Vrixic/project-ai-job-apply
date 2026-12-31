@@ -1,5 +1,11 @@
 import { describe, expect, it } from "vitest";
-import { hasSpecifics, isVagueBullet, opensWithShare, statesShare } from "./vague-bullets.js";
+import {
+  hasSpecifics,
+  isVagueBullet,
+  opensWithShare,
+  statesShare,
+  vagueOpening,
+} from "./vague-bullets.js";
 
 describe("isVagueBullet", () => {
   it("flags a bullet that says the candidate did something without saying what", () => {
@@ -17,6 +23,7 @@ describe("isVagueBullet", () => {
       "Duties included writing documentation",
       "Built multiple internal tools",
       "Fixed bugs, wrote tests, etc.",
+      "Improved engine performance",
     ])
       expect(isVagueBullet(bullet), bullet).toBe(true);
   });
@@ -26,6 +33,7 @@ describe("isVagueBullet", () => {
       "Built a payments API in TypeScript serving 40 partners",
       "Mentored four junior engineers",
       "Wrote migration tooling",
+      "Improved page speed by caching the product list",
       "Ran the on call rotation for the billing team",
       "Designed the schema for settlements",
       // A weak opener with a tool or a number already carries evidence.
@@ -36,6 +44,16 @@ describe("isVagueBullet", () => {
       "",
     ])
       expect(isVagueBullet(bullet), bullet).toBe(false);
+  });
+});
+
+describe("vagueOpening", () => {
+  it("is the weak opener as written, or the first word when only filler makes the bullet vague", () => {
+    expect(vagueOpening("Worked  on various projects")).toBe("Worked on");
+    expect(vagueOpening("Was responsible for testing")).toBe("Was responsible for");
+    expect(vagueOpening("Helped improve performance")).toBe("Helped");
+    expect(vagueOpening("Improved engine performance")).toBe("Improved");
+    expect(vagueOpening("Built multiple internal tools")).toBe("Built");
   });
 });
 

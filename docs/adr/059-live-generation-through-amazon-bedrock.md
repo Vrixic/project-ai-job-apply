@@ -576,3 +576,21 @@ packet failed keeps its task until the 30-minute expiry. An application with an 
 left to the existing rules. Settlement takes up to about two minutes after the limit (one sweep to stop, one
 to observe). Covered by `native-material-disposal.test.ts` and
 `native-resume-generation-store.integration.test.ts`.
+
+## Amendment 2026-12-30: what real output on vague bullets showed
+
+Eight runs of the live model (`us.anthropic.claude-sonnet-4-6`) on the owner's resume, with bullets made vague for
+the test, two synthetic jobs. 15 of 46 vague bullets were made specific; the checks refused the others, mostly
+because the prompt asked for the job's words and a strong verb while the vague rule forbids both. Six of the 15
+carried a piece of a project link, and one ordinary bullet turned "cross-team" into "cross-platform".
+
+50. **The prompt no longer contradicts itself** (`resume_tailoring` 2.3.0). Rewording in the job's words does not
+    apply to a vague bullet. Each one is sent with `start`, the opening words it must keep, decided in code
+    (`vagueOpening`). An improvement with nothing said about how or by how much ("Improved engine performance") is
+    vague too.
+51. **Four more checks in the rewrite gate, none loosened.** For every bullet: no new link. For a bullet that has
+    evidence: every number and named thing stays, a measured change keeps its direction, and a hyphenated word gets
+    no new part. This replaces the allowance to leave evidence out of a reworded bullet.
+52. **Links leave whole.** A contact link such as `github.com/name` made the scrubber cut `github.com` out of a
+    longer link and send the rest of its path (`/organization/project`). The whole link is now removed, and entry
+    headers go out without link and contact tokens. The Gateway uses the same scrubber (ADR-061).

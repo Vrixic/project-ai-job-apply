@@ -1,5 +1,6 @@
 import { winAnsiCode } from "../render/pdf-text.js";
 import type { AstEntry } from "../resume-ast/types.js";
+import { holdsLink } from "./outbound-pii.js";
 import { isVagueBullet, opensWithShare, statesShare } from "./vague-bullets.js";
 
 /**
@@ -17,6 +18,14 @@ import { isVagueBullet, opensWithShare, statesShare } from "./vague-bullets.js";
  *
  * - the share: a bullet that opens with a share in the work ("Helped", "Contributed to") must still
  *   state a share; "helped improve" may not become "improved" (amendment 2026-12-09).
+ *
+ * Four more checks since 2026-12-30, all from real model output:
+ *
+ * - a link: new wording never gains one ("built with Capacitor github.com/...");
+ * - the evidence: every number and named thing of a bullet that has them is still in its new wording;
+ * - the change: a bullet that opens with a measured change ("Reduced latency by 20%") still says which way
+ *   it went ("Optimized latency by 20%" does not);
+ * - a compound: a hyphenated word may not get a new part ("cross-team" is not "cross-platform").
  *
  * A vague bullet (`vague-bullets.ts`) may be made specific with what its own entry states (amendment
  * 2026-12-09): a number of any bullet of the entry, and otherwise only words of the entry (its header
@@ -45,7 +54,11 @@ export type RewriteProblem =
   | "new_named_term"
   | "new_action"
   | "lost_share"
-  | "ungrounded_word";
+  | "ungrounded_word"
+  | "new_link"
+  | "lost_evidence"
+  | "lost_change"
+  | "new_compound";
 
 /** Enough letters to tell one verb from another while letting its form change (profiled, profiling). */
 const STEM_LENGTH = 4;
@@ -138,6 +151,47 @@ function suffixless(lower: string): string {
   return lower;
 }
 
+const CHANGES: readonly RegExp[] = [
+  /\b(?:reduc|decreas|lower|cut|shorten|shrank|shrink|slash)/iu,
+  /\b(?:increas|improv|rais|grew|grow|boost|expand|doubl|tripl)/iu,
+];
+
+/** The numbers and named things a text states, lower-cased, without a capital that only opens a sentence. */
+function evidenceWords(text: string): string[] {
+  const found: string[] = [];
+  let sentenceStart = true;
+  for (const raw of tokens(text)) {
+    const token = strip(raw);
+    const opens = sentenceStart;
+    sentenceStart = SENTENCE_END.test(raw);
+    if (opens && /^\p{Lu}[^\p{Lu}\d+#]*$/u.test(token)) continue;
+    for (const part of token.split(/[/\-\u2013]/u))
+      if (isNamed(part)) found.push(part.toLowerCase());
+  }
+  return found;
+}
+
+/** Checks for a bullet that already carries evidence, whose ordinary wording may take the job's language. */
+function evidenceProblem(
+  original: string,
+  text: string,
+  originalForms: ReadonlySet<string>,
+): RewriteProblem | undefined {
+  const words = tokens(text).map(strip);
+  const said = new Set(words.flatMap(forms));
+  if (evidenceWords(original).some((word) => !said.has(word))) return "lost_evidence";
+  if (hasDigit(original))
+    for (const change of CHANGES)
+      if (original.search(change) === 0 && !change.test(text)) return "lost_change";
+  for (const word of words) {
+    const lower = word.toLowerCase();
+    if (!lower.includes("-") || originalForms.has(lower)) continue;
+    if (lower.split(/[/\-\u2013]/u).some((part) => part && !originalForms.has(part)))
+      return "new_compound";
+  }
+  return undefined;
+}
+
 /** The maximum length of new wording for a bullet. */
 export function rewriteLengthLimit(original: string, vague: boolean): number {
   const growth = Math.ceil(original.length * GROWTH_ALLOWANCE) + 8;
@@ -188,6 +242,7 @@ export function rewriteProblem(
   const opener = opening.slice(0, STEM_LENGTH);
   if (!opener || ![...originalForms].some((form) => form.startsWith(opener))) return "new_action";
   if (opensWithShare(original) && !statesShare(text)) return "lost_share";
+  if (holdsLink(text) && !holdsLink(original)) return "new_link";
   let sentenceStart = true;
   for (const raw of tokens(text)) {
     const token = strip(raw);
@@ -219,5 +274,5 @@ export function rewriteProblem(
       if (!vocabulary.has(lower)) return "new_named_term";
     }
   }
-  return undefined;
+  return vague ? undefined : evidenceProblem(original, text, originalForms);
 }

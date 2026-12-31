@@ -31,13 +31,13 @@ describe("rewriteProblem", () => {
     for (const rewrite of [
       "Built a TypeScript and Node.js payments API for 40 partners, cutting errors by 18%",
       // The bullet may open with another action it states, in another form.
-      "Cut errors by 18% by building a payments API in TypeScript serving 40 partners",
-      "Served 40 partners with a payments API built in TypeScript",
+      "Cut errors by 18% by building a payments API in TypeScript and Node.js serving 40 partners",
+      "Served 40 partners with a payments API in TypeScript and Node.js, cutting errors by 18%",
       // A named thing of the same entry may be said in this bullet.
-      "Built a payments API on AWS in TypeScript, serving 40 partners",
-      "Built a payments API with CI/CD in TypeScript for 40 partners",
+      "Built a payments API on AWS in TypeScript and Node.js for 40 partners, cutting errors by 18%",
+      "Built a TypeScript/Node.js payments API with CI/CD for 40 partners, cutting errors by 18%",
       // A sentence may open with a capital; that names nothing.
-      "Built a payments API in TypeScript. Served 40 partners",
+      "Built a payments API in TypeScript and Node.js. Served 40 partners, cutting errors by 18%",
     ])
       expect(problem(rewrite), rewrite).toBeUndefined();
   });
@@ -82,6 +82,56 @@ describe("rewriteProblem", () => {
       "unsupported_character",
     );
     expect(problem("Built a payments API\nin TypeScript")).toBe("unsupported_character");
+  });
+});
+
+// Each case is a kind of wording the real model wrote on 2026-12-30, here in synthetic words.
+describe("evidence of a bullet that has it", () => {
+  const studio: AstEntry = {
+    id: "s",
+    lines: [node("Engineer - Example Studio (C++) example.com/studio/tool", "s1")],
+    bullets: [
+      node("Reduced render latency by 20% on Example Console through shader profiling", "s2"),
+      node("Built dashboards for 3 teams, speeding up cross-team debugging", "s3"),
+      node("Worked on various platform features", "s4"),
+    ],
+  };
+  const check = entryRewriteGate(studio);
+  const [latency, dashboards, vague] = studio.bullets.map((bullet) => bullet.text) as [
+    string,
+    string,
+    string,
+  ];
+
+  it("refuses wording that loses a number or a named thing", () => {
+    expect(check(latency, "Reduced render latency by 20% through shader profiling")).toBe(
+      "lost_evidence",
+    );
+    expect(check(dashboards, "Built dashboards for teams, speeding up cross-team debugging")).toBe(
+      "lost_evidence",
+    );
+  });
+
+  it("refuses wording that hides which way a measured change went", () => {
+    expect(
+      check(latency, "Profiling shaders changed render latency by 20% on Example Console"),
+    ).toBe("lost_change");
+    expect(
+      check(latency, "Profiled shaders, reducing render latency by 20% on Example Console"),
+    ).toBeUndefined();
+  });
+
+  it("refuses a compound word with a new part, even one the entry uses elsewhere", () => {
+    expect(
+      check(dashboards, "Built dashboards for 3 teams, speeding up cross-platform debugging"),
+    ).toBe("new_compound");
+  });
+
+  it("refuses a link the bullet did not have, for vague bullets too", () => {
+    expect(check(vague, "Worked on platform features in C++ example.com/studio/tool")).toBe(
+      "new_link",
+    );
+    expect(check(vague, "Worked on platform features in C++")).toBeUndefined();
   });
 });
 
