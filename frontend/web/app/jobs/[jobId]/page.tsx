@@ -27,7 +27,7 @@ export function buildPublicJobMetadata(
   const canonical = new URL(canonicalPath(detail.canonicalJobId), origin);
   const title = truncateMetadataText(`${detail.job.title} at ${detail.job.companyName}`, 160);
   const description = truncateMetadataText(
-    `${detail.job.title} at ${detail.job.companyName}. ${detail.job.locations.join(", ")}`,
+    `${detail.job.title} at ${detail.job.companyName}. ${detail.job.locations.join(" · ")}`,
     200,
   );
   return {
@@ -124,7 +124,7 @@ export default async function PublicJobPage({ params }: PublicJobPageProps) {
         <dl className="public-job-facts">
           <div>
             <dt>Location</dt>
-            <dd>{job.locations.join(", ")}</dd>
+            <dd>{job.locations.join(" · ")}</dd>
           </div>
           {job.department ? (
             <div>

@@ -256,7 +256,7 @@ function mappedContributionSkeleton(
     posting: {
       ...(capture.company ? { companyName: capture.company } : {}),
       title: capture.title,
-      ...(capture.location ? { locations: [capture.location] } : {}),
+      ...(capture.location ? { locations: capture.locations ?? [capture.location] } : {}),
       ...(capture.workMode ? { workMode: capture.workMode } : {}),
       ...(capture.description ? { description: capture.description } : {}),
     },

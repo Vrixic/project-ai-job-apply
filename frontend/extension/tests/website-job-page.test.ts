@@ -124,19 +124,144 @@ describe("the general page reader (ADR-069)", () => {
     "United States",
     "Seattle, WA",
     "Remote - USA",
-    "San Francisco, CA • New York, NY • United States",
     "Toronto, Ontario, Canada",
+    "Vancouver, BC",
+    "Wyoming, MI",
+    "New York, New York, United States",
+    "Remote - AZ",
+    "Seattle, San Francisco, New York",
   ])("reads %s right under the title without a label", (place) => {
     const html = body.replace('<p class="job-location">Example City</p>', `<div>${place}</div>`);
     expect(read({ html }).location).toBe(place);
   });
-  it.each(["Engineering", "Full time, Growth", "Remote", "United Statesmen", "Python, Go, SQL"])(
-    "does not take %s under the title for a place",
-    (text) => {
-      const html = body.replace('<p class="job-location">Example City</p>', `<div>${text}</div>`);
-      expect(read({ html }).location).toBeUndefined();
-    },
-  );
+  it.each([
+    "Engineering",
+    "Full time, Growth",
+    "Remote",
+    "United Statesmen",
+    "Python, Go, SQL",
+    "Engineering, United States",
+    "Market Manager, UK",
+    "Spain, Barcelona",
+    "Austin, Texas; Engineering",
+    "5 locations; United States and more",
+  ])("does not take %s under the title for a place", (text) => {
+    const html = body.replace('<p class="job-location">Example City</p>', `<div>${text}</div>`);
+    expect(read({ html }).location).toBeUndefined();
+  });
+  // The shape of a real posting that could not be shared: 13 places in 274 characters.
+  const states =
+    "Atlanta, Georgia; Austin, Texas; Bellevue, Washington; Boston, Massachusetts; Chicago, Illinois; Dallas, Texas; Denver, Colorado; Los Angeles, California; Mountain View, California; New York City, New York; Remote - California; San Francisco, California; Seattle, Washington";
+  const under = (html: string) =>
+    body.replace('<p class="job-location">Example City</p>', `<div>${html}</div>`);
+  const shared = async (html: string) => {
+    const capture = detectPublicJob(read({ html, title: "Platform Engineer | Synthetic" }));
+    if (!capture) throw new Error("expected a capture");
+    expect(shareBlockedText(capture)).toBeUndefined();
+    const intent = createPendingIntent({
+      approvedFields: ["company", "location", "description"],
+      capture,
+      identityFence: "a".repeat(64),
+      intent: "contribute",
+      retentionMilliseconds: 3_600_000,
+    });
+    const { body: request } = await prepareContribution(intent, "synthetic-policy-v1", "0.2.0");
+    return { capture, locations: request.posting.locations };
+  };
+
+  it("shares every place of a long list under the title, one by one", async () => {
+    const { capture, locations } = await shared(under(`${states}<p><button>Apply</button></p>`));
+    expect(states.length).toBeGreaterThan(240);
+    expect(capture.location).toBe(states);
+    expect(locations).toEqual(states.split("; "));
+  });
+  it("leaves none out when there are more than a job can have", async () => {
+    const places = [..."ABCDEFGHIJKLMNOPQRSTUVWX"].map((letter) => `Town ${letter}, Texas`);
+    const { capture, locations } = await shared(under(places.join("; ")));
+    expect(capture.location).toBe(places.join("; "));
+    expect(locations).toHaveLength(12);
+    expect(locations?.join("; ")).toBe(places.join("; "));
+  });
+  it.each([
+    [
+      "San Francisco, CA • New York, NY • United States",
+      ["San Francisco, CA", "New York, NY", "United States"],
+    ],
+    [
+      "Montreal, Canada, Toronto, Canada, Vancouver, Canada",
+      ["Montreal, Canada", "Toronto, Canada", "Vancouver, Canada"],
+    ],
+    [
+      "Oregon, United States, Washington, United States",
+      ["Oregon, United States", "Washington, United States"],
+    ],
+    [
+      "Washington, DC, USA, New York, New York, USA",
+      ["Washington, DC, USA", "New York, New York, USA"],
+    ],
+    [
+      "Connecticut; Northeast - United States; Remote - Washington D.C.; Remote",
+      ["Connecticut", "Northeast - United States", "Remote - Washington D.C.", "Remote"],
+    ],
+    ["<span>Norway</span><span>Portugal</span>", ["Norway", "Portugal"]],
+  ])("reads each place of %s", (html, places) => {
+    const snapshot = read({ html: under(html) });
+    expect(snapshot.locations).toEqual(places);
+    expect(snapshot.location).toBe(places.join("; "));
+  });
+  it("reads a country before its city only where the page calls it an office", () => {
+    const html = under('<div class="offices"><span>Spain, Barcelona</span></div>');
+    expect(read({ html }).location).toBe("Spain, Barcelona");
+  });
+  it("does not take menus, office lists, related jobs or the description for the place", () => {
+    const html = `<nav><a>Germany</a></nav>${under("Engineering").replace(
+      "</main>",
+      `<p>We have teams in Canada; France; Spain.</p>
+       <section><h2>Our offices</h2><ul><li>Austin, Texas</li><li>Paris, France</li></ul></section>
+       <section><h2>Related jobs</h2><a href="/en/jobs/2-b">Sales Lead</a><p>Denver, Colorado</p></section></main>
+       <footer>United States</footer>`,
+    )}`;
+    const capture = detectPublicJob(read({ html, title: "Platform Engineer | Synthetic" }));
+    expect(capture?.title).toBe("Platform Engineer");
+    expect(capture?.location).toBeUndefined();
+  });
+  it("says it could not read a missing place, not that the page has none", () => {
+    const capture = detectPublicJob(
+      read({ html: under(""), title: "Platform Engineer | Synthetic" }),
+    );
+    expect(capture && shareBlockedText(capture)).toMatch(
+      /^We could not read the job's location on this page\./u,
+    );
+  });
+
+  const at = (city: string, country: string) => ({
+    "@type": "Place",
+    address: { addressLocality: city, addressCountry: country },
+  });
+  it("reads every place in the page data, not only the first", () => {
+    const jobLocation = [at("Toronto", "CA"), at("Chicago", "US"), at("Chicago", "US")];
+    expect(read({ data: { ...posting, jobLocation } }).locations).toEqual([
+      "Toronto, CA",
+      "Chicago, US",
+    ]);
+    const together = { address: { addressLocality: "Berlin, Germany, Hamburg, Germany" } };
+    expect(read({ data: { ...posting, jobLocation: together } }).locations).toEqual([
+      "Berlin, Germany",
+      "Hamburg, Germany",
+    ]);
+  });
+  it("believes the line under the title over page data that names another country", () => {
+    const data = { ...posting, jobLocation: at("San Francisco", "United States") };
+    expect(read({ data, html: under("Germany - Remote") }).location).toBe("Germany - Remote");
+    // The same country, only less exact, and a line that is not a place change nothing.
+    for (const line of ["United States", "Austin, TX", "Remote - EMEA", "Engineering"])
+      expect(read({ data, html: under(line) }).location).toBe("San Francisco, United States");
+  });
+  it("shares no location when one of several cannot be shared", () => {
+    const snapshot = { ...read(), location: "Paris", locations: ["Paris", "x".repeat(241)] };
+    expect(detectPublicJob(snapshot)?.location).toBeUndefined();
+  });
+
   it("reads it when the title stands above the main part of the page", () => {
     const html = `<div><h1>Platform Engineer</h1><div>United States<p><button>Apply now</button></p></div></div>${body
       .replace("<h1>Platform Engineer</h1>", "")

@@ -177,13 +177,14 @@ export function captureWebsiteJobPage(): RawPageSnapshot {
         : undefined;
     for (const root of document.querySelectorAll('[itemtype*="schema.org/JobPosting"]')) {
       const organization = property(root, "hiringOrganization");
-      const place = property(root, "jobLocation");
-      const part = (name: string) => (place ? value(property(place, name)) : undefined);
-      const parts = {
-        addressLocality: part("addressLocality"),
-        addressRegion: part("addressRegion"),
-        addressCountry: part("addressCountry"),
-      };
+      const places = [...root.querySelectorAll('[itemprop~="jobLocation"]')].map((place) => {
+        const parts = {
+          addressLocality: value(property(place, "addressLocality")),
+          addressRegion: value(property(place, "addressRegion")),
+          addressCountry: value(property(place, "addressCountry")),
+        };
+        return { address: Object.values(parts).some(Boolean) ? parts : value(place) };
+      });
       postings.push({
         title: value(property(root, "title")),
         description: value(property(root, "description"), true),
@@ -193,9 +194,7 @@ export function captureWebsiteJobPage(): RawPageSnapshot {
         hiringOrganization: organization
           ? (value(property(organization, "name")) ?? value(organization))
           : undefined,
-        jobLocation: place
-          ? { address: Object.values(parts).some(Boolean) ? parts : value(place) }
-          : undefined,
+        jobLocation: places,
       });
     }
   }
@@ -467,22 +466,210 @@ export function captureWebsiteJobPage(): RawPageSnapshot {
   const company = named ?? companyFromPage();
   if (company) result.company = company;
 
-  const placeText = (value: unknown): string | undefined => {
-    if (!isData(value)) return textValue(value);
+  // --- Place names -----------------------------------------------------------------------------
+  const countries = new Map<string, string>();
+  const regionNames = new Intl.DisplayNames(["en"], { type: "region", fallback: "none" });
+  // Some codes are old ones for the same country, such as DD for Germany.
+  const countryCode = (code: string): string | undefined =>
+    /^[a-z]{2}$/iu.test(code) ? new Intl.Locale(`und-${code}`).region : undefined;
+  for (let a = 65; a <= 90; a++)
+    for (let b = 65; b <= 90; b++) {
+      const code = String.fromCharCode(a, b);
+      const name = regionNames.of(code);
+      if (name && name !== "Unknown Region")
+        countries.set(name.toLowerCase(), countryCode(code) ?? code);
+    }
+  for (const [code, names] of Object.entries({
+    AE: "uae",
+    CZ: "czech republic",
+    GB: "uk|u.k.|great britain",
+    HK: "hong kong",
+    NL: "the netherlands",
+    TR: "turkey",
+    US: "us|usa|u.s.|u.s.a.",
+    // Places that are more than one country.
+    "": "europe|emea|apac|latam|north america|latin america",
+  }))
+    for (const name of names.split("|")) countries.set(name, code);
+  /** States and provinces, by name and by code. A code counts only in capitals: "or" is a word. */
+  const regions = new Map<string, { country: string; name: string }>();
+  const addRegions = (country: string, names: string, codes = ""): void => {
+    const short = codes.split(" ");
+    names.split("|").forEach((name, at) => {
+      const region = { country, name };
+      regions.set(name, region);
+      if (short[at]) regions.set(short[at], region);
+    });
+  };
+  addRegions(
+    "US",
+    "alabama|alaska|arizona|arkansas|california|colorado|connecticut|delaware|district of columbia|florida|georgia|hawaii|idaho|illinois|indiana|iowa|kansas|kentucky|louisiana|maine|maryland|massachusetts|michigan|minnesota|mississippi|missouri|montana|nebraska|nevada|new hampshire|new jersey|new mexico|new york|north carolina|north dakota|ohio|oklahoma|oregon|pennsylvania|rhode island|south carolina|south dakota|tennessee|texas|utah|vermont|virginia|washington|west virginia|wisconsin|wyoming",
+    "AL AK AZ AR CA CO CT DE DC FL GA HI ID IL IN IA KS KY LA ME MD MA MI MN MS MO MT NE NV NH NJ NM NY NC ND OH OK OR PA RI SC SD TN TX UT VT VA WA WV WI WY",
+  );
+  addRegions(
+    "CA",
+    "alberta|british columbia|manitoba|new brunswick|newfoundland and labrador|nova scotia|ontario|prince edward island|quebec|saskatchewan",
+    "AB BC MB NB NL NS ON PE QC SK",
+  );
+  addRegions("GB", "england|scotland|wales|northern ireland");
+  const capital = regions.get("DC");
+  if (capital) regions.set("d.c.", capital);
+  for (const name of ["washington d.c.", "washington dc"])
+    regions.set(name, { country: "US", name });
+  const countryOf = (text: string): string | undefined => countries.get(text.toLowerCase());
+  const regionOf = (text: string): { country: string; name: string } | undefined =>
+    regions.get(text) ?? (/^[a-z]{2}$/iu.test(text) ? undefined : regions.get(text.toLowerCase()));
+  const isMode = (text: string): boolean =>
+    /^(?:(?:fully |100% )?remote|hybrid|on-?site|in[- ]office)$/iu.test(text);
+  /** Part of a country, which says something only beside its name: "Northeast - United States". */
+  const isArea = (text: string): boolean =>
+    /^(?:(?:mid|north|south)?-?(?:atlantic|central|east|north|south|west)(?:ern)?(?: coast)?)$/iu.test(
+      text,
+    );
+  /** A capitalized name that is not a team, a kind of work or a job: "Market Manager, UK". */
+  const canBeACity = (text: string): boolean =>
+    /^\p{Lu}[\p{L}\p{M}.'’ -]{0,40}$/u.test(text) &&
+    !/\b(?:account(?:ant|ing|s)?|administrator|advisor|analy(?:st|tics)|architect(?:ure)?|assistant|associate|business|consultant|contracts?|coordinator|counsel|customer|data|department|designe?r?|developer|director|engineer(?:ing)?|executive|finance|full[- ]time|growth|head of|intern|internship|lead|leader|legal|liaison|manage(?:r|ment)|marketing|officer|operations|operator|paralegal|part[- ]time|partner|people|permanent|president|product|recruit(?:er|ing)|representative|research(?:er)?|sales|scientist|security|specialist|strategist|supervisor|support|team|technician|technology|temporary)\b/iu.test(
+      text,
+    );
+  /**
+   * "Austin, TX, Denver, CO" is two places. Each must end in a known country, state or province. A
+   * list that cannot be divided the same way throughout is kept as the page wrote it.
+   */
+  const commaPlaces = (text: string): string[] | undefined => {
+    const parts = text.split(",").map(squash);
+    if (parts.length === 1)
+      return countryOf(text) !== undefined || (regionOf(text) && text.length > 2)
+        ? [text]
+        : undefined;
+    const groups: string[][] = [];
+    let group: string[] = [];
+    for (const [at, part] of parts.entries()) {
+      const next = parts[at + 1];
+      if (isMode(part)) {
+        // "Remote, US" and "Texas, USA, Remote". In the middle it could belong to either side.
+        if (at === 0) group.push(part);
+        else if (next === undefined && group.length === 0) groups.at(-1)?.push(part);
+        else return undefined;
+        continue;
+      }
+      group.push(part);
+      const region = regionOf(part);
+      if (region) {
+        const following = next === undefined ? undefined : regionOf(next);
+        if (
+          next !== undefined &&
+          // "Washington, DC", "New York, New York", "Wyoming, MI" and "Texas, USA" each go on.
+          (following
+            ? group.length === 1 &&
+              part.length > 2 &&
+              (following === region || following === capital || next.length === 2)
+            : countryOf(next) === region.country)
+        )
+          continue;
+      } else if (countryOf(part) === undefined) {
+        if (!canBeACity(part)) return undefined;
+        continue;
+      }
+      if (group.length > 4) return undefined;
+      groups.push(group);
+      group = [];
+    }
+    if (group.length > 0) return undefined;
+    if (groups.length === 1) return [text];
+    // "Seattle, Austin, New York" is three cities, not two in the state of New York.
+    const unclear = groups.some((item) => {
+      const cities = item.filter((part) => !isMode(part) && !regionOf(part) && !countryOf(part));
+      return (
+        cities.length > 1 ||
+        (cities.length === 1 && /^(?:new york|washington)$/iu.test(item.at(-1) ?? ""))
+      );
+    });
+    return !unclear &&
+      (groups.every((item) => item.length > 1) || groups.every((item) => item.length === 1))
+      ? groups.map((item) => item.join(", "))
+      : text.length <= 240
+        ? [text]
+        : undefined;
+  };
+  /**
+   * The places a text names, or undefined unless every part of it is a known country, state or
+   * province, a city with one of those, or a remote or hybrid statement beside one.
+   */
+  const placesIn = (text: string): string[] | undefined => {
+    if (text.length < 2 || text.length > 5_000) return undefined;
+    const found: string[] = [];
+    for (const piece of text.split(/\s*[;|•·]\s*/u).map(squash)) {
+      if (!piece) continue;
+      const parts = piece
+        .replace(/\s*\(([^()]*)\)$/u, " - $1")
+        .split(/\s*\/\s*|\s+[-–—]\s+|\s+or\s+/u)
+        .map(squash)
+        .filter(Boolean);
+      if (parts.length === 1) {
+        const places = isMode(piece) ? [piece] : commaPlaces(piece);
+        if (!places) return undefined;
+        found.push(...places);
+        continue;
+      }
+      // "Remote - AZ": a code alone is a place only beside a statement like this.
+      const place = (part: string): boolean =>
+        commaPlaces(part) !== undefined || (parts.some(isMode) && regionOf(part) !== undefined);
+      if (!parts.some(place) || !parts.every((part) => place(part) || isMode(part) || isArea(part)))
+        return undefined;
+      found.push(piece);
+    }
+    return found.some((place) => !isMode(place)) ? [...new Set(found)] : undefined;
+  };
+  /** The countries that places are in, or nothing when one of them does not say. */
+  const countriesOf = (places: string[]): Set<string> => {
+    const result = new Set<string>();
+    for (const place of places) {
+      const parts = place.split(/,|[()/]|\s+[-–—]\s+/u).map(squash);
+      const codes = parts.flatMap((part) => [countryOf(part), regionOf(part)?.country]);
+      if (codes.includes("") || !codes.some(Boolean)) return new Set();
+      for (const code of codes) if (code) result.add(code);
+    }
+    return result;
+  };
+
+  const placeText = (value: unknown): string[] => {
+    if (!isData(value)) {
+      const text = textValue(value);
+      return text ? (placesIn(text) ?? [text]) : [];
+    }
     const parts = [value.addressLocality, value.addressRegion, value.addressCountry]
       .map((part) => {
         const single = first(part);
         return textValue(isData(single) ? single.name : single);
       })
-      .filter((part): part is string => part !== undefined)
-      .flatMap((part) => part.split(",").map(squash))
-      .filter((part) => part.length > 0);
-    return parts.filter((part, at) => parts.indexOf(part) === at).join(", ") || undefined;
+      .filter((part): part is string => part !== undefined);
+    // Some sites write every place into the one field for a city.
+    const several = parts.length === 1 && parts[0] ? placesIn(parts[0]) : undefined;
+    if (several && several.length > 1) return several;
+    const names = parts.flatMap((part) => part.split(",").map(squash)).filter(Boolean);
+    return [[...new Set(names)].join(", ")].filter(Boolean);
   };
-  const place = first(posting?.jobLocation);
-  const structuredPlace = isData(place)
-    ? (placeText(first(place.address)) ?? textValue(place.name))
-    : textValue(place);
+  const structuredLocations = [posting?.jobLocation].flat();
+  const structuredPlaces = [
+    ...new Set(
+      structuredLocations.flatMap((place) => {
+        if (!isData(place)) return placeText(place);
+        const places = [place.address].flat().flatMap(placeText);
+        return places.length > 0 ? places : placeText(place.name);
+      }),
+    ),
+  ];
+  /** The countries the page data names, or nothing unless every place in it names one. */
+  const structuredCountries = (): Set<string> => {
+    const codes = structuredLocations.map((place) => {
+      const address = isData(place) ? first(place.address) : undefined;
+      const country = isData(address) ? first(address.addressCountry) : undefined;
+      const name = textValue(isData(country) ? country.name : country) ?? "";
+      return countryCode(name) ?? countryOf(name);
+    });
+    return new Set(codes.every(Boolean) ? (codes as string[]) : []);
+  };
   const remote = [posting?.jobLocationType]
     .flat()
     .some((type) => typeof type === "string" && /telecommute|remote/iu.test(type));
@@ -505,18 +692,30 @@ export function captureWebsiteJobPage(): RawPageSnapshot {
       !/\b(?:is|are|was|you|your|we|will|may|depends|varies|based on)\b/u.test(text)
     );
   };
-  const locationFromPage = (): string | undefined => {
-    const accept = (value: string | null | undefined): string | undefined => {
+  const locationFromPage = (): string[] | undefined => {
+    const accept = (value: string | null | undefined): string[] | undefined => {
       const text = squash(value).replace(/^(?:job |work |primary )?locations?\s*:?\s*/iu, "");
-      return text.length >= 2 &&
-        text.length <= 120 &&
-        /\p{L}/u.test(text) &&
+      const places = placesIn(text);
+      if (places) return places;
+      const usableText = (part: string): boolean =>
+        part.length >= 2 &&
+        part.length <= 120 &&
+        /\p{L}/u.test(part) &&
         !/^(?:s|all|any|select|search|filter|map|view|see|show|change|choose|multiple|various|\d+ locations?)\b/iu.test(
-          text,
+          part,
         ) &&
-        looksLikeAPlace(text)
-        ? text
-        : undefined;
+        looksLikeAPlace(part);
+      const parts = text.split(";").map(squash).filter(Boolean);
+      return parts.length > 0 && parts.every(usableText) ? parts : undefined;
+    };
+    /** A list of places keeps them apart only in its markup. */
+    const acceptElement = (element: Element): string[] | undefined => {
+      const items = [...element.querySelectorAll("li")];
+      const parts = items.length > 0 ? items : [...element.children];
+      const places = parts.map((part) => placesIn(squash(part.textContent)));
+      return parts.length > 1 && places.every((place) => place !== undefined)
+        ? places.flat()
+        : accept(element.textContent);
     };
     const usable = (element: Element): boolean =>
       visible(element) &&
@@ -529,39 +728,43 @@ export function captureWebsiteJobPage(): RawPageSnapshot {
       '[class*="location" i], [id*="location" i], [data-testid*="location" i], [data-automation*="location" i]',
     ])
       for (const element of scope.querySelectorAll(selector)) {
-        const text = usable(element) ? accept(element.textContent) : undefined;
-        if (text) return text;
+        const places = usable(element) ? acceptElement(element) : undefined;
+        if (!places) continue;
+        // A posting in several places can mark each one. Another job's are not beside this one's.
+        const beside = [...(element.parentElement?.children ?? [])].filter(
+          (item) => item !== element && item.matches(selector) && usable(item),
+        );
+        return [...places, ...beside.flatMap((item) => placesIn(squash(item.textContent)) ?? [])];
       }
     // A pin drawn beside the place, as a picture or as an icon font's word.
     const pins =
       '[data-icon*="location" i], [data-icon*="map-" i], [class*="map-marker" i], [class*="map-pin" i], [class*="location" i]';
-    const pinned: { group: Element | null | undefined; text: string }[] = [];
+    const pinned: { group: Element | null | undefined; places: string[] }[] = [];
     for (const icon of scope.querySelectorAll(`${pins}, i, span`)) {
       const word = squash(icon.textContent);
       const pin =
         word === "" ? icon.matches(pins) : /^(?:place|location_on|location_pin)$/u.test(word);
       if (!pin || !usable(icon)) continue;
-      const text =
+      const places =
         accept(icon.nextElementSibling?.textContent) ??
         accept(icon.parentElement ? readable(icon.parentElement) : undefined);
-      if (text) pinned.push({ group: icon.parentElement?.parentElement, text });
+      if (places) pinned.push({ group: icon.parentElement?.parentElement, places });
     }
-    if (pinned[0]) {
-      // A posting in several places can show one pin for each, side by side.
-      const together = [
-        ...new Set(
-          pinned.filter(({ group }) => group === pinned[0]?.group).map(({ text }) => text),
-        ),
-      ].join("; ");
-      return together.length <= 240 ? together : pinned[0].text;
-    }
+    // A posting in several places can show one pin for each, side by side.
+    if (pinned[0])
+      return pinned
+        .filter(({ group }) => group === pinned[0]?.group)
+        .flatMap(({ places }) => places);
     // "Location: Paris" on a line of its own.
     // biome-ignore lint/performance/useDomNodeTextContent: the lines a person sees are what counts
     const lines = ((scope as HTMLElement).innerText ?? "").split("\n").map(squash);
-    const line = lines.find((item) =>
-      /^(?:job |work |primary )?locations?\s*:\s*\S.{1,80}$/iu.test(item),
-    );
-    if (line && accept(line)) return accept(line);
+    for (const line of lines) {
+      const text = /^(?:job |work |primary )?locations?\s*:\s*(\S.+)$/iu.exec(line)?.[1];
+      if (!text) continue;
+      const places = text.length <= 81 ? accept(text) : placesIn(text);
+      if (places) return places;
+      if (text.length <= 81) break;
+    }
     for (const label of scope.querySelectorAll("dt, th, strong, b, span, h2, h3, h4, p, div")) {
       if (
         label.childElementCount === 0 &&
@@ -577,69 +780,50 @@ export function captureWebsiteJobPage(): RawPageSnapshot {
           squash(whole.parentElement.textContent) === squash(label.textContent)
         )
           whole = whole.parentElement;
-        const text = accept(whole.nextElementSibling?.textContent);
-        if (text) return text;
+        const beside = whole.nextElementSibling;
+        // The next heading is a value only when it is plainly a place.
+        const places =
+          beside && /^h[1-6]$/iu.test(beside.tagName)
+            ? placesIn(squash(beside.textContent))
+            : beside
+              ? acceptElement(beside)
+              : undefined;
+        if (places) return places;
       }
     }
-    return placeUnderTitle();
+    return placesUnderTitle();
   };
   /**
-   * A place on a line of its own right under the title, with no label: "United States",
-   * "Seattle, WA", "Remote - USA". Every part must be a known country, a state of the United States or
-   * a city with one of those, or say remote or hybrid; anything else stays missing.
+   * Places right under the title, with no label: "United States", "Seattle, WA", "Remote - USA", on
+   * one line or one after another. Each line must be made of known places only (placesIn); anything
+   * else stays missing.
    */
-  const placeUnderTitle = (): string | undefined => {
+  const placesUnderTitle = (): string[] | undefined => {
     const start = heading?.node;
     if (!start) return undefined;
-    const names = new Intl.DisplayNames(["en"], { type: "region", fallback: "none" });
-    const known = new Set(["usa", "us", "u.s.", "u.s.a.", "uk", "u.k.", "england", "scotland"]);
-    for (let a = 65; a <= 90; a++)
-      for (let b = 65; b <= 90; b++) {
-        const name = names.of(String.fromCharCode(a, b));
-        if (name && name !== "Unknown Region") known.add(name.toLowerCase());
-      }
-    const codes = new Set(
-      "AL AK AZ AR CA CO CT DE DC FL GA HI ID IL IN IA KS KY LA ME MD MA MI MN MS MO MT NE NV NH NJ NM NY NC ND OH OK OR PA RI SC SD TN TX UT VT VA WA WV WI WY".split(
-        " ",
-      ),
-    );
-    const states = new Set(
-      "alabama|alaska|arizona|arkansas|california|colorado|connecticut|delaware|district of columbia|florida|georgia|hawaii|idaho|illinois|indiana|iowa|kansas|kentucky|louisiana|maine|maryland|massachusetts|michigan|minnesota|mississippi|missouri|montana|nebraska|nevada|new hampshire|new jersey|new mexico|new york|north carolina|north dakota|ohio|oklahoma|oregon|pennsylvania|rhode island|south carolina|south dakota|tennessee|texas|utah|vermont|virginia|washington|west virginia|wisconsin|wyoming".split(
-        "|",
-      ),
-    );
-    const isPlace = (text: string): boolean => {
-      const parts = text.split(",").map(squash);
-      const last = parts.at(-1) ?? "";
-      if (parts.length === 1) return known.has(last.toLowerCase());
-      return (
-        parts.length <= 4 &&
-        (codes.has(last) || states.has(last.toLowerCase()) || known.has(last.toLowerCase())) &&
-        parts.slice(0, -1).every((part) => /^\p{Lu}[\p{L}\p{M}.'’ -]{0,40}$/u.test(part))
+    /** "Spain, Barcelona": the country first, only where the page itself calls it an office. */
+    const countryFirst = (text: string, parent: Element): string[] | undefined => {
+      const [country, city, ...rest] = text.split(",").map(squash);
+      const named = [parent, parent.parentElement].some((element) =>
+        /(?:^|[\s_-])(?:offices?|locations?)(?:$|[\s_-])/iu.test(
+          `${element?.getAttribute("class") ?? ""} ${element?.id ?? ""}`,
+        ),
       );
-    };
-    const isMode = (text: string): boolean =>
-      /^(?:(?:fully |100% )?remote|hybrid|on-?site|in[- ]office)$/iu.test(text);
-    const read = (text: string): string | undefined => {
-      if (text.length < 2 || text.length > 160) return undefined;
-      const parts = text
-        .replace(/\s*\(([^()]*)\)$/u, " - $1")
-        .split(/\s*[|•·;/]\s*|\s+[-–—]\s+|\s+or\s+/u)
-        .map(squash)
-        .filter(Boolean);
-      return parts.some(isPlace) && parts.every((part) => isPlace(part) || isMode(part))
-        ? text
+      return named && country && city && rest.length === 0 && countryOf(country) && canBeACity(city)
+        ? [text]
         : undefined;
     };
-    // The few short lines after the title. A longer text is the posting itself.
     const walker = document.createTreeWalker(document.body, NodeFilter.SHOW_TEXT);
+    const found: string[] = [];
+    let read: Element | undefined;
     let lines = 0;
     for (let node = walker.nextNode(); node; node = walker.nextNode()) {
       const parent = node.parentElement;
       if (
         !parent ||
         !(start.compareDocumentPosition(node) & Node.DOCUMENT_POSITION_FOLLOWING) ||
-        start.contains(node)
+        start.contains(node) ||
+        read?.contains(node)
       )
         continue;
       const text = squash(node.textContent);
@@ -651,20 +835,53 @@ export function captureWebsiteJobPage(): RawPageSnapshot {
         !visible(parent)
       )
         continue;
+      let places = placesIn(text) ?? countryFirst(text, parent);
+      if (!places) {
+        places = placesIn(squash(parent.textContent));
+        if (places) read = parent;
+      }
+      if (places) {
+        found.push(...places);
+        continue;
+      }
+      if (found.length > 0) {
+        if (/^[;|•·,/]+$/u.test(text)) continue;
+        break;
+      }
+      // The few short lines after the title. A longer text is the posting itself.
       if (text.length > 160 || ++lines > 6) return undefined;
-      const place = read(text) ?? read(squash(parent.textContent));
-      if (place) return place;
     }
-    return undefined;
+    return found.length > 0 ? found : undefined;
   };
-  const applicantPlace = first(posting?.applicantLocationRequirements);
+  /**
+   * Some sites put their head office in the data of every posting. When the line under the title
+   * names only other countries than the data does, the person reading the page is told the former.
+   */
+  const contradicted = (): string[] | undefined => {
+    const said = structuredCountries();
+    if (said.size === 0) return undefined;
+    const shown = placesUnderTitle();
+    const seen = countriesOf(shown ?? []);
+    return seen.size > 0 && ![...seen].some((country) => said.has(country)) ? shown : undefined;
+  };
+  const applicantPlaces = [posting?.applicantLocationRequirements]
+    .flat()
+    .flatMap((place) => placeText(isData(place) ? place.name : place));
   // "Remote" is a place only when the page says the job is remote and gives no other.
-  const jobPlace =
-    structuredPlace ??
-    (remote
-      ? (textValue(isData(applicantPlace) ? applicantPlace.name : applicantPlace) ?? "Remote")
-      : locationFromPage());
+  const jobPlaces = [
+    ...new Set(
+      structuredPlaces.length > 0
+        ? (contradicted() ?? structuredPlaces)
+        : remote
+          ? applicantPlaces.length > 0
+            ? applicantPlaces
+            : ["Remote"]
+          : locationFromPage(),
+    ),
+  ];
+  const jobPlace = jobPlaces.join("; ") || undefined;
   if (jobPlace) result.location = jobPlace;
+  if (jobPlaces.length > 1) result.locations = jobPlaces;
 
   // --- Description -----------------------------------------------------------------------------
   // Every choice below is made on the text as one line. Its lines are added last.

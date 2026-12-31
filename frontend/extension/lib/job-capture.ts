@@ -27,6 +27,8 @@ export interface RawPageSnapshot {
   descriptionUnavailableReason?: DescriptionUnavailableReason;
   externalJobId?: string;
   location?: string;
+  /** Each place, when a posting names several. `location` is then all of them, for display. */
+  locations?: string[];
   title?: string;
   workMode?: string;
   /** Workday addresses an employer's own careers page gives for its posting; untrusted page text. */
@@ -43,7 +45,9 @@ export interface SanitizedJobCapture {
   /** Local preview diagnostic only; never a selected contribution field. */
   descriptionUnavailableReason?: DescriptionUnavailableReason;
   externalJobId?: string;
+  /** What is shown. `locations` holds the same places one by one when there are several. */
   location?: string;
+  locations?: string[];
   pageVariant: JobPageVariant;
   provider: AtsProvider;
   sourceUrl: string;
@@ -59,6 +63,32 @@ const LIMITS: Record<CaptureField, number> = {
   title: 240,
   workMode: 20,
 };
+
+/** The most places one job can have, in the API and in the catalog. */
+const MAXIMUM_LOCATIONS = 20;
+
+/**
+ * Several places, each within the limit for one. Beyond the number a job can have, neighbors share
+ * an entry, so none is left out. If one cannot be shared, none is: part of a list is not the list.
+ */
+function sanitizeLocations(
+  values: readonly unknown[],
+): Pick<SanitizedJobCapture, "location" | "locations"> {
+  const places = new Map<string, string>();
+  for (const value of values) {
+    const place = sanitizeText(value, LIMITS.location, false);
+    if (!place) return {};
+    if (!places.has(place.toLowerCase())) places.set(place.toLowerCase(), place);
+  }
+  const all = [...places.values()];
+  const together = Math.ceil(all.length / MAXIMUM_LOCATIONS);
+  const locations: string[] = [];
+  for (let at = 0; at < all.length; at += together)
+    locations.push(all.slice(at, at + together).join("; "));
+  if (locations.length === 0 || locations.some((place) => place.length > LIMITS.location))
+    return {};
+  return { location: all.join("; "), ...(locations.length > 1 ? { locations } : {}) };
+}
 
 function sanitizeWorkMode(value: unknown): WorkMode | undefined {
   return value === "remote" || value === "hybrid" || value === "on_site" || value === "unknown"
@@ -184,7 +214,13 @@ export function sanitizeSnapshot(
       .map((field) => [
         field,
         // Provider verification requires the complete company/location identity, not a prefix.
-        sanitizeText(snapshot[field], LIMITS[field], field !== "company" && field !== "location"),
+        field === "location" && snapshot.locations
+          ? undefined
+          : sanitizeText(
+              snapshot[field],
+              LIMITS[field],
+              field !== "company" && field !== "location",
+            ),
       ])
       .filter((entry): entry is [CaptureField, string] => typeof entry[1] === "string"),
   );
@@ -203,6 +239,7 @@ export function sanitizeSnapshot(
     sourceUrl,
     title,
     ...optional,
+    ...(snapshot.locations ? sanitizeLocations(snapshot.locations) : {}),
     ...description,
     ...(workMode ? { workMode } : {}),
   };
@@ -234,6 +271,7 @@ export function selectContributionFields(
     const value = capture[field];
     if (value) {
       result[field] = value;
+      if (field === "location" && capture.locations) result.locations = [...capture.locations];
     }
   }
   return result;

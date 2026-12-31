@@ -3,7 +3,7 @@
 import type { SavedJob, SavedJobPage } from "@ai-job-apply/api-contracts";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { addSavedJobIds, removeSavedJobId, replaceSavedJobIds } from "../lib/saved-job-ids";
-import { JobColumns, JobRow } from "./job-row";
+import { JobColumns, JobRow, rowLocation } from "./job-row";
 
 export const SAVED_JOBS_CHANGED_EVENT = "ai-job-apply:saved-jobs-changed";
 
@@ -305,7 +305,7 @@ export function SavedJobsPanel({
                     selected={saved.requestedJobId === selectedJobId}
                     company={job.company.name}
                     department={job.department}
-                    location={job.locations.join(" · ")}
+                    location={rowLocation(job.locations)}
                     note={available ? undefined : "This job is no longer open."}
                     action={
                       <button

@@ -7,7 +7,7 @@ import type {
 } from "@ai-job-apply/api-contracts";
 import { useEffect, useRef, useState } from "react";
 import { APPLICATIONS_CHANGED_EVENT, listAppliedApplications } from "../lib/applications-client";
-import { JobColumns, JobRow } from "./job-row";
+import { JobColumns, JobRow, rowLocation } from "./job-row";
 
 const loadFailureMessage = "Applied jobs are temporarily unavailable.";
 
@@ -123,7 +123,7 @@ export function AppliedJobsPanel({
                   location={
                     job
                       ? job.locations.length > 0
-                        ? job.locations.join(" · ")
+                        ? rowLocation(job.locations)
                         : "Location flexible"
                       : undefined
                   }

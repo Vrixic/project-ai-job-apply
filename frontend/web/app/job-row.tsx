@@ -1,6 +1,13 @@
 import Link from "next/link";
 import type { ReactNode } from "react";
 
+/** A row has room for a few places. The open job names every one. */
+export function rowLocation(locations: readonly string[]): string {
+  return locations.length > 3
+    ? `${locations.slice(0, 2).join(" · ")} and ${locations.length - 2} more`
+    : locations.join(" · ");
+}
+
 /** The date beside a job: short, with the year only when it is not this one. */
 function shortDate(value: string): string {
   const date = new Date(value);
