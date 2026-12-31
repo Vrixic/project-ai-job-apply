@@ -15,6 +15,7 @@ import { APPLICATIONS_CHANGED_EVENT, listAppliedApplications } from "../lib/appl
 import { unconfirmedShareLabel } from "../lib/job-origin";
 import { clearLastJobSearch, readLastJobSearch, saveLastJobSearch } from "../lib/last-job-search";
 import { addSavedJobIds, savedJobIds, subscribeSavedJobIds } from "../lib/saved-job-ids";
+import { JobPostingSlot } from "./job-posting-slot";
 import { JobColumns, JobRow } from "./job-row";
 import {
   appendJobSearchPage,
@@ -108,6 +109,7 @@ export function JobSearchForm({
   selectedJobId?: string;
 }) {
   const knownSaved = useSyncExternalStore(subscribeSavedJobIds, savedJobIds, () => noSavedJobs);
+  const [postingSlot, setPostingSlot] = useState<HTMLElement | null>(null);
   const [jobsView, setJobsView] = useState<"search" | "saved" | "applied">("search");
   const [filtersOpen, setFiltersOpen] = useState(false);
   const filterFormId = useId();
@@ -779,12 +781,15 @@ export function JobSearchForm({
                     <path className="jobs-close-back" d="M20 12H4M10 6l-6 6 6 6" />
                     <path className="jobs-close-x" d="M6 6l12 12M18 6L6 18" />
                   </svg>
-                  <span className="jobs-close-back">Back to jobs</span>
+                  <span className="jobs-close-back">
+                    Back<span className="jobs-close-where"> to jobs</span>
+                  </span>
                   <span className="jobs-close-x">Close</span>
                 </Link>
                 {selectedJobId ? saveButton(selectedJobId) : null}
+                <span className="jobs-posting" ref={setPostingSlot} />
               </div>
-              {detail}
+              <JobPostingSlot.Provider value={postingSlot}>{detail}</JobPostingSlot.Provider>
             </section>
           ) : null}
         </div>

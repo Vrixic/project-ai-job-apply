@@ -1,11 +1,13 @@
 "use client";
 
 import type { CanonicalJobDetail } from "@ai-job-apply/api-contracts";
-import { useEffect, useId, useRef, useState } from "react";
+import { useContext, useEffect, useId, useRef, useState } from "react";
+import { createPortal } from "react-dom";
 import { parseJobDetail } from "../lib/job-detail";
 import { unconfirmedShareLabel } from "../lib/job-origin";
 import { ApplicationsWorkspace } from "./applications-workspace";
 import { JobDescriptionView } from "./job-description-view";
+import { JobPostingSlot } from "./job-posting-slot";
 import { JobReportControl } from "./job-report-control";
 import { MatchAssessmentPanel } from "./match-assessment-panel";
 
@@ -16,21 +18,6 @@ const applicationsUiEnabled = process.env.NEXT_PUBLIC_APPLICATIONS_UI === "enabl
 const requestTimeoutMilliseconds = 20_000;
 const unavailableMessage = "Job details are temporarily unavailable. Try again.";
 const timeoutMessage = "Job details timed out. Try again.";
-
-const providerLabels = {
-  greenhouse: "See it on Greenhouse",
-  lever: "See it on Lever",
-  ashby: "See it on Ashby",
-  workday: "See it on Workday",
-  ugc: "See the original posting",
-  other: "See the original posting",
-} satisfies Record<CanonicalJobDetail["sources"][number]["provider"], string>;
-
-const provenanceLabels = {
-  permitted_api: "From the employer's public job board",
-  authorized_fixture: "Test job",
-  explicit_ugc: unconfirmedShareLabel,
-} satisfies Record<CanonicalJobDetail["sources"][number]["provenance"], string>;
 
 type DetailScope = { jobId: string; authenticated: boolean };
 type DetailResult =
@@ -64,7 +51,7 @@ function failureMessage(status: number): string {
 }
 
 /**
- * One open job: the apply flow, its match evidence, its description and its sources. The details load as soon as the
+ * One open job: the apply flow, its match evidence, its description and a link to its posting. The details load as soon as the
  * page opens (there is nothing to expand), and a job or session change drops whatever was loaded
  * before a late answer can be shown.
  */
@@ -80,6 +67,7 @@ export function JobDetailView({
 }) {
   const panelId = useId();
   const headingId = `${panelId}-heading`;
+  const postingSlot = useContext(JobPostingSlot);
   const heading = useRef<HTMLHeadingElement>(null);
   const focusHeading = useRef(false);
   const generation = useRef(0);
@@ -207,8 +195,22 @@ export function JobDetailView({
 
   if (!authenticated) return null;
 
+  const postingUrl = result?.phase === "ready" ? result.detail.sources[0]?.canonicalUrl : undefined;
+  const postingLink = postingUrl ? (
+    <a
+      className="button-link secondary-button"
+      href={postingUrl}
+      target="_blank"
+      rel="noopener noreferrer"
+      referrerPolicy="no-referrer"
+    >
+      View posting<span className="visually-hidden"> (opens in a new tab)</span>
+    </a>
+  ) : null;
+
   return (
     <div className="job-detail">
+      {postingSlot ? createPortal(postingLink, postingSlot) : postingLink}
       {!result ? <p role="status">Loading job details…</p> : null}
       {result && (
         <section id={panelId} className="job-detail-content" aria-labelledby={headingId}>
@@ -249,7 +251,7 @@ export function JobDetailView({
                   </p>
                   {result.detail.sources.length > 0 &&
                   result.detail.sources.every((source) => source.provenance === "explicit_ugc") ? (
-                    <p>{provenanceLabels.explicit_ugc}</p>
+                    <p>{unconfirmedShareLabel}</p>
                   ) : null}
                 </div>
                 {applicationsUiEnabled && result.detail.status === "active" ? (
@@ -267,40 +269,6 @@ export function JobDetailView({
                   description={result.detail.description}
                   companyName={result.detail.company.name}
                 />
-                <h3>Where this job was found</h3>
-                <ul className="job-detail-sources">
-                  {result.detail.sources.map((source) => (
-                    <li key={`${source.provider}-${source.canonicalUrl}`}>
-                      <a
-                        href={source.canonicalUrl}
-                        target="_blank"
-                        rel="noopener noreferrer"
-                        referrerPolicy="no-referrer"
-                      >
-                        {providerLabels[source.provider]} (opens in a new tab)
-                      </a>
-                      <p>{provenanceLabels[source.provenance]}</p>
-                      <p>
-                        First seen{" "}
-                        <time dateTime={source.firstObservedAt}>
-                          {new Date(source.firstObservedAt).toLocaleDateString()}
-                        </time>
-                        {" · "}Last checked{" "}
-                        <time dateTime={source.lastVerifiedAt}>
-                          {new Date(source.lastVerifiedAt).toLocaleDateString()}
-                        </time>
-                      </p>
-                      {source.validThrough && (
-                        <p>
-                          Open until{" "}
-                          <time dateTime={source.validThrough}>
-                            {new Date(source.validThrough).toLocaleDateString()}
-                          </time>
-                        </p>
-                      )}
-                    </li>
-                  ))}
-                </ul>
                 <JobReportControl jobId={jobId} />
               </>
             )}
