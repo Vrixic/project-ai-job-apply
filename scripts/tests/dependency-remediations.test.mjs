@@ -15,9 +15,9 @@ import {
 const repository = fileURLToPath(new URL("../../", import.meta.url));
 test("pins the affected OpenTelemetry gRPC dependency to the maintainer security patch", () => {
   const metadata = JSON.parse(readFileSync(path.join(repository, "package.json"), "utf8"));
-  assert.equal(metadata.pnpm.overrides["@grpc/grpc-js@>=1.14.0 <1.14.5"], "1.14.5");
+  assert.equal(metadata.pnpm.overrides["@grpc/grpc-js@>=1.14.0 <1.14.6"], "1.14.6");
   const lock = readFileSync(path.join(repository, "pnpm-lock.yaml"), "utf8");
-  assert.doesNotMatch(lock, /@grpc\/grpc-js@1\.14\.4|['"]?@grpc\/grpc-js['"]?: 1\.14\.4/u);
+  assert.doesNotMatch(lock, /@grpc\/grpc-js@1\.14\.[45]|['"]?@grpc\/grpc-js['"]?: 1\.14\.[45]/u);
   for (const workspace of ["packages/observability", "backend/gateway", "backend/workflows"]) {
     const workspaceRequire = createRequire(path.join(repository, workspace, "package.json"));
     // Inspect installed dependency boundaries without requiring workspace dist builds.
@@ -31,7 +31,7 @@ test("pins the affected OpenTelemetry gRPC dependency to the maintainer security
     const exporterRequire = createRequire(
       sdkRequire.resolve("@opentelemetry/otlp-grpc-exporter-base"),
     );
-    assert.equal(exporterRequire("@grpc/grpc-js/package.json").version, "1.14.5");
+    assert.equal(exporterRequire("@grpc/grpc-js/package.json").version, "1.14.6");
   }
 });
 function fixture(t) {
