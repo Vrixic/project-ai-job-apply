@@ -137,9 +137,7 @@ describe("authenticated job-detail BFF", () => {
     expect(await response.json()).toEqual(aliasDetail);
     expect(fetchMock).toHaveBeenCalledTimes(1);
     const [url, init] = fetchMock.mock.calls[0] ?? [];
-    expect(String(url)).toBe(
-      `https://platform.example.test/v1/jobs/${jobId}?include=suggestedDepartment`,
-    );
+    expect(String(url)).toBe(`https://platform.example.test/v1/jobs/${jobId}`);
     expect(init).toMatchObject({ method: "GET", cache: "no-store", redirect: "error" });
     expect(init?.body).toBeUndefined();
     const headers = new Headers(init?.headers);

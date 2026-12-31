@@ -363,6 +363,7 @@ interface AllowedRoute {
   acceptsRestrictedAnswerContextQuery?: true;
   acceptsProfileExpectedVersionQuery?: true;
   acceptsNotificationsQuery?: true;
+  acceptsJobDetailQuery?: true;
 }
 
 function exactD2RouteKey(routeKey: string, expected: string): boolean {
@@ -467,7 +468,10 @@ function allowedRoute(
   if (method === "DELETE" && RESTRICTED_ANSWER_PATH_PATTERN.test(path)) {
     return { acceptsBody: false, protected: true, acceptsRestrictedAnswerContextQuery: true };
   }
-  if (method === "GET" && (OPERATION_PATH_PATTERN.test(path) || JOB_PATH_PATTERN.test(path))) {
+  if (method === "GET" && JOB_PATH_PATTERN.test(path)) {
+    return { acceptsBody: false, protected: true, acceptsJobDetailQuery: true };
+  }
+  if (method === "GET" && OPERATION_PATH_PATTERN.test(path)) {
     return { acceptsBody: false, protected: true };
   }
   if (method === "GET" && MATCH_ASSESSMENT_PATH_PATTERN.test(path)) {
@@ -709,7 +713,9 @@ function requestPayload(
         validRestrictedAnswerContextQuery(event.rawQueryString)) ||
       (route.acceptsProfileExpectedVersionQuery &&
         validProfileExpectedVersionQuery(event.rawQueryString)) ||
-      (route.acceptsNotificationsQuery && validNotificationsQuery(event.rawQueryString))
+      (route.acceptsNotificationsQuery && validNotificationsQuery(event.rawQueryString)) ||
+      // The department we chose, only for a caller that asks for it by name (ADR-072).
+      (route.acceptsJobDetailQuery && event.rawQueryString === "include=suggestedDepartment")
     )
   ) {
     return {
@@ -1101,7 +1107,8 @@ export function createApiGatewayHandler(options: ApiGatewayHandlerOptions): ApiG
               route.acceptsApplicationResumeFormatQuery ||
               route.acceptsRestrictedAnswerContextQuery ||
               route.acceptsProfileExpectedVersionQuery ||
-              route.acceptsNotificationsQuery) &&
+              route.acceptsNotificationsQuery ||
+              route.acceptsJobDetailQuery) &&
             event.rawQueryString
               ? `${path}?${event.rawQueryString}`
               : path,

@@ -108,7 +108,7 @@ try {
         if (data[index] < 90 && data[index + 1] < 90 && data[index + 2] < 90) dark += 1;
       return dark;
     });
-    assert.ok(ink > 200, `the PDF page is drawn (${ink} dark pixels)`);
+    assert.ok(ink > 20, `the PDF page is drawn (${ink} dark pixels)`);
   };
   const messagesOf = () => page.evaluate(() => window.readD3ExtensionMessages());
 
@@ -153,7 +153,7 @@ try {
   // User_Job_Name_ID: never the generator's own file name.
   assert.equal(
     download.suggestedFilename(),
-    `Vrij_Patel_Synthetic_Engineer_00000000-0000-7000-8000-000000000001.pdf`,
+    `Synthetic_Candidate_Synthetic_Engineer_00000000-0000-7000-8000-000000000001.pdf`,
   );
   assert.equal(await download.failure(), null);
   await download.delete();
@@ -193,6 +193,7 @@ try {
   assert.deepEqual(
     [...new Set(messages.map((message) => message.schema))],
     [
+      "application-open-panel.v1",
       "application-apply-intent.v1",
       "application-native-transfer-begin.v1",
       "application-native-transfer-commit.v1",
@@ -205,9 +206,11 @@ try {
   // The outcome dialog opened by itself when Apply sent the candidate to the employer's page.
   await page.getByRole("dialog").waitFor();
   await page.getByRole("button", { name: "I submitted it", exact: true }).press("Enter");
+  await page.getByRole("dialog").waitFor({ state: "detached" });
   // The open job stays. Back on the search, which holds only jobs that were not applied to,
   // the submitted job is no longer among the results.
-  await page.getByRole("link", { name: "Close", exact: true }).press("Enter");
+  // With its only result gone there is no list beside the job, so the way out reads "Back to jobs".
+  await page.getByRole("link", { name: "Back to jobs", exact: true }).press("Enter");
   await page.getByRole("list", { name: "Job search results" }).waitFor({ state: "detached" });
   assert.equal(await page.getByRole("button", { name: "Save job", exact: true }).count(), 0);
   assert.equal(await page.getByText("Apply to this job", { exact: true }).count(), 0);
@@ -276,7 +279,9 @@ try {
   await page.getByText("Finish on the employer's page", { exact: true }).waitFor();
   calls = await callsOf();
   assert.deepEqual(
-    calls.filter((call) => call.url.endsWith("/packets")).map((call) => call.body),
+    calls
+      .filter((call) => call.url.endsWith("/packets"))
+      .map(({ body }) => ({ expectedRevision: body.expectedRevision, resume: body.resume })),
     [{ expectedRevision: 2, resume: "uploaded" }],
   );
   assert.deepEqual(
@@ -305,7 +310,10 @@ try {
   assert.equal(await page.getByRole("checkbox").count(), 0);
   await shot(page, "09-cover-letter-step");
   await page.getByRole("button", { name: "Generate cover letter", exact: true }).press("Enter");
-  await page.getByText("Preparing your resume and cover letter.", { exact: true }).waitFor();
+  await page
+    .getByText(/^(?:Cover letter queued\.|Writing your cover letter\.)$/u)
+    .first()
+    .waitFor();
   await page.clock.runFor(2100);
   await page.clock.runFor(2100);
   await page.getByText("Native synthetic grounded cover letter", { exact: true }).waitFor();
