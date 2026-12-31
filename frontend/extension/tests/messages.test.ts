@@ -176,6 +176,7 @@ describe("extension message boundary", () => {
 it("accepts a look for the form and its opening with the review link and nothing else", () => {
   for (const action of [
     "application_native_find_form",
+    "application_native_site",
     "application_native_follow_apply",
     "application_native_open_form",
   ]) {
@@ -185,7 +186,9 @@ it("accepts a look for the form and its opening with the review link and nothing
     expect(parseExtensionMessage({ ...message, formUrl: "https://evil.example" })).toBeUndefined();
     const automatic = { ...message, automatic: true };
     expect(parseExtensionMessage(automatic)).toEqual(
-      action === "application_native_find_form" ? undefined : automatic,
+      ["application_native_find_form", "application_native_site"].includes(action)
+        ? undefined
+        : automatic,
     );
   }
 });

@@ -273,6 +273,21 @@ describe("a run on an unknown website (ADR-071)", () => {
     expect([outcome.sent, outcome.pressed]).toEqual([0, []]);
   });
 
+  it("attaches to a hidden upload by the form's one resume button, never by a guess", async () => {
+    const button =
+      '<div><a href="#" id="up">Upload Resume<span style="display:none">*</span></a></div>';
+    const hidden = '<div><input id="file" name="cResume" type="file" style="display:none"></div>';
+    mount(`${BASICS}${button}${hidden}`);
+    const outcome = await run();
+    expect(outcome.taken).toEqual(["file:Testina-Example-Resume.pdf"]);
+    expect(outcome.pressed).toEqual([]);
+    // A second upload: which one the button belongs to is not known.
+    mount(`${BASICS}${button}${hidden}${hidden.replace("file", "other")}`);
+    const unsure = await run();
+    expect(unsure.taken).toEqual([]);
+    expect(unsure.notes).toContain("unplaced:documents.resume");
+  });
+
   it("leaves consents, signatures, payment and identity numbers alone", async () => {
     mount(`${BASICS}${RESUME}
       <label><input type="checkbox" id="c1" required>I certify that my answers are true</label>

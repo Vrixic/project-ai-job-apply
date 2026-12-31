@@ -5,6 +5,7 @@ import { build, context } from "esbuild";
 import {
   applicationExecutionForBuild,
   applicationExecutionHostPermissions,
+  applicationExecutionOptionalHostPermissions,
   applicationExecutionProvidersForBuild,
   applicationHandoffOriginForBuild,
   applicationImplementationHash,
@@ -236,6 +237,9 @@ const hostPermissions = [
   ...(apiOrigin ? [`${apiOrigin}/*`] : []),
   ...applicationExecutionHostPermissions(applicationExecutionProviders),
 ];
+const optionalHostPermissions = applicationExecutionOptionalHostPermissions(
+  applicationExecutionProviders,
+);
 
 const manifest = {
   manifest_version: 3,
@@ -268,6 +272,9 @@ const manifest = {
     ? { externally_connectable: { matches: [`${handoffWebOrigin}/*`] } }
     : {}),
   ...(hostPermissions.length > 0 ? { host_permissions: hostPermissions } : {}),
+  ...(optionalHostPermissions.length > 0
+    ? { optional_host_permissions: optionalHostPermissions }
+    : {}),
   background: {
     service_worker: "background.js",
     type: "module",

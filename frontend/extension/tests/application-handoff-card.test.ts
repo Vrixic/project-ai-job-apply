@@ -245,6 +245,38 @@ describe("what is not finished stays in reach without a link", () => {
     expect(card()).toBe(true);
   });
 
+  // The general filler's two ways to end unfinished (ADR-071).
+  it.each([
+    [2, ["Why us?", "Your city"], ["steps:1", "waits:website:2"], "2 required questions"],
+    [
+      0,
+      undefined,
+      ["steps:1", "manual:website", "unplaced:documents.resume"],
+      "Your resume was not attached",
+    ],
+  ])("keeps what the general filler left: %i open", async (open, names, notes, said) => {
+    await start();
+    await progress({ kind: "filled", ref: "f0" });
+    await progress({
+      kind: "step",
+      name: "",
+      index: 0,
+      total: 0,
+      state: "waiting",
+      open,
+      ...(names ? { names } : {}),
+    });
+    run?.({ ...FILLED, notes });
+    await settle();
+    expect(line()).toContain(said);
+    expect(line()).toContain("cannot see on this site whether you submitted");
+    expect(line()).not.toContain("ApplyDash records it");
+    expect(document.body.textContent).toContain("Autofill has ended on this page.");
+    expect(document.body.textContent).not.toContain("carries on from the next page");
+    await press("[data-handoff-clear]");
+    expect(card()).toBe(true);
+  });
+
   it("goes after a fill that ended complete, once it is cleared", async () => {
     await start();
     await progress({ kind: "filled", ref: "f0" });
@@ -282,5 +314,85 @@ describe("what is not finished stays in reach without a link", () => {
     await open();
     expect(card()).toBe(true);
     expect(find("[data-native-clear]").hidden).toBe(false);
+  });
+});
+
+describe("asking Chrome for the job's own site (ADR-071)", () => {
+  const SITE = "jobs.synthetic.example";
+  let site: Record<string, unknown>;
+  let answer: (allowed: boolean) => void;
+  const request = vi.fn((_: unknown) => new Promise<boolean>((done) => (answer = done)));
+  const set = vi.fn(async (_: unknown) => undefined);
+  const box = () => document.querySelector("[data-site-access]");
+  const build = (optional: string[] | undefined) => {
+    request.mockClear();
+    set.mockClear();
+    site = { ok: true, site: SITE, held: false, declined: false };
+    const send = chrome.runtime.sendMessage as unknown as ReturnType<typeof vi.fn>;
+    const before = send.getMockImplementation() as
+      | ((message: { action: string }) => unknown)
+      | undefined;
+    send.mockImplementation(async (message: { action: string }) =>
+      message.action === "application_native_site" ? site : before?.(message),
+    );
+    Object.assign(chrome.runtime, {
+      getManifest: () => ({ optional_host_permissions: optional }),
+    });
+    Object.assign(chrome, { permissions: { request } });
+    Object.assign(chrome.storage, { session: { get: async () => ({}), set } });
+    // Another site is in front, such as a sign-in page, which Chrome does not show.
+    Object.assign(chrome.tabs, { query: vi.fn(async () => [{ id: 7, status: "complete" }]) });
+    intent = { ok: true, reviewLink: LINK };
+  };
+
+  it("says what it is for, and asks for that one site only on the press", async () => {
+    build(["https://*/*"]);
+    await open();
+    expect(line()).toContain("click the ApplyDash icon");
+    expect(box()?.textContent).toContain(SITE);
+    expect(box()?.textContent).toContain("To take it back");
+    expect(request).not.toHaveBeenCalled();
+    find<HTMLButtonElement>("[data-site-allow]").click();
+    // In the same turn as the press, or Chrome refuses the question.
+    expect(request.mock.calls).toEqual([[{ origins: [`https://${SITE}/*`] }]]);
+    site = { ...site, held: true };
+    answer(true);
+    await settle();
+    expect(box()).toBeNull();
+    expect(line()).toContain(`ApplyDash may continue on ${SITE}`);
+  });
+
+  it.each(["here", "in Chrome"])("goes on with the icon click when declined %s", async (where) => {
+    build(["https://*/*"]);
+    await open();
+    if (where === "here") await press("[data-site-decline]");
+    else {
+      find<HTMLButtonElement>("[data-site-allow]").click();
+      answer(false);
+      await settle();
+    }
+    expect(request).toHaveBeenCalledTimes(where === "here" ? 0 : 1);
+    expect(set).toHaveBeenCalledWith({ siteAccessDeclined: [SITE] });
+    expect(box()).toBeNull();
+    expect(line()).toContain("Autofill still works: click the ApplyDash icon");
+  });
+
+  it("is not offered again after a no, nor in a build that may not ask", async () => {
+    build(["https://*/*"]);
+    site = { ...site, declined: true };
+    await open();
+    expect(box()).toBeNull();
+    build(undefined);
+    tabChanged();
+    await settle();
+    expect(box()).toBeNull();
+    expect(line()).toContain("click the ApplyDash icon");
+  });
+
+  it("offers nothing for an answer that is not one employer site", async () => {
+    build(["https://*/*"]);
+    site = { ...site, site: "*" };
+    await open();
+    expect(box()).toBeNull();
   });
 });

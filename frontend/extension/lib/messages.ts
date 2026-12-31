@@ -14,6 +14,8 @@ export type ExtensionMessage =
     }
   /** Looks for the one application form behind the employer's own page on screen (ADR-070). */
   | { action: "application_native_find_form"; reviewLink: string }
+  /** Which one site Chrome may be asked for, from the approved job itself (ADR-071). */
+  | { action: "application_native_site"; reviewLink: string }
   /** Follows the employer's own Apply link from the job's page: on a press, or by itself once. */
   | { action: "application_native_follow_apply"; reviewLink: string; automatic?: true }
   /** Opens the form that was found: on the candidate's press, or by itself once. */
@@ -118,6 +120,7 @@ export function parseExtensionMessage(value: unknown): ExtensionMessage | undefi
     record.action === "application_native_select" ||
     record.action === "application_native_apply" ||
     record.action === "application_native_find_form" ||
+    record.action === "application_native_site" ||
     record.action === "application_native_follow_apply" ||
     record.action === "application_native_open_form" ||
     record.action === "application_native_draft" ||

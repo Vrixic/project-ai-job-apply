@@ -404,6 +404,10 @@ The page is untrusted and has no reader of its own. Threats and controls:
 | Submitting without the candidate | No submit, next or link press; a form that sends itself during the fill is stopped |
 | Consent, credentials, payment | Never filled and never sent to AI; a page with a password is not read |
 | Page text as instructions | Compared and shown only; an option has to exist on the page |
+| Lasting access to more than the job's site | Chrome's permission is optional, asked on the candidate's press for the approved job's one host, and never for the page in front, a sign-in site or all sites; only a build that names `website` can ask |
+| Reading an allowed site at other times | The application in progress is proven to be for a job on that site before any page is read; otherwise only on the candidate's own press on Inspect current tab |
 
 Residual: a page's own script can send what is typed before the candidate submits, and nobody checks
 who owns a shared website (ADR-069). The approved answers for that employer are what it could get.
+An allowed site stays allowed until the candidate removes it in Chrome, so a compromised extension
+build could read that site's pages until then. The panel says how to remove it.

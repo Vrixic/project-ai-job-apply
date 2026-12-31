@@ -22,6 +22,7 @@ import {
   readApplyLinks,
   readFormAddresses,
   readFormPageNames,
+  websiteJobPage,
   websiteSources,
 } from "./form-link";
 import { createNarrativeAnswerSession } from "./narrative-answer-session";
@@ -32,7 +33,13 @@ import {
   UPLOADED_RESUME_MAXIMUM_BYTES,
 } from "./native-material-transfer";
 import { sameNativeTransferBinding } from "./native-transfer-binding";
-import { applicationProviders, providerForUrl } from "./providers";
+import {
+  type AskedQuestion,
+  MESSAGES_QUESTION,
+  type Suggestion,
+  withSavedAnswers,
+} from "./open-question-suggestions";
+import { applicationProviders, fillProviderForUrl, providerForUrl } from "./providers";
 import { type AnswerToSave, createSavedAnswers } from "./saved-answers";
 import { isTokenRenewal } from "./session-change";
 import {
@@ -42,22 +49,21 @@ import {
   OPEN_PANEL_REQUEST,
   openSidePanel,
 } from "./side-panel";
-import {
-  type AskedQuestion,
-  MESSAGES_QUESTION,
-  type Suggestion,
-  withSavedAnswers,
-} from "./open-question-suggestions";
+import { siteAccessBuilt, siteDeclined, siteHeld } from "./site-access";
 import { createStepChoiceSession } from "./step-choices";
 import type { StepQuestionPick } from "./step-question-pick";
 import { askToRestart } from "./step-restart";
 import { askToReveal } from "./step-reveal";
 import type { HandedOverApplication } from "./submission-watch";
+import { askForWebsiteForm } from "./website/check";
 
 const unavailable = () => Error("NativeMaterialTransferUnavailable");
 
 /** The whole drafting step for one page: a few seconds a question, up to five questions. */
 const DRAFT_BUDGET_MS = 110_000;
+/** How often the job's own page is looked at for a form of its own before it counts as none. */
+const WEBSITE_LOOKS = 3;
+const WEBSITE_LOOK_AGAIN_MS = 700;
 
 /** What the candidate is asked to confirm; `option` is absent when they pick one of `options`. */
 type Proposal = Pick<Suggestion, "question" | "option" | "remember"> & { options?: string[] };
@@ -414,6 +420,32 @@ export function installNativeTransferBackground(options: {
     };
   }
 
+  /**
+   * Whether the job's own page shows a form the general filler takes (ADR-071): the empty stage, or
+   * the one to stop with. A form on one of the four systems behind the page goes first. Many pages
+   * draw their form a moment after they load, so an empty page is looked at again.
+   */
+  async function websitePageStage(
+    page: { tabId: number; documentId: string },
+    signal: AbortSignal,
+  ): Promise<string> {
+    for (let look = 0; look < WEBSITE_LOOKS; look++) {
+      if (look) await new Promise((resolve) => setTimeout(resolve, WEBSITE_LOOK_AGAIN_MS));
+      if (signal.aborted) return "employer-tab";
+      const read = await chrome.scripting.executeScript({
+        target: { tabId: page.tabId, documentIds: [page.documentId] },
+        func: readFormAddresses,
+      });
+      if (read.length !== 1 || !Array.isArray(read[0]?.result)) return "employer-tab";
+      const behind = findApplicationForm(read[0].result);
+      if (!("refused" in behind) || behind.refused !== "none") return "employer-tab";
+      const kind = await askForWebsiteForm(page);
+      if (kind === "form") return "";
+      if (kind === "sign-in") return "form-sign-in";
+    }
+    return "employer-tab";
+  }
+
   async function protectedSelection(
     reviewLink: string,
     tabId: number,
@@ -425,7 +457,7 @@ export function installNativeTransferBackground(options: {
     stage = "employer-tab";
     const link = parseHandoffLink(reviewLink, options.webOrigin);
     const tab = await chrome.tabs.get(tabId);
-    const provider = tab.url ? providerForUrl(tab.url) : undefined;
+    const provider = tab.url ? fillProviderForUrl(tab.url) : undefined;
     if (!link || !tab.url || tab.incognito || !provider || signal.aborted) throw unavailable();
     const tabUrl = tab.url;
     stage = "sign-in";
@@ -434,13 +466,21 @@ export function installNativeTransferBackground(options: {
     // The job's own address, as always; or the one form found behind it for this application.
     const candidateForm = boundForm ?? (documentId ? undefined : await currentFormLink());
     let usedForm: FormLink | undefined;
+    // The general filler takes only the job's own page (ADR-071). Its address may name a section.
+    const website = provider.id === "website";
     const snapshot = await readApprovedHandoff(
       link,
-      tabUrl,
+      (website && websiteJobUrl(tabUrl)) || tabUrl,
       options.apiOrigin,
       session.accessToken,
       signal,
       (job) => {
+        if (website) {
+          const ownPage = boundForm === undefined && websiteJobPage(job, tabUrl);
+          // Not a page of this job: the search for a form behind it goes on as before (ADR-070).
+          if (!ownPage) stage = "employer-tab";
+          return ownPage;
+        }
         if (job.sources.some((source) => employerPageForSource(source.canonicalUrl, tabUrl)))
           return boundForm === undefined;
         if (
@@ -500,6 +540,10 @@ export function installNativeTransferBackground(options: {
       Date.now() >= snapshot.deadline
     )
       throw unavailable();
+    if (website && !documentId) {
+      stage = await websitePageStage({ tabId, documentId: captured.documentId }, signal);
+      if (stage) throw unavailable();
+    }
     if (usedForm) {
       const names = await chrome.scripting.executeScript({
         target: { tabId, documentIds: [captured.documentId] },
@@ -554,6 +598,64 @@ export function installNativeTransferBackground(options: {
   }
 
   /**
+   * The websites the approved job is stored under (ADR-071). The job says so, never the page in
+   * front.
+   */
+  async function approvedSites(reviewLink: string, signal: AbortSignal): Promise<string[]> {
+    const link = parseHandoffLink(reviewLink, options.webOrigin);
+    if (!link) throw unavailable();
+    const session = await options.identity(signal);
+    let sites: string[] = [];
+    await readApprovedHandoff(
+      link,
+      // No page is being matched here.
+      `${options.apiOrigin}/`,
+      options.apiOrigin,
+      session.accessToken,
+      signal,
+      (job) => {
+        sites = [
+          ...new Set(
+            websiteSources(job)
+              .filter((source) => fillProviderForUrl(source)?.id === "website")
+              .map((source) => new URL(source).host),
+          ),
+        ];
+        return sites.length > 0;
+      },
+    );
+    if ((await options.identity(signal)).identityFence !== session.identityFence)
+      throw unavailable();
+    return sites;
+  }
+
+  /** The site to ask about, and whether Chrome already allows it. */
+  async function jobSite(reviewLink: string) {
+    if (!siteAccessBuilt()) throw unavailable();
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(), 30_000);
+    try {
+      const [site, ...others] = await approvedSites(reviewLink, controller.signal);
+      // Chrome is asked about one site, so a job on several keeps the icon click.
+      if (!site || others.length) throw unavailable();
+      const held = await siteHeld(site);
+      return { ok: true, site, held, declined: !held && (await siteDeclined(site)) };
+    } finally {
+      clearTimeout(timer);
+    }
+  }
+
+  /**
+   * A site Chrome allows for good is open to the extension without a click, so none of its pages is
+   * read before the application in progress is proven to be for a job on that site.
+   */
+  async function mayRead(reviewLink: string, url: string, signal: AbortSignal) {
+    const { host } = new URL(url);
+    if ((await siteHeld(host)) && !(await approvedSites(reviewLink, signal)).includes(host))
+      throw unavailable();
+  }
+
+  /**
    * Finds the one application form behind the employer's own page on screen (ADR-070). It reads the
    * page's iframe and link addresses, only while the candidate has given access to it. Nothing is
    * filled or opened here.
@@ -576,6 +678,9 @@ export function installNativeTransferBackground(options: {
         throw unavailable();
       }
       clearFormLink();
+      where = "form-job";
+      await mayRead(link.href, url, controller.signal);
+      where = "form-page-access";
       const read = await chrome.scripting.executeScript({
         target: { tabId, frameIds: [0] },
         func: readFormAddresses,
@@ -669,6 +774,7 @@ export function installNativeTransferBackground(options: {
       const page = websiteJobUrl(url);
       const steps = await automaticSteps(link.href);
       if (!page || (byItself && steps.includes("apply-page"))) throw unavailable();
+      await mayRead(link.href, url, controller.signal);
       const read = await chrome.scripting.executeScript({
         target: { tabId, frameIds: [0] },
         func: readApplyLinks,
@@ -758,7 +864,7 @@ export function installNativeTransferBackground(options: {
       // An application of several pages changes its address as it goes. The answers stay bound to
       // the same document either way: a page that really loaded again is another document.
       const page = answers.pageOf(tabId);
-      const steps = page ? providerForUrl(page)?.steps : undefined;
+      const steps = page ? fillProviderForUrl(page)?.steps : undefined;
       if (!page || !url || !steps?.sameApplication(page, url)) answers.clear(tabId);
     }
   });
@@ -886,6 +992,7 @@ export function installNativeTransferBackground(options: {
   return {
     clear,
     findForm,
+    jobSite,
     followApply,
     openForm,
     /** Explicit trusted extension action while the exact employer tab is active. */
@@ -920,8 +1027,14 @@ export function installNativeTransferBackground(options: {
           let tabs = front;
           if (reconnect && !(front[0].url && providerForUrl(front[0].url))) {
             tabs = (await chrome.tabs.query({ currentWindow: true })).filter(
-              (tab) => tab.id !== undefined && !tab.incognito && tab.url && providerForUrl(tab.url),
+              (tab) =>
+                tab.id !== undefined && !tab.incognito && tab.url && fillProviderForUrl(tab.url),
             );
+            // In a build with the general filler any website may be the employer's (ADR-071): the
+            // page in front goes first, and then the tabs of the four systems.
+            const known = (tab: chrome.tabs.Tab) =>
+              tab.id === front[0]?.id ? 0 : tab.url && providerForUrl(tab.url) ? 1 : 2;
+            tabs.sort((left, right) => known(left) - known(right));
             stage = `employer-tabs-${Math.min(tabs.length, 9)}`;
             if (tabs.length === 0) throw unavailable();
           }

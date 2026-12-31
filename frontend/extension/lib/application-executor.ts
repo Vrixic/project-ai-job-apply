@@ -339,7 +339,11 @@ export async function executeApprovedApplication(options: {
       sender.tab?.id !== selection.tabId ||
       sender.frameId !== 0 ||
       sender.documentId !== selection.documentId ||
-      (!urlAllowed(sender.url) && !sameDocumentPosting(selection.employerUrl, sender.url)) ||
+      // An unknown website may have made this document at any of its addresses (ADR-071): the
+      // document id and origin bind it, and its live address is read and checked on its own.
+      (provider.id !== "website" &&
+        !urlAllowed(sender.url) &&
+        !sameDocumentPosting(selection.employerUrl, sender.url)) ||
       sender.origin !== new URL(selection.employerUrl).origin ||
       sender.documentLifecycle !== "active" ||
       sender.tab.incognito ||

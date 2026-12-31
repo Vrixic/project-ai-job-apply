@@ -1043,3 +1043,6 @@ browser, on the approved job's own host. The same data as for the four known sys
 adapter was written for. The site may upload an attached file at once. Question and option labels go
 to the existing answer routes as above. The extension stores nothing from the page and sends the
 platform only the adapter id, the form's structure digest and the notes other adapters send.
+
+Chrome keeps the sites the candidate allowed. The extension keeps the names of sites they said no to
+in session storage until the browser closes. Neither is sent to the platform.

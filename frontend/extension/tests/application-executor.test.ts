@@ -22,6 +22,20 @@ const profile = vi.hoisted(() => ({
   confirmationReferenceAttribute: "data-reference",
 }));
 vi.mock("../lib/greenhouse/profiles", () => ({ greenhouseExecutionProfile: () => profile }));
+// What a build that names "website" answers (ADR-071).
+vi.mock("../lib/website/profiles", async (original) => ({
+  ...(await original<typeof import("../lib/website/profiles")>()),
+  websiteExecutionProfile: () => profile,
+}));
+vi.mock("../lib/providers", async (original) => {
+  const actual = await original<typeof import("../lib/providers")>();
+  const { websiteProvider } = await import("../lib/website/provider");
+  return {
+    ...actual,
+    fillProviderForUrl: (url: string) =>
+      actual.providerForUrl(url) ?? (websiteProvider.identity(url) ? websiteProvider : undefined),
+  };
+});
 const EMPLOYER = "https://boards.greenhouse.io/synthetic/jobs/123";
 const EMBED = "https://job-boards.greenhouse.io/embed/job_app?for=synth-board&token=8144196";
 const BEHIND = "https://synthetic.example.com/careers/engineer/8144196";
@@ -44,8 +58,11 @@ function setup(
   uploaded?: { original?: Uint8Array; file?: { sha256?: string; bytes?: Uint8Array } },
   /** The form was found behind the job's own page (ADR-070). */
   behind?: { sourceUrl?: string; formUrl?: string; title?: () => string },
+  /** The form is on the employer's own site, which only the general filler knows (ADR-071). */
+  website?: { sourceUrl?: string; madeAt?: string; documentId?: string },
 ) {
-  const employer = behind ? (behind.formUrl ?? EMBED) : EMPLOYER;
+  const employer = website ? `${BEHIND}/apply` : behind ? (behind.formUrl ?? EMBED) : EMPLOYER;
+  const adapterId = website ? "website-application-v1" : "greenhouse-application-v1";
   const originalBytes = uploaded?.original ?? ORIGINAL;
   const originalSha = createHash("sha256").update(originalBytes).digest("hex");
   const fixture = handoffFixture();
@@ -55,12 +72,13 @@ function setup(
   const approval = application.approval;
   if (!packet || !material || !approval || !fixture.job.sources[0])
     throw Error("Fixture incomplete");
-  fixture.job.sources[0].canonicalUrl = behind ? (behind.sourceUrl ?? BEHIND) : employer;
+  fixture.job.sources[0].canonicalUrl =
+    behind || website ? ((behind ?? website)?.sourceUrl ?? BEHIND) : employer;
   packet.jobRevision = createHash("sha256")
     .update(activeJobRevisionDigestInput(fixture.job))
     .digest("hex");
   packet.form = {
-    adapterId: "greenhouse-application-v1",
+    adapterId,
     variantId: profile.variantId,
     formHash: "e".repeat(64),
   };
@@ -114,8 +132,8 @@ function setup(
   };
   const registry = new AdapterRegistry([
     {
-      id: "greenhouse-application-v1",
-      provider: "greenhouse",
+      id: adapterId,
+      provider: website ? "website" : "greenhouse",
       version: profile.adapterVersion,
       variants: [profile.variantId],
       capabilities: { autofill: true, fileAttach: true, confirmationDetection: true },
@@ -157,7 +175,7 @@ function setup(
         id: ATTEMPT,
         sequence: 2,
         status: "started",
-        adapterId: "greenhouse-application-v1",
+        adapterId,
         adapterVersion: profile.adapterVersion,
         startedAt: new Date().toISOString(),
       };
@@ -259,9 +277,10 @@ function setup(
         id: "a".repeat(32),
         tab: { id: 7, incognito: false },
         frameId: 0,
-        documentId: mode === "foreign-proof" ? "foreign-document" : DOCUMENT,
-        url: employer,
-        origin: new URL(employer).origin,
+        documentId:
+          mode === "foreign-proof" ? "foreign-document" : (website?.documentId ?? DOCUMENT),
+        url: website?.madeAt ?? employer,
+        origin: new URL(website?.madeAt ?? employer).origin,
         documentLifecycle: "active",
       };
       let proof: unknown;
@@ -693,5 +712,35 @@ describe("a form found behind the job's own page (ADR-070)", () => {
     await expect(f.run()).resolves.not.toMatchObject({ outcome: "confirmed" });
     expect(f.commands).toHaveLength(1);
     expect(f.results).not.toContainEqual(expect.objectContaining({ kind: "confirmed" }));
+  });
+});
+
+describe("a form on the employer's own site (ADR-071)", () => {
+  const SITE = new URL(BEHIND).origin;
+
+  it.each([
+    ["the form's address", `${BEHIND}/apply`],
+    ["another address of the site, before it moved to the form by itself", `${SITE}/careers`],
+  ])("runs once in a document made at %s", async (_name, madeAt) => {
+    const f = setup("success", undefined, undefined, { madeAt });
+    await f.run({ fillOnly: true });
+    expect(f.commands).toHaveLength(1);
+    expect(f.results).toEqual([expect.objectContaining({ kind: "confirmed" })]);
+  });
+
+  it.each([
+    ["another site", { madeAt: "https://other.example.com/careers" }],
+    ["another document", { documentId: "foreign-document" }],
+  ])("gives no proof to %s", async (_name, website) => {
+    const f = setup("success", undefined, undefined, website);
+    await f.run({ fillOnly: true });
+    expect(f.results).toEqual([{ kind: "unrecognized_response" }]);
+  });
+
+  it("is never dispatched when the job is stored under another address", async () => {
+    const f = setup("success", undefined, undefined, { sourceUrl: `${BEHIND}0` });
+    expect((await f.run({ fillOnly: true })).ok).toBe(false);
+    expect(f.posts.some((path) => path.endsWith("/dispatch"))).toBe(false);
+    expect(f.commands).toHaveLength(0);
   });
 });
