@@ -41,6 +41,9 @@ The owner's answers to the design questions, 2026-12-23:
    The model is told the posting could not be confirmed and is stricter about payment, contact
    details and fields that disagree. Provenance stays `explicit_ugc` and the job is labelled as
    shared by a user and not confirmed with the employer.
+   Amended 2026-12-31 (prompt version 4): a title and description that differ are a concern only when
+   they are clearly for different kinds of work. A real Databricks opening was refused because it
+   reused a general description under a specific title.
 5. **"Company can be found" means what we can check without a web search.** The company name is
    present and is not a placeholder such as "Confidential", the posting exists on the provider's
    board where our server can read it, and the AI rejects a company it cannot identify from the

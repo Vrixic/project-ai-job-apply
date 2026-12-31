@@ -489,6 +489,8 @@ D3.1-003 is complete: the Profile section, answer and import-draft contracts are
 
 2026-12-31 (D7-013): suggested departments are released and on in AWS development. The real model chose one for each of the 9 existing jobs that had none. The Gateway was released from `7c4ebc41`, so the website asks for the suggested department again, for the job page and Applied. This replaces the "not released" lines above.
 
+2026-12-31 (D7-013): the AI review refused a real Databricks opening because its general description did not match its specific title (one concern, 0.82 confidence). Prompt version 4 raises that concern only for clearly different work. Tried on a stand-in model only, not on the live review's model; not released.
+
 2026-12-31 (D7-013): the extension reads every place of a posting on any website and shares them one by one (ADR-069 amendment). Before, a list over 160 characters under the title was reported as missing, and page data gave only its first place. The website shows the first two of a long list in a row and all of them on the job page. No server release is needed. Not installed.
 
 2026-12-31 (D7-013): the job page no longer writes "(suggested)" after a department we chose (owner request, ADR-072 amendment). Website only.
