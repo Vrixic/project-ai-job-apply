@@ -2,7 +2,8 @@
 
 Status: Accepted by owner direction, 2026-12-30 ("lets not leave the department empty if none is
 found, lets give the AI a few options based on the job title and description ... the AI can only use
-a selection of choice not come up with anything it wants"). Built, off by default, not released.
+a selection of choice not come up with anything it wants"). Off by default.
+Released to AWS development and turned on there on 2026-12-31.
 
 Adds a second use of the OpenAI model that [ADR-066](066-ai-review-decides-shared-jobs.md) uses. It
 changes nothing about how that review decides.

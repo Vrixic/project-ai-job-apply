@@ -11,10 +11,10 @@ export async function GET(
   const { jobId } = await context.params;
   const rejected = rejectJobDetailInput(request, jobId);
   if (rejected) return rejected;
-  // Ask for `?include=suggestedDepartment` (ADR-072) only once a Gateway that accepts it is live:
-  // the released one refuses any query here, and then no job opens at all.
+  // The query needs a Gateway from 7c4ebc41 or later (ADR-072). An older one refuses it, and then no
+  // job opens at all.
   const response = await forwardPlatformRequest(
-    `/v1/jobs/${jobId}`,
+    `/v1/jobs/${jobId}?include=suggestedDepartment`,
     { method: "GET", signal: request.signal },
     {
       auth0: getLazyAuth0Session(),
