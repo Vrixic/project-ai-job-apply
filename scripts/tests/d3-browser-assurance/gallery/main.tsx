@@ -5,10 +5,11 @@ import { createRoot } from "react-dom/client";
 import "../../../../frontend/web/app/styles.css";
 import { ApplicationsWorkspace } from "../../../../frontend/web/app/applications-workspace";
 import { AppliedJobsPanel } from "../../../../frontend/web/app/applied-jobs-panel";
-import { CandidateNameProvider } from "../../../../frontend/web/app/candidate-name-context";
 import { JobDetailView } from "../../../../frontend/web/app/job-detail-view";
 import { JobSearchForm } from "../../../../frontend/web/app/job-search-form";
 import { MaterialSignOutSignal } from "../../../../frontend/web/app/signed-out/material-sign-out-signal";
+import { SALARY_QUESTION } from "../../../../frontend/web/lib/salary-expectation";
+import { SCREENING_QUESTIONS } from "../../../../frontend/web/lib/screening-questions";
 
 const APP = "00000000-0000-7000-8000-000000000001";
 const JOB = "00000000-0000-7000-8000-000000000002";
@@ -225,8 +226,64 @@ Object.assign(window, {
   },
 });
 
+/** A complete made-up Profile, which applying requires (ADR-062). */
+const entry = (suffix: string, fields: Record<string, unknown>) => ({
+  id: `00000000-0000-7000-8000-0000000000${suffix}`,
+  version: 1,
+  origin: "entered",
+  createdAt: AT,
+  updatedAt: AT,
+  ...fields,
+});
+const syntheticProfile: Record<string, unknown> = {
+  "/api/platform/profile/personal": {
+    version: 1,
+    origin: "entered",
+    createdAt: AT,
+    updatedAt: AT,
+    fullName: "Synthetic Candidate",
+    email: "candidate@example.test",
+    phone: "+1 415 555 0100",
+    address: { country: "US" },
+  },
+  "/api/platform/profile/education-entries": {
+    entries: [
+      entry("31", {
+        school: "Synthetic University",
+        degree: "Bachelor's Degree",
+        fieldOfStudy: "Computer Science",
+        displayOrder: 0,
+      }),
+    ],
+  },
+  "/api/platform/profile/work-experience-entries": {
+    entries: [
+      entry("51", {
+        company: "Synthetic Studio",
+        title: "Designer",
+        startDate: "2020-01-01",
+        displayOrder: 0,
+      }),
+    ],
+  },
+  "/api/platform/profile/application-answers": {
+    answers: [
+      { question: SALARY_QUESTION, answer: "120000" },
+      ...SCREENING_QUESTIONS.filter((item) => item.required).map((item) => ({
+        question: item.question,
+        answer: item.kind === "countries" ? "US" : "No",
+      })),
+    ].map((item, index) =>
+      entry(`6${index}`, { ...item, questionKey: item.question.toLowerCase() }),
+    ),
+  },
+  "/api/platform/job-preferences": { relocation: false, availableStartDate: "2027-01-04" },
+  "/api/platform/resumes": { documents: [{ status: "parsed" }] },
+};
 const syntheticFetch = (async (input: RequestInfo | URL, init: RequestInit = {}) => {
   const url = String(input);
+  const saved = syntheticProfile[url];
+  if (saved && (init.method ?? "GET") === "GET") return respond(saved);
   record(url, init);
   if (url.includes("/cover-letter/content")) {
     const material = current?.currentPacket?.temporaryMaterials?.find(
@@ -825,10 +882,6 @@ window.showD3ApplyJourney = (mode = "ready", pollsUntilResolved = 2) => {
   if (source) source.canonicalUrl = "https://boards.example.test/jobs/1";
   window.fetch = createApplyBff({ mode, pollsUntilResolved });
   journeys += 1;
-  root.render(
-    <CandidateNameProvider value="Vrij Patel">
-      <JobsJourney key={`journey-${journeys}`} />
-    </CandidateNameProvider>,
-  );
+  root.render(<JobsJourney key={`journey-${journeys}`} />);
 };
 root.render(<JobsJourney />);

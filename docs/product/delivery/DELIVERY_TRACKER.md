@@ -485,7 +485,7 @@ D3.1-003 is complete: the Profile section, answer and import-draft contracts are
 
 2026-12-30 (D7-013): a job whose employer names no department gets one the AI picks from a fixed list of 20 (ADR-072). Built and tested with made-up AI answers; off, not released, and never run on the real model.
 
-2026-12-31: a live check found that no job opened on the website. Since #1100 it asked for the suggested department, and the Gateway's entry point refused that query. The website no longer asks, and the Gateway's code now accepts the query. That needs a Gateway release before the website can ask again; until then suggested departments do not show on the job page or in Applied.
+2026-12-31: a live check found that no job opened on the website. Since #1100 it asked for the suggested department, and the Gateway's entry point refused that query. The website no longer asks, and the Gateway's code now accepts the query. That needs a Gateway release before the website can ask again; until then suggested departments do not show on the job page or in Applied. The same check fixed long job titles squeezed beside the three buttons on narrow desktop windows, and the D3 browser script, which no longer built, runs and passes again.
 
 2026-12-31 (D7-013): from the job's page, Autofill now also follows a "Submit Resume" link to the employer's application page (Apple; ADR-070 amendment), under the same checks as an "Apply" link. Its address is read correctly on Apple's public job page; the form behind the sign-in is not tested. Not installed.
 

@@ -461,7 +461,7 @@
 
 .jobs-detail-bar {
   display: flex;
-  flex-direction: row-reverse;
+  flex-flow: row-reverse wrap;
   align-items: center;
   justify-content: flex-start;
   gap: 10px;
@@ -508,7 +508,10 @@
   display: inline;
 }
 
+/* Beside the buttons while it has room there, otherwise below them at full width. */
 .job-detail-title {
+  display: flow-root;
+  min-width: 240px;
   margin: 8px 0 4px;
   font-size: 1.625rem;
   overflow-wrap: anywhere;
@@ -983,6 +986,7 @@
 
   .jobs-detail-bar {
     flex-flow: row wrap;
+    justify-content: flex-end;
     float: none;
     margin: 0 -20px;
     padding: 8px 20px 4px 8px;
