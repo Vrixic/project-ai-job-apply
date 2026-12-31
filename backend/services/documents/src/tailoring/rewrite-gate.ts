@@ -1,7 +1,7 @@
 import { winAnsiCode } from "../render/pdf-text.js";
-import type { AstEntry } from "../resume-ast/types.js";
+import type { AstEntry, AstNode } from "../resume-ast/types.js";
 import { holdsLink } from "./outbound-pii.js";
-import { isVagueBullet, opensWithShare, statesShare } from "./vague-bullets.js";
+import { isVagueBullet, opensWithShare, statesShare, vagueOpening } from "./vague-bullets.js";
 
 /**
  * The gate every reworded bullet passes (ADR-059 amendment 2026-12-01). New wording may say the same
@@ -27,9 +27,9 @@ import { isVagueBullet, opensWithShare, statesShare } from "./vague-bullets.js";
  *   it went ("Optimized latency by 20%" does not);
  * - a compound: a hyphenated word may not get a new part ("cross-team" is not "cross-platform").
  *
- * A vague bullet (`vague-bullets.ts`) may be made specific with what its own entry states (amendment
- * 2026-12-09): a number of any bullet of the entry, and otherwise only words of the entry (its header
- * lines and bullets) apart from small linking words. It may also run to one full line, which the
+ * A vague bullet (`vague-bullets.ts`) may be made specific with what its own entry states (amendments
+ * 2026-12-09 and 2026-12-30): only words of the header lines and of the bullets about the same subject,
+ * apart from small linking words. It keeps its own subject and never borrows a number. It may also run to one full line, which the
  * line-fit check at render enforces, instead of about the length of the original.
  *
  * Everything else is ordinary wording, which the prompt governs and the candidate reads before
@@ -58,7 +58,9 @@ export type RewriteProblem =
   | "new_link"
   | "lost_evidence"
   | "lost_change"
-  | "new_compound";
+  | "new_compound"
+  | "new_scope"
+  | "lost_subject";
 
 /** Enough letters to tell one verb from another while letting its form change (profiled, profiling). */
 const STEM_LENGTH = 4;
@@ -90,24 +92,75 @@ export function entryVocabulary(entry: AstEntry): ReadonlySet<string> {
 }
 
 /**
- * What a vague bullet may draw on (decision 22): the numbers of every bullet of its entry, and the
- * stems of every word of its entry. Dates and other figures of the header lines are not numbers a
- * bullet may claim.
+ * What one vague bullet may draw on (decisions 22 and 53): the header lines of its entry, and the bullets
+ * of its entry that are about the same subject. A bullet about other work may not lend it a detail.
  */
 export interface EntryEvidence {
+  /** Named things written with a digit ("PS5", "p95"). A plain number is never borrowed. */
   numbers: ReadonlySet<string>;
   stems: ReadonlySet<string>;
 }
 
-export function entryEvidence(entry: AstEntry): EntryEvidence {
+/** Words that name no subject: "Worked on various projects" may name any work of its entry. */
+const GENERIC = new Set(
+  (
+    "work project task feature thing stuff duty effort area part item activity initiative various variety " +
+    "multiple several numerous different miscellaneous etc other general related need require day more so " +
+    "improve enhance optimize optimise increase boost help support"
+  )
+    .split(" ")
+    .map((word) => stem(word)),
+);
+
+/** Words of one subject that share no stem. */
+const TOPICS: readonly RegExp[] = [
+  /^(?:perform|latenc|speed|fast|throughput|fps|optimi[sz])/u,
+  /^(?:test|qa$|regress)/u,
+  /^(?:debug|triag|bug|troubleshoot)/u,
+  /^(?:render|shader|graphic)/u,
+  /^(?:deploy|releas|builds?$|ci$|cd$)/u,
+];
+
+/** A job title in the header says who the candidate was, not what a bullet's work was or was for. */
+const ROLE =
+  /^(?:engineer|developer|manager|intern|analyst|designer|architect|programmer|scientist|consultant|director|lead|specialist|technician)/u;
+
+const wordForms = (text: string) => tokens(text).flatMap((token) => forms(strip(token)));
+
+/** What a vague bullet is about: its words without its opener, linking words and words that name nothing. */
+function subjectWords(body: string): string[] {
+  const opening = vagueOpening(body) ?? "";
+  return tokens(body.trim().replace(/\s+/gu, " ").slice(opening.length))
+    .map((token) => strip(token).toLowerCase())
+    .filter((word) => word && !LINKING_WORDS.has(word) && !GENERIC.has(stem(word)));
+}
+
+/** Whether one of the words is the given word in any form, or a word of the same subject. */
+function speaksOf(word: string, words: readonly string[]): boolean {
+  const topic = TOPICS.find((candidate) => candidate.test(word));
+  return words.some((other) => stem(other) === stem(word) || topic?.test(other) === true);
+}
+
+/** The other bullets of the entry a vague bullet may take a detail from. */
+export function relatedBullets(entry: AstEntry, body: string): AstNode[] {
+  const subject = subjectWords(body);
+  return entry.bullets.filter((bullet) => {
+    if (bullet.text.endsWith(body)) return false;
+    const words = wordForms(bullet.text);
+    return subject.length === 0 || subject.some((word) => speaksOf(word, words));
+  });
+}
+
+export function entryEvidence(entry: AstEntry, body: string): EntryEvidence {
   const numbers = new Set<string>();
   const stems = new Set<string>();
-  for (const node of entry.bullets)
-    for (const token of tokens(node.text))
-      for (const form of forms(strip(token))) if (hasDigit(form)) numbers.add(form);
-  for (const node of [...entry.lines, ...entry.bullets])
-    for (const token of tokens(node.text))
-      for (const form of forms(strip(token))) stems.add(stem(form));
+  for (const line of entry.lines)
+    for (const form of wordForms(line.text)) if (!ROLE.test(form)) stems.add(stem(form));
+  for (const bullet of relatedBullets(entry, body))
+    for (const form of wordForms(bullet.text)) {
+      stems.add(stem(form));
+      if (/^\p{L}.*\d/u.test(form)) numbers.add(form);
+    }
   return { numbers, stems };
 }
 
@@ -130,7 +183,9 @@ function stem(word: string): string {
   return undouble(suffixless(word.toLowerCase()));
 }
 
-const undouble = (value: string) => value.replace(/([^aeiou])\1$/u, "$1");
+function undouble(value: string): string {
+  return value.replace(/([^aeiou])\1$/u, "$1");
+}
 
 function suffixless(lower: string): string {
   for (const [suffix, replacement] of [
@@ -171,6 +226,10 @@ function evidenceWords(text: string): string[] {
   return found;
 }
 
+/** Words that say how far the work reached. The job's wording may not add one ("internal dashboards"). */
+const SCOPE =
+  /^(?:internal|external|enterprise|global|worldwide|production|company-wide|large-scale|customer-facing|mission-critical|scalable|distributed)$/u;
+
 /** Checks for a bullet that already carries evidence, whose ordinary wording may take the job's language. */
 function evidenceProblem(
   original: string,
@@ -185,6 +244,7 @@ function evidenceProblem(
       if (original.search(change) === 0 && !change.test(text)) return "lost_change";
   for (const word of words) {
     const lower = word.toLowerCase();
+    if (SCOPE.test(lower) && !originalForms.has(lower)) return "new_scope";
     if (!lower.includes("-") || originalForms.has(lower)) continue;
     if (lower.split(/[/\-\u2013]/u).some((part) => part && !originalForms.has(part)))
       return "new_compound";
@@ -210,11 +270,9 @@ export function entryRewriteGate(
   entry: AstEntry,
 ): (original: string, rewrite: string) => RewriteProblem | undefined {
   const vocabulary = entryVocabulary(entry);
-  let evidence: EntryEvidence | undefined;
   return (original, rewrite) => {
     if (!isVagueBullet(original)) return rewriteProblem(original, rewrite, vocabulary);
-    evidence ??= entryEvidence(entry);
-    return rewriteProblem(original, rewrite, vocabulary, evidence);
+    return rewriteProblem(original, rewrite, vocabulary, entryEvidence(entry, original));
   };
 }
 
@@ -274,5 +332,7 @@ export function rewriteProblem(
       if (!vocabulary.has(lower)) return "new_named_term";
     }
   }
-  return vague ? undefined : evidenceProblem(original, text, originalForms);
+  if (!vague) return evidenceProblem(original, text, originalForms);
+  const said = wordForms(text);
+  return subjectWords(original).some((word) => !speaksOf(word, said)) ? "lost_subject" : undefined;
 }

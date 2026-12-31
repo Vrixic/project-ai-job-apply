@@ -588,9 +588,16 @@ carried a piece of a project link, and one ordinary bullet turned "cross-team" i
     apply to a vague bullet. Each one is sent with `start`, the opening words it must keep, decided in code
     (`vagueOpening`). An improvement with nothing said about how or by how much ("Improved engine performance") is
     vague too.
-51. **Four more checks in the rewrite gate, none loosened.** For every bullet: no new link. For a bullet that has
-    evidence: every number and named thing stays, a measured change keeps its direction, and a hyphenated word gets
-    no new part. This replaces the allowance to leave evidence out of a reworded bullet.
+51. **More checks in the rewrite gate, none loosened.** For every bullet: no new link. For a bullet that has
+    evidence: every number and named thing stays, a measured change keeps its direction, a hyphenated word gets
+    no new part, and no word that widens the scope is added ("internal", "enterprise"). This replaces the allowance to leave evidence out of a reworded bullet.
 52. **Links leave whole.** A contact link such as `github.com/name` made the scrubber cut `github.com` out of a
     longer link and send the rest of its path (`/organization/project`). The whole link is now removed, and entry
     headers go out without link and contact tokens. The Gateway uses the same scrubber (ADR-061).
+53. **A detail stays with its own work** (narrows decision 23). A second run of the same eight cases with decisions
+    50 to 52 made 29 of 48 specific, with no link, but some joined true details of different work ("platform tools
+    processing 200K+ builds daily", the volume of another bullet's system). A vague bullet may now draw only on its
+    entry's header (not on the job title's role word) and on bullets about the same subject, decided in code by shared
+    words and a short list of topics (`relatedBullets`) and sent to the model as `from`. It keeps its own subject and
+    never borrows a number. More vague bullets therefore stay as written. A detail of a bullet on the same subject
+    can still be the wrong one; that rests on the candidate's review.

@@ -426,7 +426,8 @@ describe("vague bullets (amendment 2026-12-09)", () => {
         text: "Helped improve performance",
         vague: true,
         start: "Helped",
-        max: 110,
+        from: [name(latency)],
+        max: 95,
       }),
     );
     expect(prompt?.user).toContain(
@@ -435,7 +436,8 @@ describe("vague bullets (amendment 2026-12-09)", () => {
         text: "Responsible for backend tasks",
         vague: true,
         start: "Responsible for",
-        max: 110,
+        from: [],
+        max: 95,
       }),
     );
     const plain = "Built order services in Go and PostgreSQL";
@@ -451,7 +453,7 @@ describe("vague bullets (amendment 2026-12-09)", () => {
       job,
       answer({
         // Grounded in the entry: kept.
-        [perf]: "Helped cut p95 latency by 40% on the orders API with Redis caching",
+        [perf]: "Helped improve orders API performance by adding Redis caching",
         // An invented number and an invented tool: dropped.
         [projects]: "Worked on 5 projects using Terraform",
         // Redis is a tool of another entry, not of this one: dropped.
@@ -462,7 +464,7 @@ describe("vague bullets (amendment 2026-12-09)", () => {
       }),
     );
     expect(reworded.rewrites).toEqual({
-      [perf]: "Helped cut p95 latency by 40% on the orders API with Redis caching",
+      [perf]: "Helped improve orders API performance by adding Redis caching",
     });
     expect(verifyTailoredFactuality(vagueAst, reworded)).toEqual([]);
   });
@@ -471,6 +473,8 @@ describe("vague bullets (amendment 2026-12-09)", () => {
     const base = tailoredFromAnswer(vagueAst, job, answer({}));
     for (const text of [
       "Helped improve orders API performance by 75%",
+      // A number of another bullet is the result of that work, not of this one.
+      "Helped improve orders API performance by 40%",
       "Helped improve orders API performance with Kubernetes",
       "Helped improve orders API performance through profiling",
       "Improved orders API performance with Redis caching",

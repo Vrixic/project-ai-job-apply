@@ -127,6 +127,12 @@ describe("evidence of a bullet that has it", () => {
     ).toBe("new_compound");
   });
 
+  it("refuses a word that widens the scope of the work", () => {
+    expect(
+      check(dashboards, "Built internal dashboards for 3 teams, speeding up cross-team debugging"),
+    ).toBe("new_scope");
+  });
+
   it("refuses a link the bullet did not have, for vague bullets too", () => {
     expect(check(vague, "Worked on platform features in C++ example.com/studio/tool")).toBe(
       "new_link",
@@ -156,16 +162,28 @@ describe("vague bullets", () => {
         "Helped improve performance",
         "Helped improve orders API performance by adding Redis caching",
       ],
-      ["Helped improve performance", "Helped cut p95 latency by 40% on the orders API"],
-      [
-        "Responsible for backend tasks",
-        "Responsible for backend order services in Go and PostgreSQL",
-      ],
+      ["Helped improve performance", "Helped cut p95 latency on the orders API"],
       ["Worked on various projects", "Worked on order services and the orders API"],
       // No detail to add: the meaning is kept and only the wording is tightened.
-      ["Responsible for backend tasks", "Responsible for backend tasks and services"],
+      ["Responsible for backend tasks", "Responsible for backend tasks at Example Labs"],
     ] as const)
       expect(gate(original, rewrite), rewrite).toBeUndefined();
+  });
+
+  it("may not take a detail from a bullet about other work, or a number from any", () => {
+    for (const [original, rewrite, problem] of [
+      ["Responsible for backend tasks", "Responsible for backend Redis caching", "new_named_term"],
+      ["Helped improve performance", "Helped improve performance in Go", "new_named_term"],
+      ["Helped improve performance", "Helped improve orders API performance by 40%", "new_number"],
+      // The job title is not who the work was for.
+      ["Helped improve performance", "Helped improve performance for engineers", "ungrounded_word"],
+    ] as const)
+      expect(gate(original, rewrite), rewrite).toBe(problem);
+  });
+
+  it("keeps what the bullet is about", () => {
+    expect(gate("Worked on backend caching", "Worked on the orders API")).toBe("lost_subject");
+    expect(gate("Worked on various projects", "Worked on Redis caching")).toBeUndefined();
   });
 
   it("refuses a number, tool or word the entry does not state", () => {
@@ -177,7 +195,7 @@ describe("vague bullets", () => {
       ["Helped improve performance", "Helped improve performance with Kafka", "new_named_term"],
       [
         "Responsible for backend tasks",
-        "Responsible for backend services on Kubernetes",
+        "Responsible for backend tasks on Kubernetes",
         "new_named_term",
       ],
       [
