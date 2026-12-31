@@ -1,12 +1,13 @@
 import type { JobPreferenceSet, PutJobPreferencesRequest } from "@ai-job-apply/api-contracts";
 
 export type WorkMode = PutJobPreferencesRequest["workModes"][number];
-export type EmploymentType = PutJobPreferencesRequest["employmentTypes"][number];
 export interface JobPreferenceFields {
+  /** No longer asked for; saved roles are kept as they are. */
   targetRoles: string[];
   locations: string[];
   workModes: WorkMode[];
-  employmentTypes: EmploymentType[];
+  /** No longer asked for; saved types are kept as they are. */
+  employmentTypes: PutJobPreferencesRequest["employmentTypes"];
   /** No longer asked for; a saved amount and currency are kept as they are. */
   salaryMinimum: string;
   salaryCurrency: string;
@@ -28,7 +29,7 @@ export type JobPreferenceRequestResult =
 
 export function emptyJobPreferenceFields(): JobPreferenceFields {
   return {
-    targetRoles: [""],
+    targetRoles: [],
     locations: [],
     workModes: [],
     employmentTypes: [],
@@ -95,21 +96,12 @@ export function buildJobPreferenceRequest(fields: JobPreferenceFields): JobPrefe
   }
 
   const targetRoles = normalizePreferenceValues(fields.targetRoles);
-  if (targetRoles.length === 0) {
-    return { ok: false, message: "Add at least one target role." };
-  }
-  if (targetRoles.length > 10) {
-    return { ok: false, message: "Save no more than ten target roles." };
-  }
   const locations = normalizePreferenceValues(fields.locations);
   if (locations.length > 10) {
     return { ok: false, message: "Save no more than ten locations." };
   }
   if (fields.workModes.length === 0) {
     return { ok: false, message: "Select at least one work mode." };
-  }
-  if (fields.employmentTypes.length === 0) {
-    return { ok: false, message: "Select at least one employment type." };
   }
 
   const salaryMinimum = fields.salaryMinimum.trim();

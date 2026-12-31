@@ -13,7 +13,6 @@ import {
 import { NOTICE_PERIOD_OPTIONS, withSaved } from "../../../lib/profile-options";
 import {
   buildJobPreferenceRequest,
-  type EmploymentType,
   emptyJobPreferenceFields,
   hydrateJobPreferenceFields,
   type JobPreferenceFields,
@@ -29,15 +28,7 @@ const workModeOptions: ReadonlyArray<{ value: WorkMode; label: string }> = [
   { value: "hybrid", label: "Hybrid" },
   { value: "on_site", label: "On-site" },
 ];
-const employmentTypeOptions: ReadonlyArray<{ value: EmploymentType; label: string }> = [
-  { value: "full_time", label: "Full-time" },
-  { value: "part_time", label: "Part-time" },
-  { value: "contract", label: "Contract" },
-  { value: "internship", label: "Internship" },
-];
 const workModeValues = workModeOptions.map((option) => option.value);
-const employmentTypeValues = employmentTypeOptions.map((option) => option.value);
-type RepeatablePreferenceField = "targetRoles" | "locations";
 type LegacyJobPreferenceSet = JobPreferenceSet & { requiresSponsorship?: boolean };
 
 const validateJobPreferenceSet = compileComponentValidator("JobPreferenceSet");
@@ -160,10 +151,8 @@ export function ProfilePageClient({
   const activePreferenceLoad = useRef<PreferenceLoadOwner | undefined>(undefined);
   const preferenceSaveIntent = useRef<PreferenceSaveIntent | undefined>(undefined);
   const activePreferenceSave = useRef<PreferenceSaveOwner | undefined>(undefined);
-  const preferenceRowSequence = useRef(0);
-  const [preferenceRowIds, setPreferenceRowIds] = useState<
-    Record<RepeatablePreferenceField, string[]>
-  >({ targetRoles: ["target-role-initial"], locations: [] });
+  const locationRowSequence = useRef(0);
+  const [locationRowIds, setLocationRowIds] = useState<string[]>([]);
   const preferenceControlsDisabled =
     loadingPreferences || preferenceLoadFailed || saving || !authenticated;
 
@@ -254,10 +243,7 @@ export function ProfilePageClient({
 
   const replacePreferenceFields = useCallback((fields: JobPreferenceFields) => {
     setPreferenceFields(fields);
-    setPreferenceRowIds({
-      targetRoles: fields.targetRoles.map(() => `target-role-${++preferenceRowSequence.current}`),
-      locations: fields.locations.map(() => `location-${++preferenceRowSequence.current}`),
-    });
+    setLocationRowIds(fields.locations.map(() => `location-${++locationRowSequence.current}`));
   }, []);
 
   const loadPreferences = useCallback(
@@ -371,38 +357,25 @@ export function ProfilePageClient({
     replacePreferenceFields,
   ]);
 
-  function updateRepeatablePreference(
-    field: RepeatablePreferenceField,
-    index: number,
-    value: string,
-  ) {
+  function updateLocation(index: number, value: string) {
     setPreferenceFields((current) => ({
       ...current,
-      [field]: current[field].map((item, itemIndex) => (itemIndex === index ? value : item)),
+      locations: current.locations.map((item, itemIndex) => (itemIndex === index ? value : item)),
     }));
   }
 
-  function addRepeatablePreference(field: RepeatablePreferenceField) {
-    if (preferenceFields[field].length >= 10) return;
-    setPreferenceFields((current) => ({ ...current, [field]: [...current[field], ""] }));
-    setPreferenceRowIds((current) => ({
-      ...current,
-      [field]: [...current[field], `${field}-${++preferenceRowSequence.current}`],
-    }));
+  function addLocation() {
+    if (preferenceFields.locations.length >= 10) return;
+    setPreferenceFields((current) => ({ ...current, locations: [...current.locations, ""] }));
+    setLocationRowIds((current) => [...current, `location-${++locationRowSequence.current}`]);
   }
 
-  function removeRepeatablePreference(field: RepeatablePreferenceField, index: number) {
-    setPreferenceFields((current) => {
-      const remaining = current[field].filter((_, itemIndex) => itemIndex !== index);
-      return {
-        ...current,
-        [field]: field === "targetRoles" && remaining.length === 0 ? [""] : remaining,
-      };
-    });
-    setPreferenceRowIds((current) => ({
+  function removeLocation(index: number) {
+    setPreferenceFields((current) => ({
       ...current,
-      [field]: current[field].filter((_, itemIndex) => itemIndex !== index),
+      locations: current.locations.filter((_, itemIndex) => itemIndex !== index),
     }));
+    setLocationRowIds((current) => current.filter((_, itemIndex) => itemIndex !== index));
   }
 
   async function save(event: FormEvent<HTMLFormElement>) {
@@ -455,59 +428,23 @@ export function ProfilePageClient({
     <>
       <form className="preference-form" aria-label="Job preferences" onSubmit={save}>
         <fieldset className="repeatable-field" disabled={preferenceControlsDisabled}>
-          <legend>Target roles</legend>
-          <span className="field-help">Up to ten</span>
-          {preferenceRowIds.targetRoles.map((rowId, index) => (
-            <div className="repeatable-row" key={rowId}>
-              <label>
-                <span className="visually-hidden">Target role {index + 1}</span>
-                <input
-                  maxLength={100}
-                  value={preferenceFields.targetRoles[index] ?? ""}
-                  onChange={(event) =>
-                    updateRepeatablePreference("targetRoles", index, event.target.value)
-                  }
-                  required
-                />
-              </label>
-              <button
-                type="button"
-                aria-label={`Remove target role ${index + 1}`}
-                onClick={() => removeRepeatablePreference("targetRoles", index)}
-                disabled={preferenceFields.targetRoles.length === 1}
-              >
-                Remove
-              </button>
-            </div>
-          ))}
-          <button
-            type="button"
-            onClick={() => addRepeatablePreference("targetRoles")}
-            disabled={preferenceFields.targetRoles.length >= 10}
-          >
-            Add target role
-          </button>
-        </fieldset>
-        <fieldset className="repeatable-field" disabled={preferenceControlsDisabled}>
           <legend>Locations</legend>
           <span className="field-help">Optional, up to ten</span>
-          {preferenceRowIds.locations.map((rowId, index) => (
+          {locationRowIds.map((rowId, index) => (
             <div className="repeatable-row" key={rowId}>
               <label>
                 <span className="visually-hidden">Location {index + 1}</span>
                 <input
                   maxLength={120}
                   value={preferenceFields.locations[index] ?? ""}
-                  onChange={(event) =>
-                    updateRepeatablePreference("locations", index, event.target.value)
-                  }
+                  onChange={(event) => updateLocation(index, event.target.value)}
                   required
                 />
               </label>
               <button
                 type="button"
                 aria-label={`Remove location ${index + 1}`}
-                onClick={() => removeRepeatablePreference("locations", index)}
+                onClick={() => removeLocation(index)}
               >
                 Remove
               </button>
@@ -515,7 +452,7 @@ export function ProfilePageClient({
           ))}
           <button
             type="button"
-            onClick={() => addRepeatablePreference("locations")}
+            onClick={addLocation}
             disabled={preferenceFields.locations.length >= 10}
           >
             Add location
@@ -536,32 +473,6 @@ export function ProfilePageClient({
                       workModes: toggleOrderedChoice(
                         workModeValues,
                         current.workModes,
-                        option.value,
-                        event.target.checked,
-                      ),
-                    }))
-                  }
-                />
-                {option.label}
-              </label>
-            ))}
-          </div>
-        </fieldset>
-        <fieldset disabled={preferenceControlsDisabled}>
-          <legend>Employment types</legend>
-          <span className="field-help">Select every type you would accept</span>
-          <div className="choice-group">
-            {employmentTypeOptions.map((option) => (
-              <label className="choice-option" key={option.value}>
-                <input
-                  type="checkbox"
-                  checked={preferenceFields.employmentTypes.includes(option.value)}
-                  onChange={(event) =>
-                    setPreferenceFields((current) => ({
-                      ...current,
-                      employmentTypes: toggleOrderedChoice(
-                        employmentTypeValues,
-                        current.employmentTypes,
                         option.value,
                         event.target.checked,
                       ),

@@ -45,11 +45,10 @@ across authentication changes, validates the exact provider-neutral projection, 
 account while a new session loads. Free and Pro currently have the same four core capabilities;
 the panel contains no payment, upgrade, price, quota, or paid-only feature behavior.
 
-The local-only expanded onboarding page uses array-backed repeated editors for target roles and
-optional locations, preserving entry boundaries, commas, and line breaks while trimming entry
-edges and deduplicating exact entries. Work modes and employment types are explicit multi-choice
-groups; minimum compensation is an optional paired
-amount/currency input. Resume upload appears before fact review and parsed completion triggers a
+The local-only expanded onboarding page uses a repeatable editor for optional
+locations, preserving entry boundaries, commas, and line breaks while trimming entry
+edges and deduplicating exact entries. Work modes are an explicit multi-choice
+group. Saved target roles, employment types and minimum compensation are kept but not asked for. Resume upload appears before fact review and parsed completion triggers a
 race-guarded proposal reload. Direct-entered facts require an explicit category and are always
 submitted as Confidential. Restricted sponsorship, work-authorization, demographic, disability,
 veteran, and legal answers remain outside general profile facts. Behind the default-off

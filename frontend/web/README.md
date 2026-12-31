@@ -29,7 +29,7 @@ The web app orchestrates presentation only. Long-running preparation and submiss
 
 ## Phase 0 implementation
 
-The initial responsive route restores and saves owner-scoped target roles, locations, and work
+The initial responsive route restores and saves owner-scoped locations and work
 mode, then polls the durable readiness operation. A returning authenticated candidate sees the
 last persisted preference set rather than presentation defaults. It displays the unresolved
 identity-provider gate and never enables a production test-auth bypass.
@@ -112,10 +112,10 @@ work-authorization, demographic, disability, veteran, or legal answers; that cap
 deferred to the dedicated D3 restricted-data boundary and mandatory review flow.
 
 The local-only expanded onboarding editor starts with no fabricated preference values, uses
-separate array-backed controls for up to ten target roles and ten optional locations, preserves
+a repeatable control for up to ten optional locations, preserves
 entry boundaries, commas, and line breaks while trimming entry edges and deduplicating exact
-entries, and supports ordered multi-choice work modes and employment types plus an optional
-all-or-none minimum-compensation amount/currency pair. It does
+entries, and supports ordered multi-choice work modes. Saved target roles, employment types and
+minimum compensation are no longer asked for and are kept as they are. It does
 not display, collect, or submit sponsorship. Because the current preference `PUT` is a full
 replacement, any loaded legacy preference containing either sponsorship boolean is detected
 without displaying the answer and saving fails closed until that field is migrated to the future

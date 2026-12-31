@@ -507,7 +507,7 @@ D3.1-003 is complete: the Profile section, answer and import-draft contracts are
 
 2026-12-31 (D1-005): by the owner's direction, the website no longer compares a job with the candidate's preferences (ADR-074). The button, its results and the home page card that promised it are removed; the matching service and Gateway route stay. Goes live when it is merged.
 
-2026-12-31 (D1-005): the website clean-up the owner approved from a numbered list. Repeated text, controls nothing uses, the Profile Resume tab and internal wording are removed or shortened on every screen; opening an inbox item now marks it as seen. The API accepts preferences without target roles or employment types, so those two questions can leave the website once a Gateway with this change is released; until then they stay. Goes live when it is merged.
+2026-12-31 (D1-005): the website clean-up the owner approved from a numbered list. Repeated text, controls nothing uses, the Profile Resume tab and internal wording are removed or shortened on every screen; opening an inbox item now marks it as seen. The API accepts preferences without target roles or employment types, and the website no longer asks for them; saved ones are kept. Goes live when it is merged.
 
 2026-10-17: development shutdown is verified (database, NAT, EIP, interface endpoints, routes, rules,
 mappings, tasks and queues all zero; Docker/WSL off; PC on). Final snapshot

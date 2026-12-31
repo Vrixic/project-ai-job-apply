@@ -32,13 +32,13 @@ function responseWithDeferredJson(body: Promise<unknown>): Response {
   return response;
 }
 
-function preferenceSet(role: string): JobPreferenceSet {
+function preferenceSet(location: string): JobPreferenceSet {
   return {
     id: "019c0000-0000-7000-8000-000000000401",
     version: 3,
     updatedAt: "2026-08-17T22:00:00.000Z",
-    targetRoles: [role],
-    locations: ["Remote"],
+    targetRoles: ["Engineer"],
+    locations: [location],
     workModes: ["remote"],
     employmentTypes: ["full_time"],
   };
@@ -56,9 +56,9 @@ function button(container: HTMLElement, name: string): HTMLButtonElement {
   return result;
 }
 
-function targetRole(container: HTMLElement): HTMLInputElement {
+function firstInput(container: HTMLElement): HTMLInputElement {
   const result = container.querySelector<HTMLInputElement>("input");
-  if (!result) throw new Error("Expected target-role input");
+  if (!result) throw new Error("Expected a preference input");
   return result;
 }
 
@@ -94,7 +94,7 @@ describe("saved-preference load lifecycle", () => {
       signals.push(init?.signal as AbortSignal);
       return reads === 1
         ? responseWithDeferredJson(firstBody.promise)
-        : jsonResponse(preferenceSet("Reliability Engineer"));
+        : jsonResponse(preferenceSet("Boston, MA"));
     });
     vi.stubGlobal("fetch", fetchMock);
 
@@ -105,7 +105,7 @@ describe("saved-preference load lifecycle", () => {
       cache: "no-store",
       signal: expect.any(AbortSignal),
     });
-    expect(targetRole(container).matches(":disabled")).toBe(true);
+    expect(firstInput(container).matches(":disabled")).toBe(true);
 
     await act(async () => vi.advanceTimersByTimeAsync(19_999));
     expect(signals[0]?.aborted).toBe(false);
@@ -125,8 +125,8 @@ describe("saved-preference load lifecycle", () => {
     });
     expect(fetchMock).toHaveBeenCalledTimes(2);
     expect(signals[1]).not.toBe(signals[0]);
-    expect(targetRole(container).value).toBe("Reliability Engineer");
-    expect(targetRole(container).matches(":disabled")).toBe(false);
+    expect(firstInput(container).value).toBe("Boston, MA");
+    expect(firstInput(container).matches(":disabled")).toBe(false);
     expect(button(container, "Save preferences").disabled).toBe(false);
   });
 
@@ -206,14 +206,14 @@ describe("saved-preference load lifecycle", () => {
           throw new Error("A legacy preference must not be written");
         }
         return jsonResponse({
-          ...preferenceSet("Legacy Platform Engineer"),
+          ...preferenceSet("Chicago, IL"),
           requiresSponsorship: false,
         });
       }),
     );
 
     await act(async () => root.render(renderFoundation()));
-    expect(targetRole(container).value).toBe("Legacy Platform Engineer");
+    expect(firstInput(container).value).toBe("Chicago, IL");
     expect(container.textContent).toContain("older answer about visa sponsorship");
 
     const form = container.querySelector<HTMLFormElement>('form[aria-label="Job preferences"]');
@@ -235,7 +235,7 @@ describe("saved-preference load lifecycle", () => {
       signals.push(init?.signal as AbortSignal);
       return reads === 1
         ? responseWithDeferredJson(sessionABody.promise)
-        : jsonResponse(preferenceSet("Session B Engineer"));
+        : jsonResponse(preferenceSet("Session B City"));
     });
     vi.stubGlobal("fetch", fetchMock);
 
@@ -243,10 +243,10 @@ describe("saved-preference load lifecycle", () => {
     await act(async () => root.render(renderFoundation(false)));
     expect(signals[0]?.aborted).toBe(true);
     await act(async () => root.render(renderFoundation()));
-    expect(targetRole(container).value).toBe("Session B Engineer");
+    expect(firstInput(container).value).toBe("Session B City");
 
-    await act(async () => sessionABody.resolve(preferenceSet("Stale Session A Engineer")));
-    expect(targetRole(container).value).toBe("Session B Engineer");
-    expect(container.textContent).not.toContain("Stale Session A Engineer");
+    await act(async () => sessionABody.resolve(preferenceSet("Stale Session A City")));
+    expect(firstInput(container).value).toBe("Session B City");
+    expect(container.textContent).not.toContain("Stale Session A City");
   });
 });
