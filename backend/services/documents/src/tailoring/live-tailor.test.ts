@@ -202,6 +202,20 @@ describe("parseLiveAnswer", () => {
     expect([...(answer?.rewrites ?? [])]).toEqual([[wanted[0], "Built a payments API"]]);
   });
 
+  it("fills a short choice up with the candidate's own next bullets instead of refusing the whole answer", () => {
+    // Real model output of 2026-12-30: one bullet kept of an entry of two, so the whole resume fell back.
+    const kept = globexIds[1] as string;
+    const answer = parseLiveAnswer(
+      choice([wanted[1] as string], [kept], { [kept]: "Wrote PostgreSQL migration tooling" }),
+      entries,
+    );
+    expect(answer?.selection.get(acme.id)).toEqual([wanted[1], acmeIds[0], acmeIds[1]]);
+    expect(answer?.selection.get(globex.id)).toEqual([kept, globexIds[0]]);
+    expect([...(answer?.rewrites ?? [])]).toEqual([[kept, "Wrote PostgreSQL migration tooling"]]);
+    const tailored = tailoredFromAnswer(ast, job, answer as LiveAnswer);
+    expect(verifyTailoredFactuality(ast, tailored)).toEqual([]);
+  });
+
   it("rejects everything else", () => {
     const valid = choice(wanted);
     const cases: [string, unknown][] = [
@@ -222,11 +236,9 @@ describe("parseLiveAnswer", () => {
         "duplicate bullet",
         choice([wanted[0] as string, wanted[0] as string, ...wanted.slice(1, 5)]),
       ],
-      ["too few", choice(wanted.slice(0, 2))],
       ["too many", choice(acmeIds.slice(0, 7))],
       ["non string id", choice([...wanted.slice(0, 5), 7 as unknown as string])],
       ["extra field on item", { entries: [{ ...valid.entries[0], why: "x" }, valid.entries[1]] }],
-      ["no bullets for a small entry", choice(wanted, [])],
       [
         "extra field on a bullet",
         {
@@ -421,14 +433,23 @@ describe("vague bullets (amendment 2026-12-09)", () => {
     };
     expect(prompt?.system).toContain("VAGUE BULLETS");
     expect(prompt?.user).toContain(
-      JSON.stringify({ id: name(perf), text: "Helped improve performance", vague: true, max: 110 }),
+      JSON.stringify({
+        id: name(perf),
+        text: "Helped improve performance",
+        vague: true,
+        start: "Helped",
+        from: [name(latency)],
+        max: 95,
+      }),
     );
     expect(prompt?.user).toContain(
       JSON.stringify({
         id: name(backend),
         text: "Responsible for backend tasks",
         vague: true,
-        max: 110,
+        start: "Responsible for",
+        from: [],
+        max: 95,
       }),
     );
     const plain = "Built order services in Go and PostgreSQL";
@@ -444,7 +465,7 @@ describe("vague bullets (amendment 2026-12-09)", () => {
       job,
       answer({
         // Grounded in the entry: kept.
-        [perf]: "Helped cut p95 latency by 40% on the orders API with Redis caching",
+        [perf]: "Helped improve orders API performance by adding Redis caching",
         // An invented number and an invented tool: dropped.
         [projects]: "Worked on 5 projects using Terraform",
         // Redis is a tool of another entry, not of this one: dropped.
@@ -455,7 +476,7 @@ describe("vague bullets (amendment 2026-12-09)", () => {
       }),
     );
     expect(reworded.rewrites).toEqual({
-      [perf]: "Helped cut p95 latency by 40% on the orders API with Redis caching",
+      [perf]: "Helped improve orders API performance by adding Redis caching",
     });
     expect(verifyTailoredFactuality(vagueAst, reworded)).toEqual([]);
   });
@@ -464,6 +485,8 @@ describe("vague bullets (amendment 2026-12-09)", () => {
     const base = tailoredFromAnswer(vagueAst, job, answer({}));
     for (const text of [
       "Helped improve orders API performance by 75%",
+      // A number of another bullet is the result of that work, not of this one.
+      "Helped improve orders API performance by 40%",
       "Helped improve orders API performance with Kubernetes",
       "Helped improve orders API performance through profiling",
       "Improved orders API performance with Redis caching",
@@ -509,7 +532,7 @@ describe("createLiveTailor", () => {
   it("returns undefined, so the caller falls back, for every failure", async () => {
     const refusals = [
       gateway({ entries: [] }),
-      gateway(asSent(choice(acmeIds.slice(0, 2)))),
+      gateway(asSent(choice(acmeIds.slice(0, 7)))),
       // An answer that names the document's own node ids, which the model is never shown.
       gateway(choice(wanted)),
       gateway(null),

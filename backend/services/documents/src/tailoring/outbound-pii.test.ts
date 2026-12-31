@@ -367,4 +367,37 @@ describe("spellings of the candidate's own details", () => {
       "Cut the price by 20% in may 2019 - 2021, saving $1,200,000 for 10 000 users (+15 to 20 points)";
     expect(scrubber.scrub(text)).toBe(text);
   });
+
+  it("removes the whole of a link that shares its host with a contact link", () => {
+    // Until 2026-12-30 `github.com` of the contact line was cut out alone and the path left with the prompt.
+    const own = createOutboundScrubberFromContactLines([
+      "Mason Okafor",
+      "linkedin.com/in/mokafor | github.com/mokafor",
+    ]);
+    for (const text of [
+      "Ledger github.com/example-org/LedgerCore",
+      "Ledger https://github.com/example-org/LedgerCore",
+      "Ledger github.com/mokafor/LedgerCore",
+      "Ledger example-org.github.com/LedgerCore",
+    ]) {
+      const sent = own.scrub(text);
+      expect(sent).toMatch(/^Ledger \[\[LINK_\d+\]\]$/u);
+      expect(own.restore(sent)).toBe(text);
+    }
+  });
+
+  it("does not send the link of a project header at all", () => {
+    const resume = buildResumeAst(
+      syntheticDocument([
+        "Mason Okafor",
+        "github.com/mokafor",
+        "Projects",
+        "Ledger - Rust github.com/example-org/LedgerCore",
+        "- Worked on various features",
+      ]),
+    );
+    const prompt = renderLiveTailoringPrompt(resume, { title: "Engineer", description: "Build." });
+    expect(prompt?.user).toContain('"header":["Ledger - Rust"]');
+    expect(prompt?.user).not.toMatch(/github|LedgerCore|example-org/iu);
+  });
 });
