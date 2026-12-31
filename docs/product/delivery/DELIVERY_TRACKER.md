@@ -465,6 +465,8 @@ D3.1-003 is complete: the Profile section, answer and import-draft contracts are
 
 2026-12-30 (D7-013): questions Jev cannot answer on a one-page form get a suggestion the candidate presses: worked at this employer (from the work history), sponsorship for a job in several countries (the saved United States answer), and WhatsApp or text messages (picked once, then saved to the Profile). Fixed rules, no AI (ADR-061 and ADR-062 amendments). Not yet in the installed extension.
 
+2026-12-30 (D7-013): a general filler for any website is built (ADR-071): it fills for review, never submits, and is off unless a build names it. Tried on public Workable, Teamtailor, Breezy, Recruitee, Personio and Pinpoint forms with made-up answers and nothing sent. The panel does not offer it yet, the Gateway release for its adapter id is not done, and Apple's signed-in form is untested.
+
 2026-12-30 (D3.2-006): on the job page, a cover letter requested while the resume was still loading no longer breaks the resume, and a letter still being written is picked up after a reload with its status shown, without a second request. While a resume is being generated the cover letter waits, and the page says so. Website only; tested against a simulated server, not live.
 
 2026-12-30 (D7-013): the extension panel hides the whole application card while it has no application link, so a page opened only to share a job shows only sharing. It stays while a fill, a result or approved files still need the candidate (ADR-045 amendment). Not yet in the installed extension.

@@ -4,7 +4,7 @@ import { expect, it, vi } from "vitest";
 
 const mocks = vi.hoisted(() => ({ stepped: vi.fn(), steps: {} as object | undefined }));
 vi.mock("../lib/providers", () => ({
-  providerForUrl: () => ({ profile: () => ({}), inspect: vi.fn(), steps: mocks.steps }),
+  fillProviderForUrl: () => ({ profile: () => ({}), inspect: vi.fn(), steps: mocks.steps }),
   applicationExecutionRegistry: {},
 }));
 vi.mock("../lib/stepped-run", () => ({ executeSteppedApplication: mocks.stepped }));

@@ -46,7 +46,7 @@ export function applicationExecutionForBuild(environment, fileEnvironment, hando
   return true;
 }
 
-const executionProviderNames = ["greenhouse", "ashby", "lever", "workday"];
+const executionProviderNames = ["greenhouse", "ashby", "lever", "workday", "website"];
 
 /**
  * The exact sites each switched-on provider fills (ADR-045, amendment 2026-11-06). Only an
@@ -55,6 +55,7 @@ const executionProviderNames = ["greenhouse", "ashby", "lever", "workday"];
  * the default-dark and store builds never get them (the release archive refuses any host
  * permission). Workday is the one exception to "no wildcard": every employer has its own
  * subdomain of Workday's candidate-site domain, so the pattern names that one domain (ADR-063).
+ * "website" (ADR-071) names no site and gets no permission: it works where the icon was clicked.
  */
 const executionProviderHosts = Object.freeze({
   greenhouse: Object.freeze(["boards.greenhouse.io", "job-boards.greenhouse.io"]),
@@ -95,7 +96,7 @@ export function applicationExecutionProvidersForBuild(environment, fileEnvironme
     parsed.some((provider) => !executionProviderNames.includes(provider))
   )
     throw new Error(
-      "EXTENSION_APPLICATION_EXECUTION_PROVIDERS_JSON must be a JSON array of unique names from greenhouse, ashby, lever and workday",
+      "EXTENSION_APPLICATION_EXECUTION_PROVIDERS_JSON must be a JSON array of unique names from greenhouse, ashby, lever, workday and website",
     );
   return Object.freeze([...parsed]);
 }
@@ -132,7 +133,7 @@ export async function applicationImplementationHash(extensionRoot) {
     ["lib/form-link.ts", join(extensionRoot, "lib", "form-link.ts")],
     ["lib/stepped-run.ts", join(extensionRoot, "lib", "stepped-run.ts")],
   ];
-  for (const directory of ["providers", "greenhouse", "ashby", "lever", "workday"]) {
+  for (const directory of ["providers", "greenhouse", "ashby", "lever", "website", "workday"]) {
     const path = join(extensionRoot, "lib", directory);
     for (const name of (await readdir(path)).sort()) {
       if (name.endsWith(".ts")) entries.push([`lib/${directory}/${name}`, join(path, name)]);

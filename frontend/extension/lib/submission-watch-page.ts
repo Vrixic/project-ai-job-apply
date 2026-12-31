@@ -1,4 +1,4 @@
-import { providerForUrl } from "./providers";
+import { fillProviderForUrl } from "./providers";
 import {
   SUBMISSION_SIGNAL,
   type SubmissionSignalMessage,
@@ -47,7 +47,7 @@ export function createSubmissionWatchPage(
   };
   const onClick = (event: MouseEvent) => {
     for (const watch of live()) {
-      const provider = providerForUrl(watch.employerUrl);
+      const provider = fillProviderForUrl(watch.employerUrl);
       if (
         provider?.submission.samePosting(watch.employerUrl, document.location.href) &&
         pressed(event, provider.submission.submitControls(document))
@@ -61,7 +61,7 @@ export function createSubmissionWatchPage(
   };
   const check = () => {
     for (const watch of live()) {
-      const provider = providerForUrl(watch.employerUrl);
+      const provider = fillProviderForUrl(watch.employerUrl);
       if (
         !provider?.submission.confirmationUrl(watch.employerUrl, document.location.href) ||
         !provider.submission.accepted(document)

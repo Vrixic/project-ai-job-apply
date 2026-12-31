@@ -3,6 +3,10 @@ import { isWebsiteJobUrl, websiteJobUrl } from "@ai-job-apply/api-contracts/webs
 import { workdayPosting } from "@ai-job-apply/ats-sdk/workday-url";
 import { providerForUrl } from "./providers";
 import type { ApplicationProviderId } from "./providers/types";
+import { idWords, websiteFormPage } from "./website/address";
+
+/** A provider written for one system. The general filler has no form addresses of its own. */
+export type TailoredProviderId = Exclude<ApplicationProviderId, "website">;
 
 /**
  * The application form behind an employer's own page (ADR-070). Everything read from a page is
@@ -10,7 +14,7 @@ import type { ApplicationProviderId } from "./providers/types";
  * is opened is built here from the recognized parts, never taken from the page.
  */
 export interface ApplicationForm {
-  provider: ApplicationProviderId;
+  provider: TailoredProviderId;
   tenant: string;
   /** The provider's own id of the posting, as the adapter names it. */
   postingId: string;
@@ -59,7 +63,7 @@ function applicationForm(address: string): ApplicationForm | undefined {
   const recognized = lever?.[1] ? `${lever[1]}/apply` : address;
   const provider = providerForUrl(recognized);
   const identity = provider?.identity(recognized);
-  if (!provider || !identity) return undefined;
+  if (!provider || provider.id === "website" || !identity) return undefined;
   const { tenant, jobId } = identity;
   const formUrl =
     provider.id === "greenhouse"
@@ -123,6 +127,11 @@ export function websiteSources(job: Pick<CanonicalJobDetail, "sources">): string
     .map((source) => source.canonicalUrl);
 }
 
+/** Whether a page the general filler would fill is the stored job's own (ADR-071). */
+export function websiteJobPage(job: Pick<CanonicalJobDetail, "sources">, pageUrl: string): boolean {
+  return websiteSources(job).some((source) => websiteFormPage(source, pageUrl));
+}
+
 /**
  * Whether the page on screen is the stored job's own page, or another page of exactly the same host
  * that names the same posting (a listing and its apply page).
@@ -139,15 +148,6 @@ export function employerSitePage(
     (page === sourceUrl ||
       (new URL(page).host === new URL(sourceUrl).host && addressNamesPosting(page, form)))
   );
-}
-
-/** The words of an address that look like an id: five characters or more, with a digit. */
-function idWords(address: string): string[] {
-  const url = new URL(address);
-  return `${url.pathname}${url.search}`
-    .toLowerCase()
-    .split(/[^a-z0-9]+/u)
-    .filter((word) => word.length >= MINIMUM_ID && /\d/u.test(word));
 }
 
 /**

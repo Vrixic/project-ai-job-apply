@@ -237,6 +237,82 @@ function normalize(label: string): string {
     .trim();
 }
 
+/** Words around a plain field's name that do not change what it asks for. */
+const FILLER =
+  /\b(?:please|kindly|enter|provide|add|type|fill|in|insert|paste|share|give|us|the|a|an|your|my|link|to|url|of|for|profile|page|account|handle|address|candidate|applicant|optional|required|contact|primary|personal)\b/gu;
+/** Keys that hold one plain fact: the label must name that fact and nothing else. */
+const PLAIN_FACT = /^(?:identity|contact|links|employment|education)\./u;
+/** A question about somebody else, whatever else its label says. */
+const SOMEONE_ELSE =
+  /\b(?:referr\w*|referees?|references?|emergency|next\s+of\s+kin|manager|supervisor|recruiter|spouse|partner|parents?|guardian|friend|relatives?|family\s+member|colleague|employees?)\b/u;
+const LONGEST_CERTAIN_LABEL = 200;
+/** A short name followed by a sentence of help: "LinkedIn URL Please provide a link to …". */
+const HELP_AFTER_NAME =
+  /^(.{2,40}?)\s+(?:please|e\.g\.?|for\s+example|if\s+you|feel\s+free|this\s+(?:section|field))\b(.*)$/u;
+/** Help that turns a plain name into another one: "Email. Please use your work email". */
+const ANOTHER_ONE =
+  /\b(?:work|school|university|student|company|business|office|former|previous)\b/u;
+/** "Are you willing to", "can you", "open to": what a stored willingness answers. */
+const WILLING =
+  /\b(?:willing\w*|able|open|happy|prepared|comfortable|agree\w*|interested|prefer\w*|(?:can|could|would|will)\s+you)\b/u;
+const NOT_WILLINGNESS =
+  /\b(?:experience|assistance|support|package|help|years?|ever|previously)\b/u;
+/** Words that merely name a subject do not ask for the stored answer about it. */
+const ASKS: readonly { key: RegExp; needs?: RegExp; never?: RegExp }[] = [
+  {
+    key: /^job\.(?:relocation|onsite_willingness|hybrid_willingness|remote_willingness)$/u,
+    needs: WILLING,
+    never: NOT_WILLINGNESS,
+  },
+  {
+    key: /^job\.available_start_date$/u,
+    never: /\b(?:last|previous|current|former|employment|job)\b/u,
+  },
+  {
+    key: /^contact\.address\.country$/u,
+    never: /\b(?:job|role|position|work\w*|right|permit|visa|office)\b/u,
+  },
+  { key: /^eligibility\.age_18_or_over$/u, never: /\bexperience\b/u },
+  { key: /^demographic\./u, never: /\baccommodat\w*\b/u },
+];
+
+/**
+ * The matches a label on an unknown website settles with certainty (ADR-071). A plain fact needs
+ * the whole label, apart from filler words: "Your LinkedIn profile URL" is the candidate's, and
+ * "Referrer's email" or "Email us at" is not. Anything else is left open and asked.
+ */
+function certainMatchesFor(field: FormField): Map<string, number> {
+  const label = normalize(field.label).replace(/[’`´]/gu, "'");
+  const matches = new Map<string, number>();
+  if (!label || label.length > LONGEST_CERTAIN_LABEL || SOMEONE_ELSE.test(label)) return matches;
+  const help = HELP_AFTER_NAME.exec(label);
+  const named = help?.[1] && !ANOTHER_ONE.test(help[2] ?? "") ? help[1] : label;
+  const bare = named
+    .replace(FILLER, " ")
+    .replace(/[^\p{L}\p{N}\s/&-]+/gu, " ")
+    .replace(/\s+/gu, " ")
+    .trim();
+  for (const synonym of SYNONYMS) {
+    if (synonym.types && !synonym.types.includes(field.type)) continue;
+    if (
+      ASKS.some(
+        (rule) =>
+          rule.key.test(synonym.key) &&
+          ((rule.needs && !rule.needs.test(label)) || rule.never?.test(label)),
+      )
+    )
+      continue;
+    const plain = PLAIN_FACT.test(synonym.key);
+    for (const pattern of synonym.patterns) {
+      const whole = [label, bare].some((text) => text && pattern.exec(text)?.[0] === text);
+      if (whole) matches.set(synonym.key, 1);
+      else if (!plain && !matches.has(synonym.key) && pattern.test(label))
+        matches.set(synonym.key, 0.8);
+    }
+  }
+  return matches;
+}
+
 function matchesFor(field: FormField): Map<string, number> {
   const label = normalize(field.label || field.name);
   const name = normalize(field.name.replace(/[_\-[\]]+/gu, " "));
@@ -279,7 +355,10 @@ function phoneCountry(
  * more than one control are ambiguous and mapped to none: the candidate decides, the SDK never picks.
  */
 export function mapFormFields(form: ApplicationFormModel): FieldMapping[] {
-  const matches = form.fields.map((field) => ({ field, matches: matchesFor(field) }));
+  const matches = form.fields.map((field) => ({
+    field,
+    matches: form.labelsOnly ? certainMatchesFor(field) : matchesFor(field),
+  }));
   const claims = new Map<string, number>();
   const phones = phoneCountry(matches);
   for (const entry of matches) {

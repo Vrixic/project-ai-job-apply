@@ -1618,6 +1618,8 @@ const lateBoundFormAdapters: ReadonlySet<string> = new Set([
   "lever-application-v1",
   // ADR-063: a Workday application is several steps, so no one form hash can bind its packet.
   "workday-application-v1",
+  // ADR-071: a form on any website; its pages and questions are known only once it is on screen.
+  "website-application-v1",
 ]);
 
 const CURSOR_ID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;

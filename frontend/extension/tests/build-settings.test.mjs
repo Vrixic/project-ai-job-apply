@@ -275,6 +275,8 @@ describe("execution host permissions (ADR-045 amendment 2026-11-06)", () => {
     }
     expect(applicationExecutionHostPermissions(["lever"])).toEqual(["https://jobs.lever.co/*"]);
     expect(applicationExecutionHostPermissions(["icims"])).toEqual([]);
+    // The general filler works where the icon was clicked, and nowhere else (ADR-071).
+    expect(applicationExecutionHostPermissions(["website"])).toEqual([]);
   });
   it("names Workday's one candidate-site domain, the only pattern with a subdomain wildcard (ADR-063)", () => {
     expect(applicationExecutionHostPermissions(["workday"])).toEqual([
@@ -312,6 +314,16 @@ describe("execution provider selection (ADR-053)", () => {
         true,
       ),
     ).toEqual(["ashby"]);
+  });
+  it("accepts the general filler by name, beside the others (ADR-071)", () => {
+    const all = ["greenhouse", "ashby", "lever", "workday", "website"];
+    expect(
+      applicationExecutionProvidersForBuild(
+        { EXTENSION_APPLICATION_EXECUTION_PROVIDERS_JSON: JSON.stringify(all) },
+        {},
+        true,
+      ),
+    ).toEqual(all);
   });
   it("accepts workday by name, and its authorization record only with it (ADR-063)", () => {
     const providers = applicationExecutionProvidersForBuild(

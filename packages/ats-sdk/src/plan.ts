@@ -208,7 +208,12 @@ export function buildFillPlan(
     const value = entry.value;
     if (fieldKey === "job.salary_expectation") {
       // Only annual dollars are understood; an hourly or other-currency question is the candidate's.
-      if (typeof value !== "number" || !isAnnualDollarText(field.label)) {
+      if (
+        typeof value !== "number" ||
+        !isAnnualDollarText(field.label) ||
+        // An unknown website may mean any currency: the question has to name dollars (ADR-071).
+        (form.labelsOnly && !/\$|\b(?:usd|dollars?)\b/iu.test(field.label))
+      ) {
         requireUser("needs_user_action", fieldKey);
         continue;
       }

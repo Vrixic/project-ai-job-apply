@@ -2,7 +2,7 @@ import { validateApplication } from "@ai-job-apply/api-contracts/browser-validat
 import { applicationExecutionApi } from "./application-execution-api";
 import { readJson } from "./application-handoff";
 import { RECOVERY_BUDGET_MS } from "./execution-budget";
-import { providerForUrl } from "./providers";
+import { fillProviderForUrl } from "./providers";
 import { isTokenRenewal } from "./session-change";
 import { notifyPanel } from "./side-panel";
 import {
@@ -95,7 +95,7 @@ export function installSubmissionWatch(options: {
     });
 
   const relevant = (watch: Watch, url: string | undefined) => {
-    const submission = providerForUrl(watch.employerUrl)?.submission;
+    const submission = fillProviderForUrl(watch.employerUrl)?.submission;
     return (
       url !== undefined &&
       submission !== undefined &&
@@ -250,7 +250,7 @@ export function installSubmissionWatch(options: {
             delete other.pressedTabId;
           }
       } else {
-        const submission = providerForUrl(watch.employerUrl)?.submission;
+        const submission = fillProviderForUrl(watch.employerUrl)?.submission;
         if (
           !url ||
           !submission?.confirmationUrl(watch.employerUrl, url) ||

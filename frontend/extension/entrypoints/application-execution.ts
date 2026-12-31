@@ -17,13 +17,14 @@ import {
   type NarrativeAnswerReply,
 } from "../lib/narrative-answer-protocol";
 import type { TransferredNativeFile } from "../lib/native-material-transfer";
-import { applicationExecutionRegistry, providerForUrl } from "../lib/providers";
+import { applicationExecutionRegistry, fillProviderForUrl } from "../lib/providers";
 import { questionLabels } from "../lib/question-labels";
 import { createStepChoicePage } from "../lib/step-choices";
 import { isStepRestart } from "../lib/step-restart";
 import { revealStepQuestion } from "../lib/step-reveal";
 import { executeSteppedApplication } from "../lib/stepped-run";
 import { SUBMIT_PRESSED } from "../lib/submission-watch-protocol";
+import { answerWebsiteFormCheck } from "../lib/website/check";
 
 /** Drafting several questions takes a few seconds each; the whole step is bounded. */
 const DRAFT_BUDGET_MS = 120_000;
@@ -109,6 +110,11 @@ if (!Object.hasOwn(globalThis, installed)) {
       void confirmed.then(respond);
       return true;
     }
+    const page = answerWebsiteFormCheck(message, document);
+    if (page) {
+      respond(page);
+      return false;
+    }
     const revealed = revealStepQuestion(message, document);
     if (revealed) {
       respond(revealed);
@@ -129,7 +135,7 @@ if (!Object.hasOwn(globalThis, installed)) {
     }
     if (validateApplicationExecutionInspect(message)) {
       void (async () => {
-        const provider = providerForUrl(message.employerUrl);
+        const provider = fillProviderForUrl(message.employerUrl);
         if (
           !provider ||
           spent ||
@@ -287,7 +293,7 @@ if (!Object.hasOwn(globalThis, installed)) {
           location.href !== message.employerUrl
         )
           throw Error("ApplicationExecutionUnavailable");
-        const provider = providerForUrl(message.employerUrl);
+        const provider = fillProviderForUrl(message.employerUrl);
         if (!provider) throw Error("ApplicationExecutionUnavailable");
         drafting = true;
         const inspection = provider.inspect(document, message.employerUrl);
@@ -356,7 +362,7 @@ if (!Object.hasOwn(globalThis, installed)) {
           location.href !== message.employerUrl
         )
           throw Error("ApplicationExecutionUnavailable");
-        const provider = providerForUrl(message.employerUrl);
+        const provider = fillProviderForUrl(message.employerUrl);
         if (!provider?.chooseOption) throw Error("ApplicationExecutionUnavailable");
         choosing = true;
         const inspection = provider.inspect(document, message.employerUrl);
@@ -418,7 +424,7 @@ if (!Object.hasOwn(globalThis, installed)) {
         if (new TextEncoder().encode(wire).byteLength > (hasUploaded ? 3_700_000 : 850_000))
           throw Error("ApplicationExecutionUnavailable");
         wire = "";
-        const provider = providerForUrl(message.employerUrl);
+        const provider = fillProviderForUrl(message.employerUrl);
         const profile = provider?.profile(message.variantId, message.adapterVersion);
         if (
           !provider ||

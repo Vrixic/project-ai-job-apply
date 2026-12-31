@@ -2,7 +2,7 @@ import type { extractGenericForm } from "@ai-job-apply/ats-sdk/extract";
 import type { PacketValue } from "@ai-job-apply/ats-sdk/plan";
 import type { AdapterRegistry } from "@ai-job-apply/ats-sdk/registry";
 
-export type ApplicationProviderId = "greenhouse" | "ashby" | "lever" | "workday";
+export type ApplicationProviderId = "greenhouse" | "ashby" | "lever" | "workday" | "website";
 
 /** Structure-only view of one employer application page. Never holds entered values. */
 export interface ApplicationInspection {
@@ -199,6 +199,11 @@ export interface ApplicationProvider {
           control?: HTMLElement;
         }
       | undefined;
+    /**
+     * Whether nothing on the page leads to another step, for a provider with no known last step
+     * (ADR-071). The run ends once such a page is filled. Absent: it waits for the next one.
+     */
+    last?(document: Document): boolean;
     /** Whether the page shows that it did not accept the step, after `control` was pressed. */
     advanceRefused?(document: Document): boolean;
     /**
