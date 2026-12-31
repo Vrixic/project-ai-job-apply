@@ -195,15 +195,10 @@ interface ResumeReadOwner {
 export function ResumeUploadForm({
   authenticated,
   maxStoredResumes,
-  onDocumentParsed,
-  onDocumentDeleted,
 }: {
   authenticated: boolean;
   /** The plan's stored-resume limit from the entitlement summary, when it is known. */
   maxStoredResumes?: number | undefined;
-  onDocumentParsed?: () => void;
-  /** Called after a resume is deleted, so the review list can drop its unreviewed suggestions (ADR-034). */
-  onDocumentDeleted?: (() => void) | undefined;
 }) {
   const fileInput = useRef<HTMLInputElement>(null);
   const [documents, setDocuments] = useState<ResumeDocument[]>([]);
@@ -225,10 +220,6 @@ export function ResumeUploadForm({
   const pollingGeneration = useRef<number | undefined>(undefined);
   const pollingTargets = useRef(new ResumePollingTargets());
   const mounted = useRef(true);
-  const onDocumentParsedRef = useRef(onDocumentParsed);
-  onDocumentParsedRef.current = onDocumentParsed;
-  const onDocumentDeletedRef = useRef(onDocumentDeleted);
-  onDocumentDeletedRef.current = onDocumentDeleted;
 
   const sessionIsCurrent = useCallback((generation: number, signal?: AbortSignal): boolean => {
     return (
@@ -356,9 +347,8 @@ export function ResumeUploadForm({
             }
             if (parsed) {
               setMessage(
-                "Your resume is ready. Any details we found are waiting for you in the other Profile tabs.",
+                "Your resume is ready. Any details we found are waiting for you in your Profile.",
               );
-              onDocumentParsedRef.current?.();
             } else if (terminalWithoutParsedFacts) {
               setMessage("We could not use this resume. The reason is shown next to it.");
             }
@@ -523,7 +513,6 @@ export function ResumeUploadForm({
       setDocuments((current) => current.filter((document) => document.id !== documentId));
       setMessage(resumeDeletedMessage);
       setFocusTarget(resumeFileInputId);
-      onDocumentDeletedRef.current?.();
     } catch (error) {
       if (mounted.current && authenticatedRef.current && generation === sessionGeneration.current) {
         setMessage(
@@ -679,14 +668,6 @@ export function ResumeUploadForm({
   return (
     <section className="resume-intake" aria-label="Your source resumes">
       <div className="resume-intake-header">
-        {/* No count until the list is known: "0 stored" after a failed read would be wrong. */}
-        <span className="resume-count">
-          {visibleDocuments.length === 0 && (visibleLoading || visibleReadFailure)
-            ? null
-            : `${visibleDocuments.length}${
-                maxStoredResumes !== undefined ? `/${maxStoredResumes}` : ""
-              } stored`}
-        </span>
         <form className="resume-add" onSubmit={(event) => event.preventDefault()}>
           <label className="resume-add-trigger" htmlFor={resumeFileInputId}>
             {visibleUploading ? "Uploading…" : "+ Add resume"}
@@ -729,7 +710,13 @@ export function ResumeUploadForm({
             <li key={document.id}>
               <div>
                 <strong>{document.fileName}</strong>
-                <span aria-live="polite">{statusLabels[document.status]}</span>
+                {/* Ready is the normal state, so it is said aloud but not written out. */}
+                <span
+                  aria-live="polite"
+                  className={document.status === "parsed" ? "visually-hidden" : undefined}
+                >
+                  {statusLabels[document.status]}
+                </span>
                 <small>
                   {(document.sizeBytes / 1024).toFixed(0)} KB
                   {document.pageCount

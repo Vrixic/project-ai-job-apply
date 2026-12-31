@@ -210,10 +210,7 @@ export function EntrySection({
   return (
     <section aria-labelledby={`profile-${section.key}-heading`}>
       <div className="section-heading">
-        <div>
-          <h2 id={`profile-${section.key}-heading`}>{section.title}</h2>
-        </div>
-        {loaded && <span>{entries.length} saved</span>}
+        <h2 id={`profile-${section.key}-heading`}>{section.title}</h2>
       </div>
 
       {loaded && drafts.length > 0 && (

@@ -1,10 +1,11 @@
 import React, { useEffect, useRef } from "react";
 import type { ApplicationBasics } from "./use-application-basics";
 
-/** The Profile address of the first tab that still has something to fill in. */
+/** Where the first thing still missing is filled in: its Profile tab, or the Resume page. */
 export function profileHrefFor(missing: ApplicationBasics["missing"]): string {
   const first = missing[0];
-  return first ? `/profile?tab=${first.section}&from=apply` : "/profile";
+  if (!first) return "/profile";
+  return first.section === "resume" ? "/resume" : `/profile?tab=${first.section}&from=apply`;
 }
 
 /**
@@ -81,9 +82,6 @@ export function ApplicationBasicsDialog({
             >
               Go to my profile
             </a>
-            <button type="button" className="screening-secondary" onClick={basics.retry}>
-              I completed it, check again
-            </button>
             <button type="button" className="screening-close" onClick={onClose}>
               Close
             </button>

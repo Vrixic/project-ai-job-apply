@@ -12,11 +12,6 @@
   margin-bottom: 12px;
 }
 
-.resume-count {
-  font-size: 1.125rem;
-  font-weight: 600;
-}
-
 /* Its parts are laid out by the header, so a message can take a line of its own below the button. */
 .resume-add {
   display: contents;
@@ -705,45 +700,12 @@ main:not(.landing-page) > :first-child {
   text-decoration: none;
 }
 
-.extension-support-header .eyebrow {
-  margin: 0 0 8px;
-}
-
-.extension-support-notice h2,
 .extension-support-section h2 {
   margin-top: 0;
-}
-
-.extension-support-notice p {
-  margin-bottom: 0;
 }
 
 .extension-support-section {
   margin-top: 32px;
   padding-top: 28px;
   border-top: 1px solid var(--line);
-}
-
-.extension-support-definitions {
-  display: grid;
-  grid-template-columns: repeat(3, minmax(0, 1fr));
-  gap: 24px;
-}
-
-.extension-support-definitions h3 {
-  margin: 0 0 6px;
-}
-
-.extension-support-definitions p {
-  margin: 0;
-}
-
-.extension-support-action {
-  margin-top: 8px;
-}
-
-@media (max-width: 700px) {
-  .extension-support-definitions {
-    grid-template-columns: 1fr;
-  }
 }

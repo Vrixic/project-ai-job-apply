@@ -119,13 +119,8 @@ function _buttonNamed(container: HTMLElement, name: string): HTMLButtonElement {
   return button;
 }
 
-function resumeUpload(authenticated = true, onDocumentParsed?: () => void) {
-  return (
-    <ResumeUploadForm
-      authenticated={authenticated}
-      {...(onDocumentParsed ? { onDocumentParsed } : {})}
-    />
-  );
+function resumeUpload(authenticated = true) {
+  return <ResumeUploadForm authenticated={authenticated} />;
 }
 
 describe("coordinated onboarding flow", () => {
@@ -246,7 +241,6 @@ describe("coordinated onboarding flow", () => {
 
   it("hides resume state immediately and ignores an initial load after sign-out", async () => {
     const pendingLoad = deferred<Response>();
-    const parsedCallback = vi.fn();
     let loadSignal: AbortSignal | null | undefined;
     vi.stubGlobal(
       "fetch",
@@ -256,11 +250,11 @@ describe("coordinated onboarding flow", () => {
       }),
     );
 
-    await act(async () => root.render(resumeUpload(true, parsedCallback)));
-    await act(async () => root.render(resumeUpload(false, parsedCallback)));
+    await act(async () => root.render(resumeUpload(true)));
+    await act(async () => root.render(resumeUpload(false)));
 
     expect(loadSignal?.aborted).toBe(true);
-    expect(container.textContent).toContain("0 stored");
+    expect(container.textContent).toContain("No resumes uploaded yet.");
     expect(container.textContent).not.toContain("synthetic-prior-account.pdf");
     expect(container.querySelector<HTMLInputElement>('input[type="file"]')?.disabled).toBe(true);
 
@@ -269,13 +263,12 @@ describe("coordinated onboarding flow", () => {
     );
     expect(container.textContent).not.toContain("synthetic-prior-account.pdf");
     expect(container.textContent).not.toContain("Your resume is ready");
-    expect(parsedCallback).not.toHaveBeenCalled();
+    expect(container.textContent).not.toContain("Your resume is ready");
   });
 
   it("hides resume state immediately and ignores a poll after sign-out", async () => {
     vi.useFakeTimers();
     const pendingPoll = deferred<Response>();
-    const parsedCallback = vi.fn();
     let reads = 0;
     let pollSignal: AbortSignal | null | undefined;
     vi.stubGlobal(
@@ -288,14 +281,14 @@ describe("coordinated onboarding flow", () => {
       }),
     );
 
-    await act(async () => root.render(resumeUpload(true, parsedCallback)));
+    await act(async () => root.render(resumeUpload(true)));
     expect(container.textContent).toContain("synthetic-prior-account.pdf");
     await act(async () => vi.advanceTimersByTimeAsync(2_000));
     expect(reads).toBe(2);
-    await act(async () => root.render(resumeUpload(false, parsedCallback)));
+    await act(async () => root.render(resumeUpload(false)));
 
     expect(pollSignal?.aborted).toBe(true);
-    expect(container.textContent).toContain("0 stored");
+    expect(container.textContent).toContain("No resumes uploaded yet.");
     expect(container.textContent).not.toContain("synthetic-prior-account.pdf");
     expect(container.textContent).not.toContain("Your resume is ready");
     expect(container.querySelector<HTMLInputElement>('input[type="file"]')?.disabled).toBe(true);
@@ -305,12 +298,11 @@ describe("coordinated onboarding flow", () => {
     );
     expect(container.textContent).not.toContain("synthetic-prior-account.pdf");
     expect(container.textContent).not.toContain("Your resume is ready");
-    expect(parsedCallback).not.toHaveBeenCalled();
+    expect(container.textContent).not.toContain("Your resume is ready");
   });
 
   it("cancels the resume poll delay before another account-bound request", async () => {
     vi.useFakeTimers();
-    const parsedCallback = vi.fn();
     let reads = 0;
     vi.stubGlobal(
       "fetch",
@@ -320,21 +312,20 @@ describe("coordinated onboarding flow", () => {
       }),
     );
 
-    await act(async () => root.render(resumeUpload(true, parsedCallback)));
+    await act(async () => root.render(resumeUpload(true)));
     expect(reads).toBe(1);
-    await act(async () => root.render(resumeUpload(false, parsedCallback)));
+    await act(async () => root.render(resumeUpload(false)));
     await act(async () => vi.advanceTimersByTimeAsync(30_000));
 
     expect(reads).toBe(1);
-    expect(container.textContent).toContain("0 stored");
+    expect(container.textContent).toContain("No resumes uploaded yet.");
     expect(container.textContent).not.toContain("synthetic-prior-account.pdf");
-    expect(parsedCallback).not.toHaveBeenCalled();
+    expect(container.textContent).not.toContain("Your resume is ready");
   });
 
   it("keeps a new account poll active when the prior account poll resolves last", async () => {
     vi.useFakeTimers();
     const pendingPriorPoll = deferred<Response>();
-    const parsedCallback = vi.fn();
     const priorDocument = resumeDocument();
     const currentDocument: ResumeDocument = {
       ...resumeDocument(),
@@ -356,18 +347,17 @@ describe("coordinated onboarding flow", () => {
       }),
     );
 
-    await act(async () => root.render(resumeUpload(true, parsedCallback)));
+    await act(async () => root.render(resumeUpload(true)));
     await act(async () => vi.advanceTimersByTimeAsync(2_000));
     expect(reads).toBe(2);
-    await act(async () => root.render(resumeUpload(false, parsedCallback)));
-    await act(async () => root.render(resumeUpload(true, parsedCallback)));
+    await act(async () => root.render(resumeUpload(false)));
+    await act(async () => root.render(resumeUpload(true)));
     expect(container.textContent).toContain("synthetic-current-account.pdf");
     expect(container.textContent).not.toContain("synthetic-prior-account.pdf");
 
     await act(async () => vi.advanceTimersByTimeAsync(2_000));
     expect(reads).toBe(4);
     expect(container.textContent).toContain("Your resume is ready");
-    expect(parsedCallback).toHaveBeenCalledTimes(1);
 
     await act(async () =>
       pendingPriorPoll.resolve(
@@ -376,12 +366,10 @@ describe("coordinated onboarding flow", () => {
     );
     expect(container.textContent).toContain("synthetic-current-account.pdf");
     expect(container.textContent).not.toContain("synthetic-prior-account.pdf");
-    expect(parsedCallback).toHaveBeenCalledTimes(1);
   });
 
   it("does not continue a resume upload after sign-out during registration", async () => {
     const pendingRegistration = deferred<Response>();
-    const parsedCallback = vi.fn();
     let registrationSignal: AbortSignal | null | undefined;
     let storageCalls = 0;
     vi.stubGlobal(
@@ -400,7 +388,7 @@ describe("coordinated onboarding flow", () => {
       }),
     );
 
-    await act(async () => root.render(resumeUpload(true, parsedCallback)));
+    await act(async () => root.render(resumeUpload(true)));
     const fileInput = container.querySelector<HTMLInputElement>('input[type="file"]');
     if (!fileInput) throw new Error("Could not find the resume file input");
     const file = new File([new Uint8Array([1, 2, 3])], "synthetic.pdf", {
@@ -418,9 +406,9 @@ describe("coordinated onboarding flow", () => {
       await vi.waitFor(() => expect(registrationSignal).toBeTruthy());
     });
 
-    await act(async () => root.render(resumeUpload(false, parsedCallback)));
+    await act(async () => root.render(resumeUpload(false)));
     expect(registrationSignal?.aborted).toBe(true);
-    expect(container.textContent).toContain("0 stored");
+    expect(container.textContent).toContain("No resumes uploaded yet.");
     expect(container.textContent).not.toContain("Selected file: synthetic.pdf");
     expect(fileInput.disabled).toBe(true);
 
@@ -439,12 +427,11 @@ describe("coordinated onboarding flow", () => {
     );
     expect(storageCalls).toBe(0);
     expect(container.textContent).not.toContain("Resume uploaded to quarantine");
-    expect(parsedCallback).not.toHaveBeenCalled();
+    expect(container.textContent).not.toContain("Your resume is ready");
   });
 
   it("does not register a resume when sign-out occurs during hashing", async () => {
     const pendingBytes = deferred<ArrayBuffer>();
-    const parsedCallback = vi.fn();
     let registrationCalls = 0;
     vi.stubGlobal(
       "fetch",
@@ -461,7 +448,7 @@ describe("coordinated onboarding flow", () => {
       }),
     );
 
-    await act(async () => root.render(resumeUpload(true, parsedCallback)));
+    await act(async () => root.render(resumeUpload(true)));
     const fileInput = container.querySelector<HTMLInputElement>('input[type="file"]');
     if (!fileInput) throw new Error("Could not find the resume file input");
     const file = new File([new Uint8Array([1, 2, 3])], "synthetic.pdf", {
@@ -478,7 +465,7 @@ describe("coordinated onboarding flow", () => {
       uploadForm?.dispatchEvent(new Event("submit", { bubbles: true, cancelable: true })),
     );
 
-    await act(async () => root.render(resumeUpload(false, parsedCallback)));
+    await act(async () => root.render(resumeUpload(false)));
     expect(fileInput.value).toBe("");
     expect(container.textContent).not.toContain("Selected file: synthetic.pdf");
     expect(fileInput.disabled).toBe(true);
@@ -486,12 +473,11 @@ describe("coordinated onboarding flow", () => {
     await act(async () => pendingBytes.resolve(new Uint8Array([1, 2, 3]).buffer));
     expect(registrationCalls).toBe(0);
     expect(container.textContent).not.toContain("Resume uploaded to quarantine");
-    expect(parsedCallback).not.toHaveBeenCalled();
+    expect(container.textContent).not.toContain("Your resume is ready");
   });
 
   it("does not restore resume state after sign-out during the storage upload", async () => {
     const pendingStorage = deferred<Response>();
-    const parsedCallback = vi.fn();
     let storageSignal: AbortSignal | null | undefined;
     let registrationCalls = 0;
     vi.stubGlobal(
@@ -518,7 +504,7 @@ describe("coordinated onboarding flow", () => {
       }),
     );
 
-    await act(async () => root.render(resumeUpload(true, parsedCallback)));
+    await act(async () => root.render(resumeUpload(true)));
     const fileInput = container.querySelector<HTMLInputElement>('input[type="file"]');
     if (!fileInput) throw new Error("Could not find the resume file input");
     const file = new File([new Uint8Array([1, 2, 3])], "synthetic.pdf", {
@@ -537,15 +523,15 @@ describe("coordinated onboarding flow", () => {
     });
     expect(registrationCalls).toBe(1);
 
-    await act(async () => root.render(resumeUpload(false, parsedCallback)));
+    await act(async () => root.render(resumeUpload(false)));
     expect(storageSignal?.aborted).toBe(true);
-    expect(container.textContent).toContain("0 stored");
+    expect(container.textContent).toContain("No resumes uploaded yet.");
     expect(container.textContent).not.toContain("Selected file: synthetic.pdf");
     expect(fileInput.disabled).toBe(true);
 
     await act(async () => pendingStorage.resolve(new Response(null, { status: 204 })));
     expect(container.textContent).not.toContain("synthetic-prior-account.pdf");
     expect(container.textContent).not.toContain("Resume uploaded to quarantine");
-    expect(parsedCallback).not.toHaveBeenCalled();
+    expect(container.textContent).not.toContain("Your resume is ready");
   });
 });

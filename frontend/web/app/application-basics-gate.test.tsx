@@ -47,10 +47,12 @@ describe("ApplicationBasicsDialog", () => {
       "/profile?tab=screening&from=apply",
     );
     expect(profileHrefFor([])).toBe("/profile");
+    expect(profileHrefFor([{ key: "resume", label: "A resume", section: "resume" }])).toBe(
+      "/resume",
+    );
   });
   it("tells the candidate to complete their screening and names what is missing", () => {
-    const retry = vi.fn();
-    const view = show(basics({ missing, retry }));
+    const view = show(basics({ missing }));
     const dialog = view.querySelector("dialog") as HTMLDialogElement;
     expect(dialog.hasAttribute("open")).toBe(true);
     expect(dialog.textContent).toContain("Finish your profile to apply");
@@ -59,9 +61,6 @@ describe("ApplicationBasicsDialog", () => {
     const link = dialog.querySelector("a.button-link");
     expect(link?.textContent).toBe("Go to my profile");
     expect(link?.getAttribute("href")).toBe("/profile?tab=personal&from=apply");
-    const [again] = Array.from(dialog.querySelectorAll("button"));
-    act(() => again?.click());
-    expect(retry).toHaveBeenCalledTimes(1);
   });
   it("closes on request", () => {
     const onClose = vi.fn();

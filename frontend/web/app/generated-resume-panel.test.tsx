@@ -196,7 +196,9 @@ const button = (label: string | RegExp) =>
 describe("GeneratedResumePanel", () => {
   it("offers Generate before anything is requested, and calls it once", async () => {
     const handlers = await render({ kind: "idle" }, { application: undefined });
-    expect(container.textContent).toContain("may reword your own bullets");
+    expect(container.textContent).toContain(
+      "We never add a bullet, a number or a skill you did not list",
+    );
     await act(async () => button("Generate resume")?.click());
     expect(handlers.onGenerate).toHaveBeenCalledTimes(1);
     expect(container.textContent).not.toMatch(/Check generated resume|may still be preparing/u);
@@ -663,15 +665,13 @@ describe("CoverLetterSection", () => {
     );
   }
 
-  it("is a minimal step like the resume one: one short line and one button", async () => {
+  it("is a minimal step like the resume one: a heading and one button", async () => {
     const onGenerate = vi.fn();
     await mountSection({ onGenerate });
     expect(container.querySelector("h3")?.textContent).toBe("Cover letter (optional)");
     expect(container.querySelectorAll("button")).toHaveLength(1);
     expect(container.querySelector("input")).toBeNull();
-    expect(container.querySelector("p")?.textContent).toBe(
-      "Generates a cover letter based on your resume and the job description.",
-    );
+    expect(container.querySelector("p")).toBeNull();
     expect(container.querySelector("details")).toBeNull();
     expect(container.textContent).not.toMatch(/OpenAI|retain|training/u);
     await act(async () => container.querySelector("button")?.click());

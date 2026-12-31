@@ -285,6 +285,12 @@ describe("job preference response contracts", () => {
     ).toBe(true);
   });
 
+  it("accepts preferences without target roles or employment types, but not with either left out", () => {
+    expect(validateSet({ ...preferences, targetRoles: [], employmentTypes: [] })).toBe(true);
+    const { targetRoles: _targetRoles, ...withoutRoles } = preferences;
+    expect(validateSet(withoutRoles)).toBe(false);
+  });
+
   it("requires valid response metadata without weakening field strictness", () => {
     const { id: _id, ...withoutId } = preferences;
     const { salaryCurrency: _salaryCurrency, ...withoutSalaryCurrency } = preferences;

@@ -76,7 +76,6 @@ describe("SalarySection", () => {
     await render();
     expect(input().value).toBe("");
     expect(container.textContent).toContain("Desired annual salary (US dollars)");
-    expect(container.textContent).toContain("closest range");
     expect(container.textContent).toContain("Hourly pay and other currencies are left to you");
   });
 
@@ -88,7 +87,6 @@ describe("SalarySection", () => {
       { method: "POST", body: { question: SALARY_QUESTION, answer: "130000" } },
     ]);
     expect(container.textContent).toContain("Saved.");
-    expect(container.textContent).toContain("Currently saved: $130,000 a year.");
     expect(onSaved).toHaveBeenCalledTimes(1);
     expect(input().value).toBe("130000");
     await type("140k");
@@ -103,7 +101,6 @@ describe("SalarySection", () => {
     saved = record("125000");
     await render();
     expect(input().value).toBe("125000");
-    expect(container.textContent).toContain("Currently saved: $125,000 a year.");
   });
 
   it.each(["", "abc", "12", "1.5 million", "-5000", "999999999"])(

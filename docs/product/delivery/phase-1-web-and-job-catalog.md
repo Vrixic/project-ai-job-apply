@@ -62,6 +62,7 @@ Historical checkpoints are retained in Git history and the linked evidence; this
 |---|---|---|
 | 2026-10-22 | Removed D1-011 (real-data and source authority). Job sources come from users and are vetted by an automated AI system, tracked as D7-012. | Per-source owner approval does not fit a user-contributed catalog. |
 | 2026-12-31 | The website no longer compares a job with saved preferences (D1-005, [ADR-074](../../adr/074-no-preference-comparison-on-the-website.md)). The matching service and Gateway route stay. | Owner direction. |
+| 2026-12-31 | Website clean-up from a list the owner approved (D1-005). The API accepts preferences without target roles or employment types; the website keeps asking until a Gateway with this change is released. | Owner direction. |
 | 2026-10-22 | Completed D1. Items that need AWS changes or production resources are carried to D6 (D6-012, D6-014, D6-021). | The owner directed completion with no AWS changes. |
 
 ## Completion record

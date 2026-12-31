@@ -9,9 +9,7 @@ import {
   useRef,
   useState,
 } from "react";
-import { ResumeUploadForm } from "../resume-upload-form";
 import { useApplicationBasics } from "../use-application-basics";
-import { useEntitlementSummary } from "../use-entitlement-summary";
 import { loadDrafts } from "./api";
 import { EntrySection } from "./entry-section";
 import { PersonalSection } from "./personal-section";
@@ -19,14 +17,7 @@ import { SalarySection } from "./salary-section";
 import { EqualEmploymentSection, ScreeningSection } from "./screening-section";
 import { PROFILE_SECTIONS, type SectionKey } from "./sections";
 
-type TabId =
-  | "personal"
-  | SectionKey
-  | "screening"
-  | "salary"
-  | "resume"
-  | "preferences"
-  | "equalEmployment";
+type TabId = "personal" | SectionKey | "screening" | "salary" | "preferences" | "equalEmployment";
 
 interface Tab {
   id: TabId;
@@ -41,7 +32,6 @@ const ALL_TABS: readonly Tab[] = [
   { id: "workExperience", label: "Experience" },
   { id: "skill", label: "Skills" },
   { id: "applicationAnswer", label: "Answers" },
-  { id: "resume", label: "Resume" },
   { id: "preferences", label: "Preferences" },
   { id: "equalEmployment", label: "Equal employment" },
 ];
@@ -66,9 +56,6 @@ export function ProfileArea({
   // A tab stays in place once opened, so moving between tabs never drops what was typed.
   const [opened, setOpened] = useState<ReadonlySet<TabId>>(() => new Set(["personal"]));
   const basics = useApplicationBasics(authenticated);
-  const { view: plan } = useEntitlementSummary(authenticated);
-  const maxStoredResumes =
-    plan.status === "ready" ? plan.summary.limits?.maxStoredResumes : undefined;
   const tabRefs = useRef(new Map<TabId, HTMLButtonElement>());
   const stillNeeded = basics.missing.filter((item) => item.section === active);
 
@@ -150,26 +137,25 @@ export function ProfileArea({
       ? draftsFor(id as SectionKey | "personal").length
       : 0;
 
+  // On a tab with suggestions they are in view already, so the banner would only repeat them.
   const nextToReview = badge(active) > 0 ? undefined : tabs.find((tab) => badge(tab.id) > 0);
 
   return (
     <section aria-label="Profile" className="profile-area">
-      {pending > 0 && (
+      {nextToReview && (
         <div className="profile-import-banner">
           <output aria-live="polite">
             {pending === 1
               ? "1 detail found in your resume is waiting for your review."
               : `${pending} details found in your resume are waiting for your review.`}
           </output>
-          {nextToReview && (
-            <button
-              type="button"
-              className="secondary-button"
-              onClick={() => setActive(nextToReview.id)}
-            >
-              Review {nextToReview.label}
-            </button>
-          )}
+          <button
+            type="button"
+            className="secondary-button"
+            onClick={() => setActive(nextToReview.id)}
+          >
+            Review {nextToReview.label}
+          </button>
         </div>
       )}
       <div role="tablist" aria-label="Profile sections" className="profile-tablist">
@@ -236,29 +222,6 @@ export function ProfileArea({
                   drafts={draftsFor(tab.id as SectionKey)}
                   onDraftsChanged={() => void refreshDrafts()}
                 />
-              )}
-              {tab.id === "resume" && (
-                <section aria-labelledby="profile-resume-heading">
-                  <div className="section-heading">
-                    <h2 id="profile-resume-heading">Resume</h2>
-                  </div>
-                  <p className="field-help">
-                    Details found in an uploaded resume appear as suggestions in the other tabs.
-                    Nothing joins your profile until you save it.
-                  </p>
-                  <ResumeUploadForm
-                    authenticated={authenticated}
-                    maxStoredResumes={maxStoredResumes}
-                    onDocumentParsed={() => {
-                      void refreshDrafts();
-                      refreshBasics();
-                    }}
-                    onDocumentDeleted={() => {
-                      void refreshDrafts();
-                      refreshBasics();
-                    }}
-                  />
-                </section>
               )}
               {tab.id === "screening" && (
                 <ScreeningSection authenticated={authenticated} onSaved={refreshBasics} />

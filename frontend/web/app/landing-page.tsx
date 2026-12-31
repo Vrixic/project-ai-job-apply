@@ -55,10 +55,6 @@ export function LandingPage({
           <a className="landing-logo" href="#landing-top">
             {productBrand.name}
           </a>
-          <nav className="landing-nav" aria-label="Primary">
-            <a href="#capabilities">What you get</a>
-            <a href="#how-it-works">How it works</a>
-          </nav>
           <div className="landing-header-actions">
             <a className="landing-link-button" href="/auth/login">
               Sign in
@@ -92,7 +88,7 @@ export function LandingPage({
             Try it free
           </a>
         </div>
-        <section id="how-it-works" className="landing-how" aria-labelledby="landing-how-heading">
+        <section className="landing-how" aria-labelledby="landing-how-heading">
           <h2 id="landing-how-heading">One home for every application</h2>
           <ol className="landing-steps">
             {STEPS.map((step) => (
@@ -105,7 +101,7 @@ export function LandingPage({
         </section>
       </section>
 
-      <section id="capabilities" className="landing-capabilities">
+      <section className="landing-capabilities">
         <h2>Built to keep you moving, not guessing</h2>
         <div className="landing-capability-grid">
           {CAPABILITIES.map((capability) => (
@@ -123,11 +119,6 @@ export function LandingPage({
           Create your free account
         </a>
       </section>
-
-      <footer className="landing-footer">
-        <span>{productBrand.name}</span>
-        <a href="/auth/login">Sign in</a>
-      </footer>
     </main>
   );
 }

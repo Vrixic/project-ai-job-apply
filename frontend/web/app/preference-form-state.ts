@@ -7,6 +7,7 @@ export interface JobPreferenceFields {
   locations: string[];
   workModes: WorkMode[];
   employmentTypes: EmploymentType[];
+  /** No longer asked for; a saved amount and currency are kept as they are. */
   salaryMinimum: string;
   salaryCurrency: string;
   /** "" until the candidate answers (ADR-062). */
@@ -16,6 +17,10 @@ export interface JobPreferenceFields {
   availableStartDate?: string;
   legacySponsorshipPresent: boolean;
 }
+
+/** An old visa answer once kept here. It is sensitive, so it is neither shown nor saved again. */
+export const legacySponsorshipMessage =
+  "These preferences hold an older answer about visa sponsorship. It is not shown here, and this tab cannot be saved until that answer is moved out.";
 
 export type JobPreferenceRequestResult =
   | { ok: true; request: PutJobPreferencesRequest }
@@ -85,8 +90,7 @@ export function buildJobPreferenceRequest(fields: JobPreferenceFields): JobPrefe
   if (fields.legacySponsorshipPresent) {
     return {
       ok: false,
-      message:
-        "These saved preferences contain a legacy sponsorship answer. Saving is unavailable until that answer moves to the restricted-data boundary.",
+      message: legacySponsorshipMessage,
     };
   }
 

@@ -209,7 +209,7 @@ describe("job preference form state", () => {
     expect(buildJobPreferenceRequest(fields)).toEqual({
       ok: false,
       message:
-        "These saved preferences contain a legacy sponsorship answer. Saving is unavailable until that answer moves to the restricted-data boundary.",
+        "These preferences hold an older answer about visa sponsorship. It is not shown here, and this tab cannot be saved until that answer is moved out.",
     });
   });
 });

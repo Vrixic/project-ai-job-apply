@@ -3,7 +3,6 @@
 import {
   compileComponentValidator,
   type JobPreferenceSet,
-  type Operation,
   type PutJobPreferencesResponse,
 } from "@ai-job-apply/api-contracts";
 import { type FormEvent, useCallback, useEffect, useRef, useState } from "react";
@@ -11,13 +10,14 @@ import {
   type CandidateProblemSurface,
   candidateSafeProblemMessage,
 } from "../../../lib/candidate-safe-problem";
-import { CURRENCY_OPTIONS, NOTICE_PERIOD_OPTIONS, withSaved } from "../../../lib/profile-options";
+import { NOTICE_PERIOD_OPTIONS, withSaved } from "../../../lib/profile-options";
 import {
   buildJobPreferenceRequest,
   type EmploymentType,
   emptyJobPreferenceFields,
   hydrateJobPreferenceFields,
   type JobPreferenceFields,
+  legacySponsorshipMessage,
   toggleOrderedChoice,
   type WorkMode,
 } from "../../preference-form-state";
@@ -73,18 +73,6 @@ const preferenceSaveTimeoutMilliseconds = 20_000;
 const preferenceSaveTimeoutMessage =
   "Saving preferences timed out. Try again; nothing is saved twice.";
 const preferenceSaveFailureMessage = "Job preferences are temporarily unavailable.";
-const operationPollIntervalMilliseconds = 1_500;
-const operationPollTimeoutMilliseconds = 20_000;
-const operationPollTimeoutMessage =
-  "The saved check timed out. Checking will continue automatically.";
-const operationPollFailureMessage = "The saved check is temporarily unavailable.";
-
-/** The names the form gives the details the check reports on. */
-const optionalFieldLabels: Readonly<Record<string, string>> = {
-  locations: "locations",
-  salary: "minimum pay",
-};
-
 interface PreferenceSaveIntent {
   body: string;
   idempotencyKey: string;
@@ -100,13 +88,6 @@ interface PreferenceLoadOwner {
 interface PreferenceSaveOwner {
   generation: number;
   intent: PreferenceSaveIntent;
-  controller: AbortController;
-  timeout: number | undefined;
-  timedOut: boolean;
-}
-
-interface OperationPollOwner {
-  version: number;
   controller: AbortController;
   timeout: number | undefined;
   timedOut: boolean;
@@ -133,13 +114,6 @@ class PreferenceLoadTimeoutError extends Error {
   constructor() {
     super("The preference load timed out");
     this.name = "PreferenceLoadTimeoutError";
-  }
-}
-
-class OperationPollTimeoutError extends Error {
-  constructor() {
-    super("The saved-preference operation poll timed out");
-    this.name = "OperationPollTimeoutError";
   }
 }
 
@@ -179,18 +153,13 @@ export function ProfilePageClient({
   const [loadingPreferences, setLoadingPreferences] = useState(authenticated);
   const [preferenceLoadFailed, setPreferenceLoadFailed] = useState(false);
   const [saving, setSaving] = useState(false);
-  const [operationId, setOperationId] = useState<string>();
-  const [operation, setOperation] = useState<Operation>();
   const [message, setMessage] = useState<string>();
-  const [operationPollMessage, setOperationPollMessage] = useState<string>();
   const authenticatedRef = useRef(authenticated);
   authenticatedRef.current = authenticated;
   const preferenceSessionGeneration = useRef(0);
   const activePreferenceLoad = useRef<PreferenceLoadOwner | undefined>(undefined);
   const preferenceSaveIntent = useRef<PreferenceSaveIntent | undefined>(undefined);
   const activePreferenceSave = useRef<PreferenceSaveOwner | undefined>(undefined);
-  const operationPollVersion = useRef(0);
-  const activeOperationPoll = useRef<OperationPollOwner | undefined>(undefined);
   const preferenceRowSequence = useRef(0);
   const [preferenceRowIds, setPreferenceRowIds] = useState<
     Record<RepeatablePreferenceField, string[]>
@@ -348,11 +317,7 @@ export function ProfilePageClient({
         }
         const fields = hydrateJobPreferenceFields(result);
         replacePreferenceFields(fields);
-        setMessage(
-          fields.legacySponsorshipPresent
-            ? "These saved preferences contain a legacy sponsorship answer. It is not shown here, and saving is unavailable until it moves to the restricted-data boundary."
-            : undefined,
-        );
+        setMessage(fields.legacySponsorshipPresent ? legacySponsorshipMessage : undefined);
       } catch (error) {
         if (!ownsLoad()) return;
         setPreferenceLoadFailed(true);
@@ -387,8 +352,6 @@ export function ProfilePageClient({
     setMessage(undefined);
     if (!authenticated) {
       replacePreferenceFields(emptyJobPreferenceFields());
-      setOperationId(undefined);
-      setOperation(undefined);
       setLoadingPreferences(false);
       return;
     }
@@ -407,92 +370,6 @@ export function ProfilePageClient({
     loadPreferences,
     replacePreferenceFields,
   ]);
-
-  useEffect(() => {
-    const pollVersion = ++operationPollVersion.current;
-    setOperationPollMessage(undefined);
-    if (
-      !authenticated ||
-      !operationId ||
-      operation?.state === "succeeded" ||
-      operation?.state === "failed"
-    ) {
-      return;
-    }
-
-    function isCurrentPoll(owner: OperationPollOwner): boolean {
-      return (
-        authenticatedRef.current &&
-        owner.version === operationPollVersion.current &&
-        activeOperationPoll.current === owner
-      );
-    }
-
-    function finishPoll(owner: OperationPollOwner): void {
-      window.clearTimeout(owner.timeout);
-      owner.timeout = undefined;
-      if (activeOperationPoll.current === owner) activeOperationPoll.current = undefined;
-    }
-
-    const timer = window.setInterval(async () => {
-      if (activeOperationPoll.current) return;
-      let rejectDeadline: ((reason?: unknown) => void) | undefined;
-      const deadline = new Promise<never>((_resolve, reject) => {
-        rejectDeadline = reject;
-      });
-      const owner: OperationPollOwner = {
-        version: pollVersion,
-        controller: new AbortController(),
-        timeout: undefined,
-        timedOut: false,
-      };
-      activeOperationPoll.current = owner;
-      owner.timeout = window.setTimeout(() => {
-        if (!isCurrentPoll(owner)) return;
-        owner.timedOut = true;
-        owner.controller.abort();
-        rejectDeadline?.(new OperationPollTimeoutError());
-      }, operationPollTimeoutMilliseconds);
-
-      try {
-        const next = await Promise.race([
-          apiRequest<Operation>(
-            `/api/platform/operations/${encodeURIComponent(operationId)}`,
-            "operation",
-            { signal: owner.controller.signal },
-          ),
-          deadline,
-        ]);
-        if (isCurrentPoll(owner)) {
-          setOperationPollMessage(undefined);
-          setOperation(next);
-        }
-      } catch (error) {
-        if (isCurrentPoll(owner)) {
-          setOperationPollMessage(
-            owner.timedOut || error instanceof OperationPollTimeoutError
-              ? operationPollTimeoutMessage
-              : error instanceof ApiRequestError
-                ? error.message
-                : operationPollFailureMessage,
-          );
-        }
-      } finally {
-        finishPoll(owner);
-      }
-    }, operationPollIntervalMilliseconds);
-    return () => {
-      operationPollVersion.current += 1;
-      window.clearInterval(timer);
-      const owner = activeOperationPoll.current;
-      if (owner?.version === pollVersion) {
-        activeOperationPoll.current = undefined;
-        window.clearTimeout(owner.timeout);
-        owner.timeout = undefined;
-        owner.controller.abort();
-      }
-    };
-  }, [authenticated, operationId, operation?.state]);
 
   function updateRepeatablePreference(
     field: RepeatablePreferenceField,
@@ -553,14 +430,6 @@ export function ProfilePageClient({
       } catch {
         // Best-effort only; the dev-only isolation tool degrades gracefully without it.
       }
-      setOperationId(response.operationId);
-      setOperation({
-        id: response.operationId,
-        kind: "profile_readiness",
-        state: "queued",
-        createdAt: new Date().toISOString(),
-        updatedAt: new Date().toISOString(),
-      });
       setMessage("Preferences saved.");
     } catch (error) {
       if (!ownsPreferenceSave(owner)) return;
@@ -587,14 +456,13 @@ export function ProfilePageClient({
       <form className="preference-form" aria-label="Job preferences" onSubmit={save}>
         <fieldset className="repeatable-field" disabled={preferenceControlsDisabled}>
           <legend>Target roles</legend>
-          <span className="field-help">Add up to ten roles, one in each box</span>
+          <span className="field-help">Up to ten</span>
           {preferenceRowIds.targetRoles.map((rowId, index) => (
             <div className="repeatable-row" key={rowId}>
               <label>
-                Target role {index + 1}
-                <textarea
+                <span className="visually-hidden">Target role {index + 1}</span>
+                <input
                   maxLength={100}
-                  rows={2}
                   value={preferenceFields.targetRoles[index] ?? ""}
                   onChange={(event) =>
                     updateRepeatablePreference("targetRoles", index, event.target.value)
@@ -622,14 +490,13 @@ export function ProfilePageClient({
         </fieldset>
         <fieldset className="repeatable-field" disabled={preferenceControlsDisabled}>
           <legend>Locations</legend>
-          <span className="field-help">Optional; add up to ten locations</span>
+          <span className="field-help">Optional, up to ten</span>
           {preferenceRowIds.locations.map((rowId, index) => (
             <div className="repeatable-row" key={rowId}>
               <label>
-                Location {index + 1}
-                <textarea
+                <span className="visually-hidden">Location {index + 1}</span>
+                <input
                   maxLength={120}
-                  rows={2}
                   value={preferenceFields.locations[index] ?? ""}
                   onChange={(event) =>
                     updateRepeatablePreference("locations", index, event.target.value)
@@ -706,51 +573,6 @@ export function ProfilePageClient({
             ))}
           </div>
         </fieldset>
-        <div className="paired-fields">
-          <label>
-            Minimum pay
-            <span>Optional. Not sent to employers; they get your Salary tab.</span>
-            <input
-              inputMode="numeric"
-              value={preferenceFields.salaryMinimum}
-              onChange={(event) =>
-                setPreferenceFields((current) => ({
-                  ...current,
-                  salaryMinimum: event.target.value,
-                }))
-              }
-              disabled={preferenceControlsDisabled}
-            />
-          </label>
-          <label>
-            Pay currency
-            <select
-              value={preferenceFields.salaryCurrency}
-              onChange={(event) =>
-                setPreferenceFields((current) => ({
-                  ...current,
-                  salaryCurrency: event.target.value,
-                }))
-              }
-              disabled={preferenceControlsDisabled}
-            >
-              <option value="">Not set</option>
-              {preferenceFields.salaryCurrency &&
-              !CURRENCY_OPTIONS.some(
-                (option) => option.code === preferenceFields.salaryCurrency,
-              ) ? (
-                <option value={preferenceFields.salaryCurrency}>
-                  {preferenceFields.salaryCurrency}
-                </option>
-              ) : null}
-              {CURRENCY_OPTIONS.map((option) => (
-                <option key={option.code} value={option.code}>
-                  {option.label}
-                </option>
-              ))}
-            </select>
-          </label>
-        </div>
         <fieldset disabled={preferenceControlsDisabled}>
           <legend>Moving and starting</legend>
           <span className="field-help">
@@ -815,16 +637,6 @@ export function ProfilePageClient({
           {loadingPreferences ? "Loading…" : saving ? "Saving…" : "Save preferences"}
         </button>
         {message && <output aria-live="polite">{message}</output>}
-        {operationPollMessage && <p role="status">{operationPollMessage}</p>}
-        {operation?.result && (
-          <p role="status">
-            {operation.result.missingFields.length > 0
-              ? `Optional, not filled in yet: ${operation.result.missingFields
-                  .map((field) => optionalFieldLabels[field] ?? field)
-                  .join(", ")}.`
-              : "The optional details are filled in too."}
-          </p>
-        )}
         {preferenceLoadFailed && !loadingPreferences && (
           <button
             type="button"

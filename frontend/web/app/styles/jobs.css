@@ -276,10 +276,6 @@
     font-size: 0.875rem;
   }
 
-  .job-columns > :last-child {
-    text-align: right;
-  }
-
   .jobs:not([data-job]) .job-row,
   .job-search .job-row {
     min-height: 52px;

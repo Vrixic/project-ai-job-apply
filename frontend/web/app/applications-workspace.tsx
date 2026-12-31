@@ -1107,7 +1107,9 @@ function JobApplicationWorkspace({
 
   return (
     <section aria-labelledby={headingId} className="apply-flow">
-      <h2 id={headingId}>Apply to this job</h2>
+      <h2 id={headingId} className="visually-hidden">
+        Apply to this job
+      </h2>
       {requireBasics ? (
         <ApplicationBasicsDialog
           basics={basics}

@@ -79,9 +79,8 @@ export function GeneratedResumePanel({
       {view.kind === "idle" ? (
         <>
           <p>
-            Apply with your uploaded resume, or generate a version tailored to this job first. We
-            reorder, trim and may reword your own bullets. We never add a bullet, a number or a
-            skill you did not list.
+            Use your uploaded resume, or generate one tailored to this job. We never add a bullet, a
+            number or a skill you did not list.
           </p>
           <button type="button" disabled={busy} onClick={onGenerate}>
             Generate resume
@@ -602,8 +601,7 @@ export function GeneratedCoverLetterPanel({
 }
 
 /**
- * The optional cover letter, laid out like the resume step: a short description and one Generate
- * button before it exists, then its own preview. The request still carries the disclosure version
+ * The optional cover letter, laid out like the resume step: one Generate button before it exists, then its own preview. The request still carries the disclosure version
  * the Gateway requires; the page itself states only what the step does.
  */
 export function CoverLetterSection({
@@ -641,14 +639,10 @@ export function CoverLetterSection({
   return (
     <section aria-labelledby={headingId} className="resume-step">
       <h3 id={headingId}>Cover letter (optional)</h3>
-      <p id={descriptionId}>
-        {waitingForResume
-          ? WAITING_FOR_RESUME
-          : "Generates a cover letter based on your resume and the job description."}
-      </p>
+      {waitingForResume ? <p id={descriptionId}>{WAITING_FOR_RESUME}</p> : null}
       <button
         type="button"
-        aria-describedby={descriptionId}
+        aria-describedby={waitingForResume ? descriptionId : undefined}
         disabled={busy || waitingForResume}
         onClick={onGenerate}
       >

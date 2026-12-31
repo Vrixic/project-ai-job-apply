@@ -8,7 +8,7 @@ const productBrand = resolveProductBrand({
 
 export const metadata: Metadata = {
   title: "Extension help",
-  description: `Help for the ${productBrand.name} browser extension and its public job contribution controls.`,
+  description: `How to add a job with the ${productBrand.name} browser extension.`,
 };
 
 export default function ExtensionSupportPage() {
@@ -18,82 +18,24 @@ export default function ExtensionSupportPage() {
         <a className="extension-support-brand" href="/">
           {productBrand.name}
         </a>
-        <p className="eyebrow">Browser extension help</p>
-        <h1>Control every job contribution.</h1>
-        <p className="lede">
-          Inspect a public job, review its details, and understand the result of your add action
-          without sharing private information.
-        </p>
+        <h1>Browser extension help</h1>
       </header>
 
-      <aside className="extension-support-notice" aria-labelledby="development-access-heading">
-        <h2 id="development-access-heading">Development access only</h2>
-        <p>
-          The extension is not available for public installation or browser store distribution. This
-          page describes the intended end-user contribution flow, not development diagnostics.
-        </p>
-      </aside>
-
-      <section className="extension-support-section" aria-labelledby="delivery-heading">
-        <h2 id="delivery-heading">Add a public job</h2>
-        <div className="extension-support-definitions">
-          <div>
-            <h3>Inspect and review</h3>
-            <p>
-              Open a supported public job page and choose Inspect current tab. Review the detected
-              details. Adding the job sends all available public job fields shown in the preview.
-            </p>
-          </div>
-          <div>
-            <h3>Add the job</h3>
-            <p>
-              Sign in if prompted, then choose Add job to shared database once. Read the result
-              shown in the extension. If delivery is pending or unconfirmed, do not repeatedly add
-              the same job or clear browser storage to try to force delivery.
-            </p>
-          </div>
-          <div>
-            <h3>Acknowledgement is not publication</h3>
-            <p>
-              Receiving a contribution does not immediately publish it. Independent provider
-              verification and any required review must complete before it enters the catalog.
-            </p>
-          </div>
-        </div>
-      </section>
-
-      <section className="extension-support-section" aria-labelledby="rights-heading">
-        <h2 id="rights-heading">Manage an accepted contribution</h2>
-        <p>
-          Public withdrawal, appeal and takedown instructions will be provided with the verified
-          support channel before public release. Development diagnostic controls are not part of the
-          end-user extension. No public support channel is currently active.
-        </p>
-        <p>
-          Uninstalling the extension removes local software, but it does not withdraw an already
-          accepted server contribution. Candidate export and account deletion remain available in
-          the signed-in web application.
-        </p>
-        <a className="button-link extension-support-action" href="/">
-          Open the web application
-        </a>
+      <section className="extension-support-section" aria-labelledby="add-heading">
+        <h2 id="add-heading">Add a job</h2>
+        <ol>
+          <li>Open a public job page.</li>
+          <li>In the extension, press Inspect current tab and check the details it found.</li>
+          <li>Press Add job to shared database once. Sign in if it asks you to.</li>
+        </ol>
+        <p>We check every job before it appears, so it may take a while to show up.</p>
       </section>
 
       <section className="extension-support-section" aria-labelledby="privacy-heading">
         <h2 id="privacy-heading">Protect your information</h2>
         <p>
-          Do not send access tokens, passwords, browser storage, raw page HTML, or private candidate
-          documents when troubleshooting. The extension sends the available public job fields shown
-          in the preview only after an explicit add command.
-        </p>
-      </section>
-
-      <section className="extension-support-section" aria-labelledby="channel-heading">
-        <h2 id="channel-heading">Public support channel status</h2>
-        <p>
-          No monitored public support channel is active for this development candidate. A verified
-          channel and response process must be added before browser store distribution. Do not use
-          personal contact details as a substitute.
+          Never send anyone your passwords, access tokens or private documents to get help. The
+          extension sends only the public job details it shows you, and only after you press add.
         </p>
       </section>
     </main>

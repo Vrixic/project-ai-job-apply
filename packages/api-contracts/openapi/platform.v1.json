@@ -7897,7 +7897,6 @@
         "properties": {
           "targetRoles": {
             "type": "array",
-            "minItems": 1,
             "maxItems": 10,
             "uniqueItems": true,
             "items": {
@@ -7928,7 +7927,6 @@
           },
           "employmentTypes": {
             "type": "array",
-            "minItems": 1,
             "maxItems": 4,
             "uniqueItems": true,
             "items": {

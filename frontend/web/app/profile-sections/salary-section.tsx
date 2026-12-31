@@ -3,7 +3,6 @@
 import type { ProfileApplicationAnswer } from "@ai-job-apply/api-contracts";
 import React, { useCallback, useEffect, useId, useRef, useState } from "react";
 import {
-  formatSalary,
   parseSalaryInput,
   SALARY_QUESTION,
   salaryRecord,
@@ -87,16 +86,13 @@ export function SalarySection({
     }
   }
 
-  const saved = savedSalary(records);
   return (
     <section aria-labelledby={`${id}-heading`}>
       <div className="section-heading">
         <h2 id={`${id}-heading`}>Salary</h2>
       </div>
       <p className="field-help">
-        The yearly salary you want, in US dollars. We use it to answer salary questions: a number,
-        the closest range, or Yes to "does the posted salary meet your expectations?" unless the
-        posted range tops out below it. Hourly pay and other currencies are left to you.
+        Used to answer salary questions. Hourly pay and other currencies are left to you.
       </p>
       <div className="profile-entry-field">
         <label htmlFor={`${id}-salary`}>Desired annual salary (US dollars)</label>
@@ -140,9 +136,6 @@ export function SalarySection({
           {busy ? "Saving..." : "Save salary"}
         </button>
       </div>
-      {loaded && saved !== undefined && (
-        <p className="field-help">Currently saved: ${formatSalary(saved)} a year.</p>
-      )}
     </section>
   );
 }
