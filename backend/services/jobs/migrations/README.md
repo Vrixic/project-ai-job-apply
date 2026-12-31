@@ -121,3 +121,7 @@ other service may modify these tables.
   provider `other`, page variant `job-posting-page-v1`, no external job ID. The record is always the
   contributed page. Adds the website development lease pin. No table is added. Apply before the D2
   and Gateway releases that name `other`.
+- `0034_suggested_departments.sql` - ADR-072. Adds the department chosen from our list when the
+  employer named none, its record, and its place in the queue, all on `canonical_jobs`. The employer's
+  `department` is untouched and existing jobs are not queued. No table is added. Apply before the
+  Gateway and D2 releases that read these columns.

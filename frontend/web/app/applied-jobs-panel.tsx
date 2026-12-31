@@ -119,7 +119,7 @@ export function AppliedJobsPanel({
                   linkId={application.canonicalJobId}
                   selected={application.canonicalJobId === selectedJobId}
                   company={job?.company.name ?? copy?.company}
-                  department={job?.department}
+                  department={job?.department ?? job?.suggestedDepartment}
                   location={
                     job
                       ? job.locations.length > 0

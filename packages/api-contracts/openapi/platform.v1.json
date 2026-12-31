@@ -2614,6 +2614,16 @@
               "type": "string",
               "format": "uuid"
             }
+          },
+          {
+            "in": "query",
+            "name": "include",
+            "required": false,
+            "description": "Ask for `suggestedDepartment`. Without it the response holds only the employer's own values.",
+            "schema": {
+              "type": "string",
+              "enum": ["suggestedDepartment"]
+            }
           }
         ],
         "responses": {
@@ -12170,6 +12180,12 @@
             "type": "string",
             "minLength": 1,
             "maxLength": 200
+          },
+          "suggestedDepartment": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 60,
+            "description": "Chosen from ApplyDash's own list when the employer named no department. Returned only for include=suggestedDepartment, and never part of a job revision."
           },
           "description": {
             "type": "string",

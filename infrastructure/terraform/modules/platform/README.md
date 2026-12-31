@@ -120,6 +120,10 @@ the D2 runtime release operator refuses a plan that changes them.
 - `any_employer_enabled` reads one posting from an employer nobody registered. The processing retry
   delays must add up to at least one hour, because the last attempt rejects the share for good. It
   needs the owner's explicit yes (ADR-066 decision 13).
+- `department_choice_enabled` (default `false`, ADR-072) lets the same scheduled function choose a
+  department for published jobs whose employer named none. It sets `JOB_DEPARTMENT_CHOICE_ENABLED` and
+  requires `ai_review_enabled`, whose key, network path and time limit it uses. Apply Jobs migration
+  0034 first.
 
 The gateway and reconciler are the only producers for the platform-CMK-encrypted outbox queue.
 The durable orchestrator is outside the VPC and invokes an exact activity version; database

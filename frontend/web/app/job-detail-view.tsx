@@ -243,6 +243,9 @@ export function JobDetailView({
                   <p>
                     {result.detail.company.name}
                     {result.detail.department ? ` · ${result.detail.department}` : ""}
+                    {!result.detail.department && result.detail.suggestedDepartment
+                      ? ` · ${result.detail.suggestedDepartment} (suggested)`
+                      : ""}
                   </p>
                   <p>
                     {result.detail.locations.length

@@ -1,6 +1,7 @@
 import type { CanonicalJobSummary } from "@ai-job-apply/api-contracts";
 import type { JobCatalogReader } from "@ai-job-apply/jobs-service";
 import type { SavedJobCatalogResolver } from "@ai-job-apply/matching-service";
+import { shownDepartment } from "./shown-department.js";
 
 export class JobCatalogSavedJobResolver implements SavedJobCatalogResolver {
   constructor(private readonly catalog: JobCatalogReader) {}
@@ -15,7 +16,7 @@ export class JobCatalogSavedJobResolver implements SavedJobCatalogResolver {
       company: job.company,
       title: job.title,
       locations: job.locations,
-      ...(job.department ? { department: job.department } : {}),
+      ...shownDepartment(job),
       status: "active",
       firstObservedAt: job.firstObservedAt.toISOString(),
       lastVerifiedAt: job.lastVerifiedAt.toISOString(),
@@ -31,10 +32,11 @@ export class JobCatalogSavedJobResolver implements SavedJobCatalogResolver {
     const resolved = await this.catalog.resolveActiveJobSummaries(jobIds, activeAt);
     return {
       catalogRevision: resolved.catalogRevision,
-      items: resolved.items.map(({ requestedJobId, job }) => ({
+      items: resolved.items.map(({ requestedJobId, job: { suggestedDepartment, ...job } }) => ({
         requestedJobId,
         job: {
           ...job,
+          ...(suggestedDepartment ? { department: suggestedDepartment } : {}),
           firstObservedAt: job.firstObservedAt.toISOString(),
           lastVerifiedAt: job.lastVerifiedAt.toISOString(),
           expiresAt: job.expiresAt.toISOString(),
