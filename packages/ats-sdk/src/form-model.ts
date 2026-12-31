@@ -29,6 +29,11 @@ export interface ApplicationFormModel {
   fields: FormField[];
   /** True when a CAPTCHA/anti-automation challenge element is present. It is never bypassed. */
   challengePresent: boolean;
+  /**
+   * A form on a website no tailored reader knows (ADR-071). Only its labels say what a question
+   * asks, never a control's technical name, and a label must name the answer with certainty.
+   */
+  labelsOnly?: true;
 }
 
 /**

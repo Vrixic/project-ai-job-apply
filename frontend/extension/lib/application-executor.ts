@@ -22,11 +22,11 @@ import { attachmentName } from "./attachment-name";
 import { commandFieldsFromPacket } from "./command-fields";
 import { sameDocumentPosting } from "./document-url";
 import { RECOVERY_BUDGET_MS, runBudgetMs } from "./execution-budget";
-import { formLinkAccepts, formPageProblem, readFormPageNames } from "./form-link";
+import { formLinkAccepts, formPageProblem, readFormPageNames, websiteJobPage } from "./form-link";
 import type { NativeTransferSelection, TransferredNativeFile } from "./native-material-transfer";
 import { sameNativeTransferBinding } from "./native-transfer-binding";
 import { splitOpenQuestions } from "./open-question-suggestions";
-import { providerForUrl } from "./providers";
+import { fillProviderForUrl } from "./providers";
 import { SUBMIT_PRESSED } from "./submission-watch-protocol";
 
 const unavailable = () => Error("ApplicationExecutionUnavailable");
@@ -62,7 +62,7 @@ export async function executeApprovedApplication(options: {
   };
 }) {
   const selection = structuredClone(options.owned.selection);
-  const provider = providerForUrl(selection.employerUrl);
+  const provider = fillProviderForUrl(selection.employerUrl);
   const declaration = provider && options.registry.get(provider.adapterId);
   const profile = declaration && provider?.profile(selection.variantId, declaration.version);
   if (!provider || !profile) throw unavailable();
@@ -251,10 +251,12 @@ export async function executeApprovedApplication(options: {
       (job.validThrough && Date.parse(job.validThrough) <= Date.now()) ||
       !(selection.formLink
         ? formLinkAccepts(selection.formLink, selection, job, selection.employerUrl)
-        : job.sources.some(
-            (source) =>
-              employerPageForSource(source.canonicalUrl, selection.employerUrl) !== undefined,
-          ))
+        : provider.id === "website"
+          ? websiteJobPage(job, selection.employerUrl)
+          : job.sources.some(
+              (source) =>
+                employerPageForSource(source.canonicalUrl, selection.employerUrl) !== undefined,
+            ))
     )
       throw unavailable();
     jobTitle = job.title;

@@ -383,8 +383,8 @@ verification. It grants no employer host access and store packaging rejects exec
 handoff builds retain their read-only application scope and no external listener.
 
 Filling and submitting are off in that build until it names a provider (ADR-053):
-`EXTENSION_APPLICATION_EXECUTION_PROVIDERS_JSON='["greenhouse","ashby","lever"]'` (any unique subset;
-the generic adapter cannot be named). On Lever the extension fills and attaches only: the candidate
+`EXTENSION_APPLICATION_EXECUTION_PROVIDERS_JSON='["greenhouse","ashby","lever"]'` (any unique subset,
+also with `"workday"` and `"website"`; the generic adapter cannot be named). On Lever the extension fills and attaches only: the candidate
 presses the page's submit button, because it starts an hCaptcha (ADR-053, amendment 2026-11-24). The build then enables exactly those adapters, records the
 owner's live-effects approval, and binds evidence to the adapter version and a hash of the provider
 source it contains. That evidence expires 90 days after the build, after which the extension stops
@@ -407,6 +407,16 @@ There is no file storage, discovery, upload or submission in this batch. Withdra
 navigation, restart and original expiry discard the memory inventory; unknown acknowledgements
 never authorize a provider retry. Production registry controls remain dark pending accepted provider
 fixtures and accountable live-effect approval. See [ADR-049](../../docs/adr/049-greenhouse-approved-application-execution.md).
+
+## Any other website (ADR-071)
+
+`lib/website/` fills an application form no tailored reader knows, on the approved job's own host,
+in a build that names `"website"`. It reads labels, groups and ARIA, fills only what a label settles
+with certainty, and never presses a submit, next or link. The candidate signs in, moves between
+pages and submits. The build gets no host permission: the icon is clicked on the page with the form,
+and again after another site such as a sign-in page. The panel does not offer it yet.
+`lib/website/address.ts` proves the job,
+`inspect.ts` finds the form, `fill.ts` and `choice.ts` write and read back.
 
 ## Workday (ADR-063)
 

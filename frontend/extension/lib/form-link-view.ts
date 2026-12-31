@@ -1,7 +1,7 @@
-import type { ApplicationProviderId } from "./providers/types";
+import type { TailoredProviderId } from "./form-link";
 
 /** What the panel says about the form behind an employer's own page (ADR-070). */
-const SYSTEMS: Readonly<Record<ApplicationProviderId, string>> = {
+const SYSTEMS: Readonly<Record<TailoredProviderId, string>> = {
   greenhouse: "Greenhouse",
   ashby: "Ashby",
   lever: "Lever",
@@ -39,7 +39,7 @@ export function formFoundText(value: unknown): string | undefined {
     typeof found.company !== "string"
   )
     return undefined;
-  const system = SYSTEMS[provider as ApplicationProviderId];
+  const system = SYSTEMS[provider as TailoredProviderId];
   const next =
     provider === "workday"
       ? " Then press Apply there and sign in; Autofill takes over after that."

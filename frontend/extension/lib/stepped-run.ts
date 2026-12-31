@@ -979,6 +979,18 @@ export async function executeSteppedApplication(options: {
         if (step.kind === "fill" && pending.startsWith("waits:") && resumes(step)) readTheirs(true);
         settled = 0;
         shownList = undefined;
+        // Nothing on this page leads to another one: what is left on it is the candidate's.
+        if (steps.last?.(document) && steps.current(document)?.key === step.key) {
+          for (const file of options.files) {
+            const key = kindOf(file);
+            if (notes.some((note) => note.endsWith(`:${key}`))) continue;
+            if (!attached.has(key)) notes.push(`unplaced:${key}`);
+            // The page may turn an upload down a moment after it showed the file.
+            else if (!provider.attachmentAccepted?.(provider.root(document), nameOf(file)))
+              notes.push(`check:${key}`);
+          }
+          break;
+        }
       } else if (step && pending.startsWith("waits:") && resumes(step)) {
         // The questions left to the candidate: the run goes on by itself once they are answered
         // and nobody is typing. Until then the panel names what is still open.

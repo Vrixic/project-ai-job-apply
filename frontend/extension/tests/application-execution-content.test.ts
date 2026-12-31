@@ -16,7 +16,7 @@ const mocks = vi.hoisted(() => ({
   },
 }));
 vi.mock("../lib/providers", () => ({
-  providerForUrl: () => ({ profile: () => mocks.profile, inspect: vi.fn() }),
+  fillProviderForUrl: () => ({ profile: () => mocks.profile, inspect: vi.fn() }),
   applicationExecutionRegistry: {},
 }));
 vi.mock("../lib/application-run", () => ({ executeApplication: mocks.execute }));

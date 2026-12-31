@@ -10,12 +10,17 @@
  * Without 2 and 3 an adapter can at most suggest values (no page action).
  */
 
-export type Provider = "greenhouse" | "lever" | "ashby" | "workday" | "generic";
+export type Provider = "greenhouse" | "lever" | "ashby" | "workday" | "website" | "generic";
 
 export interface AdapterCapabilities {
   autofill: boolean;
   fileAttach: boolean;
   confirmationDetection: boolean;
+  /**
+   * The candidate always presses submit, so there is no confirmation for the extension to detect
+   * (ADR-071). Absent: an adapter that cannot detect a confirmation may not act.
+   */
+  candidateSubmits?: true;
 }
 
 export interface AdapterDeclaration {
@@ -96,6 +101,20 @@ export const ADAPTER_DECLARATIONS: readonly AdapterDeclaration[] = [
     capabilities: { autofill: true, fileAttach: true, confirmationDetection: true },
   },
   {
+    // ADR-071. Any website without a reader of its own. It fills for the candidate's review and
+    // never submits.
+    id: "website-application-v1",
+    provider: "website",
+    version: "1.0.0",
+    variants: ["website-form-v1"],
+    capabilities: {
+      autofill: true,
+      fileAttach: true,
+      confirmationDetection: false,
+      candidateSubmits: true,
+    },
+  },
+  {
     id: "generic-assisted-v1",
     provider: "generic",
     version: "1.0.0",
@@ -128,7 +147,10 @@ export class AdapterRegistry {
     const status = this.status(id, variantId, now);
     if (status.mode !== "autofill") return status;
     const declaration = this.get(id);
-    if (!declaration?.capabilities.fileAttach || !declaration.capabilities.confirmationDetection)
+    if (
+      !declaration?.capabilities.fileAttach ||
+      !(declaration.capabilities.confirmationDetection || declaration.capabilities.candidateSubmits)
+    )
       return { mode: "suggest_only", reasons: ["execution_capability_unavailable"] };
     const evidence = this.controls.fixtureEvidence[id];
     if (

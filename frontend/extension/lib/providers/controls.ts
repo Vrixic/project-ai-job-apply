@@ -9,7 +9,7 @@ declare const __APPLICATION_EXECUTION_BUILT_AT_MS__: unknown;
 declare const __WORKDAY_FIXTURE_AUTHORIZATION_ID__: unknown;
 
 /** Providers whose execution may be switched on. The generic adapter never is. */
-export const executionProviders = ["greenhouse", "ashby", "lever", "workday"] as const;
+export const executionProviders = ["greenhouse", "ashby", "lever", "workday", "website"] as const;
 /**
  * Providers whose application pages are not public, so their structure cannot be read without a
  * candidate account. Their evidence is the owner's own authorization record for a captured,
@@ -56,8 +56,15 @@ export function applicationExecutionControls(options: {
         ? authorized
           ? authorization
           : ""
-        : "adr-053-owner-direction-2026-10-22",
-      sanitizationScanPassedAt: needsOwner && !authorized ? "" : "2026-10-22T00:00:00.000Z",
+        : declaration.provider === "website"
+          ? "adr-071-owner-direction-2026-12-30"
+          : "adr-053-owner-direction-2026-10-22",
+      sanitizationScanPassedAt:
+        needsOwner && !authorized
+          ? ""
+          : declaration.provider === "website"
+            ? "2026-12-30T00:00:00.000Z"
+            : "2026-10-22T00:00:00.000Z",
       expiresAt: new Date(options.builtAtMs + EVIDENCE_LIFETIME_MS).toISOString(),
       variantIds: declaration.variants,
       adapterVersion: declaration.version,

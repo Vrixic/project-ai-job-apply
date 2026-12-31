@@ -1,4 +1,4 @@
-import { providerForUrl } from "./providers";
+import { fillProviderForUrl } from "./providers";
 import { questionLabel } from "./question-labels";
 import { scrollToControl } from "./reveal";
 import { parseStepQuestionPick, type StepQuestionPick } from "./step-question-pick";
@@ -34,7 +34,7 @@ export function revealStepQuestion(message: unknown, document: Document) {
   const value = message as Record<string, unknown>;
   if (value.schema !== STEP_REVEAL) return undefined;
   const pick = parseStepQuestionPick(value);
-  const steps = providerForUrl(document.location.href)?.steps;
+  const steps = fillProviderForUrl(document.location.href)?.steps;
   let read: ReturnType<NonNullable<NonNullable<typeof steps>["advance"]>>;
   try {
     read = pick ? steps?.advance?.(document) : undefined;

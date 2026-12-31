@@ -57,6 +57,14 @@ describe("execution controls (ADR-053)", () => {
     expect(status(["ashby"], "lever-application-v1", "lever-standard-v1").mode).toBe("off");
     expect(status(["lever"], "lever-application-v1", "lever-standard-v1").mode).toBe("autofill");
   });
+  it("enables the general filler only when the build names it (ADR-071)", () => {
+    const every = ["greenhouse", "ashby", "lever", "workday"];
+    expect(status(every, "website-application-v1", "website-form-v1").mode).toBe("off");
+    expect(status(["website"], "website-application-v1", "website-form-v1").mode).toBe("autofill");
+    expect(status(["website"], "greenhouse-application-v1", "greenhouse-standard-v1").mode).toBe(
+      "off",
+    );
+  });
   it("keeps Workday unable to act until the build carries the owner's record (ADR-063)", () => {
     const workday = (authorization?: string) =>
       new AdapterRegistry(

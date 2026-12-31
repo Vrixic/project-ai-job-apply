@@ -1035,3 +1035,11 @@ confidence and "the information answers the question" live in code with conserva
 switch (`choice_answers_enabled`) is off by default; the provider key is an operator-populated secret that
 Terraform never holds; a per-candidate burst and daily limit bound cost. Consent is the Terms of Service,
 which must name TypeSafe and the data above before any real candidate uses it (D6 launch gate).
+
+## Autofill on any website (2026-12-30, ADR-071, off unless a build names it)
+
+Path: approved packet and files -> extension memory -> the employer's page in the candidate's
+browser, on the approved job's own host. The same data as for the four known systems, to a site no
+adapter was written for. The site may upload an attached file at once. Question and option labels go
+to the existing answer routes as above. The extension stores nothing from the page and sends the
+platform only the adapter id, the form's structure digest and the notes other adapters send.

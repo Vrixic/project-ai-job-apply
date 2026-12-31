@@ -391,3 +391,19 @@ preserves saved-version/material/approval invalidation. This remains untrusted c
 not provider proof. Identical accepted commands replay; changed proofs cannot silently replace the
 original idempotent action. Compatible readers precede default-off client activation. No accountable
 review or live acceptance is inferred from local tests; see proposed ADR-046.
+
+## Autofill on any website (2026-12-30, ADR-071, off unless a build names it)
+
+The page is untrusted and has no reader of its own. Threats and controls:
+
+| Threat | Control |
+|---|---|
+| Wrong job or lookalike site | Exactly the stored job's host, and its whole address or every id in it |
+| Fields hidden to collect data | A control that is not visible is never read, filled or named |
+| A label that misleads | Only the whole visible label maps a plain fact; anything else is left |
+| Submitting without the candidate | No submit, next or link press; a form that sends itself during the fill is stopped |
+| Consent, credentials, payment | Never filled and never sent to AI; a page with a password is not read |
+| Page text as instructions | Compared and shown only; an option has to exist on the page |
+
+Residual: a page's own script can send what is typed before the candidate submits, and nobody checks
+who owns a shared website (ADR-069). The approved answers for that employer are what it could get.

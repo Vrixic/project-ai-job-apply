@@ -100,7 +100,8 @@ decision 5. After the icon click on the employer's page the extension now does b
   that needs the form's identity stored with the attempt, which is a contract and a migration.
 - We still do not check who owns a website (ADR-069). A fake page can only lead to a real form that
   carries the same id, title and employer as the job the candidate approved.
-- Forms on other systems, such as Apple's, stay manual.
+- Forms on other systems, such as Apple's, stay manual. Superseded by
+  [ADR-071](071-autofill-on-any-website.md).
 
 ## Alternative considered
 
