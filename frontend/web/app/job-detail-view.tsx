@@ -5,6 +5,7 @@ import { useEffect, useId, useRef, useState } from "react";
 import { parseJobDetail } from "../lib/job-detail";
 import { unconfirmedShareLabel } from "../lib/job-origin";
 import { ApplicationsWorkspace } from "./applications-workspace";
+import { JobDescriptionView } from "./job-description-view";
 import { JobReportControl } from "./job-report-control";
 import { MatchAssessmentPanel } from "./match-assessment-panel";
 
@@ -261,8 +262,11 @@ export function JobDetailView({
                   />
                 ) : null}
                 <MatchAssessmentPanel jobId={jobId} />
-                <h3>Description</h3>
-                <p className="job-detail-description">{result.detail.description}</p>
+                <JobDescriptionView
+                  key={result.detail.id}
+                  description={result.detail.description}
+                  companyName={result.detail.company.name}
+                />
                 <h3>Where this job was found</h3>
                 <ul className="job-detail-sources">
                   {result.detail.sources.map((source) => (

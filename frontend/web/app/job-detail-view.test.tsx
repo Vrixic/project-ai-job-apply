@@ -130,7 +130,7 @@ describe("JobDetailView", () => {
     expect(container.textContent).toContain("Compare with my preferences");
     expect(container.textContent).toContain("Report a problem with this job");
     expect(container.querySelector("script")).toBeNull();
-    expect(container.querySelector(".job-detail-description")?.textContent).toBe(
+    expect(container.querySelector(".job-description-original")?.textContent).toBe(
       detail().description,
     );
     expect(container.textContent).toContain("Test job");

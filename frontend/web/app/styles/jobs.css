@@ -527,10 +527,158 @@
   margin-top: 0;
 }
 
-.job-detail-description {
-  max-width: 72ch;
+/* The description: the employer's own sections, folded, on a line-divided list. */
+
+.job-description {
+  margin-top: 32px;
+  padding-top: 24px;
+  border-top: 1px solid var(--line);
+}
+
+.job-description-heading {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 4px 16px;
+  margin-bottom: 14px;
+}
+
+.job-detail-content .job-description-heading h3 {
   margin: 0;
+  font-size: 1.375rem;
+  letter-spacing: -0.01em;
+}
+
+.job-description-fold {
+  border-top: 1px solid var(--line);
+}
+
+.job-description-fold:last-child {
+  border-bottom: 1px solid var(--line);
+}
+
+.job-description-fold summary {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  min-height: 52px;
+  padding: 10px 0;
+  font-weight: 500;
+  cursor: pointer;
+  list-style: none;
+}
+
+.job-description-fold summary::-webkit-details-marker {
+  display: none;
+}
+
+.job-description-fold summary > span {
+  flex: 1;
+  min-width: 0;
+}
+
+.job-description-fold h4 {
+  margin: 0;
+  font-size: 1.0625rem;
   overflow-wrap: anywhere;
+}
+
+/* The first words of a closed section, on one line. */
+.job-description-preview {
+  display: block;
+  overflow: hidden;
+  color: var(--text-muted);
+  font-size: 0.9375rem;
+  font-weight: 400;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.job-description-fold[open] .job-description-preview {
+  display: none;
+}
+
+.job-description-fold summary svg {
+  flex: none;
+  width: 20px;
+  height: 20px;
+  fill: none;
+  stroke: currentcolor;
+  stroke-width: 1.8;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+  transition: transform 120ms ease;
+}
+
+.job-description-fold[open] summary svg {
+  transform: rotate(180deg);
+}
+
+.job-description-text {
+  max-width: 68ch;
+  overflow-wrap: anywhere;
+}
+
+.job-description-text > * {
+  margin: 0;
+}
+
+.job-description-text > * + * {
+  margin-top: 12px;
+}
+
+.job-description-fold .job-description-text {
+  padding-bottom: 22px;
+}
+
+.job-description-text + .job-description-fold {
+  margin-top: 18px;
+}
+
+.job-description-text ul {
+  padding: 0;
+  list-style: none;
+}
+
+.job-description-text li {
+  position: relative;
+  padding-left: 20px;
+}
+
+.job-description-text li + li {
+  margin-top: 9px;
+}
+
+.job-description-text li::before {
+  position: absolute;
+  top: 0.62em;
+  left: 3px;
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: var(--accent);
+  content: "";
+}
+
+.job-description-text li:focus {
+  outline: none;
+}
+
+.job-description-text .link-button {
+  min-height: 44px;
+}
+
+.job-description-facts,
+.job-description-original {
+  color: var(--text-muted);
+}
+
+.job-description-facts {
+  font-size: 0.875rem;
+}
+
+.job-description-original {
   white-space: pre-wrap;
 }
 

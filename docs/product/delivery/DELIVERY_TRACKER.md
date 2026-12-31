@@ -477,6 +477,8 @@ D3.1-003 is complete: the Profile section, answer and import-draft contracts are
 
 2026-12-30: Dependency audit passes again after new advisories: ws, js-yaml, glob and minimatch (mobile Expo tooling only) and grpc-js (telemetry) raised to fixed upstream releases.
 
+2026-12-30: the job page shows the description in the employer's own sections, folded, with the work and the first requirements open, and always keeps the original text (owner's choice of design). Rules find the sections, without AI: tried on 138 public postings no words were lost, but about half of the headings were found at employers not used to write the rules, and a missed one stays in the section before it. Not released, and not tried on the live signed-in page.
+
 2026-12-31 (D7-013): from the job's page, Autofill now also follows a "Submit Resume" link to the employer's application page (Apple; ADR-070 amendment), under the same checks as an "Apply" link. Its address is read correctly on Apple's public job page; the form behind the sign-in is not tested. Not installed.
 
 2026-12-31 (D3.2-019): resume image `native-resume:9` and the Gateway are released on AWS development with the vague-bullet and project-link fixes. No resume has been made on it yet; the owner's look at one is left.
