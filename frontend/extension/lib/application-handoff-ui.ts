@@ -17,6 +17,8 @@ import { type FillProgressView, showFillProgress } from "./fill-progress-view";
 import { formFoundText, formRefusedText } from "./form-link-view";
 import type { AnswerOffer } from "./saved-answers";
 import { isTokenRenewal } from "./session-change";
+import { siteAccessBuilt } from "./site-access";
+import { type SiteAccessView, showSiteAccess } from "./site-access-view";
 import { parseStepAnswersOffer, parseStepChoiceResult } from "./step-choices";
 import { mountWorkingView } from "./working-view";
 
@@ -649,6 +651,50 @@ export function mountApplicationHandoff() {
     stage === "form-none" || stage === "form-page-access" || stage === "form-sign-in"
       ? undefined
       : ("error" as const);
+  /**
+   * Where the candidate would have to click the icon again, Chrome can be asked once for the job's
+   * own site instead (ADR-071). Declined, everything goes on with the icon click.
+   */
+  let siteView: SiteAccessView | undefined;
+  let siteAsked = 0;
+  const hideSite = () => {
+    siteAsked++;
+    siteView?.dispose();
+    siteView = undefined;
+  };
+  const offerSite = async (reviewLink: string) => {
+    if (!siteAccessBuilt()) return;
+    hideSite();
+    const asked = siteAsked;
+    const said = status.textContent;
+    const answer = await ask(
+      { action: "application_native_site", reviewLink },
+      ANSWER_MS.page,
+    ).catch(() => undefined);
+    if (asked !== siteAsked || input.value !== reviewLink) return;
+    if (answer?.ok !== true || typeof answer.site !== "string") return;
+    const site: string = answer.site;
+    const goOn = `ApplyDash may continue on ${site}. Go to the application form there, and this panel goes on by itself. If it does not, press Use this employer page.`;
+    if (answer.held === true) {
+      // The page in front is another site, so the way on is back to the job's own.
+      if (status.textContent === said && !(await activeTabKey())?.visible) write(goOn);
+      return;
+    }
+    if (answer.declined === true) return;
+    siteView = showSiteAccess(status, site, (allowed) => {
+      siteView = undefined;
+      if (!allowed) {
+        write(
+          `${site} was not allowed. Autofill still works: click the ApplyDash icon on the page with the application form.`,
+        );
+        return;
+      }
+      write(goOn);
+      preparedFor = undefined;
+      void offerPendingIntent();
+    });
+  };
+  const SITE_STAGES = ["form-none", "form-sign-in", "form-page-access"];
   /** A press takes the panel over, or says why it cannot yet. Never silently ignored. */
   const begin = (button: HTMLButtonElement): Press | undefined => {
     if (busy) {
@@ -656,6 +702,7 @@ export function mountApplicationHandoff() {
         write("ApplyDash is still finishing the last step. Try again in a moment.");
       return undefined;
     }
+    hideSite();
     clearTimeout(opening);
     opening = undefined;
     busy = true;
@@ -754,6 +801,7 @@ export function mountApplicationHandoff() {
           : refusedText,
         refusedTone(found?.stage),
       );
+      if (SITE_STAGES.includes(String(found?.stage))) void offerSite(reviewLink);
       return { said: true };
     }
     return { said: false, stage: found?.stage };
@@ -1276,6 +1324,13 @@ export function mountApplicationHandoff() {
             ? undefined
             : "error",
         );
+        if (
+          refusedForm &&
+          SITE_STAGES.includes(String((error as { stage?: unknown }).stage)) &&
+          !own.ended &&
+          !own.silent
+        )
+          void offerSite(input.value);
       } finally {
         release(own);
         // The press that was made before the form was in front goes on now.
@@ -1375,6 +1430,7 @@ export function mountApplicationHandoff() {
           "Your application is ready. To continue, open the employer page and click the ApplyDash icon in Chrome's toolbar.";
         endOpening(next);
         write(next);
+        void offerSite(response.reviewLink);
         return;
       }
       if (input.value !== response.reviewLink) {
@@ -1410,6 +1466,7 @@ export function mountApplicationHandoff() {
         .catch(() => undefined);
     }, WORKER_HEARTBEAT_MS);
   function withdrawQuestions() {
+    hideSite();
     pendingOffer?.cancel();
     choiceView?.dispose();
     choiceView = undefined;

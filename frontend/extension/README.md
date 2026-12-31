@@ -414,8 +414,11 @@ fixtures and accountable live-effect approval. See [ADR-049](../../docs/adr/049-
 `lib/website/` fills an application form no tailored reader knows, on the approved job's own host,
 in a build that names `"website"`. It reads labels, groups and ARIA, fills only what a label settles
 with certainty, and never presses a submit, next or link. The candidate signs in, moves between
-pages and submits. The build gets no host permission: the icon is clicked on the page with the form,
-and again after another site such as a sign-in page. `fillProviderForUrl` picks the reader: a tailored
+pages and submits. The build holds no employer site. The icon is clicked on the page with the form, and
+again after another site such as a sign-in page, unless the candidate allows the job's own site once:
+`lib/site-access.ts` and `site-access-view.ts` have Chrome ask for that one host on their press, from
+`optional_host_permissions`, which only this build lists. To take it back: right-click the icon,
+Manage extension, Site access. `fillProviderForUrl` picks the reader: a tailored
 one first, then this one. `native-transfer-background.ts` accepts the page only as the approved job's
 own, leaves it to a tailored form found behind it (ADR-070), and otherwise looks for the form on it.
 `lib/website/address.ts` proves the job, `inspect.ts` finds the form, `fill.ts` and `choice.ts` write

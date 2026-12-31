@@ -73,6 +73,15 @@ export function applicationExecutionHostPermissions(providers) {
 }
 
 /**
+ * The general filler works on any employer's site, so Chrome may be asked for one site at a time,
+ * from the candidate's own press (ADR-071). Listing them as optional gives access to none, and no
+ * other build lists any.
+ */
+export function applicationExecutionOptionalHostPermissions(providers) {
+  return Object.freeze(providers.includes("website") ? ["https://*/*"] : []);
+}
+
+/**
  * Which providers a build switches on (ADR-053). Absent means none: the execution entry is built
  * but every kill switch stays off. Naming one requires the execution build and is exact.
  */

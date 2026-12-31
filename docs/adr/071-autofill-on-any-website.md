@@ -2,8 +2,7 @@
 
 Status: Accepted by owner direction, 2026-12-30 ("we need to make the autofill agnostic so sites
 like this would work out of the box"). Built, with its connection to the panel, and off unless a
-build names it. Not yet tried in the installed extension. The Chrome permission in decision 8 is
-still the owner's to choose.
+build names it. Not yet tried in the installed extension.
 
 Amends [ADR-053](053-candidate-approved-submission-greenhouse-and-ashby.md) (which adapters a build
 may name) and [ADR-070](070-application-form-behind-an-employers-own-page.md) ("Forms on other
@@ -53,15 +52,26 @@ only after signing in.
    accounts, payment and identity numbers. They are not filled and not sent to AI. Other required
    choices still open go through the existing choice cards (ADR-061); what is still open after
    that is named in the panel.
-8. **Chrome permission.** This version uses what the extension has: the icon click gives access to
-   that tab while it stays on that site. Moving to another site, such as a sign-in page, ends it,
-   and the candidate clicks the icon again on the page with the form. No host is added to the
-   manifest. The owner's choice: an optional permission, asked for one site at a time by the
-   candidate's own press, would save the second click. Recommended, only in builds that name
-   `website`, and not built.
+8. **Chrome permission, one site at a time** (owner decision, 2026-12-30: "Ask once per site"). The
+   icon click gives access to a tab only while it stays on that site, so a sign-in on another site
+   ends it. A build that names `website` therefore lists `https://*/*` under
+   `optional_host_permissions`, which gives access to nothing by itself. Where the candidate would
+   have to click the icon, the panel says what the permission is for and how to take it back. Only
+   their press on "Allow this site" makes Chrome ask, and only for `https://<host>/*` of the approved
+   job's own stored website, never for the page in front, a sign-in site or all sites. A job stored
+   on several websites is not asked about.
+   - **Declined,** in the panel or in Chrome: the icon click works as before, and that site is not
+     asked about again until the browser is closed.
+   - **Use.** The extension reads a page of an allowed site by itself only after it has proven that
+     the application in progress is approved for a job on that site. The candidate's own press on
+     Inspect current tab also works there. Chrome does not tell the extension which kind of access it
+     used, so that press cannot be told apart from one after an icon click.
+   - **Taking it back.** Right-click the ApplyDash icon, choose Manage extension, and remove the site
+     under Site access. Removing the extension removes every site.
+   - Every other build lists no optional site, and store packaging refuses one.
 9. **Sign-in.** The candidate signs in on the site. The panel says so, and offers Autofill once the
-   form is open. Where the panel does not find the form by itself, the candidate clicks the icon on
-   that page and presses Use this employer page.
+   form is open, by itself where Chrome allows the site (decision 8). Otherwise the candidate clicks
+   the icon on that page and presses Use this employer page.
 10. **Several pages.** When the candidate goes to the next page and the document stays loaded, the
     run fills that page too. When the site loads a new document, the run ends and the approval is
     used up: the candidate presses Apply again for the next page.
@@ -74,6 +84,7 @@ services as text. It never decides an address, an option that is not on the page
 
 ## Consequences
 
+- An allowed site stays allowed after the application ends, until the candidate takes it back.
 - **Attaching a file may upload it at once.** Several systems send the file to themselves as soon as
   it is chosen, before the candidate submits. The tailored adapters do the same.
 - The platform has to accept the new adapter id before a run can start: one line in the

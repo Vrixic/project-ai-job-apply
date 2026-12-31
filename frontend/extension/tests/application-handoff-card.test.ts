@@ -316,3 +316,83 @@ describe("what is not finished stays in reach without a link", () => {
     expect(find("[data-native-clear]").hidden).toBe(false);
   });
 });
+
+describe("asking Chrome for the job's own site (ADR-071)", () => {
+  const SITE = "jobs.synthetic.example";
+  let site: Record<string, unknown>;
+  let answer: (allowed: boolean) => void;
+  const request = vi.fn((_: unknown) => new Promise<boolean>((done) => (answer = done)));
+  const set = vi.fn(async (_: unknown) => undefined);
+  const box = () => document.querySelector("[data-site-access]");
+  const build = (optional: string[] | undefined) => {
+    request.mockClear();
+    set.mockClear();
+    site = { ok: true, site: SITE, held: false, declined: false };
+    const send = chrome.runtime.sendMessage as unknown as ReturnType<typeof vi.fn>;
+    const before = send.getMockImplementation() as
+      | ((message: { action: string }) => unknown)
+      | undefined;
+    send.mockImplementation(async (message: { action: string }) =>
+      message.action === "application_native_site" ? site : before?.(message),
+    );
+    Object.assign(chrome.runtime, {
+      getManifest: () => ({ optional_host_permissions: optional }),
+    });
+    Object.assign(chrome, { permissions: { request } });
+    Object.assign(chrome.storage, { session: { get: async () => ({}), set } });
+    // Another site is in front, such as a sign-in page, which Chrome does not show.
+    Object.assign(chrome.tabs, { query: vi.fn(async () => [{ id: 7, status: "complete" }]) });
+    intent = { ok: true, reviewLink: LINK };
+  };
+
+  it("says what it is for, and asks for that one site only on the press", async () => {
+    build(["https://*/*"]);
+    await open();
+    expect(line()).toContain("click the ApplyDash icon");
+    expect(box()?.textContent).toContain(SITE);
+    expect(box()?.textContent).toContain("To take it back");
+    expect(request).not.toHaveBeenCalled();
+    find<HTMLButtonElement>("[data-site-allow]").click();
+    // In the same turn as the press, or Chrome refuses the question.
+    expect(request.mock.calls).toEqual([[{ origins: [`https://${SITE}/*`] }]]);
+    site = { ...site, held: true };
+    answer(true);
+    await settle();
+    expect(box()).toBeNull();
+    expect(line()).toContain(`ApplyDash may continue on ${SITE}`);
+  });
+
+  it.each(["here", "in Chrome"])("goes on with the icon click when declined %s", async (where) => {
+    build(["https://*/*"]);
+    await open();
+    if (where === "here") await press("[data-site-decline]");
+    else {
+      find<HTMLButtonElement>("[data-site-allow]").click();
+      answer(false);
+      await settle();
+    }
+    expect(request).toHaveBeenCalledTimes(where === "here" ? 0 : 1);
+    expect(set).toHaveBeenCalledWith({ siteAccessDeclined: [SITE] });
+    expect(box()).toBeNull();
+    expect(line()).toContain("Autofill still works: click the ApplyDash icon");
+  });
+
+  it("is not offered again after a no, nor in a build that may not ask", async () => {
+    build(["https://*/*"]);
+    site = { ...site, declined: true };
+    await open();
+    expect(box()).toBeNull();
+    build(undefined);
+    tabChanged();
+    await settle();
+    expect(box()).toBeNull();
+    expect(line()).toContain("click the ApplyDash icon");
+  });
+
+  it("offers nothing for an answer that is not one employer site", async () => {
+    build(["https://*/*"]);
+    site = { ...site, site: "*" };
+    await open();
+    expect(box()).toBeNull();
+  });
+});

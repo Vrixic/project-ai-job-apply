@@ -473,6 +473,8 @@ D3.1-003 is complete: the Profile section, answer and import-draft contracts are
 
 2026-12-30 (D7-013): the panel now offers the general filler (ADR-071) on the approved job's own page, in a build that names it; it says when a page wants a sign-in first, and a hidden resume upload behind a button (Breezy) is recognised. Tested with a simulated browser, and the filler alone on the same public forms with nothing sent. Not in the installed extension; the Gateway release and Apple's signed-in form are still open.
 
+2026-12-30 (D7-013): in a build that names the general filler, the panel can have Chrome allow the approved job's own site once, so no second icon click is needed after a sign-in (owner decision, ADR-071). Declined, the icon click works as before. Tested with a simulated Chrome; Chrome's own question has not been seen.
+
 2026-10-17: development shutdown is verified (database, NAT, EIP, interface endpoints, routes, rules,
 mappings, tasks and queues all zero; Docker/WSL off; PC on). Final snapshot
 `ai-job-apply-development-shutdown-20261017204046` and its safety snapshot are available/encrypted with

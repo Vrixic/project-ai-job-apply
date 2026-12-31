@@ -116,6 +116,17 @@ describe("isolated real extension provider builds", () => {
       expect(watch).toMatch(/^(?:\/\/[^\n]*\n)?"use strict";\n\(\(\) => \{/u);
       expect(watch).not.toMatch(/^(?:async function|function|var|let|const|class) /mu);
 
+      // Only the general filler may have Chrome ask, one site at a time, and it holds none (ADR-071).
+      candidate.environment.EXTENSION_APPLICATION_EXECUTION_PROVIDERS_JSON = JSON.stringify([
+        provider,
+        "website",
+      ]);
+      candidate.build();
+      const named = JSON.parse(await readFile(join(candidate.root, "dist/manifest.json"), "utf8"));
+      expect(named.optional_host_permissions).toEqual(["https://*/*"]);
+      expect(named.host_permissions).toEqual(manifest.host_permissions);
+      expect(named.permissions).toEqual(manifest.permissions);
+
       delete candidate.environment.EXTENSION_APPLICATION_EXECUTION_PROVIDERS_JSON;
       candidate.build();
       const none = JSON.parse(await readFile(join(candidate.root, "dist/manifest.json"), "utf8"));

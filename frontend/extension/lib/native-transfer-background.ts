@@ -49,6 +49,7 @@ import {
   OPEN_PANEL_REQUEST,
   openSidePanel,
 } from "./side-panel";
+import { siteAccessBuilt, siteDeclined, siteHeld } from "./site-access";
 import { createStepChoiceSession } from "./step-choices";
 import type { StepQuestionPick } from "./step-question-pick";
 import { askToRestart } from "./step-restart";
@@ -597,6 +598,64 @@ export function installNativeTransferBackground(options: {
   }
 
   /**
+   * The websites the approved job is stored under (ADR-071). The job says so, never the page in
+   * front.
+   */
+  async function approvedSites(reviewLink: string, signal: AbortSignal): Promise<string[]> {
+    const link = parseHandoffLink(reviewLink, options.webOrigin);
+    if (!link) throw unavailable();
+    const session = await options.identity(signal);
+    let sites: string[] = [];
+    await readApprovedHandoff(
+      link,
+      // No page is being matched here.
+      `${options.apiOrigin}/`,
+      options.apiOrigin,
+      session.accessToken,
+      signal,
+      (job) => {
+        sites = [
+          ...new Set(
+            websiteSources(job)
+              .filter((source) => fillProviderForUrl(source)?.id === "website")
+              .map((source) => new URL(source).host),
+          ),
+        ];
+        return sites.length > 0;
+      },
+    );
+    if ((await options.identity(signal)).identityFence !== session.identityFence)
+      throw unavailable();
+    return sites;
+  }
+
+  /** The site to ask about, and whether Chrome already allows it. */
+  async function jobSite(reviewLink: string) {
+    if (!siteAccessBuilt()) throw unavailable();
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(), 30_000);
+    try {
+      const [site, ...others] = await approvedSites(reviewLink, controller.signal);
+      // Chrome is asked about one site, so a job on several keeps the icon click.
+      if (!site || others.length) throw unavailable();
+      const held = await siteHeld(site);
+      return { ok: true, site, held, declined: !held && (await siteDeclined(site)) };
+    } finally {
+      clearTimeout(timer);
+    }
+  }
+
+  /**
+   * A site Chrome allows for good is open to the extension without a click, so none of its pages is
+   * read before the application in progress is proven to be for a job on that site.
+   */
+  async function mayRead(reviewLink: string, url: string, signal: AbortSignal) {
+    const { host } = new URL(url);
+    if ((await siteHeld(host)) && !(await approvedSites(reviewLink, signal)).includes(host))
+      throw unavailable();
+  }
+
+  /**
    * Finds the one application form behind the employer's own page on screen (ADR-070). It reads the
    * page's iframe and link addresses, only while the candidate has given access to it. Nothing is
    * filled or opened here.
@@ -619,6 +678,9 @@ export function installNativeTransferBackground(options: {
         throw unavailable();
       }
       clearFormLink();
+      where = "form-job";
+      await mayRead(link.href, url, controller.signal);
+      where = "form-page-access";
       const read = await chrome.scripting.executeScript({
         target: { tabId, frameIds: [0] },
         func: readFormAddresses,
@@ -712,6 +774,7 @@ export function installNativeTransferBackground(options: {
       const page = websiteJobUrl(url);
       const steps = await automaticSteps(link.href);
       if (!page || (byItself && steps.includes("apply-page"))) throw unavailable();
+      await mayRead(link.href, url, controller.signal);
       const read = await chrome.scripting.executeScript({
         target: { tabId, frameIds: [0] },
         func: readApplyLinks,
@@ -929,6 +992,7 @@ export function installNativeTransferBackground(options: {
   return {
     clear,
     findForm,
+    jobSite,
     followApply,
     openForm,
     /** Explicit trusted extension action while the exact employer tab is active. */

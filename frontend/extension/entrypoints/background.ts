@@ -1157,6 +1157,10 @@ chrome.runtime.onMessage.addListener((rawMessage, sender, sendResponse) => {
         if (!nativeTransfer) throw Error("NativeMaterialTransferUnavailable");
         return await nativeTransfer.findForm(message.reviewLink);
       }
+      if (message.action === "application_native_site") {
+        if (!nativeTransfer) throw Error("NativeMaterialTransferUnavailable");
+        return await nativeTransfer.jobSite(message.reviewLink);
+      }
       if (message.action === "application_native_follow_apply") {
         if (!nativeTransfer) throw Error("NativeMaterialTransferUnavailable");
         return await nativeTransfer.followApply(message.reviewLink, message.automatic === true);
