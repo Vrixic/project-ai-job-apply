@@ -1,9 +1,9 @@
 # ADR-071: Autofill on any website
 
 Status: Accepted by owner direction, 2026-12-30 ("we need to make the autofill agnostic so sites
-like this would work out of the box"). The reader and filler are built and off unless a build names
-them. The panel does not offer them yet: that is the second change. The Chrome permission in decision
-8 is still the owner's to choose.
+like this would work out of the box"). Built, with its connection to the panel, and off unless a
+build names it. Not yet tried in the installed extension. The Chrome permission in decision 8 is
+still the owner's to choose.
 
 Amends [ADR-053](053-candidate-approved-submission-greenhouse-and-ashby.md) (which adapters a build
 may name) and [ADR-070](070-application-form-behind-an-employers-own-page.md) ("Forms on other
@@ -28,7 +28,7 @@ only after signing in.
 2. **It fills for review and never submits.** It presses no submit, Apply, Next or Continue button
    and no link, because on an unknown page any of them may send. While it fills, a form that starts
    to send itself is stopped, unless the candidate has just pressed something. The candidate
-   submits, and records it in the panel; the extension never claims to have seen a confirmation.
+   submits, and records it on the ApplyDash website; the extension never claims to have seen a confirmation.
 3. **Which page is the job's.** The page must be on exactly the same host as the job's stored
    website address, and its address must be the stored one, or carry every id in it, or, for an
    address made of words only, be that address followed by nothing but words such as `apply`.
@@ -59,8 +59,9 @@ only after signing in.
    manifest. The owner's choice: an optional permission, asked for one site at a time by the
    candidate's own press, would save the second click. Recommended, only in builds that name
    `website`, and not built.
-9. **Sign-in.** The candidate signs in on the site. The panel says so, and Autofill starts on the
-   form after it.
+9. **Sign-in.** The candidate signs in on the site. The panel says so, and offers Autofill once the
+   form is open. Where the panel does not find the form by itself, the candidate clicks the icon on
+   that page and presses Use this employer page.
 10. **Several pages.** When the candidate goes to the next page and the document stays loaded, the
     run fills that page too. When the site loads a new document, the run ends and the approval is
     used up: the candidate presses Apply again for the next page.

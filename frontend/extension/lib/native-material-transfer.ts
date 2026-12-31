@@ -16,7 +16,7 @@ import type { AdapterRegistry } from "@ai-job-apply/ats-sdk/registry";
 import { parseHandoffLink } from "./application-handoff";
 import { type FormLink, sameApplicationForm } from "./form-link";
 import { sameNativeTransferBinding as same } from "./native-transfer-binding";
-import { providerForUrl } from "./providers";
+import { fillProviderForUrl } from "./providers";
 
 const UUID = /^[a-f0-9]{8}-[a-f0-9]{4}-[1-8][a-f0-9]{3}-[89ab][a-f0-9]{3}-[a-f0-9]{12}$/u;
 // Chrome names a document with 32 hex characters, not a dashed UUID.
@@ -108,7 +108,7 @@ export function createNativeMaterialTransfer(options: {
       !state.controller.signal.aborted &&
       Date.now() < state.deadline &&
       (() => {
-        const provider = providerForUrl(state.selection.employerUrl);
+        const provider = fillProviderForUrl(state.selection.employerUrl);
         return (
           provider !== undefined &&
           options.registry.status(provider.adapterId, state.selection.variantId, new Date())
@@ -204,7 +204,7 @@ export function createNativeMaterialTransfer(options: {
         !browserDocumentId(selection.documentId) ||
         !Number.isSafeInteger(selection.tabId) ||
         selection.tabId < 0 ||
-        !providerForUrl(selection.employerUrl) ||
+        !fillProviderForUrl(selection.employerUrl) ||
         (selection.formLink !== undefined &&
           (selection.formLink.applicationId !== selection.applicationId ||
             selection.formLink.jobId !== selection.jobId ||
@@ -509,11 +509,11 @@ export function createNativeMaterialTransfer(options: {
         url !== undefined &&
         state.phase === "consumed" &&
         state.selection.tabId === tabId &&
-        (providerForUrl(state.selection.employerUrl)?.isConfirmationUrl?.(
+        (fillProviderForUrl(state.selection.employerUrl)?.isConfirmationUrl?.(
           state.selection.employerUrl,
           url,
         ) === true ||
-          providerForUrl(state.selection.employerUrl)?.steps?.sameApplication(
+          fillProviderForUrl(state.selection.employerUrl)?.steps?.sameApplication(
             state.selection.employerUrl,
             url,
           ) === true)

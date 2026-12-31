@@ -86,6 +86,7 @@ const PAGE_NAMES: Readonly<Record<string, string>> = {
   voluntary_disclosures: "Voluntary Disclosures",
   self_identify: "Self Identify",
   sign_in: "the sign-in page",
+  website: "this page",
   other: "a page ApplyDash does not fill",
 };
 
@@ -258,6 +259,13 @@ function fillNotes(notes: unknown): string {
   }
   return parts.length ? ` ${parts.join(" ")}` : "";
 }
+
+/** Nothing on an unknown website is known to confirm an application (ADR-071). */
+const afterSubmit = (notes: unknown) =>
+  Array.isArray(notes) &&
+  notes.some((note) => typeof note === "string" && /^[a-z]+:website(?::|$)/u.test(note))
+    ? "ApplyDash cannot see on this site whether you submitted: if you do, say so on the ApplyDash website."
+    : "If you submit it and the employer confirms it, ApplyDash records it.";
 
 /** What must stay in reach without a link: open questions, and a fill that did not end complete. */
 const UNFINISHED = [
@@ -638,7 +646,9 @@ export function mountApplicationHandoff() {
   };
   /** Two answers only say what to press next; the others are refusals. */
   const refusedTone = (stage: unknown) =>
-    stage === "form-none" || stage === "form-page-access" ? undefined : ("error" as const);
+    stage === "form-none" || stage === "form-page-access" || stage === "form-sign-in"
+      ? undefined
+      : ("error" as const);
   /** A press takes the panel over, or says why it cannot yet. Never silently ignored. */
   const begin = (button: HTMLButtonElement): Press | undefined => {
     if (busy) {
@@ -1137,7 +1147,7 @@ export function mountApplicationHandoff() {
           tell(
             own,
             response.ok && response.result === "challenge_required"
-              ? `Filled for your review. Nothing was submitted. Check the employer page; submit it yourself or leave it. If you submit it and the employer confirms it, ApplyDash records it.${draftNote}${fillNotes(response.notes)}${choiceText}${stepChoiceText()}${yours}`
+              ? `Filled for your review. Nothing was submitted. Check the employer page; submit it yourself or leave it. ${afterSubmit(response.notes)}${draftNote}${fillNotes(response.notes)}${choiceText}${stepChoiceText()}${yours}`
               : `The page could not be filled completely. Nothing was submitted. Check the employer page and try again.${where}${pageRun}`,
             response.ok && response.result === "challenge_required" ? undefined : "error",
           );
@@ -1262,7 +1272,9 @@ export function mountApplicationHandoff() {
                     : switchedOff
                       ? SWITCHED_OFF
                       : `The file transfer could not be selected. Check the employer tab, current approval and extension sign-in.${where}`,
-          "error",
+          refusedForm && refusedTone((error as { stage?: unknown }).stage) === undefined
+            ? undefined
+            : "error",
         );
       } finally {
         release(own);

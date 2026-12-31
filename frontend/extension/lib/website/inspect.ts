@@ -17,6 +17,7 @@ import {
   markedRequired,
   parentOf,
   questionText,
+  textOf,
   type View,
   visible,
 } from "./page";
@@ -60,6 +61,33 @@ const viewOf = (document: Document): View => {
   return view as View;
 };
 
+const shownText = (element: Element | undefined) => cleanLabel(textOf(element));
+const FILE_BUTTON =
+  /^(?:upload|attach|add|choose|select)\s+(?:(?:your|a)\s+)?(?:resume|cv|resume\s*\/\s*cv|cv\s*\/\s*resume|curriculum\s+vitae)$/iu;
+
+/**
+ * The visible "Upload Resume" button of the form's only file input, when the page hides that input
+ * and draws the button somewhere else. With a second file input it would be a guess.
+ */
+export function resumeButtonOf(control: Element): Element | undefined {
+  const root = closestDeep(control, "form, [role='form']");
+  if (!root) return undefined;
+  const elements = deepElements(root);
+  if (elements.filter((element) => element.matches("input[type='file']")).length !== 1)
+    return undefined;
+  const buttons = elements.filter(
+    (element) =>
+      element.matches("button, a, [role='button']") &&
+      FILE_BUTTON.test(
+        shownText(element)
+          .normalize("NFKD")
+          .replace(/\p{M}+/gu, ""),
+      ) &&
+      visible(element),
+  );
+  return buttons.length === 1 ? buttons[0] : undefined;
+}
+
 /** What a person presses for a control: itself, or the drawn choice or button laid around it. */
 export function surfaceOf(control: Element): Element | undefined {
   if (visible(control)) return control;
@@ -75,17 +103,18 @@ export function surfaceOf(control: Element): Element | undefined {
   // A file button or drop zone that stands around this one upload and no other question.
   let node = parentOf(control);
   for (let level = 0; node && level < 5; level++, node = parentOf(node)) {
-    if (node.matches("form, body, main")) return undefined;
+    if (node.matches("form, body, main")) break;
     const other = deepElements(node).some(
       (element) =>
         element !== control &&
         element.matches("input:not([type='hidden']), textarea, select") &&
         visible(element),
     );
-    if (other) return undefined;
-    if (visible(node) && (node.textContent ?? "").trim() !== "") return node;
+    if (other) break;
+    // Hidden notes (an error waiting to be shown) are no button.
+    if (visible(node) && textOf(node) !== "") return node;
   }
-  return undefined;
+  return resumeButtonOf(control);
 }
 
 export const isDropdown = (control: Element | undefined): control is HTMLElement =>
@@ -142,7 +171,10 @@ function describe(controls: Element[], all: readonly Element[], view: View): Web
   const choices =
     first instanceof view.HTMLInputElement &&
     (first.type === "radio" || (first.type === "checkbox" && controls.length > 1));
-  const raw = choices ? groupText(controls, all) : questionText(first, all);
+  const upload = first instanceof view.HTMLInputElement && first.type === "file";
+  const raw = choices
+    ? groupText(controls, all)
+    : questionText(first, all) || (upload ? shownText(resumeButtonOf(first)) : "");
   const required =
     markedRequired(raw) ||
     controls.some(requiredBy) ||

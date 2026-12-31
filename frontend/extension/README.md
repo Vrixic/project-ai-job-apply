@@ -415,9 +415,11 @@ fixtures and accountable live-effect approval. See [ADR-049](../../docs/adr/049-
 in a build that names `"website"`. It reads labels, groups and ARIA, fills only what a label settles
 with certainty, and never presses a submit, next or link. The candidate signs in, moves between
 pages and submits. The build gets no host permission: the icon is clicked on the page with the form,
-and again after another site such as a sign-in page. The panel does not offer it yet.
-`lib/website/address.ts` proves the job,
-`inspect.ts` finds the form, `fill.ts` and `choice.ts` write and read back.
+and again after another site such as a sign-in page. `fillProviderForUrl` picks the reader: a tailored
+one first, then this one. `native-transfer-background.ts` accepts the page only as the approved job's
+own, leaves it to a tailored form found behind it (ADR-070), and otherwise looks for the form on it.
+`lib/website/address.ts` proves the job, `inspect.ts` finds the form, `fill.ts` and `choice.ts` write
+and read back.
 
 ## Workday (ADR-063)
 

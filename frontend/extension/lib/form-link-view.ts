@@ -11,7 +11,9 @@ const SYSTEMS: Readonly<Record<TailoredProviderId, string>> = {
 const YOURSELF = "Nothing was opened or filled.";
 
 const REFUSED: Readonly<Record<string, string>> = {
-  "form-none": `Autofill found no application form it can use on this page. If this is the job's listing, press the employer's own Apply button and this panel looks again. A form that is not on Greenhouse, Ashby, Lever or Workday is yours to fill in. ${YOURSELF}`,
+  "form-none": `Autofill found no application form it can use on this page. If this is the job's listing, press the employer's own Apply button and this panel looks again. If it does not, click the ApplyDash icon on the page with the form. A form Autofill cannot read is yours to fill in. ${YOURSELF}`,
+  "form-sign-in":
+    "This page asks you to sign in or create an account, which only you can do. Do that on the page, then go to the application form. If this panel does not find it there, click the ApplyDash icon on that page and press Use this employer page. Nothing was filled.",
   "form-several": `This page leads to more than one application form, so Autofill cannot tell which one is this job's. Open the job's own page, or fill in the form yourself. ${YOURSELF}`,
   "form-job": `Autofill could not prove that the form on this page belongs to the job you approved, so it does not offer it. Check that this is the job's own page and your approval is still current, or fill in the form yourself. ${YOURSELF}`,
   "form-title": `This form names another job title than the job you approved, so Autofill does not fill it. Check it, and fill it in yourself if it is the right one. ${YOURSELF}`,

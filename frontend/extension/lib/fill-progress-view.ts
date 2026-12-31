@@ -260,9 +260,11 @@ export function showFillProgress(
     stepTitle.textContent = state.step ? stepPlace(state.step) : "";
     stepText.textContent = !state.step
       ? ""
-      : !running && state.step.state === "waiting" && names.length
+      : !running && state.step.state === "waiting"
         ? // Nothing carries on any more: the page is the candidate's from here.
-          "Autofill has ended on this page. Answer what is left, then continue on the page yourself."
+          names.length
+          ? "Autofill has ended on this page. Answer what is left, then continue on the page yourself."
+          : "Autofill has ended on this page. Check it, then continue on the page yourself."
         : stepAction(state.step);
     again.hidden = !onRestart || !running || cancelRequested || state.step?.state !== "waiting";
     if (state.step) box.dataset.stepState = state.step.state;

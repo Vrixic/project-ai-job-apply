@@ -245,6 +245,38 @@ describe("what is not finished stays in reach without a link", () => {
     expect(card()).toBe(true);
   });
 
+  // The general filler's two ways to end unfinished (ADR-071).
+  it.each([
+    [2, ["Why us?", "Your city"], ["steps:1", "waits:website:2"], "2 required questions"],
+    [
+      0,
+      undefined,
+      ["steps:1", "manual:website", "unplaced:documents.resume"],
+      "Your resume was not attached",
+    ],
+  ])("keeps what the general filler left: %i open", async (open, names, notes, said) => {
+    await start();
+    await progress({ kind: "filled", ref: "f0" });
+    await progress({
+      kind: "step",
+      name: "",
+      index: 0,
+      total: 0,
+      state: "waiting",
+      open,
+      ...(names ? { names } : {}),
+    });
+    run?.({ ...FILLED, notes });
+    await settle();
+    expect(line()).toContain(said);
+    expect(line()).toContain("cannot see on this site whether you submitted");
+    expect(line()).not.toContain("ApplyDash records it");
+    expect(document.body.textContent).toContain("Autofill has ended on this page.");
+    expect(document.body.textContent).not.toContain("carries on from the next page");
+    await press("[data-handoff-clear]");
+    expect(card()).toBe(true);
+  });
+
   it("goes after a fill that ended complete, once it is cleared", async () => {
     await start();
     await progress({ kind: "filled", ref: "f0" });
