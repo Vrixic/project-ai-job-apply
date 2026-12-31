@@ -164,8 +164,6 @@ describe("vague bullets", () => {
       ],
       ["Helped improve performance", "Helped cut p95 latency on the orders API"],
       ["Worked on various projects", "Worked on order services and the orders API"],
-      // No detail to add: the meaning is kept and only the wording is tightened.
-      ["Responsible for backend tasks", "Responsible for backend tasks at Example Labs"],
     ] as const)
       expect(gate(original, rewrite), rewrite).toBeUndefined();
   });
@@ -175,6 +173,8 @@ describe("vague bullets", () => {
       ["Responsible for backend tasks", "Responsible for backend Redis caching", "new_named_term"],
       ["Helped improve performance", "Helped improve performance in Go", "new_named_term"],
       ["Helped improve performance", "Helped improve orders API performance by 40%", "new_number"],
+      // The employer is no detail: the header already shows it.
+      ["Worked on various projects", "Worked on projects at Example Labs", "ungrounded_word"],
       // The job title is not who the work was for.
       ["Helped improve performance", "Helped improve performance for engineers", "ungrounded_word"],
     ] as const)

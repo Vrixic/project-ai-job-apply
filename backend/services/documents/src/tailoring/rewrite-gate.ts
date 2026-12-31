@@ -166,11 +166,12 @@ export function entryEvidence(entry: AstEntry, body: string): EntryEvidence {
 
 /**
  * Words that link the facts of a bullet and state none. Everything else in a vague bullet's new
- * wording must be a word of its entry.
+ * wording must be a word of its entry. "at" is not one of them: what follows it in a vague bullet is the
+ * employer, which the entry's header already shows ("Worked on dashboards at Example Labs").
  */
 const LINKING_WORDS = new Set(
   (
-    "a an and as at both by each for from in including into its of on or our over per than that the " +
+    "a an and as both by each for from in including into its of on or our over per than that the " +
     "their them then these this those through to under up using via while with within"
   ).split(" "),
 );

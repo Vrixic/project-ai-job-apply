@@ -601,3 +601,5 @@ carried a piece of a project link, and one ordinary bullet turned "cross-team" i
     words and a short list of topics (`relatedBullets`) and sent to the model as `from`. It keeps its own subject and
     never borrows a number. More vague bullets therefore stay as written. A detail of a bullet on the same subject
     can still be the wrong one; that rests on the candidate's review.
+    A third run added only the employer to seven vague bullets ("Worked on dashboards at" the employer); such a
+    wording is now refused.
