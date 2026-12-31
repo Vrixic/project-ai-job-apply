@@ -107,6 +107,19 @@ describe("JobSearchForm", () => {
       (entry) => entry.textContent,
     );
 
+  it("lists a job that only users shared exactly like any other (ADR-073)", async () => {
+    await searchOnce(
+      vi
+        .fn<typeof fetch>()
+        .mockResolvedValueOnce(
+          jsonResponse({ items: [firstJob, { ...restartedJob, unconfirmedShare: true }] }),
+        ),
+    );
+    expect(shownTitles()).toEqual([firstJob.title, restartedJob.title]);
+    expect(container.querySelector(".job-row-note")).toBeNull();
+    expect(container.innerHTML).not.toMatch(/shared by a user|not confirmed with/i);
+  });
+
   describe("coming back from a job's own page", () => {
     it("restores the search it was left from, with no new read", async () => {
       const fetchMock = vi

@@ -59,6 +59,21 @@ describe("public job page", () => {
     expect(mocks.redirect).toHaveBeenCalledWith(`/jobs/${canonicalId}`);
   });
 
+  it("shows a job that only users shared exactly like any other (ADR-073)", async () => {
+    const render = async (job: PublicJobDetailResponse["job"]) => {
+      mocks.getPublicJobDetail.mockResolvedValue({
+        kind: "available",
+        detail: { ...detail, requestedJobId: canonicalId, isAlias: false, job },
+      });
+      return renderToStaticMarkup(
+        await PublicJobPage({ params: Promise.resolve({ jobId: canonicalId }) }),
+      );
+    };
+    const shared = await render({ ...detail.job, unconfirmedShare: true });
+    expect(shared).toBe(await render(detail.job));
+    expect(shared).not.toMatch(/shared by a user|not confirmed with/i);
+  });
+
   it("renders canonical source text as text and never emits JSON-LD", async () => {
     const canonical = {
       ...detail,

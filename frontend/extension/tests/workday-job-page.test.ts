@@ -442,10 +442,10 @@ describe("Workday delivery", () => {
     );
   });
 
-  it("says a reviewer checks a Workday job, and never calls a recorded page verified", () => {
-    expect(reviewStepText("workday")).toBe(
-      "We cannot confirm Workday jobs with the employer, so it is reviewed first and labelled as shared by a user.",
-    );
+  it("says a job the server cannot read is reviewed, never verified or labelled as shared", () => {
+    for (const provider of ["workday", "other"] as const) {
+      expect(reviewStepText(provider)).toBe("We review the job before adding it to search.");
+    }
     expect(reviewStepText("lever")).toBe("Provider verification happens before publication.");
     expect(sharedJobStatusText({ state: "independently_verified" })).toBe("Being reviewed.");
   });

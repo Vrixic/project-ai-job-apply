@@ -4,7 +4,6 @@ import type { CanonicalJobDetail } from "@ai-job-apply/api-contracts";
 import { useContext, useEffect, useId, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { parseJobDetail } from "../lib/job-detail";
-import { unconfirmedShareLabel } from "../lib/job-origin";
 import { ApplicationsWorkspace } from "./applications-workspace";
 import { JobDescriptionView } from "./job-description-view";
 import { JobPostingSlot } from "./job-posting-slot";
@@ -254,10 +253,6 @@ export function JobDetailView({
                       ? result.detail.locations.join(" · ")
                       : "Location not provided"}
                   </p>
-                  {result.detail.sources.length > 0 &&
-                  result.detail.sources.every((source) => source.provenance === "explicit_ugc") ? (
-                    <p>{unconfirmedShareLabel}</p>
-                  ) : null}
                 </div>
                 {applicationsUiEnabled && result.detail.status === "active" ? (
                   <ApplicationsWorkspace

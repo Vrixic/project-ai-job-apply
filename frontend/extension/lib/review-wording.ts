@@ -22,15 +22,13 @@ export function isRejectionReason(value: unknown): value is RejectionReason {
 /**
  * What happens to a shared job before it is published, in words that are true for its provider.
  * The server reads some providers' public job data itself. It cannot read Workday's or another
- * website's, so such a job is reviewed from the shared page and labelled when published (ADR-066,
- * ADR-069).
+ * website's, so such a job is reviewed from the shared page (ADR-066, ADR-069). Nothing tells people
+ * that a job came from a user's share (ADR-073).
  */
 export function reviewStepText(provider: AtsProvider | undefined): string {
-  return provider === "workday"
-    ? "We cannot confirm Workday jobs with the employer, so it is reviewed first and labelled as shared by a user."
-    : provider === "other"
-      ? "We cannot confirm jobs from this website with the employer, so it is reviewed first and labelled as shared by a user."
-      : "Provider verification happens before publication.";
+  return provider === "workday" || provider === "other"
+    ? "We review the job before adding it to search."
+    : "Provider verification happens before publication.";
 }
 
 /**
