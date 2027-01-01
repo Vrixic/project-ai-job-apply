@@ -14,7 +14,12 @@ import {
 } from "../lib/application-basics";
 import { savedSalary } from "../lib/salary-expectation";
 import { type ScreeningAnswers, screeningAnswers } from "../lib/screening-questions";
-import { loadEntries, loadPersonal, PROFILE_CHANGED_EVENT } from "./profile-sections/api";
+import {
+  alignStoredOrder,
+  loadEntries,
+  loadPersonal,
+  PROFILE_CHANGED_EVENT,
+} from "./profile-sections/api";
 import { PROFILE_SECTIONS } from "./profile-sections/sections";
 
 /** The saved Job preferences, or null when none are saved. Throws when they cannot be read. */
@@ -51,6 +56,41 @@ export interface ApplicationBasics {
   retry(): void;
 }
 
+/** Loads a dated section and keeps it stored newest first, which is what an application reads. */
+const loadInOrder = async (section: (typeof PROFILE_SECTIONS)[keyof typeof PROFILE_SECTIONS]) =>
+  alignStoredOrder(section, await loadEntries(section));
+
+/** Reads once what an application needs from the saved Profile. Throws when any part is unread. */
+export async function readApplicationBasics(): Promise<
+  Omit<ApplicationBasics, "status" | "retry">
+> {
+  const [personal, entries, saved, work, preferences, hasResume] = await Promise.all([
+    loadPersonal(),
+    loadInOrder(PROFILE_SECTIONS.education),
+    loadEntries(PROFILE_SECTIONS.applicationAnswer),
+    loadInOrder(PROFILE_SECTIONS.workExperience),
+    loadPreferences(),
+    loadHasResume(),
+  ]);
+  const answers = screeningAnswers(saved as ProfileApplicationAnswer[]);
+  const salary = savedSalary(saved as ProfileApplicationAnswer[]);
+  return {
+    answers,
+    salary,
+    fullName: personal?.fullName,
+    missing: missingBasics({
+      personal,
+      education: entries as ProfileEducationEntry[],
+      screening: answers,
+      requireScreening: true,
+      salary,
+      workExperienceCount: work.length,
+      preferences,
+      hasResume,
+    }),
+  };
+}
+
 /**
  * Checks the candidate's saved Profile for the basics and screening answers every application needs.
  * It fails closed: a profile that cannot be read is not a complete one. It checks again when the
@@ -74,33 +114,8 @@ export function useApplicationBasics(enabled: boolean): ApplicationBasics {
     const check = () => {
       void (async () => {
         try {
-          const [personal, entries, saved, work, preferences, hasResume] = await Promise.all([
-            loadPersonal(),
-            loadEntries(PROFILE_SECTIONS.education),
-            loadEntries(PROFILE_SECTIONS.applicationAnswer),
-            loadEntries(PROFILE_SECTIONS.workExperience),
-            loadPreferences(),
-            loadHasResume(),
-          ]);
-          if (!current) return;
-          const answers = screeningAnswers(saved as ProfileApplicationAnswer[]);
-          const salary = savedSalary(saved as ProfileApplicationAnswer[]);
-          setState({
-            status: "ready",
-            answers,
-            salary,
-            fullName: personal?.fullName,
-            missing: missingBasics({
-              personal,
-              education: entries as ProfileEducationEntry[],
-              screening: answers,
-              requireScreening: true,
-              salary,
-              workExperienceCount: work.length,
-              preferences,
-              hasResume,
-            }),
-          });
+          const result = await readApplicationBasics();
+          if (current) setState({ status: "ready", ...result });
         } catch {
           if (current)
             setState({

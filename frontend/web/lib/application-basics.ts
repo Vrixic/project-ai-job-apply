@@ -1,7 +1,7 @@
 import type { ProfileEducationEntry, ProfilePersonal } from "@ai-job-apply/api-contracts";
 import { SCREENING_QUESTIONS, type ScreeningAnswers } from "./screening-questions";
 
-/** The Profile tab where the candidate completes a missing basic. */
+/** The part of the Profile, or the Resume page, where the candidate completes a missing basic. */
 export type BasicsSection =
   | "personal"
   | "education"
@@ -29,7 +29,8 @@ const filled = (value: string | undefined) => typeof value === "string" && value
 /**
  * What a candidate must have in their Profile before applying: the basics and screening answers every
  * application asks. Nothing is inferred; a missing item is named so the candidate can add it. An
- * application uses the first saved education entry, so that is the one that has to be complete.
+ * application uses the first stored education entry, so that is the one that has to be complete. The
+ * Profile keeps the newest one first.
  */
 export function missingBasics(input: {
   personal: ProfilePersonal | undefined;
@@ -63,7 +64,7 @@ export function missingBasics(input: {
   if (!first || !filled(first.school) || !filled(first.degree) || !filled(first.fieldOfStudy))
     missing.push({
       key: "education",
-      label: "Your first education entry with its school, degree and field of study",
+      label: "Your newest education entry with its school, degree and field of study",
       section: "education",
     });
   // Every salary question is answered from it, so an application waits for it.

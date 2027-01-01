@@ -1329,9 +1329,7 @@ describe("ApplicationsWorkspace: Apply", () => {
       const dialog = container.querySelector("dialog");
       expect(dialog?.hasAttribute("open")).toBe(true);
       expect(dialog?.textContent).toContain("Finish your profile to apply");
-      expect(dialog?.querySelector("a")?.getAttribute("href")).toBe(
-        "/profile?tab=personal&from=apply",
-      );
+      expect(dialog?.querySelector("a")?.getAttribute("href")).toBe("/resume?from=apply");
       expect(container.textContent).not.toContain("Check these answers");
       // Closing it does not let the candidate through: Apply opens it again and approves nothing.
       await act(async () =>
@@ -1405,7 +1403,7 @@ describe("ApplicationsWorkspace: Apply", () => {
         await mount(bff, { requireBasics: true });
         const dialog = container.querySelector("dialog");
         expect(dialog?.hasAttribute("open")).toBe(true);
-        expect(dialog?.textContent).toContain("Your desired annual salary");
+        expect(dialog?.textContent).toContain("Still needed: salary");
         expect(dialog?.querySelector("a")?.getAttribute("href")).toBe(
           "/profile?tab=salary&from=apply",
         );

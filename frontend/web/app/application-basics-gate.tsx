@@ -1,17 +1,15 @@
 import React, { useEffect, useRef } from "react";
+import { rememberReturn, setupSteps } from "../lib/setup-steps";
+import { profileHrefFor } from "./profile-href";
+import { extensionPresence, SetupStepList } from "./setup-step-list";
 import type { ApplicationBasics } from "./use-application-basics";
 
-/** Where the first thing still missing is filled in: its Profile tab, or the Resume page. */
-export function profileHrefFor(missing: ApplicationBasics["missing"]): string {
-  const first = missing[0];
-  if (!first) return "/profile";
-  return first.section === "resume" ? "/resume" : `/profile?tab=${first.section}&from=apply`;
-}
+export { profileHrefFor };
 
 /**
- * A popup, shown in place of any inline block, that asks the candidate to finish their screening
- * before applying. It names what is missing and takes them to the Profile tab that holds it; nothing
- * is filled in for them.
+ * A popup, shown when Apply is pressed too early, with the same steps as the Get ready to apply
+ * page. Each step opens in this tab and leads back to this job; nothing is filled in for the
+ * candidate. Only a missing basic holds Apply back, never the extension.
  */
 export function ApplicationBasicsDialog({
   basics,
@@ -64,24 +62,12 @@ export function ApplicationBasicsDialog({
             Every application asks for these. Add them once in your profile and they are used for
             every job.
           </p>
-          <ul>
-            {basics.missing.map((item) => (
-              <li key={item.key}>
-                <a href={profileHrefFor([item])} target="_blank" rel="noopener">
-                  {item.label}
-                </a>
-              </li>
-            ))}
-          </ul>
+          <SetupStepList
+            steps={setupSteps(basics.missing, extensionPresence())}
+            from="apply"
+            onOpen={rememberReturn}
+          />
           <div className="screening-actions">
-            <a
-              className="button-link"
-              href={profileHrefFor(basics.missing)}
-              target="_blank"
-              rel="noopener"
-            >
-              Go to my profile
-            </a>
             <button type="button" className="screening-close" onClick={onClose}>
               Close
             </button>

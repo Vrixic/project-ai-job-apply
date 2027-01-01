@@ -1,7 +1,15 @@
 "use client";
 
 import type { ProfileImportDraft, ProfilePersonal } from "@ai-job-apply/api-contracts";
-import { type FormEvent, useCallback, useEffect, useId, useRef, useState } from "react";
+import {
+  type FormEvent,
+  type ReactNode,
+  useCallback,
+  useEffect,
+  useId,
+  useRef,
+  useState,
+} from "react";
 import { countries } from "../../lib/countries";
 import {
   LANGUAGE_OPTIONS,
@@ -17,14 +25,16 @@ import {
   saveDraft,
   savePersonal,
 } from "./api";
+import { partHeadingId } from "./tabs";
+import { useUnsaved } from "./unsaved";
 
 type LinkKind = "linkedin" | "github" | "portfolio" | "x" | "other";
-const LINK_FIELDS: ReadonlyArray<{ kind: LinkKind; label: string }> = [
-  { kind: "linkedin", label: "LinkedIn address" },
-  { kind: "github", label: "GitHub address" },
-  { kind: "portfolio", label: "Portfolio address" },
-  { kind: "x", label: "X (Twitter) address" },
-  { kind: "other", label: "Personal website or other link" },
+const LINK_FIELDS: ReadonlyArray<{ kind: LinkKind; label: string; short: string }> = [
+  { kind: "linkedin", label: "LinkedIn address", short: "LinkedIn" },
+  { kind: "github", label: "GitHub address", short: "GitHub" },
+  { kind: "portfolio", label: "Portfolio address", short: "Portfolio" },
+  { kind: "x", label: "X (Twitter) address", short: "X" },
+  { kind: "other", label: "Personal website or other link", short: "Website" },
 ];
 type Proficiency = "native" | "fluent" | "professional" | "conversational" | "basic";
 const PROFICIENCIES: ReadonlyArray<{ value: Proficiency; label: string }> = [
@@ -35,13 +45,13 @@ const PROFICIENCIES: ReadonlyArray<{ value: Proficiency; label: string }> = [
   { value: "basic", label: "Basic" },
 ];
 const MAXIMUM_LANGUAGES = 20;
+type AddressName = "street" | "city" | "region" | "postalCode" | "country";
+/** The country is asked with the details every employer needs, not here. */
 const ADDRESS_FIELDS: ReadonlyArray<{
-  name: "street" | "city" | "region" | "postalCode" | "country";
+  name: Exclude<AddressName, "country">;
   label: string;
   maxLength: number;
-  help?: string;
 }> = [
-  { name: "country", label: "Country", maxLength: 2 },
   { name: "street", label: "Street address", maxLength: 200 },
   { name: "city", label: "City", maxLength: 120 },
   { name: "region", label: "State or region", maxLength: 120 },
@@ -53,7 +63,7 @@ interface PersonalValues {
   fullName: string;
   email: string;
   phone: string;
-  address: Record<(typeof ADDRESS_FIELDS)[number]["name"], string>;
+  address: Record<AddressName, string>;
   links: Record<LinkKind, string>;
   pronouns: string;
   languages: Array<{ language: string; proficiency: Proficiency }>;
@@ -108,10 +118,13 @@ function mergedValues(saved: PersonalValues, draft: PersonalValues): PersonalVal
       saved.address.city &&
       draft.address.city.trim().toLowerCase() !== saved.address.city.trim().toLowerCase(),
   );
-  const address = { ...saved.address };
+  const address = {
+    ...saved.address,
+    country: draft.address.country || saved.address.country,
+  };
   for (const { name } of ADDRESS_FIELDS) {
     // An old street, region or postal code never joins a new city.
-    address[name] = draft.address[name] || (moved && name !== "country" ? "" : saved.address[name]);
+    address[name] = draft.address[name] || (moved ? "" : saved.address[name]);
   }
   const links = { ...saved.links };
   for (const { kind } of LINK_FIELDS) links[kind] = draft.links[kind] || saved.links[kind];
@@ -127,6 +140,37 @@ function mergedValues(saved: PersonalValues, draft: PersonalValues): PersonalVal
       ...saved.languages,
       ...draft.languages.filter((entry) => !spoken.has(entry.language.trim().toLowerCase())),
     ],
+  };
+}
+
+/** The same, but what the candidate typed and has not saved yet wins over what the resume says. */
+function withTyped(
+  merged: PersonalValues,
+  typed: PersonalValues,
+  saved: PersonalValues,
+): PersonalValues {
+  const keep = <T extends string>(
+    into: Record<T, string>,
+    now: Record<T, string>,
+    before: Record<T, string>,
+  ): Record<T, string> => {
+    const result = { ...into };
+    for (const key of Object.keys(now) as T[]) if (now[key] !== before[key]) result[key] = now[key];
+    return result;
+  };
+  const own = (key: "fullName" | "email" | "phone" | "pronouns") =>
+    typed[key] !== saved[key] ? typed[key] : merged[key];
+  return {
+    fullName: own("fullName"),
+    email: own("email"),
+    phone: own("phone"),
+    pronouns: own("pronouns"),
+    address: keep(merged.address, typed.address, saved.address),
+    links: keep(merged.links, typed.links, saved.links),
+    languages:
+      JSON.stringify(typed.languages) !== JSON.stringify(saved.languages)
+        ? typed.languages
+        : merged.languages,
   };
 }
 
@@ -169,6 +213,31 @@ function errorText(error: unknown): string {
     : "Your profile is temporarily unavailable.";
 }
 
+/** Details that are asked now and then: one line until it is pressed. */
+function Fold({
+  title,
+  detail,
+  disabled,
+  children,
+}: {
+  title: string;
+  detail: string;
+  disabled: boolean;
+  children: ReactNode;
+}) {
+  return (
+    <details className="profile-fold">
+      <summary>
+        <strong>{title}</strong>
+        <span>{detail}</span>
+      </summary>
+      <fieldset aria-label={title} disabled={disabled}>
+        {children}
+      </fieldset>
+    </details>
+  );
+}
+
 export function PersonalSection({
   authenticated,
   name,
@@ -195,6 +264,7 @@ export function PersonalSection({
   const pronounsTyped =
     pronounsOther || (values.pronouns !== "" && !PRONOUN_CHOICES.includes(values.pronouns));
   const mounted = useRef(true);
+  const form = useRef<HTMLFormElement>(null);
   const idPrefix = useId();
 
   useEffect(() => {
@@ -226,8 +296,30 @@ export function PersonalSection({
     void refresh();
   }, [authenticated, refresh]);
 
-  async function submit(event: FormEvent<HTMLFormElement>) {
-    event.preventDefault();
+  const savedValues = toValues(saved as Source | undefined, { name, email });
+  const dirty =
+    loadedOnce && JSON.stringify(toFields(values)) !== JSON.stringify(toFields(savedValues));
+  useUnsaved("personal", "personal", dirty, save);
+
+  async function save(): Promise<true | string> {
+    // The browser cannot point at a field inside a closed part, so that part is opened first.
+    const wrong = Array.from(form.current?.elements ?? []).find(
+      (element): element is HTMLInputElement =>
+        element instanceof HTMLInputElement && !element.validity.valid,
+    );
+    if (wrong) {
+      const fold = wrong.closest("details");
+      if (fold) fold.open = true;
+      wrong.reportValidity();
+      const text =
+        wrong.type === "url"
+          ? "A link must be a full address that starts with https://"
+          : wrong.type === "email"
+            ? "Enter a full email address."
+            : "Check the marked field.";
+      setMessage(text);
+      return text;
+    }
     setBusy(true);
     setMessage(undefined);
     try {
@@ -242,14 +334,21 @@ export function PersonalSection({
       } else {
         await savePersonal(saved?.version ?? 0, fields);
       }
-      if (!mounted.current) return;
+      if (!mounted.current) return true;
       setMessage("Saved your personal details.");
       await refresh();
+      return true;
     } catch (error) {
       if (mounted.current) setMessage(errorText(error));
+      return errorText(error);
     } finally {
       if (mounted.current) setBusy(false);
     }
+  }
+
+  function submit(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    void save();
   }
 
   async function discard(draft: ProfileImportDraft) {
@@ -258,7 +357,7 @@ export function PersonalSection({
       await discardDraft(draft.id);
       if (reviewingDraft?.id === draft.id) {
         setReviewingDraft(undefined);
-        setValues(toValues(saved as Source | undefined, { name, email }));
+        setValues(savedValues);
       }
       onDraftsChanged();
       setMessage("Removed the imported suggestion.");
@@ -272,13 +371,31 @@ export function PersonalSection({
   if (!authenticated) return null;
 
   const field = (key: string) => `${idPrefix}-${key}`;
+  const neededName = values.fullName.trim().split(/\s+/u).filter(Boolean).length < 2;
+  /** Marks a field an application cannot do without while it is empty. */
+  const needed = (key: string, missing: boolean, words = "Needed to apply") =>
+    missing && (
+      <span className="field-help" id={`${field(key)}-needed`}>
+        {words}
+      </span>
+    );
+  const neededBy = (key: string, missing: boolean) =>
+    missing ? `${field(key)}-needed` : undefined;
+  const region =
+    values.address.country === "CA"
+      ? "Province or territory"
+      : values.address.country === "US"
+        ? "State"
+        : undefined;
+  const listed = (items: readonly string[], otherwise: string) =>
+    items.filter((item) => item.trim()).join(", ") || otherwise;
 
   return (
-    <section aria-labelledby="profile-personal-heading">
+    <section aria-labelledby={partHeadingId("personal")} data-loading={loading || undefined}>
       <div className="section-heading">
-        <div>
-          <h2 id="profile-personal-heading">Personal</h2>
-        </div>
+        <h2 id={partHeadingId("personal")} tabIndex={-1}>
+          Personal
+        </h2>
       </div>
 
       {(loadedOnce ? drafts : []).map((draft) => (
@@ -298,9 +415,10 @@ export function PersonalSection({
               onClick={() => {
                 setReviewingDraft(draft);
                 setValues(
-                  mergedValues(
-                    toValues(saved as Source | undefined, { name, email }),
-                    toValues(draft.values as Source),
+                  withTyped(
+                    mergedValues(savedValues, toValues(draft.values as Source)),
+                    values,
+                    savedValues,
                   ),
                 );
               }}
@@ -332,11 +450,24 @@ export function PersonalSection({
           </button>
         </>
       ) : (
-        <form className="profile-entry-form" aria-label="Personal details" onSubmit={submit}>
+        <form
+          ref={form}
+          className="profile-entry-form"
+          aria-label="Personal details"
+          noValidate
+          onSubmit={submit}
+        >
+          <p className="profile-intro">Employers ask for these four every time.</p>
           <div className="profile-entry-field">
             <label htmlFor={field("fullName")}>Full name</label>
+            {needed("fullName", neededName, "First and last name are needed to apply")}
+            {!saved?.fullName && !neededName && values.fullName === name && (
+              <span className="field-help">From your sign-in. Save to use it.</span>
+            )}
             <input
               id={field("fullName")}
+              data-needs="name"
+              aria-describedby={neededBy("fullName", neededName)}
               value={values.fullName}
               maxLength={200}
               disabled={busy}
@@ -345,8 +476,14 @@ export function PersonalSection({
           </div>
           <div className="profile-entry-field">
             <label htmlFor={field("email")}>Email</label>
+            {needed("email", !values.email.trim())}
+            {!saved?.email && values.email !== "" && values.email === email && (
+              <span className="field-help">From your sign-in. Save to use it.</span>
+            )}
             <input
               id={field("email")}
+              data-needs="email"
+              aria-describedby={neededBy("email", !values.email.trim())}
               type="email"
               value={values.email}
               maxLength={254}
@@ -356,8 +493,11 @@ export function PersonalSection({
           </div>
           <div className="profile-entry-field">
             <label htmlFor={field("phone")}>Phone</label>
+            {needed("phone", !values.phone.trim())}
             <input
               id={field("phone")}
+              data-needs="phone"
+              aria-describedby={neededBy("phone", !values.phone.trim())}
               type="tel"
               value={values.phone}
               maxLength={40}
@@ -366,38 +506,37 @@ export function PersonalSection({
             />
           </div>
           <div className="profile-entry-field">
-            <label htmlFor={field("pronouns")}>Pronouns</label>
-            <span className="field-help">Optional.</span>
+            <label htmlFor={field("country")}>Country</label>
+            {needed("country", !values.address.country)}
             <select
-              id={field("pronouns")}
-              value={pronounsTyped ? OTHER : values.pronouns}
+              id={field("country")}
+              data-needs="country"
+              aria-describedby={neededBy("country", !values.address.country)}
+              value={values.address.country}
               disabled={busy}
-              onChange={(event) => {
-                const choice = event.target.value;
-                setPronounsOther(choice === OTHER);
-                setValues({ ...values, pronouns: choice === OTHER ? "" : choice });
-              }}
+              onChange={(event) =>
+                setValues({
+                  ...values,
+                  address: { ...values.address, country: event.target.value },
+                })
+              }
             >
-              <option value="">Not answered</option>
-              {PRONOUN_CHOICES.map((option) => (
-                <option key={option} value={option}>
-                  {option}
+              <option value="">Choose a country</option>
+              {countries().map((country) => (
+                <option key={country.code} value={country.code}>
+                  {country.name}
                 </option>
               ))}
-              <option value={OTHER}>Other</option>
             </select>
-            {pronounsTyped && (
-              <input
-                aria-label="Your pronouns"
-                value={values.pronouns}
-                maxLength={40}
-                disabled={busy}
-                onChange={(event) => setValues({ ...values, pronouns: event.target.value })}
-              />
-            )}
           </div>
-          <fieldset disabled={busy}>
-            <legend>Address</legend>
+          <Fold
+            title="Address"
+            detail={listed(
+              [values.address.city, values.address.region],
+              "Street, city, state, postal code",
+            )}
+            disabled={busy}
+          >
             {ADDRESS_FIELDS.map((item) => {
               const setAddress = (value: string) =>
                 setValues({ ...values, address: { ...values.address, [item.name]: value } });
@@ -406,26 +545,9 @@ export function PersonalSection({
               return (
                 <div className="profile-entry-field" key={item.name}>
                   <label htmlFor={field(item.name)}>
-                    {item.name === "region" && values.address.country === "CA"
-                      ? "Province or territory"
-                      : item.name === "region" && values.address.country === "US"
-                        ? "State"
-                        : item.label}
+                    {(item.name === "region" && region) || item.label}
                   </label>
-                  {item.name === "country" ? (
-                    <select
-                      id={field(item.name)}
-                      value={values.address.country}
-                      onChange={(event) => setAddress(event.target.value)}
-                    >
-                      <option value="">Choose a country</option>
-                      {countries().map((country) => (
-                        <option key={country.code} value={country.code}>
-                          {country.name}
-                        </option>
-                      ))}
-                    </select>
-                  ) : regions ? (
+                  {regions ? (
                     <select
                       id={field(item.name)}
                       value={values.address.region}
@@ -449,9 +571,15 @@ export function PersonalSection({
                 </div>
               );
             })}
-          </fieldset>
-          <fieldset disabled={busy}>
-            <legend>Links</legend>
+          </Fold>
+          <Fold
+            title="Links"
+            detail={listed(
+              LINK_FIELDS.filter(({ kind }) => values.links[kind].trim()).map(({ short }) => short),
+              "LinkedIn, GitHub, portfolio",
+            )}
+            disabled={busy}
+          >
             {LINK_FIELDS.map((item) => (
               <div className="profile-entry-field" key={item.kind}>
                 <label htmlFor={field(item.kind)}>{item.label}</label>
@@ -471,9 +599,16 @@ export function PersonalSection({
                 />
               </div>
             ))}
-          </fieldset>
-          <fieldset disabled={busy}>
-            <legend>Languages you speak</legend>
+          </Fold>
+          <Fold
+            title="Languages and pronouns"
+            detail={listed(
+              [...values.languages.map((entry) => entry.language), values.pronouns],
+              "Asked now and then",
+            )}
+            disabled={busy}
+          >
+            <p className="profile-fold-label">Languages you speak</p>
             <span className="field-help">
               Used for questions such as "Are you fluent in French?".
             </span>
@@ -552,9 +687,40 @@ export function PersonalSection({
                 Add a language
               </button>
             )}
-          </fieldset>
+            <div className="profile-entry-field">
+              <label htmlFor={field("pronouns")}>Pronouns</label>
+              <span className="field-help">Optional.</span>
+              <select
+                id={field("pronouns")}
+                value={pronounsTyped ? OTHER : values.pronouns}
+                disabled={busy}
+                onChange={(event) => {
+                  const choice = event.target.value;
+                  setPronounsOther(choice === OTHER);
+                  setValues({ ...values, pronouns: choice === OTHER ? "" : choice });
+                }}
+              >
+                <option value="">Not answered</option>
+                {PRONOUN_CHOICES.map((option) => (
+                  <option key={option} value={option}>
+                    {option}
+                  </option>
+                ))}
+                <option value={OTHER}>Other</option>
+              </select>
+              {pronounsTyped && (
+                <input
+                  aria-label="Your pronouns"
+                  value={values.pronouns}
+                  maxLength={40}
+                  disabled={busy}
+                  onChange={(event) => setValues({ ...values, pronouns: event.target.value })}
+                />
+              )}
+            </div>
+          </Fold>
           <div className="profile-entry-actions">
-            <button type="submit" disabled={busy}>
+            <button type="submit" className="secondary-button" disabled={busy}>
               {busy ? "Saving…" : reviewingDraft ? "Save these details" : "Save personal details"}
             </button>
           </div>

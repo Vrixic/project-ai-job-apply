@@ -57,7 +57,9 @@ function button(container: HTMLElement, name: string): HTMLButtonElement {
 }
 
 function firstInput(container: HTMLElement): HTMLInputElement {
-  const result = container.querySelector<HTMLInputElement>("input");
+  const result =
+    container.querySelector<HTMLInputElement>(".repeatable-row input") ??
+    container.querySelector<HTMLInputElement>("input");
   if (!result) throw new Error("Expected a preference input");
   return result;
 }
