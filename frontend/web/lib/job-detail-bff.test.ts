@@ -138,7 +138,7 @@ describe("authenticated job-detail BFF", () => {
     expect(fetchMock).toHaveBeenCalledTimes(1);
     const [url, init] = fetchMock.mock.calls[0] ?? [];
     expect(String(url)).toBe(
-      `https://platform.example.test/v1/jobs/${jobId}?include=suggestedDepartment`,
+      `https://platform.example.test/v1/jobs/${jobId}?include=suggestedDepartment,skills`,
     );
     expect(init).toMatchObject({ method: "GET", cache: "no-store", redirect: "error" });
     expect(init?.body).toBeUndefined();
@@ -146,6 +146,31 @@ describe("authenticated job-detail BFF", () => {
     expect(headers.get("authorization")).toBe("Bearer synthetic-server-held-token");
     expect(headers.has("cookie")).toBe(false);
     expect(mocks.getAccessToken).toHaveBeenCalledTimes(1);
+  });
+
+  it("still opens a job when the Gateway is from before skills (ADR-075)", async () => {
+    const fetchMock = vi
+      .mocked(fetch)
+      .mockResolvedValueOnce(
+        jsonResponse(
+          {
+            type: "urn:ai-job-apply:problem:invalid_request",
+            title: "Invalid request",
+            status: 400,
+            code: "invalid_request",
+            traceId: "synthetic-trace",
+          },
+          { status: 400, headers: { "content-type": "application/problem+json" } },
+        ),
+      )
+      .mockResolvedValueOnce(jsonResponse(detail));
+    const response = await getJobDetail(request(), { params: Promise.resolve({ jobId }) });
+    expect(response.status).toBe(200);
+    expect(await response.json()).toEqual(detail);
+    expect(fetchMock.mock.calls.map(([url]) => new URL(String(url)).search)).toEqual([
+      "?include=suggestedDepartment,skills",
+      "?include=suggestedDepartment",
+    ]);
   });
 
   it("refuses an absent session without acquiring a token or making a network request", async () => {

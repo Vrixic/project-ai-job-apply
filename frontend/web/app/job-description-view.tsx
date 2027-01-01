@@ -1,13 +1,10 @@
-import { type ReactNode, useEffect, useMemo, useRef, useState } from "react";
+import { type ReactNode, useMemo, useState } from "react";
 import {
   type DescriptionBlock,
   type DescriptionSection,
   splitJobDescription,
 } from "../lib/job-description";
-
-// A list longer than this shows its first items and a button for the rest.
-const longList = 10;
-const shownItems = 8;
+import { useShowAll } from "./use-show-all";
 
 const noticesId = "notices";
 
@@ -16,13 +13,7 @@ const hasText = (section: DescriptionSection) =>
   section.blocks.length > 0 || section.facts.length > 0;
 
 function PointList({ items, heading }: { items: readonly string[]; heading: string }) {
-  const [all, setAll] = useState(items.length <= longList);
-  const firstNew = useRef<HTMLLIElement>(null);
-  const pressed = useRef(false);
-  useEffect(() => {
-    // The button is gone after a press, so reading goes on from the first item it added.
-    if (all && pressed.current) firstNew.current?.focus({ preventScroll: true });
-  }, [all]);
+  const { all, firstNew, showAll, shownItems } = useShowAll<HTMLLIElement>(items.length);
   return (
     <>
       <ul>
@@ -41,10 +32,7 @@ function PointList({ items, heading }: { items: readonly string[]; heading: stri
           type="button"
           className="link-button"
           aria-label={`Show all ${items.length} points in ${heading}`}
-          onClick={() => {
-            pressed.current = true;
-            setAll(true);
-          }}
+          onClick={showAll}
         >
           Show all {items.length}
         </button>

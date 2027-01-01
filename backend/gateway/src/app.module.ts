@@ -2992,9 +2992,12 @@ class CandidateController {
       // The employer's own value only: the extension checks an approved application against it.
       ...(job.department ? { department: job.department } : {}),
       // Only on request: installed extensions refuse a job with a field they do not know (ADR-072).
-      ...(job.suggestedDepartment && include === "suggestedDepartment"
+      ...(job.suggestedDepartment &&
+      (include === "suggestedDepartment" || include === "suggestedDepartment,skills")
         ? { suggestedDepartment: job.suggestedDepartment }
         : {}),
+      // Also only on request, for the same reason (ADR-075).
+      ...(job.skills && include === "suggestedDepartment,skills" ? { skills: job.skills } : {}),
       description: job.description,
       status: "active",
       firstObservedAt: job.firstObservedAt.toISOString(),

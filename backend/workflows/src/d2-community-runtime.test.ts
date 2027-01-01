@@ -241,6 +241,7 @@ describe("D2 community runtime composition", () => {
       "departmentChoice",
       "sourceReview",
     ],
+    ["skills (ADR-075)", "JOB_SKILLS_ENABLED", "jobSkills", "departmentChoice"],
   ])(
     "runs %s only on its own exact switch and with a usable key reference",
     async (_name, flag, property, other) => {

@@ -796,6 +796,44 @@
   font-size: 0.875rem;
 }
 
+/* The skills the posting names, as quiet tags that are not controls. */
+
+.job-skills-group + .job-skills-group {
+  margin-top: 18px;
+}
+
+.job-detail-content .job-skills-group h4 {
+  margin: 0 0 8px;
+  color: var(--text-muted);
+  font-size: 0.9375rem;
+  font-weight: 500;
+}
+
+.job-skills-group ul {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.job-skills-group li {
+  max-width: 100%;
+  padding: 4px 14px;
+  border-radius: var(--radius-pill);
+  background: var(--tint);
+  overflow-wrap: anywhere;
+}
+
+.job-skills-group li:focus {
+  outline: none;
+}
+
+.job-skills-group .link-button {
+  min-height: 44px;
+}
+
 .job-report-control {
   max-width: 480px;
   margin-top: 28px;

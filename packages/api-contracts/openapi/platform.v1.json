@@ -2687,10 +2687,10 @@
             "in": "query",
             "name": "include",
             "required": false,
-            "description": "Ask for `suggestedDepartment`. Without it the response holds only the employer's own values.",
+            "description": "Ask for `suggestedDepartment`, or for it and `skills`. Without it the response holds only the employer's own values.",
             "schema": {
               "type": "string",
-              "enum": ["suggestedDepartment"]
+              "enum": ["suggestedDepartment", "suggestedDepartment,skills"]
             }
           }
         ],
@@ -12257,6 +12257,25 @@
             "minLength": 1,
             "maxLength": 60,
             "description": "Chosen from ApplyDash's own list when the employer named no department. Returned only for include=suggestedDepartment, and never part of a job revision."
+          },
+          "skills": {
+            "type": "array",
+            "minItems": 1,
+            "maxItems": 30,
+            "description": "Skills named in the posting's own text, in its order. Returned only for include=suggestedDepartment,skills, absent when none are known, and never part of a job revision.",
+            "items": {
+              "type": "object",
+              "additionalProperties": false,
+              "required": ["name", "level"],
+              "properties": {
+                "name": { "type": "string", "minLength": 1, "maxLength": 60 },
+                "level": {
+                  "type": "string",
+                  "enum": ["asked", "preferred"],
+                  "description": "`preferred` when the posting itself calls the skill optional."
+                }
+              }
+            }
           },
           "description": {
             "type": "string",

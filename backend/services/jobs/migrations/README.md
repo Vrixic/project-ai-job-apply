@@ -125,3 +125,6 @@ other service may modify these tables.
   employer named none, its record, and its place in the queue, all on `canonical_jobs`. The employer's
   `department` is untouched and existing jobs are not queued. No table is added. Apply before the
   Gateway and D2 releases that read these columns.
+- `0035_job_skills.sql` - ADR-075. Adds the skills read from a posting, the record of that reading, and
+  its place in the queue, all on `canonical_jobs`. The employer's text is untouched and existing jobs
+  are not queued. No table is added. Apply before the Gateway and D2 releases that read these columns.

@@ -2885,6 +2885,15 @@ export interface components {
             department?: string;
             /** @description Chosen from ApplyDash's own list when the employer named no department. Returned only for include=suggestedDepartment, and never part of a job revision. */
             suggestedDepartment?: string;
+            /** @description Skills named in the posting's own text, in its order. Returned only for include=suggestedDepartment,skills, absent when none are known, and never part of a job revision. */
+            skills?: {
+                name: string;
+                /**
+                 * @description `preferred` when the posting itself calls the skill optional.
+                 * @enum {string}
+                 */
+                level: "asked" | "preferred";
+            }[];
             description: string;
             /** @enum {string} */
             status: "active";
@@ -5212,8 +5221,8 @@ export interface operations {
     getCanonicalJob: {
         parameters: {
             query?: {
-                /** @description Ask for `suggestedDepartment`. Without it the response holds only the employer's own values. */
-                include?: "suggestedDepartment";
+                /** @description Ask for `suggestedDepartment`, or for it and `skills`. Without it the response holds only the employer's own values. */
+                include?: "suggestedDepartment" | "suggestedDepartment,skills";
             };
             header?: never;
             path: {
