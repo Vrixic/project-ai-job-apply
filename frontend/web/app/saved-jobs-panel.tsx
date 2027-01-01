@@ -1,8 +1,14 @@
 "use client";
 
 import type { SavedJob, SavedJobPage } from "@ai-job-apply/api-contracts";
+import Link from "next/link";
 import { useCallback, useEffect, useRef, useState } from "react";
-import { addSavedJobIds, removeSavedJobId, replaceSavedJobIds } from "../lib/saved-job-ids";
+import {
+  addSavedJobs,
+  forgetSavedJob,
+  knownSavedJobs,
+  replaceSavedJobs,
+} from "../lib/known-saved-jobs";
 import { JobColumns, JobRow, rowLocation } from "./job-row";
 
 export const SAVED_JOBS_CHANGED_EVENT = "ai-job-apply:saved-jobs-changed";
@@ -123,12 +129,11 @@ export function SavedJobsPanel({
       }
       setItems((current) => (nextCursor ? [...current, ...page.items] : page.items));
       setCursor(page.nextCursor);
-      const pageIds = page.items.map((item) => item.requestedJobId);
       // Only a list read to its end proves a job is not on it.
-      if (nextCursor || page.nextCursor) addSavedJobIds(pageIds);
-      else replaceSavedJobIds(pageIds);
+      if (nextCursor || page.nextCursor) addSavedJobs(page.items);
+      else replaceSavedJobs(page.items);
       setLoadFailed(false);
-      setMessage(page.items.length === 0 && !nextCursor ? "No jobs saved yet." : undefined);
+      setMessage(undefined);
       return true;
     } catch (error) {
       if (
@@ -173,7 +178,7 @@ export function SavedJobsPanel({
     activeDelete.current?.controller.abort();
     activeDelete.current = undefined;
     if (!authenticated) {
-      replaceSavedJobIds([]);
+      replaceSavedJobs([]);
       setLoading(false);
       return;
     }
@@ -181,6 +186,8 @@ export function SavedJobsPanel({
     void load(undefined, activeGeneration);
     const refresh = () => {
       if (authenticatedRef.current && activeGeneration === generation.current) {
+        // A job taken off the list elsewhere leaves it at once, even if the fresh read fails.
+        setItems((current) => current.filter((item) => knownSavedJobs().has(item.requestedJobId)));
         setLoading(true);
         void load(undefined, activeGeneration);
       }
@@ -227,7 +234,7 @@ export function SavedJobsPanel({
         return;
       }
       const removed = items.find((item) => item.id === savedJobId);
-      if (removed) removeSavedJobId(removed.requestedJobId);
+      if (removed) forgetSavedJob(removed.requestedJobId);
       setItems((current) => current.filter((item) => item.id !== savedJobId));
       setCursor(undefined);
       setLoading(true);
@@ -281,6 +288,15 @@ export function SavedJobsPanel({
         Saved jobs
       </h2>
       {loading && items.length === 0 && <p>Loading saved jobs…</p>}
+      {!loading && !loadFailed && items.length === 0 ? (
+        <div className="jobs-empty">
+          <h3>No saved jobs yet</h3>
+          <p>Press Save job on any job to keep it here.</p>
+          <Link href="/jobs" className="button-link">
+            Find jobs
+          </Link>
+        </div>
+      ) : null}
       {items.length > 0 && (
         <>
           <JobColumns />

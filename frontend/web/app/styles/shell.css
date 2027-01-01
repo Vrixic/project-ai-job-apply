@@ -35,8 +35,42 @@ html:has(.app-shell) {
   white-space: nowrap;
 }
 
-.dashboard-content {
+/* The first stop for the keyboard: out of sight until it has the focus. */
+.skip-link {
+  position: absolute;
+  top: 10px;
+  left: 10px;
+  z-index: 60;
+  display: inline-flex;
+  align-items: center;
+  min-height: 44px;
+  padding: 0 20px;
+  border-radius: var(--radius-pill);
+  background: var(--surface);
+  font-weight: 600;
+}
+
+.skip-link:not(:focus) {
+  width: 1px;
+  min-height: 0;
+  height: 1px;
+  padding: 0;
+  overflow: hidden;
+  clip-path: inset(50%);
+}
+
+/* The page's main area, but not the single white panel that public pages make of theirs. */
+.app-shell > .dashboard-content {
+  width: auto;
+  margin: 0;
   padding: 0 24px;
+  border-radius: 0;
+  background: none;
+}
+
+/* It only receives focus so reading starts there. */
+.dashboard-content:focus-visible {
+  outline: none;
 }
 
 .dashboard-content > section {
@@ -118,7 +152,7 @@ html:has(.app-shell) {
     display: none;
   }
 
-  .dashboard-content {
+  .app-shell > .dashboard-content {
     padding: 0;
   }
 

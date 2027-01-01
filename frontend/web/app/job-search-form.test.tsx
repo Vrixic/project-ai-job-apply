@@ -162,7 +162,7 @@ describe("JobSearchForm", () => {
           .querySelector("form")
           ?.dispatchEvent(new Event("submit", { bubbles: true, cancelable: true })),
       );
-      expect(container.textContent).toContain("No jobs match these filters.");
+      expect(container.textContent).toContain("There are no jobs to show right now.");
       await act(async () => root.unmount());
       root = createRoot(container);
       await act(async () => root.render(<JobSearchForm authenticated />));

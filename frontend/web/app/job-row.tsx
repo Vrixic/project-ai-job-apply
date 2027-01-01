@@ -1,5 +1,6 @@
 import Link from "next/link";
 import type { ReactNode } from "react";
+import { fullDate, shortDate } from "../lib/short-date";
 
 /** A row has room for a few places. The open job names every one. */
 export function rowLocation(locations: readonly string[]): string {
@@ -8,14 +9,19 @@ export function rowLocation(locations: readonly string[]): string {
     : locations.join(" · ");
 }
 
-/** The date beside a job: short, with the year only when it is not this one. */
-function shortDate(value: string): string {
-  const date = new Date(value);
-  return date.toLocaleDateString(undefined, {
-    month: "short",
-    day: "numeric",
-    ...(date.getFullYear() === new Date().getFullYear() ? {} : { year: "numeric" }),
-  });
+/** A date with the word that says what it means. Screen readers get the full date. */
+export function RowDate({ label, word, value }: { label: string; word: string; value: string }) {
+  return (
+    <time dateTime={value}>
+      <span className="visually-hidden">
+        {label} {fullDate(value)}
+      </span>
+      <span aria-hidden="true">
+        <span className="row-date-word">{word} </span>
+        {shortDate(value)}
+      </span>
+    </time>
+  );
 }
 
 /** Column names above a job list. Every row says the same in its own words, so readers skip them. */
@@ -44,6 +50,7 @@ export function JobRow({
   department,
   location,
   date,
+  status,
   note,
   action,
 }: {
@@ -55,7 +62,10 @@ export function JobRow({
   company?: string | undefined;
   department?: string | null | undefined;
   location?: string | undefined;
-  date?: { label: string; value?: string | undefined } | undefined;
+  /** `label` for screen readers and `word` for the eye; a table column already says it. */
+  date?: { label: string; word: string; value: string } | undefined;
+  /** What an application is waiting for, or when it was submitted. */
+  status?: ReactNode;
   note?: ReactNode;
   action?: ReactNode;
 }) {
@@ -77,10 +87,10 @@ export function JobRow({
       </div>
       {date ? (
         <small className="job-row-date">
-          <span className="visually-hidden">{date.label} </span>
-          {date.value ? <time dateTime={date.value}>{shortDate(date.value)}</time> : null}
+          <RowDate {...date} />
         </small>
       ) : null}
+      {status ? <p className="job-row-status">{status}</p> : null}
       {note ? <p className="job-row-note">{note}</p> : null}
       {action ? <div className="job-row-action">{action}</div> : null}
     </article>

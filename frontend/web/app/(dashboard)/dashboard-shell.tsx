@@ -2,7 +2,7 @@
 
 import Link from "next/link";
 import { usePathname } from "next/navigation";
-import type { ReactNode } from "react";
+import { type ReactNode, useRef } from "react";
 import { useInboxUnread } from "../use-inbox-unread";
 
 const navItems = [
@@ -11,6 +11,12 @@ const navItems = [
   { href: "/profile", label: "Profile" },
   { href: "/settings", label: "Settings" },
 ] as const;
+
+/** The page's main heading, for the pages the dock leads to. Any other page brings its own. */
+const pageHeadings: Readonly<Record<string, string>> = {
+  ...Object.fromEntries(navItems.map((item) => [item.href, item.label])),
+  "/inbox": "Inbox",
+};
 
 const navIcons: Record<string, ReactNode> = {
   "/jobs": <path d="M3 8h18v11H3zM9 8V5h6v3M3 13h18" />,
@@ -48,8 +54,23 @@ export function DashboardShell({
     { href: "/inbox", label: unread ? `Inbox (${unread})` : "Inbox" },
     ...navItems.slice(1),
   ];
+  const content = useRef<HTMLElement>(null);
+  const heading = pageHeadings[pathname];
   return (
     <div className="app-shell">
+      {/* biome-ignore lint/a11y/useValidAnchor: it is a link within the page and still works as one without script. */}
+      <a
+        className="skip-link"
+        href="#content"
+        onClick={(event) => {
+          // Following the link would add a history entry the router does not know, and Back would
+          // then change the address without changing the page.
+          event.preventDefault();
+          content.current?.focus();
+        }}
+      >
+        Skip to the content
+      </a>
       <header className="app-topbar">
         <p className="app-topbar-brand">{brandName}</p>
         {displayName && <span className="app-topbar-user">{displayName}</span>}
@@ -70,7 +91,11 @@ export function DashboardShell({
           </Link>
         ))}
       </nav>
-      <div className="dashboard-content">{children}</div>
+      <main id="content" className="dashboard-content" tabIndex={-1} ref={content}>
+        {/* Every page already shows where it is in the dock, so its name is for screen readers. */}
+        {heading ? <h1 className="visually-hidden">{heading}</h1> : null}
+        {children}
+      </main>
     </div>
   );
 }
