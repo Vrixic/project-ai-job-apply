@@ -7,9 +7,10 @@ import {
   validateApplicationExecutionInspect,
   validateApplicationExecutionProofResult,
 } from "@ai-job-apply/api-contracts/browser-validators";
-import { buildFillPlan, mayAskAi } from "@ai-job-apply/ats-sdk/plan";
+import { mayAskAi } from "@ai-job-apply/ats-sdk/plan";
 import { executeApplication, incompleteCandidateQuestions } from "../lib/application-run";
 import { FILL_ONLY_BUDGET_MS, runBudgetMs, STEPPED_BUDGET_MS } from "../lib/execution-budget";
+import { buildFillPlan } from "../lib/fill-plan";
 import { FILL_PROGRESS, type FillEndOutcome, type FillProgressEvent } from "../lib/fill-progress";
 import { draftableQuestion, writeValue } from "../lib/narrative-answer-page";
 import {

@@ -6,7 +6,14 @@
 export interface ResultLine {
   /** `left`: the candidate does it. `check`: it is done, and they look at it before submitting. */
   kind: "left" | "check";
+  /** What it is about, in a few words. */
   text: string;
+  /** The answer that was given, shown beside it. */
+  answer?: string;
+  /** Why it is listed and what helps, shown when it is asked for. */
+  reason?: string;
+  /** Saved in the Profile, it would be filled the next time. */
+  profile?: true;
   /** Says what the list is about, so it is not one of its entries. */
   intro?: true;
 }
@@ -27,9 +34,9 @@ const NOTE_FIELDS: Readonly<Record<string, string>> = {
   "job.salary_expectation": "Salary",
 };
 
-const UNPLACED_FILES: Readonly<Record<string, string>> = {
-  "documents.resume": "resume",
-  "documents.cover_letter": "cover letter",
+const FILES: Readonly<Record<string, string>> = {
+  "documents.resume": "Resume",
+  "documents.cover_letter": "Cover letter",
 };
 
 /** The pages of an application of several pages (ADR-063), by the code a note names them with. */
@@ -47,112 +54,146 @@ const PAGE_NAMES: Readonly<Record<string, string>> = {
 };
 
 /** Answers the fill gave from the owner's standing instruction, for the candidate to check. */
-const ASSUMED: Readonly<Record<string, string>> = {
-  "workday.previous_worker":
-    "Autofill answered No to having worked for this employer before: change it on the page if that is wrong.",
-  "workday.source":
-    "Autofill answered Other (applydash.ai) to how you heard about the job: change it if you prefer.",
-  "workday.source_job_alert":
-    "Autofill answered Workday, Job Alert to how you heard about the job: change it if you prefer.",
-  "workday.source_workday":
-    "The list had no Other, so Autofill answered Workday to how you heard about the job: change it if you prefer.",
-  "workday.phone_code": "Autofill set the phone country code from your address country: check it.",
+const ASSUMED: Readonly<Record<string, { text: string; answer: string; reason: string }>> = {
+  "workday.previous_worker": {
+    text: "Worked here before",
+    answer: "No",
+    reason: "Change it on the page if that is wrong.",
+  },
+  "workday.source": {
+    text: "How you heard about us",
+    answer: "Other (applydash.ai)",
+    reason: "Change it if you prefer another answer.",
+  },
+  "workday.source_job_alert": {
+    text: "How you heard about us",
+    answer: "Workday, Job Alert",
+    reason: "Change it if you prefer another answer.",
+  },
+  "workday.source_workday": {
+    text: "How you heard about us",
+    answer: "Workday",
+    reason: "The list had no Other. Change it if you prefer another answer.",
+  },
+  "workday.phone_code": {
+    text: "Phone country code",
+    answer: "From your address",
+    reason: "It was set from the country of your address.",
+  },
 };
 
-const HISTORY_SECTIONS: Readonly<Record<string, { name: string; one: string; many: string }>> = {
-  work: { name: "Work Experience", one: "job", many: "jobs" },
-  education: { name: "Education", one: "school", many: "schools" },
+const HISTORY_SECTIONS: Readonly<
+  Record<string, { name: string; entry: string; one: string; many: string }>
+> = {
+  work: { name: "Work experience", entry: "Job", one: "job", many: "jobs" },
+  education: { name: "Education", entry: "School", one: "school", many: "schools" },
 };
 
 const HISTORY_DETAILS: Readonly<Record<string, string>> = {
-  title: "Job Title",
-  company: "Company",
-  location: "Location",
-  start_date: "From",
-  end_date: "To",
-  description: "Role Description",
+  title: "title",
+  company: "company",
+  location: "location",
+  start_date: "start date",
+  end_date: "end date",
+  description: "description",
   current: "I currently work here",
-  school: "School or University",
-  degree: "Degree",
-  field: "Field of Study",
+  school: "school",
+  degree: "degree",
+  field: "field of study",
 };
 
-/** Why a list answer was left, in words. */
-const LIST_LEFT: Readonly<Record<string, string>> = {
-  input: "its search box could not be used",
-  open: "its list did not open or showed no results",
-  options: "its list showed no options",
-  match: "its list did not have your saved answer",
-  several: "its list had more than one match",
-  take: "the page did not keep the choice",
+/** Why an answer was left, in words. */
+const LEFT_WHY: Readonly<Record<string, string>> = {
+  input: "Its search box could not be used.",
+  open: "Its list did not open or showed no results.",
+  options: "Its list showed no options.",
+  match: "Its list did not have your saved answer.",
+  several: "Its list had more than one match.",
+  take: "The page did not keep the choice.",
+  day: "The page asks for an exact day, and your Profile keeps only the month and year.",
 };
 
 const own = <T>(table: Readonly<Record<string, T>>, key: string): T | undefined =>
   Object.hasOwn(table, key) ? table[key] : undefined;
-const left = (text: string): ResultLine => ({ kind: "left", text });
-const check = (text: string): ResultLine => ({ kind: "check", text });
+type Extra = Omit<ResultLine, "kind" | "text">;
+const left = (text: string, reason?: string, extra: Extra = {}): ResultLine => ({
+  kind: "left",
+  text,
+  ...(reason ? { reason } : {}),
+  ...extra,
+});
+const check = (text: string, reason?: string, extra: Extra = {}): ResultLine => ({
+  ...left(text, reason, extra),
+  kind: "check",
+});
+const SAVED_NEXT_TIME: Extra = { profile: true };
 
 /** A `history:<section>:<what>[:<count>]` note in words (ADR-063 amendment 2026-12-14). */
 export function historyNote(note: string): ResultLine[] {
   const [, part = "", what = "", count = "", details = ""] = note.split(":");
   if (part === "error")
-    return [
-      check("Autofill stopped while adding your work history or education: check those sections."),
-    ];
+    return [check("Work experience and education", "Filling stopped while they were being added.")];
   const section = own(HISTORY_SECTIONS, part);
   if (!section) return [];
   const n = /^[0-9]{1,3}$/u.test(count) ? Number(count) : 0;
   if (what === "added" && n)
     return [
-      check(
-        `Autofill added ${n} ${n === 1 ? section.one : section.many} to ${section.name} from your profile: check ${n === 1 ? "it" : "them"}.`,
-      ),
+      check(section.name, "Added from your Profile.", {
+        answer: `${n} ${n === 1 ? section.one : section.many} added`,
+      }),
     ];
   // Said entry by entry by the "missed" notes.
   if (what === "left") return [];
-  if (what === "missed" && n) {
-    // A list detail may carry why it was left: "school-match".
-    const missed = details.split(".").map((detail) => detail.split("-"));
-    const names = missed.flatMap(([key = "", why = ""]) => {
+  if (what === "missed" && n)
+    // A detail may carry why it was left: "school-match".
+    return details.split(".").flatMap((detail) => {
+      const [key = "", why = ""] = detail.split("-");
       const name = own(HISTORY_DETAILS, key);
-      const reason = own(LIST_LEFT, why);
-      return name ? [reason ? `${name} (${reason})` : name] : [];
+      if (!name) return [];
+      const reason = own(LEFT_WHY, why) ?? "ApplyDash could not write it on the page.";
+      return [
+        left(
+          `${section.entry} ${n}: ${name}`,
+          key === "degree" && why === "match"
+            ? `${reason} If the list names specific degrees, such as Bachelor of Science, choose yours in your Profile and prepare the application again.`
+            : reason,
+          key === "degree" && why === "match" ? SAVED_NEXT_TIME : {},
+        ),
+      ];
     });
-    if (!names.length) return [];
-    const degree = missed.some(([key, why]) => key === "degree" && why === "match")
-      ? " If the Degree list names specific degrees, such as Bachelor of Science, choose yours under Education in your ApplyDash profile and prepare the application again."
-      : "";
-    return [
-      left(`${section.name} ${n}: Autofill left ${names.join(", ")} for you to fill.${degree}`),
-    ];
-  }
   if (what === "present")
     return [
       check(
-        `${section.name} already had entries on the page, so Autofill only completed the ones that match your profile and added none.`,
+        `${section.name}: the page already had entries`,
+        "Only the ones that match your Profile were completed, and none were added.",
       ),
     ];
   if (what === "undescribed" && n)
     return [
       left(
-        `${section.name} ${n}: this application carries no Role Description for this job. Add Achievements to the job under Experience in your ApplyDash profile, then prepare the application again.`,
+        `${section.entry} ${n}: description`,
+        "This application has no description for this job.",
+        SAVED_NEXT_TIME,
       ),
     ];
   if (what === "unlocated" && n)
     return [
       left(
-        `${section.name} ${n}: this application carries no Location for this job. Add it to the job under Experience in your ApplyDash profile, then prepare the application again.`,
+        `${section.entry} ${n}: location`,
+        "This application has no location for this job.",
+        SAVED_NEXT_TIME,
       ),
     ];
   if (what === "section")
     return [
       left(
-        `Autofill did not find the ${section.name} section on the page: add your entries yourself.`,
+        `${section.name}: add your entries yourself`,
+        "ApplyDash did not find this section on the page.",
       ),
     ];
   if (what === "add")
     return [
-      left(`Autofill could not add another entry to ${section.name}: add the rest yourself.`),
+      left(`${section.name}: add the rest yourself`, "ApplyDash could not add another entry."),
     ];
   return [];
 }
@@ -161,12 +202,13 @@ function noteLines(note: string): ResultLine[] {
   const [kind, rest = "", count = ""] = note.split(":");
   const page = own(PAGE_NAMES, rest);
   const field = own(NOTE_FIELDS, rest);
-  const file = own(UNPLACED_FILES, rest);
+  const file = own(FILES, rest);
   switch (kind) {
     case "review":
       return [
         left(
-          "Autofill went through the pages and stopped on Review. Read every page there and submit it yourself.",
+          "Read every page on Review, then submit it yourself",
+          "ApplyDash went through the pages and stopped there.",
         ),
       ];
     case "waits":
@@ -174,7 +216,7 @@ function noteLines(note: string): ResultLine[] {
         ? [
             {
               ...left(
-                `Autofill stopped on ${page}: ${count} required question${count === "1" ? " has" : "s have"} no answer. Answer ${count === "1" ? "it" : "them"} and continue on the page yourself.`,
+                `Stopped on ${page}: ${count} required question${count === "1" ? " has" : "s have"} no answer. Answer ${count === "1" ? "it" : "them"}, then continue on the page yourself.`,
               ),
               intro: true,
             },
@@ -184,7 +226,8 @@ function noteLines(note: string): ResultLine[] {
       return page
         ? [
             left(
-              `Autofill stopped on ${page}: the page did not move on. Check the messages on the page, fix what it asks for and continue yourself.`,
+              `Stopped on ${page}: fix what the page asks for, then continue yourself`,
+              "The page did not move on. Check the messages on it.",
             ),
           ]
         : [];
@@ -192,59 +235,68 @@ function noteLines(note: string): ResultLine[] {
       return page
         ? [
             left(
-              `Autofill stopped on ${page} and did not press its button. Check the page and continue yourself.`,
+              `Stopped on ${page}: check it, then continue yourself`,
+              "ApplyDash did not press the button of that page.",
             ),
           ]
         : [];
     case "skipped":
       return page
-        ? [check(`${page} was not filled by ApplyDash: go back and check it before you submit.`)]
+        ? [
+            check(
+              `${page}: not filled by ApplyDash`,
+              "Go back to that page and check it before you submit.",
+            ),
+          ]
         : [];
     case "halt":
-      return [check("Autofill stopped part-way on a page: check the fields it did not fill.")];
+      return [
+        check("Fields ApplyDash did not reach", "Filling stopped part-way on a page of the form."),
+      ];
     case "drafted":
       return /^[0-9]{1,2}$/u.test(rest)
         ? [
             check(
-              `AI wrote ${rest} text answer${rest === "1" ? "" : "s"} from your profile: read ${rest === "1" ? "it" : "them"} before you submit.`,
+              `AI wrote ${rest} text answer${rest === "1" ? "" : "s"}: read ${rest === "1" ? "it" : "them"} first`,
+              "Written from your Profile.",
             ),
           ]
         : [];
     case "own_details":
-      return [check("Your name or today's date was filled in where the form asked: check it.")];
+      return [
+        check("Your name or today's date", "ApplyDash filled it in where the form asked for it."),
+      ];
     case "step_left":
-      return [left("One page could not be read and was left to you.")];
+      return [left("One page ApplyDash could not read", "Fill it in on the page yourself.")];
     case "history":
       return historyNote(note);
     case "assumed": {
       const assumed = own(ASSUMED, rest);
-      return assumed ? [check(assumed)] : [];
+      return assumed ? [check(assumed.text, assumed.reason, { answer: assumed.answer })] : [];
     }
     case "other":
       return field
-        ? [check(`${field} was not in the board's list, so Other was chosen: check it.`)]
+        ? [check(field, "The list did not have your saved answer.", { answer: "Other" })]
         : [];
     case "empty":
-      return field ? [left(`${field} has no saved value: add it in your ApplyDash profile.`)] : [];
+      return field ? [left(field, "Your Profile has no answer for it.", SAVED_NEXT_TIME)] : [];
     case "near":
       return field
-        ? [
-            check(
-              `${field}: none of the ranges held your salary, so the closest one was chosen: check it.`,
-            ),
-          ]
+        ? [check(field, "None of the ranges held your salary.", { answer: "The closest range" })]
         : [];
     case "check":
       return field
         ? [
             left(
-              `${field}: your United States answer does not settle a question that names another country, so it is left to you.`,
+              field,
+              "The question names another country, and your United States answer does not settle it.",
             ),
           ]
         : file
           ? [
               check(
-                `Autofill could not confirm your ${file} on the page: check that it is attached once.`,
+                `${file}: check that it is attached once`,
+                "ApplyDash could not confirm it on the page.",
               ),
             ]
           : [];
@@ -252,7 +304,8 @@ function noteLines(note: string): ResultLine[] {
       return file
         ? [
             check(
-              `The page already had a file where your ${file} goes, so Autofill kept it and did not add another. To use the ApplyDash one, delete that file on the page and run Autofill again.`,
+              `${file}: the page kept the file it had`,
+              "The ApplyDash one was not added. To use it, delete the other file on the page, then fill again.",
             ),
           ]
         : [];
@@ -260,7 +313,8 @@ function noteLines(note: string): ResultLine[] {
       return file
         ? [
             left(
-              `The page has more than one file, or an old one Autofill could not remove, where your ${file} goes: keep one and delete the others.`,
+              `${file}: keep one file, delete the others`,
+              "The page has more than one file there, or an old one ApplyDash could not remove.",
             ),
           ]
         : [];
@@ -268,7 +322,8 @@ function noteLines(note: string): ResultLine[] {
       return file
         ? [
             left(
-              `Your ${file} was not attached: the employer page has no single upload place for it. Attach it yourself if the page asks for one.`,
+              `${file}: not attached`,
+              "The page has no single upload place for it. Attach it yourself if the page asks for one.",
             ),
           ]
         : [];

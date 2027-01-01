@@ -80,40 +80,40 @@ describe("popup retained-session lifecycle", () => {
   });
 
   it.each([
-    [false, true, false, false, false],
-    [true, true, true, false, false],
-    [true, false, true, true, false],
-    [false, false, false, true, true],
-  ])(
+    // authenticated, refreshAvailable, login hidden, logout hidden, words
+    [false, true, false, false, "Sign in again"],
+    [true, true, true, false, "Signed in"],
+    [true, false, true, false, "Signed in"],
+    [false, false, false, true, "Signed out"],
+  ] as const)(
     "offers only relevant controls for authenticated=%s and refreshAvailable=%s",
-    async (authenticated, refreshAvailable, loginHidden, refreshHidden, logoutHidden) => {
+    async (authenticated, refreshAvailable, loginHidden, logoutHidden, words) => {
       await popup({ ...expiredSession, authenticated, refreshAvailable });
       expect(button("login").hidden).toBe(loginHidden);
-      expect(button("refresh").hidden).toBe(refreshHidden);
       expect(button("logout").hidden).toBe(logoutHidden);
       expect(button("contribute").disabled).toBe(true);
       expect(button("inspect").getAttribute("aria-disabled")).toBe("false");
-      if (!authenticated && refreshAvailable) {
-        expect(document.querySelector("#auth-status")?.textContent).toBe("Session expired");
-      }
+      expect(document.querySelector("#auth-status")?.textContent).toBe(words);
+      expect(document.documentElement.hasAttribute("data-session-ended")).toBe(
+        !authenticated && refreshAvailable,
+      );
     },
   );
 
   it("keeps auth controls hidden when public identity configuration is absent", async () => {
     await popup({ ...expiredSession, configured: false, refreshAvailable: false });
     expect(button("login").hidden).toBe(true);
-    expect(button("refresh").hidden).toBe(true);
     expect(button("logout").hidden).toBe(true);
     expect(button("inspect").getAttribute("aria-disabled")).toBe("false");
   });
 
   it.each([
     ["acknowledged", "Job received for review."],
-    ["pending", "delivery is not confirmed"],
-    ["stopped", "Job delivery stopped"],
-    ["blocked", "held for the original signed-in account"],
-    ["unconfirmed", "Job delivery could not be confirmed"],
-    [undefined, "Job delivery could not be confirmed"],
+    ["pending", "it is not known yet whether it was shared"],
+    ["stopped", "Sharing stopped, and it is not known"],
+    ["blocked", "waits for the account that shared it"],
+    ["unconfirmed", "It is not known whether the job was shared"],
+    [undefined, "It is not known whether the job was shared"],
   ])(
     "runs the product add flow without diagnostic panels: %s",
     async (deliveryOutcome, expected) => {
@@ -214,7 +214,7 @@ describe("popup retained-session lifecycle", () => {
       status,
       ...{ receipts: [], sharedJobsState: "cached" },
     });
-    button("refresh").click();
+    button("inspect").click();
     await idle();
     expect(document.querySelector("#contributions-status")?.textContent).toBe("History not loaded");
     expect(document.querySelector("#contribution-list")?.textContent).toContain(
@@ -248,7 +248,7 @@ describe("popup retained-session lifecycle", () => {
     expect(button("refresh-shared-jobs").disabled).toBe(true);
     expect(document.querySelector("#contributions-status")?.textContent).toBe("Sign in required");
     expect(document.querySelector("#shared-jobs-status")?.textContent).toContain(
-      "Sign in or refresh your session",
+      "Sign in to load your shared jobs",
     );
     expect(document.querySelector("#contribution-list")?.textContent).not.toContain(
       "No shared jobs",
@@ -312,7 +312,7 @@ describe("popup retained-session lifecycle", () => {
       expect(document.querySelector("#contribution-list")?.textContent).toContain("Withdrawn.");
       expect(document.querySelector("#shared-jobs-status")?.textContent).toContain(
         sharedJobsState === "unavailable"
-          ? "Saved receipts were kept"
+          ? "The saved list was kept"
           : "Your latest shared jobs were loaded",
       );
     }
@@ -336,50 +336,90 @@ describe("popup retained-session lifecycle", () => {
     expect(document.querySelector("#contributions-status")?.textContent).toBe("1 saved");
     expect(document.querySelector("#contribution-list")?.textContent).toContain("Refresh status");
     expect(document.querySelector("#shared-jobs-status")?.textContent).toContain(
-      "Saved receipts were kept",
+      "The saved list was kept",
     );
     expect(button("refresh-shared-jobs").disabled).toBe(false);
   });
 
-  it("lets an expired retained session retry refresh without authorizing delivery", async () => {
-    const sendMessage = await popup(expiredSession);
-    expect(button("refresh").hidden).toBe(false);
-    sendMessage.mockResolvedValueOnce({
-      ok: true,
-      status: { ...expiredSession, authenticated: true },
+  /** The messages the panel sends from its first look on, with each answer given by its action. */
+  async function opened(answer: (action: string) => object) {
+    const actions: string[] = [];
+    vi.stubGlobal("chrome", {
+      runtime: {
+        sendMessage: vi.fn(async ({ action }: { action: string }) => {
+          actions.push(action);
+          return answer(action);
+        }),
+        getManifest: () => ({ version: "0.2.0" }),
+      },
     });
-    button("refresh").click();
+    await import("../entrypoints/popup");
+    await vi.waitFor(() => expect(actions).toContain("capture_clicked"));
     await idle();
-    expect(sendMessage).toHaveBeenLastCalledWith({ action: "refresh" });
+    return actions;
+  }
+
+  it("renews an ended session by itself, without sharing or reading anything", async () => {
+    const actions = await opened((action) => ({
+      ok: true,
+      status: { ...expiredSession, authenticated: action !== "status" },
+    }));
+    expect(actions).toEqual(["status", "refresh", "capture_clicked"]);
+    expect(document.querySelector("#auth-status")?.textContent).toBe("Signed in");
     expect(button("login").hidden).toBe(true);
-    expect(button("logout").hidden).toBe(false);
+    expect(document.documentElement.hasAttribute("data-session-ended")).toBe(false);
     expect(button("contribute").disabled).toBe(true);
+  });
+
+  it("tries to renew one time, then offers only Sign in, with Sign out below", async () => {
+    const actions = await opened(() => ({ ok: true, status: expiredSession }));
+    button("inspect").click();
+    await idle();
+    button("inspect").click();
+    await idle();
+    expect(actions.filter((action) => action === "refresh")).toHaveLength(1);
+    const shown = [...document.querySelectorAll<HTMLButtonElement>(".session-card button")].filter(
+      (one) => !one.hidden,
+    );
+    expect(shown.map((one) => one.id)).toEqual(["login", "logout"]);
+    expect(button("login").classList.contains("quiet")).toBe(false);
+    expect(document.querySelector("#detail")?.textContent).not.toMatch(/Auth0|refresh/iu);
+  });
+
+  it("never signs in again after Sign out", async () => {
+    const sendMessage = await popup({ ...expiredSession, authenticated: true });
+    sendMessage.mockResolvedValueOnce({ ok: false, status: expiredSession, error: "Not now." });
+    button("logout").click();
+    await idle();
+    expect(sendMessage.mock.calls).toEqual([[{ action: "logout" }]]);
   });
 
   it("lets the owner clear an expired retained session and shows unconfirmed revocation honestly", async () => {
     const sendMessage = await popup(expiredSession);
     expect(button("logout").hidden).toBe(false);
+    const error = "You are signed out on this device, but not confirmed everywhere.";
     sendMessage.mockResolvedValueOnce({
       ok: false,
       status: { ...expiredSession, refreshAvailable: false },
-      error: "Auth0 revocation could not be confirmed. Local extension data was cleared.",
+      error,
+      ...{ cause: "sign_out_not_confirmed" },
     });
     button("logout").click();
     await idle();
     expect(sendMessage).toHaveBeenLastCalledWith({ action: "logout" });
-    expect(document.querySelector("#detail")?.textContent).toBe(
-      "Auth0 revocation could not be confirmed. Local extension data was cleared.",
-    );
-    expect(button("refresh").hidden).toBe(true);
+    expect(document.querySelector("#detail")?.textContent).toBe(error);
+    const support = document.querySelector<HTMLDetailsElement>("#session-support");
+    expect(support?.hidden).toBe(false);
+    expect(support?.open).toBe(false);
+    expect(support?.textContent).toContain("sign_out_not_confirmed");
     expect(button("logout").hidden).toBe(true);
     expect(button("inspect").getAttribute("aria-disabled")).toBe("false");
   });
 
-  it("keeps retained-session clearing accessible after a failed refresh response", async () => {
+  it("keeps clearing an ended session possible when the extension does not answer", async () => {
     const sendMessage = await popup(expiredSession);
-    expect(button("refresh").hidden).toBe(false);
     sendMessage.mockRejectedValueOnce(new Error("private-provider-error"));
-    button("refresh").click();
+    button("logout").click();
     await idle();
     expect(button("logout").hidden).toBe(false);
     expect(button("logout").disabled).toBe(false);

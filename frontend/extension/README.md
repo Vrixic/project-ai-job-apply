@@ -25,7 +25,7 @@ browser-store distribution are not approved. See the current
 
 ## Implemented source boundary
 
-Product scope: **Your shared jobs** and **Delivery queue** are development-only diagnostics,
+Product scope: **Your shared jobs** and **Jobs waiting to be shared** are development-only diagnostics,
 not end-user features. D2-073 removes their HTML from nondevelopment side-panel
 builds; only explicit development mode retains them. Packaging rejects diagnostic HTML in a
 store archive. End-user add feedback reports the exact intent's delivery result, not queue totals.
@@ -92,10 +92,11 @@ for rationale and acceptance; retain automated underlying security/reliability t
   to trusted `chrome.storage.session` contexts. Concurrent refreshes share one exchange; session
   generations and ordered storage commits reject obsolete responses. Explicit logout clears prior
   credentials before network completion, even if a newer sign-in is cancelled, without clearing
-  a newer successful login.
+  a newer successful login. The panel renews an ended session by itself once; if that fails it
+  offers only Sign in, with Sign out below.
 - OAuth token and revocation requests refuse redirects and browser cookies, bypass caches, and
   have a ten-second whole-request deadline. Token bodies must be bounded UTF-8 JSON (64 KiB).
-  An expired but refreshable session keeps its Refresh and Sign out controls visible; this never
+  An expired but refreshable session keeps its Sign in and Sign out controls visible; this never
   enables contribution delivery until authentication succeeds. Failures expose fixed messages,
   not token/provider bodies.
 - Explicit `activeTab` inspection through `chrome.scripting.executeScript`; there are no persistent
@@ -348,14 +349,14 @@ not make the extension live-ready or store-ready.
 
 ## Manual approved application handoff (D3, default off)
 
-The same unpacked-only configuration exposes explicit “Copy employer question structure”. Use
-it on the application's current canonical employer page, once Apply on the website has handed the
-application to the panel. Protected owner/job
-reads bracket bounded top-frame extraction; tab/account/revision changes refuse the result.
-Only question metadata is copied, never entered answers, uploads or tokens. Challenges/oversized
-structures are refused. Paste into the web saved-answer selection surface within 60 seconds;
-clipboard content remains candidate controlled. No form is filled or submitted, and no snapshot
-queue is persisted. See [ADR-046](../../docs/adr/046-observed-form-saved-answer-selection.md).
+The same unpacked-only configuration exposes explicit “Copy employer question structure”, under
+**More options**, **Details for support**. Use it on the application's current canonical employer
+page, once Apply on the website has handed the application to the panel. Protected owner/job reads
+bracket bounded top-frame extraction; tab/account/revision changes refuse the result. Only question
+metadata is copied, never entered answers, uploads or tokens. Challenges/oversized structures are
+refused. Paste into the web saved-answer selection surface within 60 seconds; clipboard content
+remains candidate controlled. No form is filled or submitted, and no snapshot queue is persisted.
+See [ADR-046](../../docs/adr/046-observed-form-saved-answer-selection.md).
 
 For controlled unpacked testing only, set `EXTENSION_APPLICATION_HANDOFF_ENABLED=true` and one
 exact HTTPS `EXTENSION_APPLICATION_HANDOFF_WEB_ORIGIN`. Identity and API configuration are required;
@@ -366,17 +367,25 @@ rechecks. No clipboard-read or employer-host permission is added; default-off pe
 The web workspace independently needs `NEXT_PUBLIC_APPLICATION_EXTENSION_HANDOFF=enabled`.
 
 The link is never typed: pressing Apply on the website hands the application to the panel, which
-shows the application, under the job's name, by itself (the card is hidden while it has no link, and
-the sharing part is hidden while there is one). Only an
-execution build receives it, so a build with the handoff alone has no way in. Each answer copy rechecks the
-current account, tab, job, packet, approval and original material expiry/withdrawal. Restricted
-answers require question/context confirmation on every copy. Documents stay in the native web
-workspace; the extension performs no fill or submission. Return to the linked application to
-record and confirm manual submission. Previews expire within 60 seconds and clear on identity
-change, exit or explicit clear. Clipboard copies remain under the candidate's control.
+shows the application, under the job's name, by itself (the card is hidden while it has no link,
+and the sharing part is hidden while there is one). Only an execution build receives it, so a build
+with the handoff alone has no way in. **Copy my answers** lists them in the form's order under
+plain names, each with its own **Copy**. Each copy rechecks the current account, tab, job, packet,
+approval and original material expiry/withdrawal. Restricted answers require question/context
+confirmation on every copy. Documents stay in the native web workspace; the extension performs no
+fill or submission. Return to the linked application to record and confirm manual submission.
+Previews expire within 60 seconds and clear on identity change, exit or explicit clear. Clipboard
+copies remain under the candidate's control.
 
-How a run ended is a headline, then **Left for you** and **Please check** (`lib/run-result.ts` turns each
-note code into its own line), with the filled fields folded and support codes under **More options**.
+When nothing can be filled here (no form, another page, a site switched off) the panel offers no
+Fill: the main button is **Copy my answers** or **Get my resume**. Fill returns by itself when a form
+is found.
+
+How a run ended is a headline, then **Left for you** and **Check these answers** (`lib/run-result.ts`
+turns each note code into its own line with the answer given; the reasons are one press away), with
+the filled fields folded and support codes under **More options**. A date of a job or a school that
+asks for a day is always left to the candidate (`lib/fill-plan.ts`): the Profile keeps only month and
+year. A sensitive answer AI matched with less than 90% probability is not put forward at all.
 After a confirmed submission, or when it is not known whether one went out, the panel offers no fill
 and no submit for that application, also when it is opened again, until Apply is pressed on the
 website anew. The worker writes "unknown" before a submit run starts, so a lost worker leaves that.

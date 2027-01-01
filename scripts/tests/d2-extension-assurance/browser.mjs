@@ -31,7 +31,10 @@ for (const surface of ["sidepanel"]) {
     );
   }
   if (!developmentUi) {
-    assert(!/Your shared jobs|Delivery queue/u.test(html), `${surface} includes diagnostic copy`);
+    assert(
+      !/Your shared jobs|Delivery queue|Jobs waiting to be shared/u.test(html),
+      `${surface} includes diagnostic copy`,
+    );
   }
 }
 const fixture = await readFile(

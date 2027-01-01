@@ -8,7 +8,7 @@ import {
   employerPageForSource,
   parseObservedApplicationForm,
 } from "@ai-job-apply/ats-sdk/observed-form";
-import { safeActionErrorMessage } from "../lib/action-error";
+import { actionErrorCause, safeActionErrorMessage } from "../lib/action-error";
 import {
   type ApprovedHandoff,
   HANDOFF_FAILURE,
@@ -988,7 +988,7 @@ async function captureCurrentPage(
   if (!decision.allowed) {
     const error =
       decision.reason === "configuration_missing"
-        ? "Reading job pages is switched off in this version of the extension."
+        ? "Reading job pages is switched off right now."
         : decision.reason === "provider_disabled"
           ? "Jobs from this site cannot be shared yet."
           : "ApplyDash cannot read a job on this page.";
@@ -1017,7 +1017,7 @@ async function captureCurrentPage(
       error: execution?.result?.postingClosed
         ? "This page says the job has closed, so it cannot be shared."
         : employerPage && capture
-          ? "Sharing from this kind of website is switched off in this build."
+          ? "Jobs from this kind of website cannot be shared yet."
           : "No job was found on this page. Open one job posting (not a list of jobs or an application form), then press Read this page again.",
       ok: false,
     };
@@ -1349,6 +1349,7 @@ chrome.runtime.onMessage.addListener((rawMessage, sender, sendResponse) => {
       return {
         delivery: await deliveryReadiness(await activeStoredCapture()),
         error: safeActionErrorMessage(error, message.action),
+        cause: actionErrorCause(error, message.action),
         ok: false,
         ...((message.action === "application_native_select" ||
           message.action === "application_native_apply" ||

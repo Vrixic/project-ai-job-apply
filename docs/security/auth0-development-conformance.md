@@ -77,18 +77,20 @@ Application and that the user-delegated API grant contains exactly `profile:read
    the provider window. The extension must remain signed out and show the fixed cancellation
    guidance; no queued intent may be delivered.
 2. Start **Sign in** again and complete the disposable account flow. The extension must report
-   **Signed in** and expose **Refresh session** only when a rotating refresh token is available.
-3. Select **Refresh session** twice. Both rotations must finish signed in, retain the same local
-   account fence, and expose no credential or provider response. The source suite independently
-   proves that each returned rotating token replaces the preceding token.
+   **Signed in**.
+3. Let the access token expire and open the panel, twice. The panel renews the session by itself,
+   without a button. Both rotations must finish signed in, retain the same local account fence, and
+   expose no credential or provider response. The source suite independently proves that each
+   returned rotating token replaces the preceding token.
 4. In the approved transient replay harness, submit only the first invalidated refresh token once.
    Auth0 must reject it and require reauthentication for that token family. Destroy the transient
    values immediately; record only rejection and final signed-in/signed-out state.
 5. Sign in again if required, then select **Sign out**. Provider revocation/logout must finish with
    the extension signed out and local capture, pending items, account-held items, and receipts
    cleared. A protected delivery action must require sign-in again.
-6. Sign in once more, revoke the disposable identity's extension authorization in Auth0, and choose
-   **Refresh session**. Renewal must fail with fixed reauthentication guidance and no provider
+6. Sign in once more, revoke the disposable identity's extension authorization in Auth0, and open
+   the panel after the access token expires. The one automatic renewal must fail, and the panel must
+   show **Sign in again** with only **Sign in** and **Sign out of this device**, and no provider
    detail. Remove the disposable identity after both browsers complete.
 
 Run the sequence once in branded Chrome and once in branded Edge. Record all outcomes in this

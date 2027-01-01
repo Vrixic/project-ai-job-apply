@@ -447,7 +447,7 @@ describe("Workday delivery", () => {
       expect(reviewStepText(provider)).toBe("We review the job before adding it to search.");
     }
     expect(reviewStepText("lever")).toBe(
-      "We check the job with its provider before adding it to search.",
+      "We check the job with the employer's job board before adding it to search.",
     );
     expect(sharedJobStatusText({ state: "independently_verified" })).toBe("Being reviewed.");
   });

@@ -11,26 +11,33 @@
     <a class="skip-link" href="#main-content">Skip to the main part</a>
     <main id="main-content" tabindex="-1" aria-busy="false">
       <section class="session-card" aria-label="Account">
-        <div class="section-heading">
-          <span id="auth-status" class="status" aria-live="polite">Checking…</span>
-          <div class="actions compact">
-            <button id="login" type="button" hidden>Sign in</button>
-            <button id="refresh" class="quiet" type="button" hidden>Refresh session</button>
-            <button id="logout" class="quiet" type="button" hidden>Sign out</button>
-          </div>
-        </div>
+        <p id="auth-status" class="status" aria-live="polite">Checking…</p>
         <p id="detail" class="detail" aria-live="polite"></p>
+        <div class="session-actions">
+          <button id="login" type="button" hidden>Sign in</button>
+          <button id="logout" class="quiet" type="button" hidden>Sign out</button>
+        </div>
+        <details id="session-support" class="more-options" hidden>
+          <summary>Details for support</summary>
+          <p></p>
+        </details>
       </section>
 
       <header>
-        <h1>Share this job</h1>
-        <p class="lede">We check it, then add it to search.</p>
+        <h1>ApplyDash</h1>
       </header>
 
-      <div class="inspection-action">
+      <section id="apply-start" class="card" aria-labelledby="apply-start-heading" hidden>
+        <h2 id="apply-start-heading">Apply to a job</h2>
+        <p>Open a job in ApplyDash and press Apply. This panel then fills in the employer's form.</p>
+        <div id="open-applydash"></div>
+      </section>
+
+      <section id="share-start" class="card" aria-labelledby="share-start-heading">
+        <h2 id="share-start-heading">Share the job on this page</h2>
+        <p id="inspect-hint" aria-live="polite">You see what would be shared first. We check it, then add it to search.</p>
         <button id="inspect" class="primary-action" type="button">Read this page</button>
-        <p id="inspect-hint" aria-live="polite">Open a job page, then press the button to see what would be shared.</p>
-      </div>
+      </section>
 
       <section id="application-handoff" class="card" aria-labelledby="application-handoff-heading" hidden>
         <h2 id="application-handoff-heading">Your application</h2>
@@ -39,26 +46,26 @@
         <div data-handoff-result hidden></div>
         <div data-handoff-actions class="handoff-actions">
           <button type="button" class="secondary" data-native-open-form hidden>Open the application form</button>
+          <button type="button" data-native-select hidden>Use this employer page</button>
           <button type="button" data-native-apply hidden>Fill and submit my application</button>
           <button type="button" class="secondary" data-native-fill hidden>Fill only, I will submit</button>
         </div>
         <p data-native-promise hidden>We never answer attestations or signatures for you. If anything unexpected appears, nothing is submitted.</p>
         <div data-handoff-content></div>
+        <button type="button" class="secondary" data-handoff-back hidden>Back to filling</button>
         <!-- Set by the panel when Apply is pressed on the website. Never typed. -->
         <input id="application-review-link" type="hidden" />
         <details class="more-options" data-handoff-more>
           <summary>More options</summary>
-          <p data-handoff-support hidden></p>
           <div data-handoff-tools class="handoff-actions">
-            <button type="button" class="secondary" data-native-select hidden>Use this employer page</button>
-            <button type="button" class="secondary" data-handoff-load>Load approved answers</button>
-            <button type="button" class="secondary" data-handoff-form>Copy employer question structure</button>
-            <button type="button" class="secondary" data-native-clear hidden>Clear approved file transfer</button>
+            <button type="button" class="secondary" data-handoff-load>Copy my answers</button>
             <button type="button" class="secondary" data-handoff-clear>Close this application</button>
           </div>
-          <p data-native-instructions hidden>Fill and submit fills in your approved answers, attaches your resume and submits the application once. If the form has required questions only you can answer, you choose: have AI write them from your profile, or fill the rest and answer and submit yourself. Sensitive questions (attestations, signatures) are always yours. If a challenge or anything unexpected appears, nothing is submitted and you finish by hand. If it is not clear whether it went through, you check it yourself.</p>
-          <p>Question capture happens only when you press it and excludes entered answers. Clipboard copies remain under your control.</p>
-          <p>Draft documents stay in ApplyDash. Copying creates clipboard content under your control; ApplyDash cannot delete copies you paste or submit.</p>
+          <details class="more-options">
+            <summary>Details for support</summary>
+            <p data-handoff-support hidden></p>
+            <button type="button" class="secondary" data-handoff-form>Copy employer question structure</button>
+          </details>
         </details>
       </section>
 
@@ -68,7 +75,7 @@
         <div id="field-list" class="field-list"></div>
         <p id="delivery-readiness" class="delivery-readiness" role="status" aria-live="polite"></p>
         <button id="contribute" class="primary-action" type="button" disabled>Share this job</button>
-        <p class="supporting-copy">Only what is shown here is sent. <span id="review-step">We check the job with its provider before adding it to search.</span></p>
+        <p class="supporting-copy">Only what is shown here is sent. <span id="review-step">We check the job with the employer's job board before adding it to search.</span></p>
         <p id="contribute-outcome" class="contribute-outcome" tabindex="-1" hidden></p>
       </section>
 
@@ -77,11 +84,11 @@
         <summary>More options</summary>
       <details id="queue-panel" class="disclosure queue-disclosure">
         <summary>
-          <h2 class="summary-heading">Delivery queue</h2>
-          <span id="queue-status" class="summary-status" aria-live="polite">0 pending · 0 stopped</span>
+          <h2 class="summary-heading">Jobs waiting to be shared</h2>
+          <span id="queue-status" class="summary-status" aria-live="polite">0 waiting · 0 stopped</span>
         </summary>
         <div class="disclosure-content">
-          <p>Items stay on this device until delivery succeeds, they stop, or you remove them.</p>
+          <p>Jobs stay on this device until they are shared, they stop, or you remove them.</p>
           <div class="queue-actions">
             <button id="retry" class="quiet" type="button" hidden>Retry now</button>
             <button id="retry-stopped" class="quiet" type="button" hidden>Retry stopped</button>
@@ -97,7 +104,7 @@
           <span id="contributions-status" class="summary-status">Review status</span>
         </summary>
         <div class="disclosure-content">
-          <p>Load your latest 25 shared jobs from this account. Job titles show only for jobs shared from this device since you last signed in. Sign out clears this device's receipts, not the server's shared jobs. No background status polling.</p>
+          <p>Load your latest 25 shared jobs from this account. Job titles show only for jobs shared from this device since you last signed in. Signing out clears this list on this device, not the jobs you shared. Their status is checked only when you ask.</p>
           <button id="refresh-shared-jobs" class="quiet" type="button" disabled>Refresh shared jobs</button>
           <p id="shared-jobs-status" role="status" aria-live="polite" tabindex="-1"></p>
           <div id="contribution-list"></div>
@@ -109,8 +116,8 @@
 
       <dialog id="appeal-dialog" aria-labelledby="appeal-heading">
         <form id="appeal-form" method="dialog">
-          <h2 id="appeal-heading">Appeal contribution decision</h2>
-          <label for="appeal-evidence">Evidence supporting this appeal</label>
+          <h2 id="appeal-heading">Ask for another review of this job</h2>
+          <label for="appeal-evidence">Why should the decision change?</label>
           <textarea
             id="appeal-evidence"
             name="appeal-evidence"
@@ -118,10 +125,10 @@
             maxlength="2000"
             required
           ></textarea>
-          <p>Only a SHA-256 digest is sent. This text is cleared after submission.</p>
+          <p>Your text is not sent: only a fingerprint of it (a SHA-256 digest) is. The text is cleared after that.</p>
           <div class="actions compact">
             <button id="cancel-appeal" class="quiet" type="button">Cancel</button>
-            <button type="submit">Confirm &amp; submit appeal</button>
+            <button type="submit">Send the appeal</button>
           </div>
         </form>
       </dialog>
@@ -135,7 +142,9 @@
             <li>To share a job, ApplyDash reads a page only after you click its icon there or press Read this page.</li>
             <li>No raw page, browsing history, cookies, form values, tokens, or private notes are collected.</li>
             <li data-application-fact hidden>While an application is open, ApplyDash looks at the employer page to find its form, and after a fill to see whether the employer confirms that you submitted.</li>
-            <li data-application-fact hidden>Your approved answers are shown for a short time and are held in the extension's memory only. Copying one creates a clipboard copy under your control.</li>
+            <li data-application-fact hidden>Fill and submit fills in your approved answers, attaches your resume and submits the application once. If the form has required questions only you can answer, you choose: have AI write them from your profile, or fill the rest and answer and submit yourself. Attestations and signatures are always yours. If a challenge or anything unexpected appears, nothing is submitted and you finish by hand. If it is not clear whether it went through, you check it yourself.</li>
+            <li data-application-fact hidden>Your approved answers are shown for a short time and are held in the extension's memory only. Copying one creates a clipboard copy under your control: ApplyDash cannot delete copies you paste or submit. Draft documents stay in ApplyDash.</li>
+            <li data-application-fact hidden>The employer's question structure is copied only when you press the button for it, and never includes entered answers.</li>
             <li data-application-fact hidden>While it fills a form, ApplyDash sees which questions already have an answer. The form's questions and their options can be sent to ApplyDash so that AI can suggest an answer; what you typed is not.</li>
             <li data-application-fact hidden>An answer you give on the page during a fill can be offered to you for next time. It is saved to your Profile only when you press Save. That is the one form value ApplyDash keeps.</li>
           </ul>

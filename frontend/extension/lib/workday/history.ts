@@ -218,6 +218,8 @@ const dateBoxes = (entry: Element, view: View) =>
     return box instanceof view.HTMLInputElement ? [{ name, box }] : [];
   });
 
+const isDayBox = ({ name }: { name: string }) => name === "dateSectionDay";
+
 /** Whether a date question shows its boxes and one of them is empty. */
 export const dateUnanswered = (entry: Element, view: View) =>
   dateBoxes(entry, view).some(({ box }) => dateBoxEmpty(box));
@@ -502,6 +504,8 @@ async function fillPanel(
     let why: string | undefined;
     try {
       if (detail.write === "text") written = writeText(question, view, value);
+      // The Profile keeps only the month and year of a job or school, so its day is nobody's answer.
+      else if (detail.write === "date" && dateBoxes(question, view).some(isDayBox)) why = "day";
       // A question that asks for the year alone shows only the year box.
       else if (detail.write === "date") written = await writeDate(question, view, value, hooks);
       else

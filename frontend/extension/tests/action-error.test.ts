@@ -1,58 +1,57 @@
 import { describe, expect, it } from "vitest";
-import { safeActionErrorMessage } from "../lib/action-error";
+import { actionErrorCause, safeActionErrorMessage } from "../lib/action-error";
 
 describe("extension privacy-safe action errors", () => {
   it.each([
     ["authorization_cancelled", "login", "Sign-in was cancelled."],
     ["access_denied", "login", "Sign-in was cancelled."],
-    ["configuration_required", "login", "Public Auth0 configuration is required."],
+    ["configuration_required", "login", "Sign-in is not working right now."],
     [
       "contribution_request_too_large",
       "enqueue",
       "The job details are too large to send. This job cannot be shared. No shortened text was shared.",
     ],
-    [
-      "development_contribution_disabled",
-      "enqueue",
-      "Jobs from this site cannot be shared with this build yet.",
-    ],
-    [
-      "token_request_failed",
-      "login",
-      "Auth0 did not accept the sign-in token exchange. Check the exact callback URL and application grants, then try again.",
-    ],
-    [
-      "token_request_failed",
-      "refresh",
-      "Auth0 did not refresh the session. Sign in again to continue.",
-    ],
+    ["development_contribution_disabled", "enqueue", "Jobs from this site cannot be shared yet."],
+    ["token_request_failed", "login", "Sign-in did not finish. Try again in a minute."],
+    ["token_request_failed", "refresh", "You are signed out. Sign in again to continue."],
     [
       "required_scope_missing",
       "login",
-      "The Auth0 application grant is missing a required API permission.",
+      "Sign-in worked, but your account is missing a permission. Contact support.",
     ],
     [
       "invalid_token_identity",
       "login",
-      "Auth0 returned an invalid account identity. Sign in again to continue.",
+      "Your account could not be confirmed. Sign in again to continue.",
     ],
     [
       "identity_changed",
       "refresh",
-      "Auth0 returned a different account during refresh. Sign in again before adding a job.",
+      "A different account answered, so you are not signed in. Sign in again before you share a job.",
     ],
     [
       "The authorization callback state did not match",
       "login",
-      "The authentication response was rejected. Start sign in again.",
+      "Sign-in could not be confirmed. Sign in again.",
     ],
     [
       "revocation_failed",
       "logout",
-      "Auth0 revocation could not be confirmed. Local extension data was cleared.",
+      "You are signed out on this device and its saved data was cleared, but signing out everywhere could not be confirmed.",
     ],
   ])("projects %s during %s without raw provider detail", (error, action, expected) => {
     expect(safeActionErrorMessage(new Error(error), action)).toBe(expected);
+  });
+
+  it("names the cause apart, for support, and only causes of its own", () => {
+    const cause = (text: string) => actionErrorCause(new Error(text), "login");
+    expect(
+      safeActionErrorMessage(new Error("Authorization page could not be loaded."), "login"),
+    ).toBe("Sign-in did not open. Try again in a minute.");
+    expect(cause("Authorization page could not be loaded.")).toBe("sign_in_page_not_loaded");
+    expect(cause("token_request_failed")).toBe("token_request_failed");
+    expect(cause("The authorization callback state did not match")).toBe("sign_in_answer_rejected");
+    expect(cause("provider said: secret-token")).toBeUndefined();
   });
 
   it("keeps unknown errors non-disclosing", () => {

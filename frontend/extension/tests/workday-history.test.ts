@@ -283,6 +283,28 @@ describe("Workday work history and education", () => {
     ]);
   });
 
+  it("leaves a date that asks for a day to the candidate, and still fills month and year", async () => {
+    const root = mount(section("work", [panel("work", 1)]));
+    root
+      .querySelector('[data-automation-id="formField-startDate"] input')
+      ?.insertAdjacentHTML(
+        "afterend",
+        `<input type="text" role="spinbutton" data-automation-id="dateSectionDay-input">`,
+      );
+    const result = await fillWorkdayHistory(
+      root,
+      [...PACKET.slice(0, 3), approved("history.work.1.end_date", "2023-02-01")],
+      hooks(),
+    );
+    const origin = "workExperience-41";
+    expect(dateParts(origin, "startDate")).toEqual(["", "", ""]);
+    expect(dateParts(origin, "endDate")).toEqual(["02", "2023"]);
+    expect(result.outcomes).toEqual([
+      expect.objectContaining({ kind: "work", status: "left", left: ["start_date"] }),
+    ]);
+    expect(result.notes).toContain("history:work:missed:1:start_date-day");
+  });
+
   it("writes a job's role description into its empty box", async () => {
     const root = mount(section("work", [panel("work", 1)]));
     const description = "- Built a synthetic thing\n- Ran a synthetic team";

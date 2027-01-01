@@ -153,7 +153,7 @@ describe("isolated real extension provider builds", () => {
           'id="contributions-panel"',
           'id="appeal-dialog"',
           "Your shared jobs",
-          "Delivery queue",
+          "Jobs waiting to be shared",
           "DEVELOPMENT_DIAGNOSTICS_START",
         ]) {
           expect(html.includes(marker)).toBe(mode === "true");

@@ -243,7 +243,7 @@ function PacketReview({
 
 /**
  * The work history and education this application carries, from the candidate's profile as it
- * was when the packet was prepared. Autofill adds them to forms that ask for each job and school.
+ * was when the packet was prepared. ApplyDash adds them to forms that ask for each job and school.
  */
 function HistoryReview({ history }: { history: ReturnType<typeof historyLines> }) {
   const groups = [
@@ -260,7 +260,7 @@ function HistoryReview({ history }: { history: ReturnType<typeof historyLines> }
     <section aria-label="Work history and education">
       <h4>From your profile</h4>
       <p>
-        Autofill adds these to employer forms that ask for each job and school. Edits to your
+        ApplyDash adds these to employer forms that ask for each job and school. Edits to your
         profile after you approve do not change this application.
       </p>
       {groups.map((group) => (

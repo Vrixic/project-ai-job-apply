@@ -271,9 +271,13 @@ describe("what is not finished stays in reach without a link", () => {
     await progress({ kind: "left", ref: "f0" });
     run?.(FILLED);
     await settle();
-    await press("[data-handoff-clear]");
-    expect(line()).toBe("");
+    // The link goes with a hidden panel; what is not finished stays.
+    await setVisible("hidden");
+    await setVisible("visible");
+    expect(field().value).toBe("");
     expect(card()).toBe(true);
+    await press("[data-handoff-clear]");
+    expect(card()).toBe(false);
   });
 
   // The general filler's two ways to end unfinished (ADR-071).
@@ -283,7 +287,7 @@ describe("what is not finished stays in reach without a link", () => {
       0,
       undefined,
       ["steps:1", "manual:website", "unplaced:documents.resume"],
-      "Your resume was not attached",
+      "Resume: not attached",
     ],
   ])("keeps what the general filler left: %i open", async (open, names, notes, said) => {
     await start();
@@ -303,9 +307,10 @@ describe("what is not finished stays in reach without a link", () => {
     expect(find('[data-result-list="left"]').textContent).toContain(said);
     expect(line()).toContain("cannot see on this site whether you submitted");
     expect(line()).not.toContain("ApplyDash records it");
-    expect(document.body.textContent).toContain("Autofill has ended on this page.");
-    expect(document.body.textContent).not.toContain("carries on from the next page");
-    await press("[data-handoff-clear]");
+    expect(document.body.textContent).toContain("Filling has ended on this page.");
+    expect(document.body.textContent).not.toContain("goes on from the next page");
+    await setVisible("hidden");
+    await setVisible("visible");
     expect(card()).toBe(true);
   });
 
@@ -328,17 +333,24 @@ describe("what is not finished stays in reach without a link", () => {
     expect(card()).toBe(true);
   });
 
-  it("keeps Clear approved file transfer while the extension holds files, and says so", async () => {
+  it("gives up the approved files when the application is closed, and says so if it cannot", async () => {
     await open();
     await arrive();
+    const send = vi.mocked(chrome.runtime.sendMessage);
+    const answer = send.getMockImplementation() as unknown as (message: object) => unknown;
+    let reachable = false;
+    send.mockImplementation((async (message: { action: string }) =>
+      message.action === "application_native_clear" && !reachable
+        ? { ok: false }
+        : answer(message)) as never);
     intent = { ok: true, filesHeld: true };
     await press("[data-handoff-clear]");
     expect(card()).toBe(true);
-    expect(line()).toContain("still holds the approved files");
+    expect(line()).toContain("may still hold this application's files");
+    reachable = true;
     intent = { ok: true };
-    await press("[data-native-clear]");
-    expect(line()).toContain("Approved file transfer cleared");
     await press("[data-handoff-clear]");
+    expect(send).toHaveBeenCalledWith({ action: "application_native_clear" });
     expect(card()).toBe(false);
   });
 
@@ -346,7 +358,7 @@ describe("what is not finished stays in reach without a link", () => {
     intent = { ok: true, filesHeld: true };
     await open();
     expect(card()).toBe(true);
-    expect(find("[data-native-clear]").hidden).toBe(false);
+    expect(find("[data-handoff-clear]").hidden).toBe(false);
   });
 });
 
@@ -407,7 +419,7 @@ describe("asking Chrome for the job's own site (ADR-071)", () => {
     expect(request).toHaveBeenCalledTimes(where === "here" ? 0 : 1);
     expect(set).toHaveBeenCalledWith({ siteAccessDeclined: [SITE] });
     expect(box()).toBeNull();
-    expect(line()).toContain("Autofill still works: click the ApplyDash icon");
+    expect(line()).toContain("ApplyDash can still fill in the form: click the ApplyDash icon");
   });
 
   it("is not offered again after a no, nor in a build that may not ask", async () => {

@@ -158,9 +158,9 @@ export function ManualFormConfirmation({
     <div className="form-check">
       <h5>Check the employer's form first</h5>
       <p>
-        Before you submit on the employer's site, press Copy employer question structure in the
-        extension, then paste it here within 60 seconds. We check that the questions are still the
-        ones you approved.
+        Before you submit on the employer's site, open the extension, then More options and Details
+        for support. Press Copy employer question structure there and paste it here within 60
+        seconds. We check that the questions are still the ones you approved.
       </p>
       <label htmlFor={id}>The employer's questions, copied from the extension</label>
       <textarea

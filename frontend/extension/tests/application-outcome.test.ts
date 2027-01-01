@@ -120,20 +120,15 @@ describe("before anything is pressed", () => {
     );
     const more = find<HTMLDetailsElement>("[data-handoff-more]");
     expect(more.open).toBe(false);
-    for (const selector of [
-      "[data-native-select]",
-      "[data-handoff-load]",
-      "[data-handoff-form]",
-      "[data-native-clear]",
-      "[data-handoff-clear]",
-      "[data-native-instructions]",
-    ]) {
-      expect(more.contains(find(selector))).toBe(true);
-      expect(find(selector).hidden).toBe(false);
-    }
-    expect(find("[data-native-instructions]").textContent).toContain(
-      "submits the application once",
-    );
+    expect([...more.querySelectorAll("button")].map((button) => button.textContent)).toEqual([
+      "Copy my answers",
+      "Close this application",
+      "Copy employer question structure",
+    ]);
+    // Only for support: folded once more.
+    expect(find("[data-handoff-form]").closest("details")).not.toBe(more);
+    expect(find(".privacy").textContent).toContain("submits the application once");
+    expect(find("[data-native-select]").hidden).toBe(true);
     expect(runs()).toBe(0);
   });
 
@@ -181,7 +176,7 @@ describe("after the employer confirmed the application", () => {
     intent = { ...pending, expiresAtMs: 2 };
     await look();
     expect(line()).not.toContain("Submitted.");
-    expect(sends()).toHaveLength(3);
+    expect(sends()).toHaveLength(2);
     expect(runs()).toBe(1);
   });
 });
@@ -217,13 +212,15 @@ describe("when it is not known whether the application went out", () => {
     expect(sends()).toEqual([]);
   });
 
-  it("stays so after the held files are cleared, and in a panel that was opened again", async () => {
+  it("says so in a panel that was opened again, until the application is closed", async () => {
     intent = { ...pending, outcome: "unknown" };
     await open();
     expect(line()).toContain("It is not known");
-    await press("[data-native-clear]");
-    expect(line()).toContain("It is not known");
     expect(sends()).toEqual([]);
+    intent = { ok: true };
+    await press("[data-handoff-clear]");
+    expect(sent.some(({ action }) => action === "application_native_clear")).toBe(true);
+    expect(document.documentElement.hasAttribute("data-application-open")).toBe(false);
   });
 
   it("turns into Submitted when the employer's confirmation is seen", async () => {

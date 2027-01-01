@@ -1,20 +1,21 @@
 import { describe, expect, it } from "vitest";
 import { historyNote as noteLines } from "../lib/run-result";
 
-const historyNote = (note: string) => noteLines(note).map(({ text }) => text);
+const historyNote = (note: string) =>
+  noteLines(note).map(({ text, reason }) => `${text}. ${reason}`);
 
 describe("history notes in words", () => {
-  it("names the details Autofill left for each entry, never a value", () => {
+  it("names each detail that was left and why, never a value", () => {
     expect(historyNote("history:work:missed:2:description")).toEqual([
-      "Work Experience 2: Autofill left Role Description for you to fill.",
+      "Job 2: description. ApplyDash could not write it on the page.",
     ]);
-    const [education] = historyNote("history:education:missed:1:school-open.degree-match");
-    expect(education).toContain(
-      "Education 1: Autofill left School or University (its list did not open or showed no results), Degree (its list did not have your saved answer) for you to fill.",
-    );
-    expect(education).toContain("Bachelor of Science");
-    expect(historyNote("history:work:undescribed:1")[0]).toContain("Achievements");
-    expect(historyNote("history:work:unlocated:1")[0]).toContain("no Location");
+    const education = historyNote("history:education:missed:1:school-open.degree-match");
+    expect(education).toHaveLength(2);
+    expect(education[0]).toBe("School 1: school. Its list did not open or showed no results.");
+    expect(education[1]).toContain("School 1: degree. Its list did not have your saved answer.");
+    expect(education[1]).toContain("Bachelor of Science");
+    expect(historyNote("history:work:undescribed:1")[0]).toContain("no description");
+    expect(historyNote("history:work:unlocated:1")[0]).toContain("no location");
   });
 
   it("says nothing for an unknown detail or the old count note", () => {

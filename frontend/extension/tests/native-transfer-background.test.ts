@@ -585,84 +585,101 @@ describe("answers suggested for questions left open", () => {
   const WHATSAPP = "Do you opt-in to receive WhatsApp messages from us?";
   const TRAVEL = "Are you willing to travel?";
 
-  it("asks AI only the rest, chooses nothing before the press, and keeps the messages choice", async () => {
-    vi.spyOn(AdapterRegistry.prototype, "executionStatus").mockReturnValue({
-      mode: "autofill",
-      reasons: [],
-    });
-    const f = uploadedSetup();
-    const applied: unknown[] = [];
-    const page = f.browser.tabs.sendMessage as ReturnType<typeof vi.fn>;
-    page.mockImplementation(
-      async (_tab: number, message: { schema: string; nonce: string; answers?: unknown }) => {
-        if (message.schema === "application-execution-inspect.v1")
+  const UNSURE = {
+    ref: "f2",
+    status: "decided",
+    option: "Yes",
+    probability: 0.89,
+    confidence: 0.9,
+    category: "restricted",
+  };
+  it.each([
+    ["cannot be asked", () => Response.json({ code: "unavailable" }, { status: 503 }), true],
+    ["is not sure enough", () => Response.json({ answers: [UNSURE] }), false],
+  ] as const)(
+    "asks AI only the rest, chooses nothing before the press, and keeps the messages choice, when AI %s",
+    async (_name, aiAnswer, unavailable) => {
+      vi.spyOn(AdapterRegistry.prototype, "executionStatus").mockReturnValue({
+        mode: "autofill",
+        reasons: [],
+      });
+      const f = uploadedSetup();
+      const applied: unknown[] = [];
+      const page = f.browser.tabs.sendMessage as ReturnType<typeof vi.fn>;
+      page.mockImplementation(
+        async (_tab: number, message: { schema: string; nonce: string; answers?: unknown }) => {
+          if (message.schema === "application-execution-inspect.v1")
+            return {
+              schema: "application-execution-inspection.v1",
+              nonce: message.nonce,
+              formHash: "a".repeat(64),
+              challengePresent: false,
+              needs: 2,
+              choices: [
+                { ref: "f1", question: WHATSAPP, options: ["Yes", "No"] },
+                { ref: "f2", question: TRAVEL, options: ["Yes", "No"] },
+              ],
+            };
+          if (message.schema !== "application-execution-choices-apply.v1") return undefined;
+          applied.push(message.answers);
           return {
-            schema: "application-execution-inspection.v1",
+            schema: "application-execution-choices-apply-result.v1",
             nonce: message.nonce,
-            formHash: "a".repeat(64),
-            challengePresent: false,
-            needs: 2,
-            choices: [
-              { ref: "f1", question: WHATSAPP, options: ["Yes", "No"] },
-              { ref: "f2", question: TRAVEL, options: ["Yes", "No"] },
-            ],
+            applied: (message.answers as { ref: string }[]).map((entry) => entry.ref),
+            skipped: 0,
           };
-        if (message.schema !== "application-execution-choices-apply.v1") return undefined;
-        applied.push(message.answers);
-        return {
-          schema: "application-execution-choices-apply-result.v1",
-          nonce: message.nonce,
-          applied: (message.answers as { ref: string }[]).map((entry) => entry.ref),
-          skipped: 0,
-        };
-      },
-    );
-    const asked: string[] = [];
-    const saves: string[] = [];
-    const before = f.send.getMockImplementation();
-    f.send.mockImplementation(async (url, init) => {
-      if (String(url).includes("/choice-answers")) {
-        asked.push(String(init?.body));
-        return Response.json({ code: "unavailable" }, { status: 503 });
-      }
-      if (String(url).includes("/v1/profile/application-answers")) {
-        if (init?.method === "POST") saves.push(String(init.body));
-        return Response.json({ answers: [] });
-      }
-      return before?.(url, init) as Promise<Response>;
-    });
-    const packet = f.fixture.application.currentPacket;
-    if (packet?.form) packet.form.formHash = "a".repeat(64);
+        },
+      );
+      const asked: string[] = [];
+      const saves: string[] = [];
+      const before = f.send.getMockImplementation();
+      f.send.mockImplementation(async (url, init) => {
+        if (String(url).includes("/choice-answers")) {
+          asked.push(String(init?.body));
+          return aiAnswer();
+        }
+        if (String(url).includes("/v1/profile/application-answers")) {
+          if (init?.method === "POST") saves.push(String(init.body));
+          return Response.json({ answers: [] });
+        }
+        return before?.(url, init) as Promise<Response>;
+      });
+      const packet = f.fixture.application.currentPacket;
+      if (packet?.form) packet.form.formHash = "a".repeat(64);
 
-    await f.composition.select(LINK);
-    const refused = await f.composition.apply(LINK, true);
-    expect(refused).toMatchObject({ stage: "page-not-ready", choosable: 2 });
-    expect(JSON.stringify(refused)).not.toContain("WhatsApp");
-    const result = await f.composition.choices(LINK);
-    expect(result).toMatchObject({ asked: 2, applied: [], left: 0, unavailable: "unavailable" });
-    // The one AI could not decide is asked too, not left without a word.
-    expect(result.proposals).toMatchObject([
-      { ref: "f1", options: ["Yes", "No"] },
-      { ref: "f2", options: ["Yes", "No"], note: expect.stringContaining("No saved answer") },
-    ]);
-    expect(asked).toHaveLength(1);
-    expect(asked[0]).toContain(TRAVEL);
-    expect(asked[0]).not.toContain("WhatsApp");
-    expect(applied).toEqual([]);
+      await f.composition.select(LINK);
+      const refused = await f.composition.apply(LINK, true);
+      expect(refused).toMatchObject({ stage: "page-not-ready", choosable: 2 });
+      expect(JSON.stringify(refused)).not.toContain("WhatsApp");
+      const result = await f.composition.choices(LINK);
+      expect(result).toMatchObject({ asked: 2, applied: [], left: 0 });
+      expect(result.unavailable).toBe(unavailable ? "unavailable" : undefined);
+      // What AI is not sure of is never put forward as its answer.
+      expect(result.proposals.some((proposal) => "option" in proposal)).toBe(false);
+      // The one AI could not decide is asked too, not left without a word.
+      expect(result.proposals).toMatchObject([
+        { ref: "f1", options: ["Yes", "No"] },
+        { ref: "f2", options: ["Yes", "No"], note: expect.stringContaining("No saved answer") },
+      ]);
+      expect(asked).toHaveLength(1);
+      expect(asked[0]).toContain(TRAVEL);
+      expect(asked[0]).not.toContain("WhatsApp");
+      expect(applied).toEqual([]);
 
-    await expect(f.composition.confirmChoice(LINK, "f1", true, "No")).resolves.toEqual({
-      ok: true,
-      applied: true,
-      remembered: true,
-    });
-    expect(applied).toEqual([[{ ref: "f1", option: "No" }]]);
-    expect(saves).toHaveLength(1);
-    // A proposal is used once.
-    await expect(f.composition.confirmChoice(LINK, "f1", true, "Yes")).resolves.toEqual({
-      ok: true,
-      applied: false,
-    });
-  });
+      await expect(f.composition.confirmChoice(LINK, "f1", true, "No")).resolves.toEqual({
+        ok: true,
+        applied: true,
+        remembered: true,
+      });
+      expect(applied).toEqual([[{ ref: "f1", option: "No" }]]);
+      expect(saves).toHaveLength(1);
+      // A proposal is used once.
+      await expect(f.composition.confirmChoice(LINK, "f1", true, "Yes")).resolves.toEqual({
+        ok: true,
+        applied: false,
+      });
+    },
+  );
 });
 
 describe("a run refused before any attempt gives the selection back", () => {

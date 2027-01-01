@@ -1,4 +1,5 @@
 import type { ResultLine } from "./run-result";
+import { answerLine } from "./run-result-view";
 
 /**
  * What AI did with the choice questions the fill left to the candidate (ADR-061), shown in the panel.
@@ -80,70 +81,88 @@ export function isChoiceResult(value: unknown): value is ChoiceResult {
   );
 }
 
-/**
- * What happened to the choice questions, one line for each thing. Once the candidate has answered
- * every proposal, `confirmed` says how many were chosen on the page.
- */
-export function choiceLines(
-  result: ChoiceResult,
-  confirmed?: { chosen: number; declined: number },
-): ResultLine[] {
-  if (result.asked === 0) return [];
-  if (result.unavailable && result.applied.length === 0 && result.proposals.length === 0)
-    return [
-      {
-        kind: "left",
-        text:
-          result.unavailable === "signin"
-            ? "AI could not answer the choice questions: sign in to the extension and press Fill again."
-            : "AI answers for the choice questions are not available right now, so they are yours to answer.",
-      },
-    ];
-  const lines: ResultLine[] = [];
-  const saved = result.applied.filter((entry) => entry.saved).length;
-  const chosen = result.applied.length - saved;
-  if (saved)
-    lines.push({
-      kind: "check",
-      text: `${saved} ${saved === 1 ? "answer was" : "answers were"} filled from your Profile.`,
-    });
-  if (chosen)
-    lines.push({
-      kind: "check",
-      text: `AI chose ${chosen} ${chosen === 1 ? "answer" : "answers"}: check ${chosen === 1 ? "it" : "them"} on the page and change any that is wrong.`,
-    });
-  if (confirmed?.chosen)
-    lines.push({
-      kind: "check",
-      text: `${confirmed.chosen} ${confirmed.chosen === 1 ? "answer" : "answers"} you confirmed ${confirmed.chosen === 1 ? "is" : "are"} on the page.`,
-    });
-  if (result.proposals.length && !confirmed)
-    lines.push({
-      kind: "left",
-      text: `${result.proposals.length} ${result.proposals.length === 1 ? "answer waits" : "answers wait"} for your confirmation below.`,
-    });
-  const own = result.left + (confirmed?.declined ?? 0);
-  if (own > 0)
-    lines.push({
-      kind: "left",
-      text: `${own} choice ${own === 1 ? "question still needs" : "questions still need"} your own answer.`,
-    });
-  return lines;
+/** What the candidate answered to the proposals: what is now on the page, and how many are not. */
+export interface ChoiceReplies {
+  chosen: { question: string; option: string }[];
+  declined: number;
 }
 
-/** The same as one sentence, for the status line while a run goes on. */
-export function choiceSummary(
-  result: ChoiceResult,
-  confirmed?: { chosen: number; declined: number },
-): string {
-  return choiceLines(result, confirmed)
-    .map(({ text }) => ` ${text}`)
+const inShort = ({ question, option }: { question: string; option: string }) => ({
+  // Without the employer's mark for a required question.
+  text: shorten(question, 140).replace(/\s*\*$/u, ""),
+  answer: shorten(option, 60),
+});
+
+const unavailableLine = (reason: string): ResultLine => ({
+  kind: "left",
+  text: "Choice questions: answer them yourself",
+  reason:
+    reason === "signin"
+      ? "AI could not answer them because you are signed out. Sign in, then press Fill again."
+      : "AI answers are not available right now.",
+});
+
+/** What happened to the choice questions, one line for each answer and its reason. */
+export function choiceLines(result: ChoiceResult, replies?: ChoiceReplies): ResultLine[] {
+  if (result.asked === 0) return [];
+  if (result.unavailable && result.applied.length === 0 && result.proposals.length === 0)
+    return [unavailableLine(result.unavailable)];
+  const own = result.left + (replies?.declined ?? 0);
+  return [
+    ...result.applied.map(
+      (entry): ResultLine => ({
+        kind: "check",
+        ...inShort(entry),
+        reason: entry.saved ? "This is your saved answer." : "AI chose it from your Profile.",
+      }),
+    ),
+    ...(replies?.chosen ?? []).map(
+      (entry): ResultLine => ({ kind: "check", ...inShort(entry), reason: "You confirmed it." }),
+    ),
+    ...(own > 0
+      ? [
+          {
+            kind: "left" as const,
+            text: `${own} choice ${own === 1 ? "question" : "questions"}: answer ${own === 1 ? "it" : "them"} yourself`,
+          },
+        ]
+      : []),
+  ];
+}
+
+/** How many answers wait for the candidate, as the status line says it. */
+export const needsOk = (count: number) =>
+  `${count} ${count === 1 ? "answer needs" : "answers need"} your OK`;
+
+/** What happened to the choice questions in a sentence or two, while a run goes on. */
+export function choiceSummary(result: ChoiceResult): string {
+  if (result.asked === 0) return "";
+  const { applied, proposals, left, unavailable } = result;
+  const saved = applied.filter((entry) => entry.saved).length;
+  const chosen = applied.length - saved;
+  return [
+    unavailable && !applied.length && !proposals.length
+      ? "AI answers are not available, so the choice questions are yours to answer."
+      : "",
+    saved
+      ? `${saved} ${saved === 1 ? "answer was" : "answers were"} filled from your Profile.`
+      : "",
+    chosen ? `AI chose ${chosen} ${chosen === 1 ? "answer" : "answers"}.` : "",
+    proposals.length ? `${needsOk(proposals.length)} below.` : "",
+    left && !unavailable
+      ? `${left} choice ${left === 1 ? "question still needs" : "questions still need"} your own answer.`
+      : "",
+  ]
+    .filter(Boolean)
+    .map((sentence) => ` ${sentence}`)
     .join("");
 }
 
 export interface ChoiceResultsView {
   /** Resolves "done" when every proposal is answered, "cancelled" if the view is closed first. */
   settled: Promise<"done" | "cancelled">;
+  /** The result of the run lists the chosen answers now, so they are not listed here as well. */
+  listed(): void;
   dispose(): void;
 }
 
@@ -161,53 +180,33 @@ export function showChoiceResults(
   box.dataset.choiceResults = "";
   box.setAttribute("role", "group");
   box.setAttribute("aria-label", "Suggested answers");
-  let open = result.proposals.length;
   let finish: (outcome: "done" | "cancelled") => void = () => undefined;
   const settled = new Promise<"done" | "cancelled">((resolve) => {
     finish = resolve;
   });
-  if (open === 0) finish("done");
-
-  if (result.applied.length) {
-    const heading = doc.createElement("p");
-    heading.textContent = result.applied.every((entry) => entry.saved)
-      ? "From your saved answers (check them on the page):"
-      : "Chosen by AI (check them on the page):";
-    const list = doc.createElement("ul");
-    for (const entry of result.applied) {
-      const item = doc.createElement("li");
-      item.dataset.choiceApplied = "";
-      item.textContent = `${shorten(entry.question, 140)}: ${shorten(entry.option, 60)}${
-        entry.saved ? " (your saved answer)" : ""
-      }`;
-      list.append(item);
-    }
-    box.append(heading, list);
-  }
-
-  for (const proposal of result.proposals) {
+  const waiting = result.proposals.map((proposal) => {
     const row = doc.createElement("div");
     row.dataset.choiceProposal = proposal.ref;
+    row.tabIndex = -1;
     // Long answers get a line each; Yes and No share one.
     if ("options" in proposal && proposal.options.some((option) => option.length > 16))
       row.dataset.choiceLong = "";
+    const { text: asked } = inShort({ question: proposal.question, option: "" });
+    const question = doc.createElement("p");
+    question.className = "choice-question";
+    question.textContent = asked;
     const text = doc.createElement("p");
-    const asked = shorten(proposal.question, 140);
-    const heading: HTMLElement[] = [];
-    if ("note" in proposal) {
-      const question = doc.createElement("p");
-      question.className = "choice-question";
-      // Without the employer's mark for a required question.
-      question.textContent = asked.replace(/\s*\*$/u, "");
-      heading.push(question);
-      text.textContent = proposal.note;
-    } else
-      text.textContent = `Restricted question: ${asked} AI suggests "${shorten(proposal.option, 60)}" (${Math.round(proposal.probability * 100)}% sure, from your own saved statement). Nothing is chosen until you confirm.`;
+    if ("note" in proposal) text.textContent = proposal.note;
+    else {
+      const option = doc.createElement("strong");
+      option.textContent = shorten(proposal.option, 60);
+      text.append("AI matched this to your saved answer: ", option, ". Use it here?");
+    }
     const long = "options" in proposal && proposal.options.length > BUTTON_OPTIONS;
     const picks = "options" in proposal && !long ? proposal.options : [undefined];
     const list = long ? doc.createElement("select") : undefined;
     if (list && "options" in proposal) {
-      list.setAttribute("aria-label", asked.replace(/\s*\*$/u, ""));
+      list.setAttribute("aria-label", asked);
       list.add(new Option("Choose an answer", ""));
       for (const option of proposal.options) list.add(new Option(option, option));
     }
@@ -220,8 +219,8 @@ export function showChoiceResults(
       use.textContent =
         option !== undefined
           ? shorten(option, 200)
-          : "note" in proposal && "option" in proposal
-            ? `Use "${shorten(proposal.option, 60)}"`
+          : "option" in proposal
+            ? `Use ${shorten(proposal.option, 60)}`
             : "Use this answer";
       use.addEventListener("click", () => {
         if (!list) return void answer(true, option);
@@ -235,13 +234,7 @@ export function showChoiceResults(
     skip.dataset.choiceSkip = proposal.ref;
     skip.className = "secondary";
     skip.textContent = "I will answer it myself";
-    row.append(...heading, text, ...(list ? [list] : []), ...uses, skip);
-    const settle = (message: string) => {
-      row.replaceChildren(...heading);
-      const done = doc.createElement("p");
-      done.textContent = message;
-      row.append(done);
-    };
+    row.append(question, text, ...(list ? [list] : []), ...uses, skip);
     const answer = async (accept: boolean, option?: string) => {
       for (const use of uses) use.disabled = true;
       skip.disabled = true;
@@ -254,25 +247,48 @@ export function showChoiceResults(
       } catch {
         applied = false;
       }
-      open -= 1;
-      if (open <= 0) finish("done");
-      settle(
-        !accept
-          ? "Left to you."
-          : applied === "not_saved"
-            ? "Chosen on the page: check it. It could not be saved for next time."
-            : applied
-              ? "Chosen on the page: check it."
-              : "It could not be chosen: answer it yourself on the page.",
-      );
+      const done = doc.createElement("p");
+      done.textContent = !accept
+        ? "Left to you."
+        : applied === "not_saved"
+          ? "Chosen on the page: check it. It could not be saved for next time."
+          : applied
+            ? "Chosen on the page: check it."
+            : "It could not be chosen: answer it yourself on the page.";
+      const focused = row.contains(doc.activeElement) || doc.activeElement === doc.body;
+      row.replaceChildren(question, done);
+      // One question at a time: the next one takes the place of the one just answered.
+      const next = waiting[waiting.indexOf(row) + 1];
+      if (!next) return finish("done");
+      row.after(next);
+      if (focused) next.focus({ preventScroll: true });
     };
     skip.addEventListener("click", () => void answer(false));
-    box.append(row);
+    return row;
+  });
+  if (waiting[0]) box.append(waiting[0]);
+  else finish("done");
+
+  const applied = doc.createElement("section");
+  if (result.applied.length) {
+    const heading = doc.createElement("p");
+    heading.textContent = "Chosen for you, check on the page";
+    const list = doc.createElement("ul");
+    for (const entry of result.applied) {
+      const item = doc.createElement("li");
+      item.dataset.choiceApplied = "";
+      const { text, answer } = inShort(entry);
+      answerLine(item, text, `${answer}${entry.saved ? " (your saved answer)" : ""}`);
+      list.append(item);
+    }
+    applied.append(heading, list);
+    box.append(applied);
   }
 
   after.insertAdjacentElement("afterend", box);
   return {
     settled,
+    listed: () => applied.remove(),
     dispose: () => {
       box.remove();
       finish("cancelled");

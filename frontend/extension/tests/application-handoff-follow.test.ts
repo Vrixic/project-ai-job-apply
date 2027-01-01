@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { LINK } from "./application-handoff-fixture";
+import { LINK, panelMarkup } from "./application-handoff-fixture";
 
 vi.mock("../lib/config", () => ({
   extensionConfiguration: {
@@ -24,6 +24,14 @@ let tabUpdated: (
   tab: Tab & { active: boolean },
 ) => void;
 
+/** The buttons in front, in order, and whether each is a quiet one. */
+const shownActions = () =>
+  [...document.querySelectorAll<HTMLElement>("[data-handoff-actions] > *")]
+    .filter((element) => !element.hidden)
+    .map((element) => ({
+      name: element.textContent ?? "",
+      quiet: element.classList.contains("secondary"),
+    }));
 const status = () => document.querySelector("[data-handoff-status]")?.textContent ?? "";
 const selects = () => send.mock.calls.filter(([m]) => m.action === "application_native_select");
 async function settle() {
@@ -65,7 +73,7 @@ beforeEach(async () => {
     windows: { onFocusChanged: { addListener: vi.fn() } },
   });
   document.body.innerHTML =
-    '<section id="application-handoff" hidden><input><button data-handoff-load>Load</button><button data-native-select hidden>Select</button><button data-native-open-form hidden>Open</button><button data-native-fill hidden>Fill</button><button data-native-apply hidden>Apply</button><button data-native-clear hidden>Clear files</button><button data-handoff-clear>Clear</button><div data-handoff-content></div><div data-handoff-status></div></section>';
+    '<section id="application-handoff" hidden><input><button data-handoff-load>Load</button><button data-native-select hidden>Select</button><button data-native-open-form hidden>Open</button><button data-native-fill hidden>Fill</button><button data-native-apply hidden>Apply</button><button data-handoff-clear>Close</button><div data-handoff-content></div><div data-handoff-status></div></section>';
 });
 afterEach(() => {
   vi.restoreAllMocks();
@@ -432,11 +440,12 @@ describe("a job shared from the employer's own website (ADR-070)", () => {
   const fill = () => document.querySelector<HTMLButtonElement>("[data-native-fill]");
   const apply = () => document.querySelector<HTMLButtonElement>("[data-native-apply]");
 
-  it("always shows Fill and Submit, also before there is a form to fill", async () => {
+  it("offers to open the form it found, and Fill and Submit only once that form is there", async () => {
     find = () => found;
     mountApplicationHandoff();
     await settle();
-    expect([fill()?.hidden, apply()?.hidden, open()?.hidden]).toEqual([false, false, false]);
+    expect([fill()?.hidden, apply()?.hidden, open()?.hidden]).toEqual([true, true, false]);
+    expect(open()?.classList.contains("secondary")).toBe(false);
     open()?.click();
     await settle();
     tabChanged();
@@ -471,7 +480,6 @@ describe("a job shared from the employer's own website (ADR-070)", () => {
   it("keeps an early press of Fill and fills once the form is there", async () => {
     beforeTheIconClick();
     await settle();
-    expect([fill()?.hidden, apply()?.hidden]).toEqual([false, false]);
     fill()?.click();
     await settle();
     expect(status()).toContain("One step first");
@@ -503,7 +511,7 @@ describe("a job shared from the employer's own website (ADR-070)", () => {
       fill()?.click();
       await settle();
       if (end === "clear")
-        document.querySelector<HTMLButtonElement>("[data-native-clear]")?.click();
+        document.querySelector<HTMLButtonElement>("[data-handoff-clear]")?.click();
       else await vi.advanceTimersByTimeAsync(6 * 60_000);
       await settle();
       const before = calls("application_native_apply").length;
@@ -537,15 +545,63 @@ describe("a job shared from the employer's own website (ADR-070)", () => {
 
   it.each([
     ["form-several", "more than one application form"],
-    ["form-job", "could not prove"],
+    ["form-job", "could not make sure"],
     ["form-page-access", "Click the ApplyDash icon"],
-    ["provider-off", "switched off"],
+    ["provider-off", "We cannot fill in this employer's form yet."],
   ])("says why nothing is offered (%s)", async (stage, words) => {
     find = () => ({ ok: false, stage });
     mountApplicationHandoff();
     await settle();
     expect(status()).toContain(words);
-    expect(open()?.hidden).toBe(true);
+    expect([fill()?.hidden, apply()?.hidden, open()?.hidden]).toEqual([true, true, true]);
+  });
+
+  it.each([
+    ["provider-off", "Copy my answers"],
+    ["form-none", "Copy my answers"],
+    ["form-several", "Copy my answers"],
+    ["form-job", "Get my resume"],
+  ])(
+    "makes what works the one main button where nothing can be filled (%s)",
+    async (stage, main) => {
+      document.body.innerHTML = await panelMarkup();
+      find = () => ({ ok: false, stage });
+      mountApplicationHandoff();
+      await settle();
+      await vi.advanceTimersByTimeAsync(5_000);
+      expect(shownActions().filter(({ quiet }) => !quiet)).toEqual([{ name: main, quiet: false }]);
+      expect(status()).toMatch(/Nothing was (?:opened or )?filled/u);
+      // The form is there on the next page: Fill is back by itself.
+      await switchTo({ id: 7, url: EMBED, status: "complete" });
+      expect(shownActions()).toEqual([
+        { name: "Fill and submit my application", quiet: false },
+        { name: "Fill only, I will submit", quiet: true },
+      ]);
+    },
+  );
+
+  it("puts back what it said of the page after a look at another tab or a hidden panel", async () => {
+    document.body.innerHTML = await panelMarkup();
+    tab = { id: 7, url: EMBED, status: "complete" };
+    mountApplicationHandoff();
+    await settle();
+    const ready = [status(), shownActions()];
+    expect(status()).toContain("The employer page is ready.");
+    await switchTo({ id: 9 });
+    await switchTo({ id: 9 });
+    expect(shownActions().some(({ name }) => name.startsWith("Fill"))).toBe(false);
+    await switchTo({ id: 7, url: EMBED, status: "complete" });
+    expect([status(), shownActions()]).toEqual(ready);
+    find = () => ({ ok: false, stage: "provider-off" });
+    await switchTo({ id: 7, url: LISTING, status: "complete" });
+    const off = [status(), shownActions()];
+    for (const state of ["hidden", "visible"] as const) {
+      vi.spyOn(document, "visibilityState", "get").mockReturnValue(state);
+      document.dispatchEvent(new Event("visibilitychange"));
+      await settle();
+    }
+    expect([status(), shownActions()]).toEqual(off);
+    expect(off[0]).toContain("Nothing was filled or sent.");
   });
 
   it("does not offer a form once the candidate is on another page", async () => {

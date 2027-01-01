@@ -146,7 +146,7 @@ export const PROFILE_SECTIONS: Readonly<Record<SectionKey, ProfileSectionConfig>
         label: "Achievements",
         type: "bullets",
         maxLength: 500,
-        help: "One per line, up to 20 lines of 500 characters. Autofill uses these as the job's role description.",
+        help: "One per line, up to 20 lines of 500 characters. ApplyDash uses these as the job's role description.",
       },
     ],
     summary: (record) => ({

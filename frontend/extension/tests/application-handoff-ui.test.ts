@@ -117,7 +117,7 @@ const support = () => {
 };
 function copyButton() {
   const button = [...document.querySelectorAll("button")].find(
-    (item) => item.textContent === "Copy authorization.us_authorized",
+    (item) => item.getAttribute("aria-label") === "Copy Allowed to work in the United States",
   );
   if (!button) throw new Error("Missing restricted answer");
   return button;
@@ -399,22 +399,20 @@ describe("manual handoff UI", () => {
         fillOnly: true,
         skipDraftOffer: true,
       });
-      expect(listed("check")).toContain(
-        "Answers were written for 1 question: read it before you submit.",
-      );
+      expect(listed("check")).toContain("AI wrote 1 answer: read it before you submit");
     });
 
     it.each([
       [
         "the engine declined every question",
         { ok: true, drafted: 0, declined: 1, failed: 0 },
-        "No answer could be written",
+        "AI could not write an answer",
         "",
       ],
       [
         "the drafting step failed",
         { ok: false, stage: "draft-page" },
-        "The answers could not be written.",
+        "The answers could not be written this time.",
         "stopped at: draft-page",
       ],
     ])("falls back to a fill for review when %s", async (_name, drafted, sentence, code) => {
@@ -435,11 +433,11 @@ describe("manual handoff UI", () => {
     it("withdraws the question on Clear: nothing is filled, drafted or submitted, and the transfer is cleared", async () => {
       script(refusal());
       await press();
-      control<HTMLButtonElement>("[data-native-clear]").click();
+      control<HTMLButtonElement>("[data-handoff-clear]").click();
       await settle();
       expect(choice()).toBeNull();
-      // Clear also gives up the selected page and resume, and says so.
-      expect(text()).toContain("Approved file transfer cleared.");
+      // Closing also gives up the selected page and resume.
+      expect(send).toHaveBeenCalledWith({ action: "application_native_clear" });
       expect(actions().filter((message) => message.action !== "application_native_clear")).toEqual([
         { action: "application_native_apply", reviewLink: LINK },
       ]);
@@ -478,9 +476,7 @@ describe("manual handoff UI", () => {
           { ...review, skipDraftOffer: true },
         ]);
         expect(text()).toContain("Filled. Not submitted yet.");
-        expect(listed("check")).toContain(
-          "Answers were written for 1 question: read it before you submit.",
-        );
+        expect(listed("check")).toContain("AI wrote 1 answer: read it before you submit");
       });
 
       it("fills the rest without asking the engine when they say no", async () => {
@@ -686,15 +682,13 @@ describe("manual handoff UI", () => {
     control<HTMLInputElement>("input").value = LINK;
     control<HTMLButtonElement>("[data-native-fill]").click();
     await flush();
-    expect(listed("check")).toContain(
-      "School was not in the board's list, so Other was chosen: check it.",
-    );
-    expect(listed("left")).toContain(
-      "Degree has no saved value: add it in your ApplyDash profile.",
-    );
-    expect(listed("check")).toContain(
-      "Salary: none of the ranges held your salary, so the closest one was chosen: check it.",
-    );
+    expect(listed("check")).toContain("School Other");
+    expect(listed("check")).toContain("School. The list did not have your saved answer.");
+    expect(listed("left")).toContain("Left for you (1)");
+    expect(listed("left")).toContain("Degree. Your Profile has no answer for it.");
+    expect(listed("check")).toContain("Salary The closest range");
+    const profile = control<HTMLAnchorElement>('[data-result-list="left"] a');
+    expect(profile.href).toBe(`${WEB}/profile?tab=background`);
     expect(listed("left")).toContain("3 required questions still need you.");
     expect(document.body.textContent).not.toContain("unknown.key");
     expect(document.body.textContent).not.toContain("needs:x");
@@ -730,7 +724,7 @@ describe("manual handoff UI", () => {
     say({ id: "another-extension" });
     expect(document.querySelector("[data-choice-results]")).toBeNull();
     say({ id: "extension-id" });
-    expect(control("[data-choice-applied]").textContent).toBe("<b>Queues?</b>: Yes");
+    expect(control("[data-choice-applied]").textContent).toBe("<b>Queues?</b> Yes");
     const steps = () =>
       send.mock.calls.filter(([sent]) => sent.action === "application_native_step_choice");
     expect(steps()).toHaveLength(0);
@@ -741,8 +735,11 @@ describe("manual handoff UI", () => {
     ]);
     finish({ ok: true, result: "challenge_required", notes: ["steps:4", "review"] });
     await flush();
-    expect(listed("check")).toContain("AI chose 1 answer");
-    expect(listed("check")).toContain("1 answer you confirmed");
+    expect(listed("check")).toContain("<b>Queues?</b> Yes");
+    expect(listed("check")).toContain("Are you a veteran? No");
+    expect(listed("check")).toContain("You confirmed it.");
+    // Said once, in the result.
+    expect(document.querySelector("[data-choice-applied]")).toBeNull();
   });
 
   it("allows Clear during a pending Apply and blocks duplicate Apply", async () => {
@@ -763,7 +760,7 @@ describe("manual handoff UI", () => {
     expect(
       send.mock.calls.filter(([message]) => message.action === "application_native_apply"),
     ).toHaveLength(1);
-    control<HTMLButtonElement>("[data-native-clear]").click();
+    control<HTMLButtonElement>("[data-handoff-clear]").click();
     await flush();
     expect(send).toHaveBeenCalledWith({ action: "application_native_clear" });
     expect(control("[data-handoff-status]").textContent).toContain(
@@ -839,7 +836,7 @@ describe("manual handoff UI", () => {
     await load();
     expect(document.querySelector("img")).toBeNull();
     expect(document.body.textContent).toContain(snapshot.title);
-    expect(document.body.textContent).toContain(`Saved answer context: ${restricted.context}`);
+    expect(document.body.textContent).toContain(`Saved for: ${restricted.context}`);
     expect(control<HTMLAnchorElement>("[data-handoff-content] a").origin).toBe(WEB);
     expect(copyButton().disabled).toBe(true);
     copyButton().click();
@@ -851,6 +848,22 @@ describe("manual handoff UI", () => {
     expect(clipboard).toHaveBeenCalledExactlyOnceWith("No");
     expect(copyButton().disabled).toBe(true);
     expect(control<HTMLInputElement>('input[type="checkbox"]').checked).toBe(false);
+  });
+  it("lists the answers by plain names in form order, and goes back to filling", async () => {
+    await load();
+    expect(
+      [...document.querySelectorAll(".answer-row p:first-child")].map((p) => p.textContent),
+    ).toEqual(["Email", "Allowed to work in the United States"]);
+    expect(document.body.textContent).not.toContain("contact.email");
+    expect(control("[data-handoff-status]").textContent).toContain("Nothing is filled or sent");
+    for (const selector of ["[data-native-fill]", "[data-native-apply]"])
+      expect(control<HTMLElement>(selector).hidden).toBe(true);
+    control<HTMLButtonElement>("[data-handoff-back]").click();
+    await flush();
+    expect(document.querySelector(".answer-row")).toBeNull();
+    expect(control<HTMLInputElement>("input").value).toBe(LINK);
+    for (const selector of ["[data-native-fill]", "[data-native-apply]"])
+      expect(control<HTMLElement>(selector).hidden).toBe(false);
   });
   it.each(["clear", "logout", "identity", "expiry"])("discards the preview on %s", async (kind) => {
     await load();

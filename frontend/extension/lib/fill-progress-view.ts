@@ -19,7 +19,7 @@ const STATUS_NAMES: Readonly<Record<FillItemStatus, string>> = {
 
 const TITLES: Readonly<Record<FillProgressState["phase"], string>> = {
   idle: "Getting ready",
-  filling: "Autofilling",
+  filling: "Filling",
   done: "Filled",
   stopped: "Stopped",
   cancelled: "Cancelled",
@@ -34,26 +34,26 @@ function stepPlace(step: FillProgressStep): string {
 /** What the run is doing on that page, in a sentence or two. */
 function stepAction(step: FillProgressStep): string {
   if (step.state === "review")
-    return `Autofill stopped here. Read the page and submit it yourself.`;
+    return "ApplyDash stopped here. Read the page and submit it yourself.";
   if (step.state === "moving") return `Going to the next page.`;
   if (step.state === "confirming")
     return `AI suggests ${
       step.open === 1 ? "an answer to 1 question" : `answers to ${step.open} questions`
-    } only you can approve. Confirm or skip ${step.open === 1 ? "it" : "each one"} below; Autofill then carries on.`;
+    } only you can approve. Answer ${step.open === 1 ? "it" : "each one"} below; filling then goes on.`;
   if (step.state === "waiting") {
     const one = step.open === 1;
     if (step.resumes)
       return step.open === 0
-        ? "Everything is answered. Autofill carries on in a moment; if it does not, click outside your last answer."
+        ? "Everything is answered. Filling goes on in a moment; if it does not, click outside your last answer."
         : `${one ? "1 question needs" : `${step.open} questions need`} your answer: your profile does not answer ${
             one ? "it" : "them"
-          }, or only you may. Autofill carries on by itself afterwards.`;
-    const go = "then press the page's own button. Autofill carries on from the next page.";
+          }, or only you may. Filling goes on by itself afterwards.`;
+    const go = "then press the page's own button. Filling goes on from the next page.";
     if (step.names?.length || step.open > 0)
       return `${one ? "1 question needs" : step.open > 1 ? `${step.open} questions need` : "Some answers need"} you. Answer ${
         one ? "it" : "them"
       }, ${go}`;
-    return `Check the page, ${go}${step.detail ? " (Autofill stopped part-way.)" : ""}`;
+    return `Check the page, ${go}${step.detail ? " (Filling stopped part-way.)" : ""}`;
   }
   return "Filling.";
 }
@@ -91,7 +91,7 @@ export function showFillProgress(
   box.className = "fill-progress";
   box.dataset.fillProgress = "";
   box.dataset.phase = "idle";
-  box.setAttribute("aria-label", "Autofill progress");
+  box.setAttribute("aria-label", "How filling is going");
 
   const header = doc.createElement("div");
   header.className = "fill-progress-header";
@@ -138,12 +138,12 @@ export function showFillProgress(
   stepLine.hidden = true;
   const stepTitle = doc.createElement("strong");
   const stepText = doc.createElement("span");
-  // The candidate may have gone to another page of the application: Autofill starts from there.
+  // The candidate may have gone to another page of the application: filling starts from there.
   const again = doc.createElement("button");
   again.type = "button";
   again.className = "fill-progress-again";
   again.dataset.fillAgain = "";
-  again.textContent = "Autofill from this page";
+  again.textContent = "Fill from this page";
   again.addEventListener("click", () => {
     again.disabled = true;
     void Promise.resolve(onRestart?.())
@@ -264,8 +264,8 @@ export function showFillProgress(
       : !running && state.step.state === "waiting"
         ? // Nothing carries on any more: the page is the candidate's from here.
           names.length
-          ? "Autofill has ended on this page. Answer what is left, then continue on the page yourself."
-          : "Autofill has ended on this page. Check it, then continue on the page yourself."
+          ? "Filling has ended on this page. Answer what is left, then continue on the page yourself."
+          : "Filling has ended on this page. Check it, then continue on the page yourself."
         : stepAction(state.step);
     again.hidden = !onRestart || !running || cancelRequested || state.step?.state !== "waiting";
     if (state.step) box.dataset.stepState = state.step.state;
