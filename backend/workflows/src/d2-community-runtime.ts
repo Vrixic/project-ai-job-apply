@@ -18,6 +18,7 @@ import {
   PostgresContributionReviewEvidenceReader,
   PostgresDepartmentChoiceStore,
   PostgresJobCatalog,
+  PostgresJobSkillsStore,
   ProfileCurrentContributionConsentAdapter,
   RoutedContributionVerifier,
 } from "@ai-job-apply/jobs-service";
@@ -42,6 +43,7 @@ import type {
 import { d2CommunityEmf } from "./d2-community-observability.js";
 import { createDepartmentChoice } from "./department-choice.js";
 import { parseProviderSourceConfigurations } from "./ingestion-lambda.js";
+import { createJobSkillsReading } from "./job-skills.js";
 import { createAutomatedSourceVetting, openAiKeyReader } from "./source-vetting.js";
 
 const POLICY_VERSION = /^[a-z0-9][a-z0-9._-]{2,99}$/u;
@@ -416,8 +418,10 @@ export async function createConfiguredD2CommunityLambdaConfiguration(
   const reviewEnabled = environment.SOURCE_VETTING_ENABLED === "true";
   // ADR-072: its own switch, so either can run without the other.
   const departmentChoiceEnabled = environment.JOB_DEPARTMENT_CHOICE_ENABLED === "true";
+  // ADR-075: also its own switch.
+  const jobSkillsEnabled = environment.JOB_SKILLS_ENABLED === "true";
   const readModelKey =
-    reviewEnabled || departmentChoiceEnabled
+    reviewEnabled || departmentChoiceEnabled || jobSkillsEnabled
       ? openAiKeyReader(
           {
             secretId: environment.OPENAI_API_KEY_SECRET_ID,
@@ -542,6 +546,7 @@ export async function createConfiguredD2CommunityLambdaConfiguration(
       })
     : undefined;
   const departmentStore = new PostgresDepartmentChoiceStore(client);
+  const jobSkillsStore = new PostgresJobSkillsStore(client);
   const trustDecision = new AuthoritativeContributionTrustDecisionAdapter(
     trustService,
     signalStore,
@@ -664,6 +669,20 @@ export async function createConfiguredD2CommunityLambdaConfiguration(
         }
       : {}),
     departmentQueue: departmentStore,
+    ...(jobSkillsEnabled && readModelKey
+      ? {
+          jobSkills: Object.freeze(
+            createJobSkillsReading({
+              store: jobSkillsStore,
+              readKey: readModelKey,
+              enabled: () => environment.JOB_SKILLS_ENABLED === "true",
+              now,
+              fetch: dependencies.reviewFetch,
+            }),
+          ),
+        }
+      : {}),
+    jobSkillsQueue: jobSkillsStore,
     trustSignal: new ContributionTrustDecisionSignalConsumer(
       signalStore,
       processingStore,

@@ -114,6 +114,38 @@ describe("JobDetailView", () => {
     expect(container.textContent).toContain("Synthetic Company · Synthetic Engineering");
   });
 
+  it("shows the skills a posting names, grouped only when the posting does (ADR-075)", async () => {
+    const skill = (name: string, level: "asked" | "preferred" = "asked") => ({ name, level });
+    const many = Array.from({ length: 13 }, (_, index) => skill(`Skill ${index + 1}`));
+    const show = async (skills?: unknown) => {
+      vi.stubGlobal(
+        "fetch",
+        vi.fn(async () => Response.json({ ...detail(), ...(skills ? { skills } : {}) })),
+      );
+      await act(async () => root.render(null));
+      await act(async () => root.render(view()));
+    };
+    const tags = () =>
+      Array.from(container.querySelectorAll(".job-skills-group li"), (tag) => tag.textContent);
+    const headings = () =>
+      Array.from(container.querySelectorAll(".job-skills-group h4"), (line) => line.textContent);
+
+    await show();
+    expect(container.textContent).toContain("Job description");
+    expect(container.querySelector("#job-skills-heading")).toBeNull();
+
+    await show([skill("SQL"), skill("Python")]);
+    expect(tags()).toEqual(["SQL", "Python"]);
+    expect(headings()).toEqual([]);
+
+    await show([...many, skill("Kafka", "preferred")]);
+    expect(headings()).toEqual(["Asked for", "Nice to have"]);
+    expect(tags()).toHaveLength(9);
+    await click("Show all 13");
+    expect(tags()).toHaveLength(14);
+    expect(document.activeElement?.textContent).toBe("Skill 9");
+  });
+
   it("shows a job that only users shared exactly like an employer's own (ADR-073)", async () => {
     const [employerSource, sharedSource] = detail().sources;
     if (!employerSource || !sharedSource) throw new Error("Missing test sources");

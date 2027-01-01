@@ -589,6 +589,7 @@ variable "d2_community_runtime" {
     ai_review_enabled                              = optional(bool, false)
     any_employer_enabled                           = optional(bool, false)
     department_choice_enabled                      = optional(bool, false)
+    job_skills_enabled                             = optional(bool, false)
     artifact_s3_key                                = string
     artifact_s3_object_version                     = string
     artifact_sha256                                = string
@@ -899,6 +900,11 @@ variable "d2_community_runtime" {
   validation {
     condition     = !var.d2_community_runtime.department_choice_enabled || var.d2_community_runtime.ai_review_enabled
     error_message = "AI-chosen departments (ADR-072) use the AI review's provider key, network path and time limit. Turn on ai_review_enabled with department_choice_enabled."
+  }
+
+  validation {
+    condition     = !var.d2_community_runtime.job_skills_enabled || var.d2_community_runtime.ai_review_enabled
+    error_message = "Skills read from postings (ADR-075) use the AI review's provider key, network path and time limit. Turn on ai_review_enabled with job_skills_enabled."
   }
 
   validation {

@@ -73,10 +73,10 @@ describeWithDatabase("PostgresJobCatalog", () => {
     const first = await runMigrationVerifier();
     const replay = await runMigrationVerifier();
     expect(first.stdout.trim()).toBe(
-      "Jobs migrations through 0034_suggested_departments applied and verified.",
+      "Jobs migrations through 0035_job_skills applied and verified.",
     );
     expect(replay.stdout.trim()).toBe(
-      "Jobs migrations through 0034_suggested_departments applied and verified.",
+      "Jobs migrations through 0035_job_skills applied and verified.",
     );
     await catalog.ping();
   });

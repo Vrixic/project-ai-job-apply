@@ -59,7 +59,7 @@ describeWithDatabase("Jobs reporting and moderation persistence", () => {
       env: { ...process.env, DATABASE_URL: databaseUrl },
     });
     expect(result.stdout.trim()).toBe(
-      "Jobs migrations through 0034_suggested_departments applied and verified.",
+      "Jobs migrations through 0035_job_skills applied and verified.",
     );
     await reports.ping();
   });

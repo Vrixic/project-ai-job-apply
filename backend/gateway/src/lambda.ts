@@ -718,8 +718,10 @@ function requestPayload(
       (route.acceptsProfileExpectedVersionQuery &&
         validProfileExpectedVersionQuery(event.rawQueryString)) ||
       (route.acceptsNotificationsQuery && validNotificationsQuery(event.rawQueryString)) ||
-      // The department we chose, only for a caller that asks for it by name (ADR-072).
-      (route.acceptsJobDetailQuery && event.rawQueryString === "include=suggestedDepartment")
+      // What we added to a posting, only for a caller that asks for it by name (ADR-072, ADR-075).
+      (route.acceptsJobDetailQuery &&
+        (event.rawQueryString === "include=suggestedDepartment" ||
+          event.rawQueryString === "include=suggestedDepartment,skills"))
     )
   ) {
     return {

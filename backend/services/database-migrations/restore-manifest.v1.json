@@ -379,6 +379,10 @@
         {
           "version": "0034_suggested_departments",
           "checksum": "a081efe80704dc11ee1be68a362d3e6af87b6ccbb20e394a0d21e374aaba957b"
+        },
+        {
+          "version": "0035_job_skills",
+          "checksum": "c658b9aef3ed31ab3e07c6321e2861659b13870648dc2c9c727672e49dd4115f"
         }
       ],
       "relations": [

@@ -11,6 +11,7 @@ import { ApplicationsWorkspace } from "./applications-workspace";
 import { JobDescriptionView } from "./job-description-view";
 import { JobPostingSlot } from "./job-posting-slot";
 import { JobReportControl } from "./job-report-control";
+import { JobSkills } from "./job-skills";
 
 // Applications is shown only when the deployment turns the surface on at build time; the platform
 // still refuses callers whose token lacks the Applications permissions.
@@ -309,6 +310,7 @@ export function JobDetailView({
                     requireBasics
                   />
                 ) : null}
+                <JobSkills key={`skills-${result.detail.id}`} skills={result.detail.skills} />
                 <JobDescriptionView
                   key={result.detail.id}
                   description={result.detail.description}

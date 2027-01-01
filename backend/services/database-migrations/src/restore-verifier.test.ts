@@ -65,6 +65,7 @@ function preReportRetentionManifest(source: RestoreManifestSource) {
               "0032_catalog_delisting",
               "0033_website_job_contributions",
               "0034_suggested_departments",
+              "0035_job_skills",
               "0006_reviewer_checked_public_page",
               "0007_automated_review",
             ].includes(migration.version),
@@ -173,7 +174,7 @@ describe("current restore manifest", () => {
         (total, contributor) => total + contributor.migrations.length,
         0,
       ),
-    ).toBe(106);
+    ).toBe(107);
     expect(source.sha256).toMatch(/^[a-f0-9]{64}$/);
 
     // The exact seven-owner assertion above bounds I/O concurrency. Each owner still enumerates
@@ -327,7 +328,7 @@ describe("read-only aggregate restore verification", () => {
       manifestSha256: source.sha256,
       ownerCount: 8,
       relationCount: 106,
-      migrationCount: 106,
+      migrationCount: 107,
     });
     expect(result.aggregateDigest).toMatch(/^[a-f0-9]{64}$/);
     expect(Object.keys(result)).toEqual([
