@@ -12,15 +12,8 @@ import {
   fetchResumeFile,
   sha256OfBytes,
 } from "../lib/applications-client";
-import {
-  elapsedSeconds,
-  expiresInMinutes,
-  formatElapsed,
-  GENERATED_RESUME_LIFETIME_MINUTES,
-  GENERATION_TYPICAL_DURATION,
-  type GenerationView,
-  generationFailureCopy,
-} from "../lib/apply-flow";
+import { expiresInMinutes, GENERATED_RESUME_LIFETIME_MINUTES } from "../lib/apply-flow";
+import { comparisonSeen, rememberComparisonSeen } from "../lib/apply-memory";
 import { keyed } from "../lib/keyed";
 import { nativeMaterialReadFailureCopy, readNativeMaterial } from "../lib/native-material-client";
 import {
@@ -31,155 +24,8 @@ import {
 import { ResumeCompareSheet } from "./resume-compare-sheet";
 import { ResumeDiffViewer } from "./resume-diff-viewer";
 import { ResumePdfViewer } from "./resume-pdf-viewer";
-import { useMaterialExpiry } from "./use-material-expiry";
 
 type Packet = NonNullable<Application["currentPacket"]>;
-
-/**
- * The generated-resume step: Generate, then a loading indicator that is honest about the cold start,
- * then the resume itself as a rendered PDF with its fixed expiry, a failure with a retry, or an
- * expiry with one-click regeneration. Only the candidate's own bullets are reordered or trimmed.
- */
-export function GeneratedResumePanel({
-  application,
-  view,
-  nativeMaterials,
-  nowMs,
-  busy,
-  updating = false,
-  fileName,
-  onGenerate,
-  onApplyWithUploaded,
-  onPreviewShown,
-  onReload,
-  fetchImplementation,
-}: {
-  application: Application | undefined;
-  view: GenerationView;
-  nativeMaterials: boolean;
-  nowMs: number;
-  busy: boolean;
-  /** The application is being changed right now, so a read of the version before it may fail. */
-  updating?: boolean;
-  /** The name a downloaded or attached resume carries: `User_Job_Name_ID.pdf`. */
-  fileName: string;
-  onGenerate(): void;
-  onApplyWithUploaded(): void;
-  /** Called once the exact preview of this packet's resume has been displayed to the candidate. */
-  onPreviewShown(contentSha256: string): void;
-  /** Reads the application again before another try at loading the resume. */
-  onReload?: (() => Promise<void>) | undefined;
-  fetchImplementation?: typeof globalThis.fetch;
-}) {
-  const headingId = useId();
-  const packet = application?.currentPacket;
-  return (
-    <section aria-labelledby={headingId} className="resume-step resume-main">
-      <h3 id={headingId}>Your resume for this job</h3>
-      {view.kind === "idle" ? (
-        <>
-          <p>
-            Use your uploaded resume, or generate one tailored to this job. We never add a bullet, a
-            number or a skill you did not list.
-          </p>
-          <button type="button" disabled={busy} onClick={onGenerate}>
-            Generate resume
-          </button>
-        </>
-      ) : null}
-      {view.kind === "preparing" ? (
-        <div className="generating" role="status" aria-live="polite">
-          <p className="generating-line">
-            <span className="spinner" aria-hidden="true" />
-            <strong>Generating your resume</strong>
-          </p>
-          <p>
-            This usually takes {GENERATION_TYPICAL_DURATION}: we start a private, temporary
-            workspace for your resume.
-            {view.requestedAtMs !== undefined
-              ? ` Started ${formatElapsed(elapsedSeconds(view.requestedAtMs, nowMs))} ago.`
-              : ""}{" "}
-            This page updates by itself.
-          </p>
-          <p>
-            <button
-              type="button"
-              className="link-button"
-              disabled={busy}
-              onClick={onApplyWithUploaded}
-            >
-              Skip and apply with my uploaded resume
-            </button>
-          </p>
-        </div>
-      ) : null}
-      {view.kind === "failed" ? (
-        <>
-          <p role="alert">{generationFailureCopy(view.code)}</p>
-          <p>
-            <button type="button" disabled={busy} onClick={onGenerate}>
-              Try again
-            </button>{" "}
-            {view.code === "no_resume" ? (
-              <a href="/resume">Add a resume</a>
-            ) : (
-              <button
-                type="button"
-                className="link-button"
-                disabled={busy}
-                onClick={onApplyWithUploaded}
-              >
-                Apply with my uploaded resume
-              </button>
-            )}
-          </p>
-        </>
-      ) : null}
-      {view.kind === "expired" ? (
-        <>
-          <p role="alert">
-            Your generated resume expired and was deleted ({GENERATED_RESUME_LIFETIME_MINUTES}{" "}
-            minutes after it was made). Generate it again, or apply with your uploaded resume.
-          </p>
-          <p>
-            <button type="button" disabled={busy} onClick={onGenerate}>
-              Generate again
-            </button>{" "}
-            <button
-              type="button"
-              className="link-button"
-              disabled={busy}
-              onClick={onApplyWithUploaded}
-            >
-              Apply with my uploaded resume
-            </button>
-          </p>
-        </>
-      ) : null}
-      {view.kind === "ready" && application && packet ? (
-        <ReadyResume
-          key={
-            // A cover letter changes the packet but not this file, so the same file stays on screen.
-            nativeMaterials && view.material
-              ? `${application.id}:${view.material.generationId}:${view.material.version}:${view.material.contentSha256}`
-              : `${application.id}:${packet.id}:${packet.packetHash}`
-          }
-          application={application}
-          packet={packet}
-          material={view.material}
-          nativeMaterials={nativeMaterials}
-          nowMs={nowMs}
-          busy={busy}
-          updating={updating}
-          fileName={fileName}
-          onPreviewShown={onPreviewShown}
-          onReload={onReload}
-          {...(fetchImplementation ? { fetchImplementation } : {})}
-        />
-      ) : null}
-    </section>
-  );
-}
 
 type Loaded =
   | { phase: "loading" }
@@ -192,6 +38,46 @@ type Comparison =
   | { phase: "error"; message: string }
   | { phase: "open"; original: Uint8Array };
 
+/**
+ * The tailored resume itself, once it is ready: the exact PDF with its fixed expiry, a download and
+ * what changed. Only the candidate's own bullets are reordered or trimmed. Asking for a resume,
+ * waiting for one and its failures belong to the card around it.
+ */
+export function TailoredResume(props: TailoredResumeProps) {
+  const { application, material, nativeMaterials } = props;
+  const packet = application.currentPacket;
+  if (!packet) return null;
+  return (
+    <ReadyResume
+      key={
+        // A cover letter changes the packet but not this file, so the same file stays on screen.
+        nativeMaterials && material
+          ? `${application.id}:${material.generationId}:${material.version}:${material.contentSha256}`
+          : `${application.id}:${packet.id}:${packet.packetHash}`
+      }
+      packet={packet}
+      {...props}
+    />
+  );
+}
+
+interface TailoredResumeProps {
+  application: Application;
+  material: ApplicationTemporaryMaterial | undefined;
+  nativeMaterials: boolean;
+  nowMs: number;
+  busy: boolean;
+  /** The application is being changed right now, so a read of the version before it may fail. */
+  updating?: boolean;
+  /** The name a downloaded or attached resume carries: `User_Job_Name_ID.pdf`. */
+  fileName: string;
+  /** Called once the exact preview of this packet's resume has been displayed to the candidate. */
+  onPreviewShown(contentSha256: string): void;
+  /** Reads the application again before another try at loading the resume. */
+  onReload?: (() => Promise<void>) | undefined;
+  fetchImplementation?: typeof globalThis.fetch;
+}
+
 function ReadyResume({
   application,
   packet,
@@ -199,24 +85,12 @@ function ReadyResume({
   nativeMaterials,
   nowMs,
   busy,
-  updating,
+  updating = false,
   fileName,
   onPreviewShown,
   onReload,
   fetchImplementation,
-}: {
-  application: Application;
-  packet: Packet;
-  material: ApplicationTemporaryMaterial | undefined;
-  nativeMaterials: boolean;
-  nowMs: number;
-  busy: boolean;
-  updating: boolean;
-  fileName: string;
-  onPreviewShown(contentSha256: string): void;
-  onReload: (() => Promise<void>) | undefined;
-  fetchImplementation?: typeof globalThis.fetch;
-}) {
+}: TailoredResumeProps & { packet: Packet }) {
   const [attempt, setAttempt] = useState(0);
   const [loaded, setLoaded] = useState<Loaded>({ phase: "loading" });
   const [displayFailed, setDisplayFailed] = useState(false);
@@ -225,7 +99,11 @@ function ReadyResume({
   // The candidate's own file once read: kept across hiding and showing the comparison. The bytes
   // belong to lib/uploaded-resume-cache, which zeroes them; this only remembers where they are.
   const originalHeld = useRef<Uint8Array | undefined>(undefined);
-  // The comparison opens by itself once per mount, when the preview is ready; closing it keeps it closed.
+  // The comparison opens by itself once for each tailored resume, when its preview is ready. That is
+  // remembered by the resume's own id for the browser session, so coming back goes straight to the job.
+  const comparisonId = material
+    ? `${material.generationId}:${material.version}`
+    : `${application.id}:${packet.artifactHashes.resume ?? packet.packetHash}`;
   const autoOpened = useRef(false);
   const seeButton = useRef<HTMLButtonElement>(null);
   const wasOpen = useRef(false);
@@ -324,6 +202,10 @@ function ReadyResume({
   // when that cannot be done it stays quiet, and the button still explains if the candidate asks.
   async function openComparison(automatic = false) {
     if (loaded.phase !== "ready" || comparison.phase === "loading") return;
+    const show = (original: Uint8Array) => {
+      rememberComparisonSeen(comparisonId);
+      setComparison({ phase: "open", original });
+    };
     const fail = (message: string) =>
       setComparison(automatic ? { phase: "closed" } : { phase: "error", message });
     // Already read in this browser session (this application or another with the same resume): no request.
@@ -331,7 +213,7 @@ function ReadyResume({
     const known = originalHeld.current ?? cachedUploadedResume(key);
     if (known) {
       originalHeld.current = known;
-      setComparison({ phase: "open", original: known });
+      show(known);
       return;
     }
     setComparison({ phase: "loading" });
@@ -363,16 +245,15 @@ function ReadyResume({
     }
     holdUploadedResume(key, bytes);
     originalHeld.current = bytes;
-    setComparison({ phase: "open", original: bytes });
+    show(bytes);
   }
 
-  // Shows what changed as soon as the generated resume is on screen: after generation, and on coming back
-  // to an application that already has one.
+  // Shows what changed as soon as a new tailored resume is on screen, and never again by itself.
   // biome-ignore lint/correctness/useExhaustiveDependencies: once per ready preview, not per render.
   useEffect(() => {
     if (loaded.phase !== "ready" || autoOpened.current) return;
     autoOpened.current = true;
-    void openComparison(true);
+    if (!comparisonSeen(comparisonId)) void openComparison(true);
   }, [loaded.phase]);
 
   // Closing the panel hands focus back to the button that opens it again.
@@ -421,14 +302,14 @@ function ReadyResume({
     <div className="resume-ready">
       {material ? (
         <p className="resume-expiry">
-          Generated resume ready. It is deleted {GENERATED_RESUME_LIFETIME_MINUTES} minutes after it
-          was made, in about <strong>{expiresInMinutes(material, nowMs)} min</strong>.
+          Your tailored resume is ready. It is deleted {GENERATED_RESUME_LIFETIME_MINUTES} minutes
+          after it was made, in about <strong>{expiresInMinutes(material, nowMs)} min</strong>.
         </p>
       ) : (
-        <p className="resume-expiry">Tailored resume ready.</p>
+        <p className="resume-expiry">Your tailored resume is ready.</p>
       )}
       {loaded.phase === "loading" || (loaded.phase === "error" && updating) ? (
-        <p role="status">Loading your resume...</p>
+        <p role="status">Loading your resume…</p>
       ) : null}
       {loaded.phase === "error" && !updating ? (
         <>
@@ -467,7 +348,7 @@ function ReadyResume({
           </button>
         )}
       </p>
-      {comparison.phase === "loading" ? <p role="status">Loading your uploaded resume...</p> : null}
+      {comparison.phase === "loading" ? <p role="status">Loading your uploaded resume…</p> : null}
       {comparison.phase === "error" ? <p role="alert">{comparison.message}</p> : null}
       {comparison.phase === "open" && loaded.phase === "ready" ? (
         <ResumeCompareSheet title="What changed in your resume" onClose={closeComparison}>
@@ -493,41 +374,40 @@ export function useTicker(active: boolean, intervalMs = 1000): number {
   return now;
 }
 
-/** The two are made one after the other: a letter started now would discard the unfinished resume. */
-const WAITING_FOR_RESUME =
-  "Your resume is being generated first. You can generate the cover letter as soon as it is ready.";
-
 /**
- * The explicit, opt-in cover letter, shown whenever the packet carries one. It is separate from the
- * resume: a cover letter exists only because the candidate asked for it, and it is read through
- * the same authenticated BFF boundary and expires with its own fixed deadline.
+ * The cover letter the packet carries, shown only because the candidate asked for it. It is read
+ * through the same authenticated BFF boundary as the resume and has its own fixed deadline.
  */
-export function GeneratedCoverLetterPanel({
+export function CoverLetterPreview({
   application,
+  material,
+  nowMs,
   busy = false,
-  waitingForResume = false,
-  onGenerate,
+  note,
+  onWriteAgain,
   fetchImplementation,
 }: {
   application: Application;
+  material: ApplicationTemporaryMaterial;
+  nowMs: number;
   busy?: boolean;
-  waitingForResume?: boolean;
-  /** Drafts a new cover letter. Each draft is its own explicit request. */
-  onGenerate?: (() => void) | undefined;
+  /** Where the letter goes, when that is not with the application. */
+  note?: string | undefined;
+  /** Writes a new cover letter. Each one is its own explicit request. */
+  onWriteAgain?: (() => void) | undefined;
   fetchImplementation?: typeof globalThis.fetch;
 }) {
+  const headingId = useId();
   const packet = application.currentPacket;
-  const material = packet?.temporaryMaterials?.find((item) => item.kind === "cover_letter");
   const [state, setState] = useState<
     | { phase: "loading" }
     | { phase: "error"; message: string }
     | { phase: "ready"; paragraphs: string[] }
   >({ phase: "loading" });
   const [attempt, setAttempt] = useState(0);
-  const expired = useMaterialExpiry(material ? materialDeadline(material) : undefined);
   // biome-ignore lint/correctness/useExhaustiveDependencies: one verified read per packet and retry.
   useEffect(() => {
-    if (!packet || !material || expired) return;
+    if (!packet || Date.now() >= materialDeadline(material)) return;
     const controller = new AbortController();
     setState({ phase: "loading" });
     readNativeMaterial(
@@ -558,96 +438,40 @@ export function GeneratedCoverLetterPanel({
       });
     return () => controller.abort();
   }, [application.id, packet?.id, packet?.packetHash, attempt]);
-  if (!packet || !material) return null;
-  if (expired)
-    return (
-      <section aria-label="Your cover letter" className="resume-step">
-        <h3>Your cover letter</h3>
-        <p role="alert">Your cover letter expired and was deleted. Generate it again.</p>
-        {onGenerate && waitingForResume ? <p>{WAITING_FOR_RESUME}</p> : null}
-        {onGenerate ? (
-          <button type="button" disabled={busy || waitingForResume} onClick={onGenerate}>
-            Generate cover letter
-          </button>
-        ) : null}
-      </section>
-    );
   return (
-    <section aria-label="Your cover letter" className="resume-step">
-      <h3>Your cover letter</h3>
-      {state.phase === "loading" ? <p role="status">Loading your cover letter...</p> : null}
+    <section aria-labelledby={headingId} className="letter-step">
+      <h4 id={headingId}>Your cover letter</h4>
+      <p className="resume-expiry">
+        It is deleted in about <strong>{expiresInMinutes(material, nowMs)} min</strong>.
+      </p>
+      {note ? <p>{note}</p> : null}
+      {state.phase === "loading" ? <p role="status">Loading your cover letter…</p> : null}
       {state.phase === "error" ? (
         <>
           <p role="alert">{state.message}</p>
-          <button type="button" onClick={() => setAttempt((current) => current + 1)}>
+          <button
+            type="button"
+            className="secondary-button"
+            onClick={() => setAttempt((current) => current + 1)}
+          >
             Try loading again
           </button>
         </>
       ) : null}
-      {state.phase === "ready"
-        ? keyed(state.paragraphs, (paragraph) => paragraph).map(({ key, item }) => (
+      {state.phase === "ready" ? (
+        <div className="letter-text">
+          {keyed(state.paragraphs, (paragraph) => paragraph).map(({ key, item }) => (
             <p key={key}>{item}</p>
-          ))
-        : null}
-      {onGenerate && state.phase === "ready" ? (
+          ))}
+        </div>
+      ) : null}
+      {onWriteAgain && state.phase !== "loading" ? (
         <p>
-          <button type="button" className="link-button" disabled={busy} onClick={onGenerate}>
-            Generate again
+          <button type="button" className="link-button" disabled={busy} onClick={onWriteAgain}>
+            Write it again
           </button>
         </p>
       ) : null}
-    </section>
-  );
-}
-
-/**
- * The optional cover letter, laid out like the resume step: one Generate button before it exists, then its own preview. The request still carries the disclosure version
- * the Gateway requires; the page itself states only what the step does.
- */
-export function CoverLetterSection({
-  application,
-  enabled,
-  busy,
-  waitingForResume = false,
-  onGenerate,
-  fetchImplementation,
-}: {
-  application: Application | undefined;
-  enabled: boolean;
-  busy: boolean;
-  /** The resume is still being generated, so the letter waits its turn. */
-  waitingForResume?: boolean;
-  onGenerate(): void;
-  fetchImplementation?: typeof globalThis.fetch;
-}) {
-  const headingId = useId();
-  const descriptionId = useId();
-  const hasLetter = application?.currentPacket?.temporaryMaterials?.some(
-    (item) => item.kind === "cover_letter",
-  );
-  if (application && hasLetter)
-    return (
-      <GeneratedCoverLetterPanel
-        application={application}
-        busy={busy}
-        waitingForResume={waitingForResume}
-        onGenerate={enabled ? onGenerate : undefined}
-        {...(fetchImplementation ? { fetchImplementation } : {})}
-      />
-    );
-  if (!enabled) return null;
-  return (
-    <section aria-labelledby={headingId} className="resume-step">
-      <h3 id={headingId}>Cover letter (optional)</h3>
-      {waitingForResume ? <p id={descriptionId}>{WAITING_FOR_RESUME}</p> : null}
-      <button
-        type="button"
-        aria-describedby={waitingForResume ? descriptionId : undefined}
-        disabled={busy || waitingForResume}
-        onClick={onGenerate}
-      >
-        Generate cover letter
-      </button>
     </section>
   );
 }

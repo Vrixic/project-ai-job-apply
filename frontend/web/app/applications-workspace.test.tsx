@@ -6,6 +6,7 @@ import axe from "axe-core";
 import React, { act } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { resetApplyMemory } from "../lib/apply-memory";
 import { SALARY_QUESTION } from "../lib/salary-expectation";
 import { SCREENING_QUESTIONS } from "../lib/screening-questions";
 import {
@@ -14,7 +15,7 @@ import {
   holdUploadedResume,
   uploadedResumeKey,
 } from "../lib/uploaded-resume-cache";
-import { ApplicationsWorkspace, resetBasicsAnnouncement } from "./applications-workspace";
+import { ApplicationsWorkspace } from "./applications-workspace";
 
 // The viewer needs a canvas that jsdom does not have; it is proven in a real browser separately.
 vi.mock("./resume-pdf-viewer", async () => {
@@ -51,6 +52,8 @@ class FakeBff {
   /** GET reads of the application that pass before a generation resolves. */
   pollsUntilResolved = 2;
   polls = 0;
+  /** How many tailored resumes the service began to make: each one is paid for. */
+  generationsStarted = 0;
   revision = 1;
   packetCounter = 0;
   needsInput = false;
@@ -62,6 +65,8 @@ class FakeBff {
   resumeGate: Promise<void> | undefined;
   /** The one cover letter the server is writing or has finished. */
   letter: { state: "queued" | "succeeded" | "failed"; result?: unknown } | undefined;
+  /** Another answer the service fills differently the next time the packet is prepared. */
+  noticePeriod: string | undefined;
   /** The extension's report lands just before the candidate's own answer does. */
   recordedMeanwhile = false;
 
@@ -83,6 +88,17 @@ class FakeBff {
         requiresReview: false,
       },
     ];
+    if (this.noticePeriod)
+      fields.push({
+        fieldKey: "job.notice_period",
+        value: this.noticePeriod,
+        origin: "confirmed_fact",
+        sourceFactIds: [DOC],
+        confidence: 1,
+        disposition: "auto",
+        reasons: [],
+        requiresReview: false,
+      });
     // The service carries each entry the candidate sent as their own (user entered) field.
     for (const entry of userEntries)
       fields.push({
@@ -326,6 +342,26 @@ class FakeBff {
         resume,
         (body?.userEntries ?? []) as Array<{ fieldKey: string; value: unknown }>,
       );
+      // A tailored resume that is still good is kept, as the service does; no new one is made.
+      const kept = (this.app.currentPacket?.temporaryMaterials ?? []).filter(
+        (item) => item.expiresAtMs > Date.now() + 120_000,
+      );
+      if (resume === "generate" && kept.some((item) => item.kind === "tailored_resume")) {
+        const letterKept = kept.some((item) => item.kind === "cover_letter");
+        this.app = this.base("review_required", {
+          currentPacket: {
+            ...packet,
+            artifactHashes: {
+              resume: CONTENT_HASH,
+              ...(letterKept ? { coverLetter: LETTER_HASH } : {}),
+            },
+            temporaryMaterials: kept,
+          },
+          resumeGeneration: { state: "ready", requestedAt: new Date().toISOString() },
+        });
+        return json(this.app, 201);
+      }
+      if (resume === "generate") this.generationsStarted += 1;
       this.polls = 0;
       this.app = this.base("review_required", {
         currentPacket: packet,
@@ -508,7 +544,7 @@ let openedTab: {
 };
 
 beforeEach(() => {
-  resetBasicsAnnouncement();
+  resetApplyMemory();
   vi.stubGlobal("React", React);
   vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
   vi.stubEnv("NEXT_PUBLIC_NATIVE_MATERIAL_UI", "enabled");
@@ -536,6 +572,7 @@ afterEach(() => {
   Reflect.deleteProperty(window, "chrome");
   dropUploadedResume();
   window.localStorage.clear();
+  window.sessionStorage.clear();
 });
 
 async function mount(
@@ -585,6 +622,50 @@ async function advance(ms: number) {
   await settle();
 }
 
+/** Picks a resume option or ticks the cover letter, by the words beside it. */
+async function pick(label: string) {
+  const target = Array.from(container.querySelectorAll("label")).find((element) =>
+    element.textContent?.includes(label),
+  );
+  const input = target?.querySelector("input");
+  if (!input) throw new Error(`No choice ${label}`);
+  await act(async () => input.click());
+  await settle();
+}
+
+const OWN = "Use my resume";
+const TAILORED = "Tailor it to this job";
+const LETTER_TICK = "Add a cover letter";
+const isChecked = (label: string) =>
+  Array.from(container.querySelectorAll("label"))
+    .find((element) => element.textContent?.includes(label))
+    ?.querySelector("input")?.checked;
+
+async function tailor() {
+  await pick(TAILORED);
+  await click("Tailor my resume");
+}
+
+async function reopen(
+  bff: FakeBff,
+  props: Partial<Parameters<typeof ApplicationsWorkspace>[0]> = {},
+) {
+  act(() => root.unmount());
+  root = createRoot(container);
+  await mount(bff, props);
+}
+
+const letterRequests = (bff: FakeBff) => bff.packetRequests().filter((body) => body?.coverLetter);
+
+async function write(selector: string, value: string) {
+  const field = container.querySelector<HTMLInputElement | HTMLTextAreaElement>(selector);
+  if (!field) throw new Error(`No field ${selector}`);
+  await act(async () => {
+    Object.getOwnPropertyDescriptor(Object.getPrototypeOf(field), "value")?.set?.call(field, value);
+    field.dispatchEvent(new Event("input", { bubbles: true }));
+  });
+}
+
 function statusText() {
   return Array.from(container.querySelectorAll("[role=status]"))
     .map((element) => element.textContent)
@@ -608,15 +689,32 @@ function expectNoRemovedCopy() {
   for (const text of REMOVED_COPY) expect(container.textContent).not.toContain(text);
 }
 
-describe("ApplicationsWorkspace: generate, then apply", () => {
-  it("starts with Generate resume and Apply, with no approval ceremony", async () => {
+describe("ApplicationsWorkspace: one card", () => {
+  it("starts with the candidate's own resume, one button and the kept sentence", async () => {
     const bff = new FakeBff();
+    profile([{ question: SALARY_QUESTION, answer: "125000" }]);
     await mount(bff);
-    expect(button("Generate resume")).toBeDefined();
+    expect(container.querySelectorAll("h3")).toHaveLength(1);
+    expect(container.querySelector("h3")?.textContent).toBe("Apply to this job");
+    expect(isChecked(OWN)).toBe(true);
+    expect(
+      Array.from(container.querySelectorAll(".apply-flow button")).map((b) => b.textContent),
+    ).toEqual(["Apply"]);
     expect(button("Apply")?.disabled).toBe(false);
-    expect(container.textContent).toContain("Apply will use your own uploaded resume, unchanged.");
+    expect(container.textContent).toContain(
+      "Opens the employer's page. You confirm sensitive answers and the final submit there.",
+    );
+    expect(container.textContent).toContain(
+      "We never add a bullet, a number or a skill you did not list.",
+    );
     expectNoRemovedCopy();
+    // Opening a job asks for nothing that costs anything.
     expect(bff.calls.map((call) => call.url)).toEqual(["/api/platform/applications/search"]);
+    await pick(TAILORED);
+    expect(button("Tailor my resume")?.disabled).toBe(false);
+    expect(button("Apply")).toBeUndefined();
+    expect(container.textContent).toContain("You see the new resume before you apply.");
+    expect(bff.packetRequests()).toEqual([]);
     expect(
       (await axe.run(container, { rules: { "color-contrast": { enabled: false } } })).violations,
     ).toEqual([]);
@@ -654,28 +752,22 @@ describe("ApplicationsWorkspace: generate, then apply", () => {
     expect(container.textContent).toContain("We do not have a safe link");
   });
 
-  it("Generate shows a loading state that resolves to the resume by itself", async () => {
+  it("shows a loading state that resolves to the resume by itself", async () => {
     vi.useFakeTimers({ shouldAdvanceTime: true });
     const bff = new FakeBff();
     await mount(bff);
-    await click("Generate resume");
+    await tailor();
     expect(bff.packetRequests()).toEqual([{ expectedRevision: 2 }]);
-    const status = container.querySelector('[role="status"]');
-    expect(status?.textContent).toContain("Generating your resume");
-    expect(status?.textContent).toContain("1 to 2 minutes");
-    // Apply stays available while generating: it then uses the uploaded resume, and says so.
-    expect(button("Apply")?.disabled).toBe(false);
-    expect(container.textContent).toContain("Apply now uses your own uploaded resume");
+    expect(statusText()).toContain("Tailoring your resume. This usually takes 1 to 2 minutes.");
+    // The own resume stays one pick away, so nobody has to wait.
+    expect(container.textContent).toContain("To apply now, pick your own resume above.");
     expectNoRemovedCopy();
-    await advance(3_100);
-    expect(container.textContent).toContain("Generating your resume");
-    await advance(3_100);
+    await advance(6_500);
     expect(container.querySelector('[role="img"]')).not.toBeNull();
     expect(container.textContent).toContain("deleted 30 minutes after it was made");
-    expect(container.textContent).not.toContain("Generating your resume");
+    expect(container.textContent).not.toContain("Tailoring your resume");
+    expect(isChecked(TAILORED)).toBe(true);
     expect(button("Apply")?.disabled).toBe(false);
-    expect(container.textContent).toContain("Apply will use your generated resume (PDF)");
-    expectNoRemovedCopy();
     expect(button("Download PDF")).toBeDefined();
     expect(button("See what changed")).toBeDefined();
     // The only reads are the application itself and the BFF-proxied preview: no sign-in step.
@@ -686,37 +778,36 @@ describe("ApplicationsWorkspace: generate, then apply", () => {
   });
 
   it.each([
-    ["failed", "failed", "could not generate your resume this time", true],
-    ["timed_out", "timed_out", "not ready within 3 minutes", true],
-    ["no_resume", "no_resume", "could not find an uploaded resume", true],
-  ] as const)(
-    "shows a clear %s failure instead of 'still preparing'",
-    async (_name, mode, copy, retry) => {
-      vi.useFakeTimers({ shouldAdvanceTime: true });
-      const bff = new FakeBff();
-      bff.mode = mode;
-      await mount(bff);
-      await click("Generate resume");
-      await advance(6_500);
-      expect(container.querySelector('[role="alert"]')?.textContent).toContain(copy);
-      expectNoRemovedCopy();
-      expect(Boolean(button("Try again"))).toBe(retry);
-      // Polling stopped once the state resolved.
-      const reads = bff.calls.length;
-      await advance(10_000);
-      expect(bff.calls.length).toBe(reads);
-      // Without an uploaded resume the way on is to add one, not to apply with it.
-      expect(Boolean(button("Apply with my uploaded resume"))).toBe(mode !== "no_resume");
-      expect(Boolean(container.querySelector('a[href="/resume"]'))).toBe(mode === "no_resume");
-    },
-  );
+    ["failed", "could not tailor your resume this time"],
+    ["timed_out", "not ready within 3 minutes"],
+    ["no_resume", "could not find a resume to tailor"],
+  ] as const)("shows a clear %s failure and never tries again by itself", async (mode, copy) => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    const bff = new FakeBff();
+    bff.mode = mode;
+    await mount(bff);
+    await tailor();
+    await advance(6_500);
+    expect(container.querySelector('[role="alert"]')?.textContent).toContain(copy);
+    expect(button("Try again")).toBeDefined();
+    expect(Boolean(container.querySelector('a[href="/resume"]'))).toBe(mode === "no_resume");
+    const reads = bff.calls.length;
+    await advance(10_000);
+    expect(bff.calls.length).toBe(reads);
+    await reopen(bff);
+    await advance(10_000);
+    expect(bff.generationsStarted).toBe(1);
+    // The own resume is still there to apply with.
+    await pick(OWN);
+    expect(button("Apply")?.disabled).toBe(false);
+  });
 
-  it("retries a failed generation with a fresh preparation request", async () => {
+  it("tries a failed resume again with a fresh request, on a press", async () => {
     vi.useFakeTimers({ shouldAdvanceTime: true });
     const bff = new FakeBff();
     bff.mode = "failed";
     await mount(bff);
-    await click("Generate resume");
+    await tailor();
     await advance(6_500);
     bff.mode = "ready";
     await click("Try again");
@@ -725,22 +816,60 @@ describe("ApplicationsWorkspace: generate, then apply", () => {
     expect(container.querySelector('[role="img"]')).not.toBeNull();
   });
 
-  it("shows expiry and regenerates in one click", async () => {
+  it("says calmly that a tailored resume timed out, and makes it again only on a press", async () => {
     vi.useFakeTimers({ shouldAdvanceTime: true });
     const bff = new FakeBff();
     await mount(bff);
-    await click("Generate resume");
+    await tailor();
     await advance(6_500);
-    expect(container.querySelector('[role="img"]')).not.toBeNull();
     await advance(1_800_000);
-    expect(container.querySelector('[role="alert"]')?.textContent).toContain(
-      "expired and was deleted",
+    expect(container.querySelector("h3")?.textContent).toBe("Your tailored resume timed out");
+    expect(container.textContent).toContain(
+      "We delete it after 30 minutes to protect your information.",
     );
+    expect(container.querySelector('[role="alert"]')).toBeNull();
     expect(container.querySelector('[role="img"]')).toBeNull();
-    expect(container.textContent).toContain("Apply will use your own uploaded resume");
-    expect(button("Apply")?.disabled).toBe(false);
-    await click("Generate again");
-    expect(bff.packetRequests()).toHaveLength(2);
+    await reopen(bff);
+    await advance(60_000);
+    expect(bff.generationsStarted).toBe(1);
+    await click("Make it again");
+    expect(bff.generationsStarted).toBe(2);
+  });
+
+  it("goes back to the choice, without applying, when the own resume is picked after a timeout", async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    const bff = new FakeBff();
+    await mount(bff);
+    await tailor();
+    await advance(6_500);
+    await advance(1_800_000);
+    await click("Use my own resume");
+    expect(isChecked(OWN)).toBe(true);
+    expect(bff.approvals()).toEqual([]);
+    expect(window.open).not.toHaveBeenCalled();
+    await click("Apply");
+    expect(bff.packetRequests().at(-1)).toMatchObject({ resume: "uploaded" });
+    expect(bff.app?.currentPacket?.temporaryMaterials).toBeUndefined();
+    expect(bff.app?.status).toBe("approved");
+  });
+
+  it("offers the same way on when an approved tailored resume times out", async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    const bff = new FakeBff();
+    await mount(bff);
+    await tailor();
+    await advance(6_500);
+    await click("Apply");
+    expect(bff.app?.status).toBe("approved");
+    await advance(1_800_000);
+    expect(container.querySelector("h3")?.textContent).toBe("Your tailored resume timed out");
+    expect(container.textContent).toContain(
+      "If you already submitted this application, do not apply again.",
+    );
+    expect(bff.generationsStarted).toBe(1);
+    await click("Make it again");
+    expect(bff.calls.some((call) => call.url.endsWith("/reopen"))).toBe(true);
+    expect(bff.generationsStarted).toBe(2);
   });
 
   it("stops waiting after the polling limit and reports a timeout", async () => {
@@ -748,7 +877,7 @@ describe("ApplicationsWorkspace: generate, then apply", () => {
     const bff = new FakeBff();
     bff.mode = "never";
     await mount(bff);
-    await click("Generate resume");
+    await tailor();
     await advance(13 * 60_000);
     expect(container.querySelector('[role="alert"]')?.textContent).toContain(
       "not ready within 3 minutes",
@@ -766,50 +895,119 @@ describe("ApplicationsWorkspace: generate, then apply", () => {
       return new Response(JSON.stringify(value), response);
     });
     await mount(bff);
-    await click("Generate resume");
-    expect(container.textContent).toContain("Resume generation is not available right now");
+    await tailor();
+    expect(container.textContent).toContain("Tailoring is not available right now");
   });
 });
 
 describe("ApplicationsWorkspace: cover letter", () => {
-  it("has its own Generate step with no consent checkbox, and sends the disclosure on that click", async () => {
+  it("asks for the letter after the resume, from the one press that asked for both", async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
     const bff = new FakeBff();
     await mount(bff, { coverLetterPreparationEnabled: true });
-    expect(container.querySelector('input[type="checkbox"]')).toBeNull();
-    expect(container.textContent).toContain("Cover letter (optional)");
-    expect(container.textContent).not.toMatch(/using these terms|requires a new choice/u);
-    await click("Generate cover letter");
-    expect(bff.packetRequests().at(-1)).toMatchObject({
-      coverLetter: { disclosure: { noticeVersion: "bedrock-cover-letter.v1", acknowledged: true } },
-    });
+    await pick(TAILORED);
+    await pick(LETTER_TICK);
+    await click("Tailor my resume");
+    expect(letterRequests(bff)).toHaveLength(0);
+    expect(container.textContent).toContain(
+      "We write your cover letter as soon as your resume is ready.",
+    );
+    await advance(6_500);
+    expect(bff.letter?.state).toBe("queued");
+    expect(letterRequests(bff)).toEqual([
+      expect.objectContaining({
+        coverLetter: {
+          disclosure: { noticeVersion: "bedrock-cover-letter.v1", acknowledged: true },
+        },
+      }),
+    ]);
+    expect(container.textContent).toContain("You can apply when your cover letter is ready.");
+    bff.finishLetter();
+    await advance(2_100);
+    expect(container.textContent).toContain("Synthetic letter text.");
+    await advance(60_000);
+    // One press, one resume, one letter.
+    expect(bff.generationsStarted).toBe(1);
+    expect(letterRequests(bff)).toHaveLength(1);
+    await click("Apply");
+    expect(bff.app?.status).toBe("approved");
   });
 
-  it("keeps the resume on screen while the cover letter is written", async () => {
+  it("keeps the letter ticked after a reload halfway, and asks for it only on a press", async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
     const bff = new FakeBff();
-    await mount(bff, { coverLetterPreparationEnabled: true });
-    await click("Generate cover letter");
-    expect(container.textContent).toContain("Your resume for this job");
-    // The letter's own section shows its progress; the resume panel and its heading stay.
-    expect(container.querySelectorAll('section[aria-label="Your cover letter"]')).toHaveLength(1);
-    expect(container.textContent).not.toContain("Cover letter (optional)");
-    expect(button("Generate resume")?.disabled).toBe(true);
-    expect(button("Apply")?.disabled).toBe(true);
+    const props = { coverLetterPreparationEnabled: true };
+    await mount(bff, props);
+    await pick(TAILORED);
+    await pick(LETTER_TICK);
+    await click("Tailor my resume");
+    await reopen(bff, props);
+    expect(isChecked(LETTER_TICK)).toBe(true);
+    expect(container.textContent).toContain(
+      'When your resume is ready, press "Write my cover letter".',
+    );
+    await advance(6_500);
+    await advance(30_000);
+    expect(letterRequests(bff)).toHaveLength(0);
+    await click("Write my cover letter");
+    expect(letterRequests(bff)).toHaveLength(1);
+    bff.finishLetter();
+    await advance(2_100);
+    await reopen(bff, props);
+    await advance(30_000);
+    expect(letterRequests(bff)).toHaveLength(1);
+    expect(bff.generationsStarted).toBe(1);
   });
 
-  /** An application whose generated resume is ready, as the page finds it after a reload. */
+  it("asks for no letter when the resume fails, when it is unticked, or when the own resume is picked", async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    const props = { coverLetterPreparationEnabled: true };
+    for (const change of ["fail", "untick", "own"] as const) {
+      const bff = new FakeBff();
+      if (change === "fail") bff.mode = "failed";
+      await reopen(bff, props);
+      await pick(TAILORED);
+      await pick(LETTER_TICK);
+      await click("Tailor my resume");
+      if (change === "untick") await pick(LETTER_TICK);
+      if (change === "own") await pick(OWN);
+      await advance(6_500);
+      await advance(30_000);
+      expect(letterRequests(bff)).toHaveLength(0);
+      if (change === "fail") {
+        // The tick is still on, and the next press asks for both again.
+        expect(isChecked(LETTER_TICK)).toBe(true);
+        bff.mode = "ready";
+        await click("Try again");
+        await advance(6_500);
+        expect(letterRequests(bff)).toHaveLength(1);
+      }
+      window.localStorage.clear();
+    }
+  });
+
+  it("says in words that a letter goes only with a tailored resume", async () => {
+    await mount(new FakeBff(), { coverLetterPreparationEnabled: true });
+    const tick = container.querySelector<HTMLInputElement>('input[type="checkbox"]');
+    expect(tick?.disabled).toBe(true);
+    expect(container.textContent).toContain(
+      "A cover letter can only be added to a tailored resume.",
+    );
+  });
+
+  /** An application whose tailored resume is ready, as the page finds it after a reload. */
   async function withResume(bff: FakeBff) {
     vi.useFakeTimers({ shouldAdvanceTime: true });
     await mount(bff, { coverLetterPreparationEnabled: true });
-    await click("Generate resume");
+    await tailor();
     await advance(6_500);
     expect(container.querySelector('[role="img"]')).not.toBeNull();
   }
-  async function reload(bff: FakeBff) {
-    act(() => root.unmount());
-    root = createRoot(container);
-    await mount(bff, { coverLetterPreparationEnabled: true });
+  const reload = (bff: FakeBff) => reopen(bff, { coverLetterPreparationEnabled: true });
+  async function askForLetter() {
+    if (!isChecked(LETTER_TICK)) await pick(LETTER_TICK);
+    await click("Write my cover letter");
   }
-  const letterRequests = (bff: FakeBff) => bff.packetRequests().filter((body) => body?.coverLetter);
   const resumeReads = (bff: FakeBff) =>
     bff.calls.filter((call) => call.url.includes("/resume/content")).length;
 
@@ -822,7 +1020,7 @@ describe("ApplicationsWorkspace: cover letter", () => {
     });
     await reload(bff);
     expect(container.textContent).toContain("Loading your resume");
-    await click("Generate cover letter");
+    await askForLetter();
     expect(container.textContent).toContain("Loading your resume");
     release();
     await settle();
@@ -840,7 +1038,7 @@ describe("ApplicationsWorkspace: cover letter", () => {
     const bff = new FakeBff();
     await withResume(bff);
     const reads = resumeReads(bff);
-    await click("Generate cover letter");
+    await askForLetter();
     bff.finishLetter();
     await advance(2_100);
     expect(container.textContent).toContain("Synthetic letter text.");
@@ -849,25 +1047,13 @@ describe("ApplicationsWorkspace: cover letter", () => {
     expect(button("Apply")?.disabled).toBe(false);
   });
 
-  it("makes the cover letter wait, in words, while the resume is being generated", async () => {
-    vi.useFakeTimers({ shouldAdvanceTime: true });
-    const bff = new FakeBff();
-    await mount(bff, { coverLetterPreparationEnabled: true });
-    await click("Generate resume");
-    expect(button("Generate cover letter")?.disabled).toBe(true);
-    expect(container.textContent).toContain("Your resume is being generated first.");
-    await advance(6_500);
-    expect(container.querySelector('[role="img"]')).not.toBeNull();
-    expect(button("Generate cover letter")?.disabled).toBe(false);
-  });
-
   it("shows a cover letter still being written after a reload, then the letter, without a click", async () => {
     const bff = new FakeBff();
     await withResume(bff);
-    await click("Generate cover letter");
+    await askForLetter();
     await reload(bff);
-    expect(statusText()).toMatch(/Writing your cover letter|Cover letter queued/u);
-    expect(button("Generate cover letter")).toBeUndefined();
+    expect(statusText()).toMatch(/Writing your cover letter|Your cover letter is next in line/u);
+    expect(button("Write my cover letter")).toBeUndefined();
     bff.finishLetter();
     await advance(2_100);
     expect(container.textContent).toContain("Synthetic letter text.");
@@ -877,12 +1063,12 @@ describe("ApplicationsWorkspace: cover letter", () => {
   it("shows the status instead of nothing when this browser did not know a letter was being written", async () => {
     const bff = new FakeBff();
     await withResume(bff);
-    await click("Generate cover letter");
+    await askForLetter();
     window.localStorage.clear();
     await reload(bff);
-    await click("Generate cover letter");
+    await askForLetter();
     expect(statusText()).toContain("already being written");
-    expect(button("Generate cover letter")).toBeUndefined();
+    expect(button("Write my cover letter")).toBeUndefined();
     bff.finishLetter();
     await advance(3_100);
     expect(container.textContent).toContain("Synthetic letter text.");
@@ -892,27 +1078,27 @@ describe("ApplicationsWorkspace: cover letter", () => {
   it("offers another try when a letter it cannot follow does not arrive", async () => {
     const bff = new FakeBff();
     await withResume(bff);
-    await click("Generate cover letter");
+    await askForLetter();
     window.localStorage.clear();
     await reload(bff);
-    await click("Generate cover letter");
+    await askForLetter();
     bff.letter = { state: "failed" };
     await advance(5 * 60_000);
     expect(container.querySelector('[role="alert"]')?.textContent).toContain("did not arrive");
-    await click("Generate cover letter");
+    await askForLetter();
     expect(bff.letter?.state).toBe("queued");
   });
 
   it("says why a letter failed after a reload and lets the candidate try again", async () => {
     const bff = new FakeBff();
     await withResume(bff);
-    await click("Generate cover letter");
+    await askForLetter();
     bff.letter = { state: "failed" };
     await reload(bff);
     expect(container.querySelector('[role="alert"]')?.textContent).toContain(
       "could not verify this draft",
     );
-    await click("Generate cover letter");
+    await askForLetter();
     expect(bff.letter?.state).toBe("queued");
     expect(letterRequests(bff)).toHaveLength(2);
   });
@@ -921,17 +1107,17 @@ describe("ApplicationsWorkspace: cover letter", () => {
     const bff = new FakeBff();
     await withResume(bff);
     if (bff.app) bff.app = { ...bff.app, revision: bff.app.revision + 1 };
-    await click("Generate cover letter");
+    await askForLetter();
     expect(bff.letter?.state).toBe("queued");
     expect(container.querySelector('[role="alert"]')).toBeNull();
-    expect(statusText()).toMatch(/Writing your cover letter|Cover letter queued/u);
+    expect(statusText()).toMatch(/Writing your cover letter|Your cover letter is next in line/u);
   });
 
-  it("does not request a cover letter when only the resume is generated", async () => {
+  it("does not request a cover letter when only the resume is asked for", async () => {
     const bff = new FakeBff();
-    await mount(bff, { coverLetterPreparationEnabled: true });
-    await click("Generate resume");
-    expect(bff.packetRequests().at(-1)).not.toHaveProperty("coverLetter");
+    await withResume(bff);
+    await advance(30_000);
+    expect(letterRequests(bff)).toHaveLength(0);
   });
 });
 
@@ -961,9 +1147,7 @@ describe("ApplicationsWorkspace: an interrupted fill", () => {
     expect(container.textContent).not.toContain("15 minutes");
     expect(button("Check again")).toBeUndefined();
     expect(button("Apply")).toBeUndefined();
-    expect(container.textContent).toContain(
-      "Did you submit the application on the employer's site?",
-    );
+    expect(container.textContent).toContain("Did you submit it?");
     await click("I submitted it");
     // The answer goes to the attempt the page run left open, and no second attempt is started.
     const posts = bff.calls.filter((call) => call.method === "POST");
@@ -979,7 +1163,6 @@ describe("ApplicationsWorkspace: back from the employer's page", () => {
   type Build = {
     base(status: Application["status"], extras?: Record<string, unknown>): Application;
   };
-  const DIALOG = '[role="dialog"]';
   const CHECKING = "Checking whether your submission was recorded";
   const handedOver = (bff: FakeBff) =>
     (bff as unknown as Build).base("takeover", {
@@ -1018,12 +1201,10 @@ describe("ApplicationsWorkspace: back from the employer's page", () => {
     Reflect.deleteProperty(document, "visibilityState");
   });
 
-  it("shows Submitted and never asks when the extension recorded it while the candidate was away", async () => {
+  it("shows Submitted when the extension recorded it while the candidate was away", async () => {
     const bff = await away();
-    expect(container.querySelector(DIALOG)).toBeNull();
     bff.app = (bff as unknown as Build).base("applied", {});
     await look("visible");
-    expect(container.querySelector(DIALOG)).toBeNull();
     expect(container.textContent).toBe("Submitted");
     expect(bff.calls.some((call) => call.url.endsWith("/reconciliation"))).toBe(false);
   });
@@ -1031,30 +1212,20 @@ describe("ApplicationsWorkspace: back from the employer's page", () => {
   it("waits a moment for a report that is still on its way", async () => {
     const bff = await away();
     await look("visible");
-    expect(container.querySelector(DIALOG)).toBeNull();
     expect(container.textContent).toContain(CHECKING);
     bff.app = (bff as unknown as Build).base("applied", {});
     await advance(2_000);
     expect(container.textContent).toBe("Submitted");
   });
 
-  it("asks when nothing was recorded, and at once when the candidate wants to answer", async () => {
+  it("asks in place, and stops checking when nothing was recorded", async () => {
     const bff = await away();
     await look("visible");
-    expect(container.querySelector(DIALOG)).toBeNull();
-    await click("Record submission");
-    expect(container.querySelector(DIALOG)).not.toBeNull();
-    await look("hidden");
-    await look("visible");
-    // The candidate opened this one, so nothing takes it away.
-    expect(container.querySelector(DIALOG)).not.toBeNull();
-
-    act(() => root.unmount());
-    root = createRoot(container);
-    await away();
-    await look("visible");
+    expect(container.textContent).toContain("Did you submit it?");
+    expect(button("I submitted it")?.disabled).toBe(false);
     await advance(9_000);
-    expect(container.querySelector(DIALOG)).not.toBeNull();
+    expect(container.querySelector('[role="dialog"]')).toBeNull();
+    expect(container.textContent).toContain("Did you submit it?");
     expect(container.textContent).not.toContain(CHECKING);
     expect(bff.app?.status).toBe("takeover");
   });
@@ -1063,7 +1234,6 @@ describe("ApplicationsWorkspace: back from the employer's page", () => {
     const bff = await away();
     await look("visible");
     bff.recordedMeanwhile = true;
-    await click("Record submission");
     await click("I submitted it");
     expect(container.textContent).toBe("Submitted");
   });
@@ -1074,8 +1244,10 @@ describe("ApplicationsWorkspace: Apply", () => {
     const bff = new FakeBff();
     await mount(bff);
     await click("Apply");
-    await click("Record submission");
-    await click("It was not submitted");
+    await click("I did not");
+    expect(container.textContent).toContain("applying again sends the employer a duplicate");
+    expect(bff.calls.some((call) => call.url.endsWith("/reconciliation"))).toBe(false);
+    await click("Yes, it was not submitted");
     expect(bff.calls.some((call) => call.url.endsWith("/reopen"))).toBe(true);
     expect(bff.app?.status).toBe("review_required");
     expect(button("Apply")).toBeDefined();
@@ -1104,15 +1276,15 @@ describe("ApplicationsWorkspace: Apply", () => {
     expect(openedTab.opener).toBeNull();
     expect(openedTab.location.replace).toHaveBeenCalledWith(APPLY_URL);
     expect(container.textContent).toContain("Finish on the employer's page");
-    expect(container.textContent).toContain("Record submission");
+    expect(container.textContent).toContain("Did you submit it?");
     expectNoRemovedCopy();
   });
 
-  it("applies with the generated PDF once it is ready and shown, without a new packet", async () => {
+  it("applies with the tailored PDF once it is ready and shown, without a new packet", async () => {
     vi.useFakeTimers({ shouldAdvanceTime: true });
     const bff = new FakeBff();
     await mount(bff);
-    await click("Generate resume");
+    await tailor();
     await advance(6_500);
     expect(button("Apply")?.disabled).toBe(false);
     await click("Apply");
@@ -1123,31 +1295,15 @@ describe("ApplicationsWorkspace: Apply", () => {
     expect(openedTab.location.replace).toHaveBeenCalledWith(APPLY_URL);
   });
 
-  it("will not apply with a generated resume whose exact preview was not shown", async () => {
+  it("will not apply with a tailored resume whose exact preview was not shown", async () => {
     vi.useFakeTimers({ shouldAdvanceTime: true });
     const bff = new FakeBff();
     bff.failPreview = true;
     await mount(bff);
-    await click("Generate resume");
+    await tailor();
     await advance(6_500);
     expect(container.textContent).toContain("could not be loaded right now");
     expect(button("Apply")?.disabled).toBe(true);
-  });
-
-  it("falls back to the uploaded resume when the generated one expired", async () => {
-    vi.useFakeTimers({ shouldAdvanceTime: true });
-    const bff = new FakeBff();
-    await mount(bff);
-    await click("Generate resume");
-    await advance(6_500);
-    await advance(1_800_000);
-    await click("Apply");
-    // The expired packet is replaced by one bound to the uploaded file, never the expired file.
-    expect(bff.packetRequests().at(-1)).toMatchObject({ resume: "uploaded" });
-    const approval = bff.approvals().at(-1);
-    expect(approval).toBeDefined();
-    expect(bff.app?.currentPacket?.temporaryMaterials).toBeUndefined();
-    expect(bff.app?.status).toBe("approved");
   });
 
   it("lets the candidate skip a slow generation and apply with the uploaded resume", async () => {
@@ -1155,22 +1311,13 @@ describe("ApplicationsWorkspace: Apply", () => {
     const bff = new FakeBff();
     bff.mode = "never";
     await mount(bff);
-    await click("Generate resume");
+    await tailor();
     await advance(3_100);
-    await click("Skip and apply with my uploaded resume");
+    await pick(OWN);
+    await click("Apply");
     expect(bff.packetRequests().at(-1)).toMatchObject({ resume: "uploaded" });
     expect(bff.app?.status).toBe("approved");
     expect(openedTab.location.replace).toHaveBeenCalledWith(APPLY_URL);
-  });
-
-  it("opens the outcome dialog by itself after Apply, with no button to find", async () => {
-    const bff = new FakeBff();
-    await mount(bff);
-    expect(container.querySelector('[role="dialog"]')).toBeNull();
-    await click("Apply");
-    expect(container.querySelector('[role="dialog"]')?.textContent).toContain(
-      "Did you submit the application",
-    );
   });
 
   it("keeps just the word Submitted once the submission is logged", async () => {
@@ -1201,51 +1348,111 @@ describe("ApplicationsWorkspace: Apply", () => {
     expect(bff.approvals()).toEqual([]);
     expect(container.textContent).not.toContain("Check these answers");
     expect(container.querySelector('input[type="checkbox"]')).toBeNull();
-    expect(button("Apply")?.disabled).toBe(true);
-    expect(container.textContent).toContain("1 answer still needs your input.");
+    expect(button("Apply")).toBeUndefined();
+    expect(container.textContent).toContain("1 question before you apply");
+    expect(document.activeElement?.textContent).toBe("1 question before you apply");
     expect(container.textContent).not.toContain("still need your check");
     expect(openedTab.location.replace).not.toHaveBeenCalled();
     expect(openedTab.close).toHaveBeenCalled();
   });
 
-  it("lists each open question in the Apply card, jumps to it, and enables Apply once it is saved", async () => {
+  it("saves the open answers and applies with one press, under a new approval", async () => {
     const bff = new FakeBff();
     bff.needsInput = true;
     await mount(bff);
     await click("Apply");
-    expect(button("Apply")?.disabled).toBe(true);
-    const card = container.querySelector('section[aria-label="Apply"]');
-    expect(card?.textContent).toContain("1 open question");
-    // The question is shown by its words, with its own labelled answer control.
-    const input = card?.querySelector<HTMLInputElement>("li input");
-    expect(input).toBeTruthy();
-    expect(card?.querySelector(`label[for="${input?.id}"]`)?.textContent).toBe("Why this company?");
-    await click("Answer the open question");
+    const input = container.querySelector<HTMLTextAreaElement>("li textarea");
+    expect(container.querySelector(`label[for="${input?.id}"]`)?.textContent).toBe(
+      "Why this company?",
+    );
+    openedTab.closed = false;
+    // Without an answer the press says so and sends nothing.
+    await click("Save and apply");
+    expect(container.textContent).toContain("Answer this to go on.");
     expect(document.activeElement).toBe(input);
-    await act(async () => {
-      const setter = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")?.set;
-      setter?.call(input, "The mission");
-      input?.dispatchEvent(new Event("input", { bubbles: true }));
-    });
-    await click("Save answer");
+    expect(bff.packetRequests()).toHaveLength(1);
+    await write("li textarea", "The mission");
+    await click("Save and apply");
     expect(bff.packetRequests().at(-1)).toMatchObject({
+      resume: "uploaded",
       userEntries: expect.arrayContaining([
         { fieldKey: "questions.why_company", value: "The mission" },
       ]),
     });
-    expect(container.textContent).not.toContain("open question");
-    expect(container.textContent).not.toContain("still needs your input");
-    expect(button("Apply")?.disabled).toBe(false);
+    expect(bff.approvals()).toEqual([
+      expect.objectContaining({
+        packetHash: bff.app?.currentPacket?.packetHash,
+        acknowledgedFieldKeys: ["documents.resume", "questions.why_company"],
+      }),
+    ]);
+    expect(openedTab.location.replace).toHaveBeenCalledWith(APPLY_URL);
+  });
+
+  it("keeps the tailored resume the candidate saw when it saves the open answers", async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    const bff = new FakeBff();
+    bff.needsInput = true;
+    await mount(bff);
+    await tailor();
+    await advance(6_500);
+    await write("li textarea", "The mission");
+    await click("Save and apply");
+    expect(bff.packetRequests().at(-1)).not.toHaveProperty("resume");
+    expect(bff.generationsStarted).toBe(1);
+    expect(bff.app?.status).toBe("approved");
+    expect(bff.app?.currentPacket?.artifactHashes.resume).toBe(CONTENT_HASH);
+  });
+
+  it("stops, and makes no resume, when the tailored one is about to be deleted", async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    const bff = new FakeBff();
+    bff.needsInput = true;
+    await mount(bff);
+    await tailor();
+    await advance(6_500);
+    await write("li textarea", "The mission");
+    await advance(1_800_000 - 60_000);
+    await click("Save and apply");
+    expect(container.textContent).toContain("Your tailored resume is about to be deleted");
+    expect(bff.packetRequests()).toHaveLength(1);
+    expect(bff.generationsStarted).toBe(1);
+    expect(bff.approvals()).toEqual([]);
+    expect(openedTab.close).toHaveBeenCalled();
+  });
+
+  it("keeps typed answers when the job is left and opened again, and never stores them", async () => {
+    const bff = new FakeBff();
+    bff.needsInput = true;
+    await mount(bff);
+    await click("Apply");
+    await write("li textarea", "A private reason");
+    await reopen(bff);
+    expect(container.querySelector<HTMLTextAreaElement>("li textarea")?.value).toBe(
+      "A private reason",
+    );
+    for (const storage of [window.localStorage, window.sessionStorage])
+      expect(JSON.stringify({ ...storage })).not.toContain("A private reason");
+    // Signing out forgets them.
+    const logout = document.createElement("a");
+    logout.href = "/auth/logout";
+    logout.addEventListener("click", (event) => event.preventDefault());
+    document.body.append(logout);
+    await act(async () => logout.click());
+    logout.remove();
+    expect(container.querySelector<HTMLTextAreaElement>("li textarea")?.value).toBe("");
+    await reopen(bff);
+    expect(container.querySelector<HTMLTextAreaElement>("li textarea")?.value).toBe("");
   });
 
   it("sends the candidate's own saved answers as confirmed, without asking again", async () => {
     const bff = new FakeBff();
     bff.sensitive = true;
     await mount(bff);
-    await click("Generate resume");
+    await tailor();
     // Make the generated state irrelevant: apply with the uploaded resume once the packet exists.
     bff.mode = "never";
-    await click("Skip and apply with my uploaded resume");
+    await pick(OWN);
+    await click("Apply");
     expect(container.querySelector('input[type="checkbox"]')).toBeNull();
     expect(bff.approvals()).toEqual([
       expect.objectContaining({
@@ -1292,9 +1499,10 @@ describe("ApplicationsWorkspace: Apply", () => {
     bff.sensitive = true;
     bff.mode = "never";
     await mount(bff);
-    await click("Generate resume");
+    await tailor();
     // The generated packet is still preparing, so Apply rebuilds it for the uploaded resume. There
     // are no per-answer checks to carry over: the saved answers travel with the packet itself.
+    await pick(OWN);
     await click("Apply");
     expect(bff.approvals()).toEqual([
       expect.objectContaining({
@@ -1303,7 +1511,7 @@ describe("ApplicationsWorkspace: Apply", () => {
     ]);
   });
 
-  it("holds Apply back with a popup that sends the candidate to the unfilled part of their profile", async () => {
+  it("opens the missing basics only when Apply or Tailor is pressed too early, and sends the candidate to the unfilled part of their profile", async () => {
     const bff = new FakeBff();
     const profileJson = (body: unknown, status = 200) =>
       new Response(JSON.stringify(body), {
@@ -1327,6 +1535,9 @@ describe("ApplicationsWorkspace: Apply", () => {
     try {
       await mount(bff, { requireBasics: true });
       const dialog = container.querySelector("dialog");
+      // It does not open by itself.
+      expect(dialog?.hasAttribute("open")).toBe(false);
+      await click("Apply");
       expect(dialog?.hasAttribute("open")).toBe(true);
       expect(dialog?.textContent).toContain("Finish your profile to apply");
       expect(dialog?.querySelector("a")?.getAttribute("href")).toBe(
@@ -1338,8 +1549,9 @@ describe("ApplicationsWorkspace: Apply", () => {
         (Array.from(dialog?.querySelectorAll("button") ?? []).at(-1) as HTMLElement).click(),
       );
       expect(container.querySelector("dialog")?.hasAttribute("open")).toBe(false);
-      await click("Apply");
+      await tailor();
       expect(container.querySelector("dialog")?.hasAttribute("open")).toBe(true);
+      expect(bff.packetRequests()).toEqual([]);
       expect(bff.approvals()).toEqual([]);
     } finally {
       vi.unstubAllGlobals();
@@ -1364,38 +1576,67 @@ describe("ApplicationsWorkspace: Apply", () => {
       }
     });
 
-    it("carries the salary into an application approved before it was set, once the candidate starts over", async () => {
-      const bff = new FakeBff();
-      // The application was prepared and approved while the Profile had no salary.
-      await mount(bff);
+    /** Approved with one salary; then the Profile got another before the job was opened again. */
+    async function approvedThenChanged(bff: FakeBff) {
+      profile([{ question: SALARY_QUESTION, answer: "120000" }]);
+      await mount(bff, { requireBasics: true });
       await click("Apply");
-      expect(bff.packetRequests()).toHaveLength(1);
       expect(bff.app?.status).toBe("approved");
-      act(() => root.unmount());
-      root = createRoot(container);
+      expect(container.textContent).toContain("Finish on the employer's page");
+      vi.mocked(window.open).mockClear();
       profile([{ question: SALARY_QUESTION, answer: "125000" }]);
-      try {
-        await mount(bff, { requireBasics: true });
-        expect(container.textContent).toContain(
-          "Your Profile has answers this application was approved without",
-        );
-        await click("Start over");
-        await click("Apply");
-        const requests = bff.packetRequests();
-        expect(requests).toHaveLength(2);
-        expect(requests.at(-1)).toMatchObject({
-          userEntries: expect.arrayContaining([
-            { fieldKey: "job.salary_expectation", value: 125_000 },
-          ]),
-        });
-        expect(bff.app?.currentPacket?.fields).toEqual(
-          expect.arrayContaining([
-            expect.objectContaining({ fieldKey: "job.salary_expectation", value: 125_000 }),
-          ]),
-        );
-      } finally {
-        vi.unstubAllGlobals();
-      }
+      await reopen(bff, { requireBasics: true });
+    }
+
+    it("shows which answers changed after an approval and approves again only on the press", async () => {
+      const bff = new FakeBff();
+      await approvedThenChanged(bff);
+      const earlier = bff.approvals()[0]?.packetHash;
+      expect(container.querySelector(".apply-flow > h3")?.textContent).toBe("Your profile changed");
+      expect(container.querySelector("dt")?.textContent).toBe("Salary expectation");
+      expect(container.querySelector("dd")?.textContent).toBe("$125,000 (was $120,000)");
+      // Nothing is changed or approved until the press, and there is no way past it by accident.
+      expect(bff.packetRequests()).toHaveLength(1);
+      expect(bff.approvals()).toHaveLength(1);
+      expect(container.querySelector(`a[href="${APPLY_URL}"]`)).toBeNull();
+      await click("Update and apply");
+      expect(bff.calls.some((call) => call.url.endsWith("/reopen"))).toBe(true);
+      expect(bff.packetRequests().at(-1)).toMatchObject({
+        userEntries: expect.arrayContaining([
+          { fieldKey: "job.salary_expectation", value: 125_000 },
+        ]),
+      });
+      const approvals = bff.approvals();
+      expect(approvals).toHaveLength(2);
+      expect(approvals[1]?.packetHash).toBe(bff.app?.currentPacket?.packetHash);
+      expect(approvals[1]?.packetHash).not.toBe(earlier);
+      expect(openedTab.location.replace).toHaveBeenCalledWith(APPLY_URL);
+      expect(container.textContent).toContain("Finish on the employer's page");
+    });
+
+    it("does not approve an answer that changed without being shown: it lists it and waits", async () => {
+      const bff = new FakeBff();
+      bff.noticePeriod = "2 weeks";
+      await approvedThenChanged(bff);
+      bff.noticePeriod = "3 months";
+      await click("Update and apply");
+      expect(bff.approvals()).toHaveLength(1);
+      expect(openedTab.location.replace).toHaveBeenCalledTimes(1);
+      expect(container.textContent).toContain("Check what changed");
+      expect(container.textContent).toContain("3 months (was 2 weeks)");
+      await click("Apply");
+      expect(bff.approvals()).toHaveLength(2);
+      expect(bff.app?.status).toBe("approved");
+    });
+
+    it("lets a candidate who already submitted with the earlier answers say so", async () => {
+      const bff = new FakeBff();
+      await approvedThenChanged(bff);
+      await click("I already used the earlier answers");
+      expect(container.textContent).toContain("Did you submit it?");
+      expect(bff.packetRequests()).toHaveLength(1);
+      await click("I submitted it");
+      expect(bff.app?.status).toBe("applied");
     });
 
     it("holds Apply back until a salary is set, and sends the candidate to the Salary tab", async () => {
@@ -1403,13 +1644,13 @@ describe("ApplicationsWorkspace: Apply", () => {
       profile([]);
       try {
         await mount(bff, { requireBasics: true });
+        await click("Apply");
         const dialog = container.querySelector("dialog");
         expect(dialog?.hasAttribute("open")).toBe(true);
         expect(dialog?.textContent).toContain("Your desired annual salary");
         expect(dialog?.querySelector("a")?.getAttribute("href")).toBe(
           "/profile?tab=salary&from=apply",
         );
-        await click("Apply");
         expect(bff.approvals()).toEqual([]);
       } finally {
         vi.unstubAllGlobals();
@@ -1513,7 +1754,7 @@ describe("ApplicationsWorkspace: extension hand-off", () => {
       `/jobs?application=${APP}&job=${JOB}`,
     );
     expect(messages.some((message) => String(message.schema).includes("transfer"))).toBe(false);
-    expect(statusText()).toContain("uploaded resume");
+    expect(statusText()).toContain("own resume");
     expect(JSON.stringify(messages)).not.toMatch(/token|authorization|candidate@example/iu);
   });
 
@@ -1569,7 +1810,7 @@ describe("ApplicationsWorkspace: extension hand-off", () => {
     const messages = extension(["unselected", "unselected", "ok"]);
     profile([{ question: SALARY_QUESTION, answer: "125000" }]);
     await mount(currentBff, { jobTitle: "Billing Engineer", requireBasics: true });
-    await click("Generate resume");
+    await tailor();
     await advance(6_500);
     await click("Apply");
     expect(container.textContent).toContain("open the ApplyDash extension");
@@ -1593,7 +1834,7 @@ describe("ApplicationsWorkspace: extension hand-off", () => {
       fileName: `Pat_Candidate_Billing_Engineer_${APP}.pdf`,
     });
     expect(JSON.stringify(messages)).not.toMatch(/docx|wordprocessingml/iu);
-    expect(container.textContent).toContain("It will use your generated resume (PDF)");
+    expect(container.textContent).toContain("It uses your tailored resume (PDF)");
   });
 
   it("keeps offering the resume after the first delivery, so a page that reloads gets it again", async () => {
@@ -1603,7 +1844,7 @@ describe("ApplicationsWorkspace: extension hand-off", () => {
     // stopped), selects the page again and asks again.
     const messages = extension(["ok", "unselected", "unselected", "ok"]);
     await mount(currentBff, { jobTitle: "Billing Engineer" });
-    await click("Generate resume");
+    await tailor();
     await advance(6_500);
     await click("Apply");
     for (let i = 0; i < 4; i++) await advance(2_100);
@@ -1611,7 +1852,7 @@ describe("ApplicationsWorkspace: extension hand-off", () => {
       (message) => message.schema === "application-native-transfer-commit.v1",
     );
     expect(commits).toHaveLength(2);
-    expect(container.textContent).toContain("It will use your generated resume (PDF)");
+    expect(container.textContent).toContain("It uses your tailored resume (PDF)");
     // Nothing more is sent once the page is left.
     act(() => root.unmount());
     root = createRoot(container);
@@ -1633,5 +1874,121 @@ describe("ApplicationsWorkspace: extension hand-off", () => {
     await mount(currentBff);
     await click("Apply");
     expect(container.textContent).toContain("The extension did not answer");
+  });
+
+  describe("without the extension", () => {
+    const notice = "Add the extension once";
+
+    it("suggests it before the first Apply, and Apply without it goes on and is remembered", async () => {
+      const bff = new FakeBff();
+      await mount(bff);
+      expect(container.textContent).not.toContain(notice);
+      await click("Apply");
+      expect(container.querySelector("h3")?.textContent).toBe(notice);
+      expect(document.activeElement?.textContent).toBe(notice);
+      expect(window.open).not.toHaveBeenCalled();
+      expect(bff.packetRequests()).toEqual([]);
+      // No public address is known, so it leads to the help page. None is made up.
+      expect(container.querySelector("a.apply-main")?.getAttribute("href")).toBe(
+        "/extension-support",
+      );
+      await click("Apply without it");
+      expect(bff.app?.status).toBe("approved");
+      expect(openedTab.location.replace).toHaveBeenCalledWith(APPLY_URL);
+      expect(container.textContent).toContain("Fill in the form there and submit it");
+      await reopen(new FakeBff());
+      await click("Apply");
+      expect(container.textContent).not.toContain(notice);
+    });
+
+    it("carries the answers typed before it was suggested", async () => {
+      const bff = new FakeBff();
+      bff.needsInput = true;
+      await mount(bff);
+      await click("Apply");
+      await click("Apply without it");
+      await write("li textarea", "The mission");
+      window.localStorage.clear();
+      resetApplyMemory();
+      await click("Save and apply");
+      expect(container.textContent).toContain(notice);
+      await click("Apply without it");
+      expect(bff.packetRequests().at(-1)).toMatchObject({
+        userEntries: [{ fieldKey: "questions.why_company", value: "The mission" }],
+      });
+      expect(bff.app?.status).toBe("approved");
+    });
+
+    it("says on a phone that filling works in Chrome on a computer", async () => {
+      vi.spyOn(window.navigator, "userAgent", "get").mockReturnValue("iPhone Mobile");
+      const bff = new FakeBff();
+      await mount(bff);
+      await click("Apply");
+      expect(container.textContent).toContain("In Chrome on a computer");
+      expect(container.textContent).not.toContain("Get the Chrome extension");
+      await click("Not now");
+      expect(button("Apply")).toBeDefined();
+      expect(bff.packetRequests()).toEqual([]);
+      await click("Apply");
+      await click("Apply on this phone");
+      expect(bff.app?.status).toBe("approved");
+    });
+
+    it("says nothing when the feature is off", async () => {
+      vi.stubEnv("NEXT_PUBLIC_APPLICATION_EXTENSION_TRANSFER_ENABLED", "false");
+      const bff = new FakeBff();
+      await mount(bff);
+      await click("Apply");
+      expect(container.textContent).not.toContain(notice);
+      expect(bff.app?.status).toBe("approved");
+    });
+  });
+});
+
+describe("ApplicationsWorkspace: the bar on a phone", () => {
+  let see: (visible: boolean) => Promise<void>;
+  beforeEach(() => {
+    vi.stubGlobal(
+      "IntersectionObserver",
+      class {
+        constructor(callback: (entries: Array<{ isIntersecting: boolean }>) => void) {
+          see = async (visible) => {
+            await act(async () => callback([{ isIntersecting: visible }]));
+          };
+        }
+        observe() {}
+        disconnect() {}
+      },
+    );
+  });
+  const bar = () => container.querySelector<HTMLElement>(".apply-bar");
+
+  it("shows only while the card is out of view, and only leads back to it", async () => {
+    const bff = new FakeBff();
+    await mount(bff, { jobTitle: "Product Engineer" });
+    expect(bar()?.hidden).toBe(true);
+    await see(false);
+    expect(bar()?.hidden).toBe(false);
+    expect(bar()?.textContent).toContain("Product Engineer");
+    const calls = bff.calls.length;
+    await act(async () => bar()?.querySelector("button")?.click());
+    await settle();
+    expect(document.activeElement).toBe(container.querySelector(".apply-flow"));
+    // It never applies.
+    expect(bff.calls.length).toBe(calls);
+    expect(window.open).not.toHaveBeenCalled();
+    await see(true);
+    expect(bar()?.hidden).toBe(true);
+  });
+
+  it("is absent when there is nothing to apply", async () => {
+    const bff = new FakeBff();
+    await mount(bff, { applyUrl: "javascript:alert(1)" });
+    expect(bar()).toBeNull();
+    await reopen(bff);
+    expect(bar()).not.toBeNull();
+    await click("Apply");
+    expect(bff.app?.status).toBe("approved");
+    expect(bar()).toBeNull();
   });
 });

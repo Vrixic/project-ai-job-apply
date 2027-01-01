@@ -6,13 +6,9 @@ import axe from "axe-core";
 import React, { act } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import type { GenerationView } from "../lib/apply-flow";
+import { resetApplyMemory } from "../lib/apply-memory";
 import { dropUploadedResume } from "../lib/uploaded-resume-cache";
-import {
-  CoverLetterSection,
-  GeneratedCoverLetterPanel,
-  GeneratedResumePanel,
-} from "./generated-resume-panel";
+import { CoverLetterPreview, TailoredResume } from "./generated-resume-panel";
 
 // The viewer needs a canvas that jsdom does not have; it is proven in a real browser separately.
 const viewer = vi.hoisted(() => ({ fails: false }));
@@ -142,39 +138,35 @@ afterEach(() => {
   container.remove();
   vi.unstubAllGlobals();
   dropUploadedResume();
+  resetApplyMemory();
+  window.sessionStorage.clear();
 });
 
 interface Handlers {
-  onGenerate: ReturnType<typeof vi.fn<() => void>>;
-  onApplyWithUploaded: ReturnType<typeof vi.fn<() => void>>;
   onPreviewShown: ReturnType<typeof vi.fn<(contentSha256: string) => void>>;
 }
 
 async function render(
-  view: GenerationView,
+  view: { kind: "ready"; material?: ApplicationTemporaryMaterial },
   options: {
-    application?: Application | undefined;
+    application: Application;
     nativeMaterials?: boolean;
     busy?: boolean;
     send?: typeof fetch;
-  } = {},
+  },
 ): Promise<Handlers> {
   const handlers: Handlers = {
-    onGenerate: vi.fn<() => void>(),
-    onApplyWithUploaded: vi.fn<() => void>(),
     onPreviewShown: vi.fn<(contentSha256: string) => void>(),
   };
   await act(async () =>
     root.render(
-      <GeneratedResumePanel
+      <TailoredResume
         application={options.application}
-        view={view}
+        material={view.material}
         nativeMaterials={options.nativeMaterials ?? true}
         nowMs={NOW}
         busy={options.busy ?? false}
         fileName={FILE_NAME}
-        onGenerate={handlers.onGenerate}
-        onApplyWithUploaded={handlers.onApplyWithUploaded}
         onPreviewShown={handlers.onPreviewShown}
         {...(options.send ? { fetchImplementation: options.send } : {})}
       />,
@@ -193,67 +185,7 @@ const button = (label: string | RegExp) =>
       : label.test(element.textContent ?? ""),
   );
 
-describe("GeneratedResumePanel", () => {
-  it("offers Generate before anything is requested, and calls it once", async () => {
-    const handlers = await render({ kind: "idle" }, { application: undefined });
-    expect(container.textContent).toContain(
-      "We never add a bullet, a number or a skill you did not list",
-    );
-    await act(async () => button("Generate resume")?.click());
-    expect(handlers.onGenerate).toHaveBeenCalledTimes(1);
-    expect(container.textContent).not.toMatch(/Check generated resume|may still be preparing/u);
-    expect((await axe.run(container)).violations).toEqual([]);
-  });
-
-  it("shows an honest loading state with no manual check button", async () => {
-    const handlers = await render({ kind: "preparing", requestedAtMs: NOW - 42_000 });
-    const status = container.querySelector('[role="status"]');
-    expect(status?.textContent).toContain("Generating your resume");
-    expect(status?.textContent).toContain("usually takes 1 to 2 minutes");
-    expect(status?.textContent).toContain("Started 0:42 ago");
-    expect(status?.textContent).toContain("updates by itself");
-    expect(container.querySelector(".spinner")?.getAttribute("aria-hidden")).toBe("true");
-    expect(button("Generate resume")).toBeUndefined();
-    expect(button(/Check/u)).toBeUndefined();
-    await act(async () => button("Skip and apply with my uploaded resume")?.click());
-    expect(handlers.onApplyWithUploaded).toHaveBeenCalledTimes(1);
-    expect((await axe.run(container)).violations).toEqual([]);
-  });
-
-  it.each([
-    ["generation_failed", "could not generate your resume this time", true],
-    ["generation_timed_out", "not ready within 3 minutes", true],
-    ["no_resume", "could not find an uploaded resume", false],
-  ] as const)("shows a clear %s failure with the right recovery", async (code, copy, hasResume) => {
-    const handlers = await render({ kind: "failed", code });
-    expect(container.querySelector('[role="alert"]')?.textContent).toContain(copy);
-    expect(container.textContent).not.toContain("may still be preparing");
-    await act(async () => button("Try again")?.click());
-    expect(handlers.onGenerate).toHaveBeenCalledTimes(1);
-    if (!hasResume) {
-      expect(container.querySelector('a[href="/resume"]')?.textContent).toBe("Add a resume");
-      expect(button("Apply with my uploaded resume")).toBeUndefined();
-      return;
-    }
-    await act(async () => button("Apply with my uploaded resume")?.click());
-    expect(handlers.onApplyWithUploaded).toHaveBeenCalledTimes(1);
-  });
-
-  it("shows expiry clearly with one-click regeneration", async () => {
-    const handlers = await render({ kind: "expired" });
-    expect(container.querySelector('[role="alert"]')?.textContent).toContain(
-      "expired and was deleted",
-    );
-    await act(async () => button("Generate again")?.click());
-    expect(handlers.onGenerate).toHaveBeenCalledTimes(1);
-  });
-
-  it("disables actions while another is in flight", async () => {
-    await render({ kind: "expired" }, { busy: true });
-    expect(button("Generate again")?.disabled).toBe(true);
-    expect(button("Apply with my uploaded resume")?.disabled).toBe(true);
-  });
-
+describe("TailoredResume", () => {
   describe("ready", () => {
     function native(body: (bound: ApplicationTemporaryMaterial) => unknown = pdfBody) {
       const bound = material();
@@ -424,16 +356,53 @@ describe("GeneratedResumePanel", () => {
         expect(button("See what changed")).toBeDefined();
       });
 
+      const askAgain = async () => {
+        await act(async () => button("See what changed")?.click());
+        await settle();
+      };
+
+      it("opens by itself once for each tailored resume, and after that only when asked", async () => {
+        const { bound, send, app, calls } = withUploaded();
+        await render({ kind: "ready", material: bound }, { application: app, send });
+        await settle();
+        expect(comparison()).not.toBeNull();
+        // Leaving and coming back, a reload in the same browser session, or a cover letter that
+        // changed the packet: the same resume goes straight to the job.
+        for (const packetHash of [PACKET_HASH, "d".repeat(64)]) {
+          await act(async () => root.render(null));
+          resetApplyMemory();
+          await render(
+            { kind: "ready", material: bound },
+            { application: application({ temporaryMaterials: [bound], packetHash }), send },
+          );
+          await settle();
+          expect(dialog()).toBeNull();
+        }
+        // Only the resume's own id and a time are kept.
+        expect(JSON.stringify({ ...window.sessionStorage })).toContain(GEN);
+        expect(JSON.stringify({ ...window.sessionStorage })).not.toContain("resume.pdf");
+        expect(originalReads(calls)).toBe(1);
+        // Another tailored resume opens its own comparison once.
+        await act(async () => root.render(null));
+        const other = { ...bound, generationId: "00000000-0000-7000-8000-000000000021" };
+        const sendOther = vi.fn<typeof fetch>(async (input) =>
+          String(input).includes("/resume/original") ? json(uploadedBody()) : json(pdfBody(other)),
+        );
+        await render(
+          { kind: "ready", material: other },
+          { application: application({ temporaryMaterials: [other] }), send: sendOther },
+        );
+        await settle();
+        expect(dialog()).not.toBeNull();
+      });
+
       it("keeps the original in memory across the panel going away and coming back", async () => {
         const { bound, send, app, calls } = withUploaded();
         await render({ kind: "ready", material: bound }, { application: app, send });
         await settle();
-        expect(originalReads(calls)).toBe(1);
-        // The panel leaves the page (another tab of the workspace) and returns for the same packet:
-        // the comparison opens again by itself, from memory.
         await act(async () => root.render(null));
         await render({ kind: "ready", material: bound }, { application: app, send });
-        await settle();
+        await askAgain();
         expect(comparison()).not.toBeNull();
         expect(originalReads(calls)).toBe(1);
       });
@@ -445,7 +414,7 @@ describe("GeneratedResumePanel", () => {
         await act(async () => root.render(null));
         const next = application({ temporaryMaterials: [bound], packetHash: "d".repeat(64) });
         await render({ kind: "ready", material: bound }, { application: next, send });
-        await settle();
+        await askAgain();
         expect(originalReads(calls)).toBe(2);
       });
 
@@ -456,7 +425,7 @@ describe("GeneratedResumePanel", () => {
         await act(async () => root.render(null));
         dropUploadedResume();
         await render({ kind: "ready", material: bound }, { application: app, send });
-        await settle();
+        await askAgain();
         expect(originalReads(calls)).toBe(2);
       });
 
@@ -536,13 +505,6 @@ describe("GeneratedResumePanel", () => {
       expect(send).toHaveBeenCalledTimes(2);
     });
 
-    it("offers no regeneration while the resume is ready", async () => {
-      const { bound, send, app } = native();
-      const handlers = await render({ kind: "ready", material: bound }, { application: app, send });
-      expect(container.textContent).not.toContain("Generate again");
-      expect(handlers.onGenerate).not.toHaveBeenCalled();
-    });
-
     it("reads the synchronous tailored resume file when native materials are off", async () => {
       const send = vi.fn<typeof fetch>(async (input) => {
         if (String(input) === `/api/platform/applications/${APP}/resume/file?format=pdf`)
@@ -558,7 +520,7 @@ describe("GeneratedResumePanel", () => {
       const reads = send.mock.calls.map((call) => String(call[0]));
       expect(reads.filter((url) => url.includes("/resume/file"))).toHaveLength(1);
       expect(container.querySelector('[role="img"]')).not.toBeNull();
-      expect(container.textContent).toContain("Tailored resume ready");
+      expect(container.textContent).toContain("Your tailored resume is ready");
       expect(handlers.onPreviewShown).toHaveBeenCalledWith(CONTENT_HASH);
     });
 
@@ -576,7 +538,7 @@ describe("GeneratedResumePanel", () => {
   });
 });
 
-describe("GeneratedCoverLetterPanel", () => {
+describe("CoverLetterPreview", () => {
   const letter = (): ApplicationTemporaryMaterial => ({
     schemaVersion: 1,
     kind: "cover_letter",
@@ -603,9 +565,16 @@ describe("GeneratedCoverLetterPanel", () => {
     temporaryMaterial: bound,
   });
 
-  async function mountLetter(app: Application, send: typeof fetch) {
+  async function mountLetter(send: typeof fetch, bound: ApplicationTemporaryMaterial) {
     await act(async () =>
-      root.render(<GeneratedCoverLetterPanel application={app} fetchImplementation={send} />),
+      root.render(
+        <CoverLetterPreview
+          application={application({ temporaryMaterials: [bound] })}
+          material={bound}
+          nowMs={NOW}
+          fetchImplementation={send}
+        />,
+      ),
     );
     await act(async () => undefined);
   }
@@ -613,33 +582,16 @@ describe("GeneratedCoverLetterPanel", () => {
   it("shows the opt-in cover letter read through the BFF, independent of the resume", async () => {
     const bound = letter();
     const send = vi.fn<typeof fetch>(async () => json(body(bound)));
-    await mountLetter(application({ temporaryMaterials: [bound] }), send);
+    await mountLetter(send, bound);
     expect(String(send.mock.calls[0]?.[0])).toContain("/cover-letter/content?");
     expect(container.textContent).toContain("Dear hiring team");
     expect((await axe.run(container)).violations).toEqual([]);
   });
 
-  it("renders nothing without a cover letter", async () => {
-    const send = vi.fn<typeof fetch>();
-    await mountLetter(application(), send);
-    expect(container.textContent).toBe("");
-    expect(send).not.toHaveBeenCalled();
-  });
-
-  it("says plainly when the cover letter expired, without reading it", async () => {
-    const expired = { ...letter(), completedAtMs: NOW - 3_600_000, expiresAtMs: NOW - 1_800_000 };
-    const send = vi.fn<typeof fetch>();
-    await mountLetter(application({ temporaryMaterials: [expired] }), send);
-    expect(container.querySelector('[role="alert"]')?.textContent).toContain(
-      "cover letter expired",
-    );
-    expect(send).not.toHaveBeenCalled();
-  });
-
   it("offers a retry when it cannot be loaded", async () => {
     const bound = letter();
     const send = vi.fn<typeof fetch>(async () => json({ code: "x" }, 503));
-    await mountLetter(application({ temporaryMaterials: [bound] }), send);
+    await mountLetter(send, bound);
     expect(container.querySelector('[role="alert"]')?.textContent).toContain("could not be loaded");
     await act(async () =>
       Array.from(container.querySelectorAll("button"))
@@ -647,59 +599,5 @@ describe("GeneratedCoverLetterPanel", () => {
         ?.click(),
     );
     expect(send).toHaveBeenCalledTimes(2);
-  });
-});
-
-describe("CoverLetterSection", () => {
-  async function mountSection(props: Partial<Parameters<typeof CoverLetterSection>[0]> = {}) {
-    await act(async () =>
-      root.render(
-        <CoverLetterSection
-          application={application()}
-          enabled
-          busy={false}
-          onGenerate={() => undefined}
-          {...props}
-        />,
-      ),
-    );
-  }
-
-  it("is a minimal step like the resume one: a heading and one button", async () => {
-    const onGenerate = vi.fn();
-    await mountSection({ onGenerate });
-    expect(container.querySelector("h3")?.textContent).toBe("Cover letter (optional)");
-    expect(container.querySelectorAll("button")).toHaveLength(1);
-    expect(container.querySelector("input")).toBeNull();
-    expect(container.querySelector("p")).toBeNull();
-    expect(container.querySelector("details")).toBeNull();
-    expect(container.textContent).not.toMatch(/OpenAI|retain|training/u);
-    await act(async () => container.querySelector("button")?.click());
-    expect(onGenerate).toHaveBeenCalledOnce();
-    expect((await axe.run(container)).violations).toEqual([]);
-  });
-
-  it("is disabled while busy and absent when the feature is off", async () => {
-    await mountSection({ busy: true });
-    expect(container.querySelector("button")?.disabled).toBe(true);
-    await mountSection({ enabled: false });
-    expect(container.textContent).toBe("");
-  });
-
-  it("offers to generate again after the cover letter expired", async () => {
-    const expired = {
-      schemaVersion: 1,
-      kind: "cover_letter",
-      generationId: GEN,
-      version: 1,
-      contentSha256: CONTENT_HASH,
-      completedAtMs: NOW - 3_600_000,
-      expiresAtMs: NOW - 1_800_000,
-    } as ApplicationTemporaryMaterial;
-    const onGenerate = vi.fn();
-    await mountSection({ application: application({ temporaryMaterials: [expired] }), onGenerate });
-    expect(container.querySelector('[role="alert"]')?.textContent).toContain("expired");
-    await act(async () => container.querySelector("button")?.click());
-    expect(onGenerate).toHaveBeenCalledOnce();
   });
 });

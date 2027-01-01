@@ -57,8 +57,8 @@ Before adding an element, try to do without it: remove, merge, or put it where i
 - `--danger` is only for errors and for deleting something. `--warning` marks a change to check.
 - Never let color alone carry meaning. Add words, an icon or a different outline.
 - There is one light theme. Do not add dark mode.
-- A large emerald area is rare: the dock, the Apply step and the landing page's steps. Do not add
-  another beside one of them.
+- A large emerald area is rare: the dock and the landing page's steps. Do not add another beside one
+  of them. The Apply step is a tint card with one emerald button.
 
 ## Shape and depth
 

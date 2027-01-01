@@ -7,8 +7,9 @@ import {
   type PrepareApplicationPacketRequest,
 } from "@ai-job-apply/api-contracts";
 import { validateApplication } from "@ai-job-apply/api-contracts/browser-validators";
-import { useCallback, useEffect, useId, useRef, useState } from "react";
-import { materialDeadline } from "../lib/application-material-lifetime";
+import { Fragment, useCallback, useEffect, useId, useRef, useState } from "react";
+import { applicationFieldLabel } from "../lib/application-field-labels";
+import { materialDeadline, materialsExpired } from "../lib/application-material-lifetime";
 import {
   preparationFailureCopy,
   prepareApplicationPacket,
@@ -23,14 +24,35 @@ import {
   startManualApplicationSubmission,
 } from "../lib/applications-client";
 import {
+  type AnswerChange,
   applyPlan,
+  elapsedSeconds,
+  expiresInMinutes,
+  formatElapsed,
+  GENERATED_RESUME_LIFETIME_MINUTES,
   GENERATION_POLL_LIMIT_MS,
+  GENERATION_TYPICAL_DURATION,
   type GenerationView,
+  generationFailureCopy,
   generationView,
+  liveCoverLetter,
   packetCarries,
   packetResumeSource,
+  profileChanges,
   resumeToKeep,
+  unseenChanges,
 } from "../lib/apply-flow";
+import {
+  appliesWithoutExtension,
+  forgetQuestionDrafts,
+  forgetWantedCoverLetter,
+  keepQuestionDrafts,
+  questionDrafts,
+  rememberApplyWithoutExtension,
+  rememberWantedCoverLetter,
+  wantsCoverLetter,
+} from "../lib/apply-memory";
+import { extensionInstallUrl, extensionMissing, onPhone } from "../lib/extension-install";
 import {
   discardTransferredNativeMaterials,
   type NativeExtensionMessenger,
@@ -57,26 +79,29 @@ import {
   ApplicationPreparationProgress,
   CoverLetterAlreadyRunning,
 } from "./application-preparation-progress";
-import { type ApplicationReviewActions, ApplicationReviewPanel } from "./application-review-panel";
+import { ApplicationReviewPanel } from "./application-review-panel";
 import {
   acknowledgementsForApply,
   applyBlockers,
   canApply,
   explicitReviewFields,
+  formatFieldValue,
   hasBlankProfileHistory,
   needsInputCopy,
   reviewGroups,
 } from "./application-review-state";
+import { ApplyBar } from "./apply-bar";
 import { ApplyPanel, type ExtensionHandoffState, safeApplyUrl } from "./apply-panel";
-import { CoverLetterSection, GeneratedResumePanel, useTicker } from "./generated-resume-panel";
+import { CoverLetterPreview, TailoredResume, useTicker } from "./generated-resume-panel";
 import type { ManualFormObservation } from "./manual-form-confirmation";
-import { OpenQuestions, openQuestionInputId } from "./open-questions";
+import { OpenQuestions, type QuestionAnswers } from "./open-questions";
 import {
   type SavedApplicationAnswerSelection,
   SavedApplicationAnswers,
 } from "./saved-application-answers";
 import { useApplicationBasics } from "./use-application-basics";
 import { useMaterialExpiry } from "./use-material-expiry";
+import { useResumeFileName } from "./use-resume-file-name";
 
 type Entries = Readonly<Record<string, string | number | boolean>>;
 const coverLetterUiEnabled = process.env.NEXT_PUBLIC_COVER_LETTER_PREPARATION_UI === "enabled";
@@ -89,14 +114,60 @@ const RETURN_CHECK_MS = 6_000;
 const RETURN_CHECK_EVERY_MS = 1_500;
 
 const GENERATION_UNAVAILABLE_COPY =
-  "Resume generation is not available right now. You can still apply with your uploaded resume.";
+  "Tailoring is not available right now. You can still apply with your own resume.";
+
+const TAILORED_TOO_OLD_COPY =
+  "Your tailored resume is about to be deleted, so we stopped before changing anything. Make it again after that, or use your own resume.";
+const TAILORED_CHANGED_COPY =
+  "Your resume or cover letter changed while we prepared this. Check them above, then press Apply.";
+
+const NONE_ACKNOWLEDGED: ReadonlySet<string> = new Set();
+
+/** What an Apply press covers: answers typed just now, kept while the extension is suggested. */
+interface ApplyPress {
+  answers?: QuestionAnswers | undefined;
+}
+
+/** Names one approval: the packet, and the Profile answers it was made with. */
+function approvalKey(packetHash: string | undefined, profile: Entries): string {
+  return JSON.stringify([
+    packetHash,
+    Object.entries(profile).sort(([left], [right]) => left.localeCompare(right)),
+  ]);
+}
+
+/** A Profile answer in words. The desired salary is an amount of money. */
+function answerCopy(fieldKey: string, value: AnswerChange["value"]): string {
+  if (fieldKey === SALARY_FIELD_KEY && typeof value === "number")
+    return `$${value.toLocaleString("en-US")}`;
+  return formatFieldValue(value) || "no answer";
+}
+
+/** Answers that are different from before, each with what it is now and what it was. */
+function ChangedAnswers({ changes }: { changes: readonly AnswerChange[] }) {
+  return (
+    <dl className="changed-answers">
+      {changes.map((change) => (
+        <Fragment key={change.fieldKey}>
+          <dt>{applicationFieldLabel(change.fieldKey)}</dt>
+          <dd>
+            {answerCopy(change.fieldKey, change.value)}
+            {change.previous === undefined ? null : (
+              <small> (was {answerCopy(change.fieldKey, change.previous)})</small>
+            )}
+          </dd>
+        </Fragment>
+      ))}
+    </dl>
+  );
+}
 
 /**
- * One job's apply flow, in the order a candidate thinks about it: read the position, then either
- * Generate a resume (a loading step that resolves by itself to ready, failed or expired) or apply
- * directly, then Apply. Apply opens the employer's page and arms the extension with the exact
- * resume to use: the valid generated PDF, otherwise the candidate's own uploaded resume. Nothing is
- * submitted here or by the extension; the candidate confirms the final submit on the employer page.
+ * One job's apply step: a single card that holds the resume choice, the cover letter tick and one
+ * button, and that turns into whatever comes next. Apply opens the employer's page and arms the
+ * extension with the exact resume to use. Nothing is submitted here; the candidate confirms the
+ * final submit on the employer's page. Every generation costs something, so each one starts only
+ * from a press of the button: never by opening the job, coming back, or after a failure.
  */
 export function ApplicationsWorkspace({
   jobId,
@@ -118,7 +189,7 @@ export function ApplicationsWorkspace({
   fetchImplementation?: typeof globalThis.fetch;
   coverLetterPreparationEnabled?: boolean;
   savedAnswerSelectionEnabled?: boolean;
-  /** Holds Apply back until the Profile has the basics every application asks. */
+  /** Holds Apply and Tailor back until the Profile has the basics every application asks. */
   requireBasics?: boolean;
   /** Called once the candidate's submission is logged. The caller then owns showing it. */
   onApplied?: () => void;
@@ -139,20 +210,6 @@ export function ApplicationsWorkspace({
   );
 }
 
-/** Whether the packet holds a generated cover letter that has not reached its fixed expiry. */
-function carriesLiveLetter(application: Application): boolean {
-  const letter = application.currentPacket?.temporaryMaterials?.find(
-    (item) => item.kind === "cover_letter",
-  );
-  return letter !== undefined && Date.now() < materialDeadline(letter);
-}
-
-/** Whether the popup about an unfinished Profile already opened by itself since the page loaded. */
-let basicsAnnounced = false;
-export function resetBasicsAnnouncement(): void {
-  basicsAnnounced = false;
-}
-
 function JobApplicationWorkspace({
   jobId,
   jobTitle,
@@ -167,18 +224,12 @@ function JobApplicationWorkspace({
   const headingId = useId();
   const basics = useApplicationBasics(requireBasics);
   const basicsBlocked = requireBasics && (basics.status !== "ready" || basics.missing.length > 0);
-  // The popup opens by itself once per visit, not on every job looked at, and always on Apply.
+  const basicsLoading = requireBasics && basics.status === "loading";
+  // The window about an unfinished Profile opens only when Apply or Tailor is pressed too early.
   const [basicsOpen, setBasicsOpen] = useState(false);
   useEffect(() => {
-    if (!requireBasics || basics.status === "loading") return;
-    if (!basicsBlocked) {
-      basicsAnnounced = false;
-      setBasicsOpen(false);
-    } else if (!basicsAnnounced) {
-      basicsAnnounced = true;
-      setBasicsOpen(true);
-    }
-  }, [requireBasics, basics.status, basicsBlocked]);
+    if (!basicsBlocked) setBasicsOpen(false);
+  }, [basicsBlocked]);
   // What the candidate set in their Profile (screening answers, desired salary), kept where the
   // asynchronous prepare steps can read it. An application carries it as the candidate's own entries.
   const screening = useRef<Record<string, boolean | number | string>>({});
@@ -192,7 +243,24 @@ function JobApplicationWorkspace({
   const [nativeMaterials] = useState(nativeMaterialsUiEnabled);
   const [createKey] = useState(() => `web-create-${crypto.randomUUID()}`);
   const [application, setApplication] = useState<Application>();
-  const [entries, setEntries] = useState<Entries>({});
+  const card = useRef<HTMLElement>(null);
+  /** The resume the candidate picked here; without a pick the application's own state decides. */
+  const [picked, setPicked] = useState<"own" | "tailored">();
+  /** The cover letter tick; without one, a letter this application had and lost is ticked again. */
+  const [letterTick, setLetterTick] = useState<boolean>();
+  // The application whose cover letter follows its resume, from the one press that asked for both.
+  // The ref is taken before the request, so the letter can never be asked for twice.
+  const [letterNext, setLetterNext] = useState<string>();
+  const letterNextRef = useRef<string | undefined>(undefined);
+  /** An Apply press waiting while the extension is suggested. */
+  const [extensionAsk, setExtensionAsk] = useState<ApplyPress>();
+  const [installOpened, setInstallOpened] = useState(false);
+  const [drafts, setDrafts] = useState<Readonly<Record<string, string>>>({});
+  /** Answers that turned out different after an update, to check before Apply can approve them. */
+  const [unseen, setUnseen] = useState<readonly AnswerChange[]>([]);
+  /** The packet and Profile answers of the last approval made here, or kept on purpose. */
+  const [settledApproval, setSettledApproval] = useState<string>();
+  const ownFileName = useResumeFileName(true);
   const [notice, setNotice] = useState<string>();
   /** Why the last cover letter could not be written, shown where the candidate asked for it. */
   const [coverLetterNotice, setCoverLetterNotice] = useState<string>();
@@ -206,7 +274,6 @@ function JobApplicationWorkspace({
   const letterPending = Boolean(preparation) || letterAlreadyRunning;
   /** Where the running action reports a failure: beside the cover letter, or at the foot. */
   const reportFailure = useRef<(message: string) => void>(setNotice);
-  const [acknowledged, setAcknowledged] = useState<ReadonlySet<string>>(new Set());
   const [shownResumeHash, setShownResumeHash] = useState<string>();
   const [pollExpired, setPollExpired] = useState(false);
   // The hand-off belongs to one packet: it is ignored for any other, with no reset race.
@@ -214,8 +281,6 @@ function JobApplicationWorkspace({
     packetHash: string;
     state: ExtensionHandoffState;
   }>();
-  // The packet the candidate just applied with: its outcome prompt opens by itself.
-  const [appliedPacketHash, setAppliedPacketHash] = useState<string>();
   /** The candidate is away, or just back and the platform is being asked what was recorded. */
   const [checkingOutcome, setCheckingOutcome] = useState(false);
   const handoffPacket = useRef<string | undefined>(undefined);
@@ -237,17 +302,22 @@ function JobApplicationWorkspace({
   const handoff: ExtensionHandoffState =
     handoffState && handoffState.packetHash === packet?.packetHash
       ? handoffState.state
-      : { phase: "none" };
+      : application && !nativeExtensionMessenger()
+        ? { phase: "by_hand" }
+        : { phase: "none" };
   const material = packet?.temporaryMaterials?.find((item) => item.kind === "tailored_resume");
   // Flips the page at the fixed expiry even when it is idle in a background tab.
   useMaterialExpiry(material ? materialDeadline(material) : undefined);
+  const letterDeadline = packet?.temporaryMaterials?.find((item) => item.kind === "cover_letter");
+  useMaterialExpiry(letterDeadline ? materialDeadline(letterDeadline) : undefined);
+  const liveLetter = liveCoverLetter(application, Date.now());
   const baseView = generationView(application, nativeMaterials, Date.now());
   const view: GenerationView =
     baseView.kind === "preparing" && pollExpired
       ? { kind: "failed", code: "generation_timed_out" }
       : baseView;
   const clock = useTicker(
-    view.kind === "preparing" || view.kind === "ready",
+    view.kind === "preparing" || view.kind === "ready" || liveLetter !== undefined,
     view.kind === "preparing" ? 1000 : 15_000,
   );
   const groups = application ? reviewGroups(application) : undefined;
@@ -264,15 +334,20 @@ function JobApplicationWorkspace({
     application.packetAvailability !== "withheld"
       ? groups.needsInput
       : [];
-  // When the last open question is saved its form goes away, so focus moves on to Apply.
-  const applyButton = useRef<HTMLButtonElement>(null);
+  // An Apply that found open questions leads to them; once the last is saved, back to Apply.
+  const mainButton = useRef<HTMLButtonElement>(null);
+  const questionsHeading = useRef<HTMLHeadingElement>(null);
+  const toQuestions = useRef(false);
   const hadOpenQuestions = useRef(false);
   useEffect(() => {
     const open = openQuestions.length > 0;
-    if (hadOpenQuestions.current && !open && document.activeElement === document.body)
-      applyButton.current?.focus();
+    if (open && toQuestions.current && questionsHeading.current) {
+      toQuestions.current = false;
+      questionsHeading.current.focus();
+    } else if (hadOpenQuestions.current && !open && document.activeElement === document.body)
+      mainButton.current?.focus();
     hadOpenQuestions.current = open;
-  }, [openQuestions.length]);
+  });
   const href = safeApplyUrl(applyUrl);
 
   const acceptApplication = useCallback((next: Application) => {
@@ -296,7 +371,11 @@ function JobApplicationWorkspace({
       setLetterAlreadyRunning(false);
       const failed = operation.state === "failed";
       setCoverLetterNotice(failed ? preparationFailureCopy(operation.errorCode) : undefined);
-      setNotice(!failed && carriesLiveLetter(current) ? "Your cover letter is ready." : undefined);
+      // Still ticked after a failure, so what is missing stays clear; only a press asks again.
+      setLetterTick(failed);
+      setNotice(
+        !failed && liveCoverLetter(current, Date.now()) ? "Your cover letter is ready." : undefined,
+      );
     },
     [acceptApplication],
   );
@@ -304,6 +383,8 @@ function JobApplicationWorkspace({
   const preparationMissing = useCallback(() => {
     if (openedId) forgetPendingCoverLetter(openedId);
     setPreparation(undefined);
+    setLetterTick(true);
+    setCoverLetterNotice("We could not find that cover letter. Ask for it again if you want one.");
   }, [openedId]);
   const options = {
     get signal() {
@@ -324,6 +405,12 @@ function JobApplicationWorkspace({
   // Withdraw everything held in this page when the candidate signs out here or in another tab.
   useEffect(() => {
     let channel: BroadcastChannel | undefined;
+    const signedOut = () => {
+      leave();
+      // Typed answers outlive a page change inside the app, never the sign-in they belong to.
+      forgetQuestionDrafts();
+      setDrafts({});
+    };
     const leave = () => {
       withdrawTransfer();
       setHandoffState(undefined);
@@ -333,7 +420,7 @@ function JobApplicationWorkspace({
     try {
       channel = new BroadcastChannel(NATIVE_MATERIAL_SIGN_OUT_CHANNEL);
       channel.onmessage = (event: MessageEvent<unknown>) => {
-        if (event.data === "withdraw") leave();
+        if (event.data === "withdraw") signedOut();
       };
     } catch {
       // Without the channel only this tab's own sign-out and unload clear the held copies.
@@ -344,7 +431,7 @@ function JobApplicationWorkspace({
       const target = new URL(anchor.href);
       if (target.origin === window.location.origin && target.pathname === "/auth/logout") {
         announceNativeMaterialSignOut();
-        leave();
+        signedOut();
       }
     };
     document.addEventListener("click", signingOut, true);
@@ -359,7 +446,6 @@ function JobApplicationWorkspace({
   // A new packet means new answers to check and a new exact resume to have seen.
   // biome-ignore lint/correctness/useExhaustiveDependencies: reset only when the packet identity changes.
   useEffect(() => {
-    setAcknowledged(new Set());
     // The same file under a new packet (a cover letter was added) has already been seen.
     setShownResumeHash((shown) => (shown === packet?.artifactHashes.resume ? shown : undefined));
     // Only a hand-off for another packet is withdrawn; the current packet's own is kept.
@@ -368,10 +454,6 @@ function JobApplicationWorkspace({
       withdrawTransfer();
     }
   }, [packet?.id, packet?.packetHash]);
-
-  useEffect(() => {
-    if (application?.packetAvailability === "withheld") setEntries({});
-  }, [application?.packetAvailability]);
 
   // Open the candidate's existing live application for this job, if there is one.
   // biome-ignore lint/correctness/useExhaustiveDependencies: run once per job; `options` is derived from a stable prop.
@@ -403,9 +485,12 @@ function JobApplicationWorkspace({
       if (found.ok && found.application) {
         const opened = found.application;
         setApplication(opened);
+        setDrafts(questionDrafts(opened.id));
+        // A letter chosen together with a resume is still ticked after a reload, and only ticked.
+        if (wantsCoverLetter(opened.id)) setLetterTick(true);
         // A letter requested before this page was loaded is followed again, with no click.
         const pending = pendingCoverLetter(opened.id);
-        if (pending && carriesLiveLetter(opened)) forgetPendingCoverLetter(opened.id);
+        if (pending && liveCoverLetter(opened, Date.now())) forgetPendingCoverLetter(opened.id);
         else if (pending) {
           const requestedAt = new Date(pending.requestedAtMs).toISOString();
           setPreparation({
@@ -596,6 +681,8 @@ function JobApplicationWorkspace({
     current: Application,
     settings: {
       resume: "generate" | "uploaded";
+      /** The Profile answers the packet is to carry, as they were when the button was pressed. */
+      profile: Entries;
       answers?: Entries;
       includeCoverLetter?: boolean;
       /** This is the one repeat for an application that had changed since the page read it. */
@@ -603,8 +690,8 @@ function JobApplicationWorkspace({
       selected?: SavedApplicationAnswerSelection;
     },
   ): Promise<Application | undefined> {
-    // A withheld packet grants no authority to reuse answers kept in this workspace's memory.
-    const answers = current.packetAvailability === "withheld" ? {} : (settings.answers ?? entries);
+    // A withheld packet grants no authority to send answers typed for it.
+    const answers = current.packetAvailability === "withheld" ? {} : (settings.answers ?? {});
     const previousEntries = Object.fromEntries(
       (current.currentPacket?.fields ?? [])
         .filter(
@@ -637,7 +724,7 @@ function JobApplicationWorkspace({
       );
     const form = settings.selected?.form ?? current.currentPacket?.form;
     const selectedKeys = new Set(selections.map((selection) => selection.fieldKey));
-    const userEntries = Object.entries({ ...previousEntries, ...answers, ...screening.current })
+    const userEntries = Object.entries({ ...previousEntries, ...answers, ...settings.profile })
       .filter(([fieldKey]) => !selectedKeys.has(fieldKey))
       .sort(([left], [right]) => left.localeCompare(right))
       .map(([fieldKey, value]) => ({ fieldKey, value }));
@@ -702,7 +789,8 @@ function JobApplicationWorkspace({
         }
         if (
           !settings.repeated &&
-          generationView(latest.application, nativeMaterials, Date.now()).kind !== "preparing"
+          // Asking for the letter must never start a second resume.
+          resumeToKeep(latest.application.currentPacket, nativeMaterials, Date.now()) === "generate"
         )
           return prepare(await ensureEditable(latest.application), { ...settings, repeated: true });
       }
@@ -711,7 +799,7 @@ function JobApplicationWorkspace({
   }
 
   async function run(action: () => Promise<void>) {
-    if (starting.current) return;
+    if (starting.current || lifetime.current.signal.aborted) return;
     starting.current = true;
     setBusy(true);
     setNotice(undefined);
@@ -726,58 +814,133 @@ function JobApplicationWorkspace({
     }
   }
 
-  function generate(withCoverLetter = false) {
+  const liveResume = view.kind === "ready";
+  /** The resume this card is about: the candidate's pick, or what the application already holds. */
+  const choice = picked ?? (view.kind === "idle" ? "own" : "tailored");
+  const lostLetter = letterDeadline !== undefined && liveLetter === undefined;
+  const letterTicked = letterTick ?? lostLetter;
+  const letterOffered =
+    Boolean(coverLetterPreparationEnabled) && liveLetter === undefined && !letterPending;
+  const letterChosen = letterOffered && letterTicked && choice === "tailored";
+
+  function stopLetter() {
+    letterNextRef.current = undefined;
+    setLetterNext(undefined);
+  }
+
+  /** Makes the tailored resume, and the cover letter after it when it is ticked. */
+  function tailor() {
+    if (basicsBlocked) {
+      setBasicsOpen(true);
+      return;
+    }
+    const withLetter = letterChosen;
+    const profile = { ...screening.current };
     void run(async () => {
-      if (withCoverLetter) reportFailure.current = setCoverLetterNotice;
-      let current = await ensureApplication();
-      current = await ensureEditable(current);
-      const next = await prepare(current, {
-        resume: "generate",
-        includeCoverLetter: withCoverLetter && Boolean(coverLetterPreparationEnabled),
-      });
-      if (
-        next &&
-        generationView(next, nativeMaterials, Date.now()).kind === "idle" &&
-        nativeMaterials
-      )
+      setCoverLetterNotice(undefined);
+      setUnseen([]);
+      const current = await ensureEditable(await ensureApplication());
+      const next = await prepare(current, { resume: "generate", profile });
+      if (!next) return;
+      if (nativeMaterials && generationView(next, nativeMaterials, Date.now()).kind === "idle") {
         setNotice(GENERATION_UNAVAILABLE_COPY);
+        return;
+      }
+      setPicked(undefined);
       setPollExpired(false);
+      if (!withLetter) return;
+      rememberWantedCoverLetter(next.id);
+      setLetterTick(true);
+      letterNextRef.current = next.id;
+      setLetterNext(next.id);
     });
   }
 
-  /** The resume the Apply button will use, shown beside it so the choice is never hidden. */
-  const plan = applyPlan(application, view, screening.current);
+  /** Writes the cover letter for the tailored resume the candidate has now. Never makes a resume. */
+  function writeLetter() {
+    if (!application) return;
+    const opened = application;
+    const profile = { ...screening.current };
+    void run(async () => {
+      setCoverLetterNotice(undefined);
+      reportFailure.current = setCoverLetterNotice;
+      if (resumeToKeep(opened.currentPacket, nativeMaterials, Date.now()) !== "generate") {
+        setCoverLetterNotice(
+          "Your tailored resume is deleted in under 2 minutes, so a cover letter cannot be added to it. Apply without one, or make the resume again after that.",
+        );
+        return;
+      }
+      await prepare(await ensureEditable(opened), {
+        resume: "generate",
+        includeCoverLetter: true,
+        profile,
+      });
+      forgetWantedCoverLetter(opened.id);
+      setLetterTick(false);
+    });
+  }
+
+  // The second half of one press: the cover letter follows the resume it was asked for with.
+  // biome-ignore lint/correctness/useExhaustiveDependencies: acts on the resume's state; `writeLetter` reads the rest at that moment.
+  useEffect(() => {
+    if (!letterNext || letterNextRef.current !== letterNext) return;
+    if (application?.id !== letterNext || (view.kind !== "preparing" && view.kind !== "ready")) {
+      stopLetter();
+      return;
+    }
+    if (view.kind !== "ready" || busy || letterPending) return;
+    stopLetter();
+    if (!liveLetter) writeLetter();
+  }, [letterNext, application?.id, view.kind, busy, letterPending]);
+
   const resumeShown =
-    plan.resume === "uploaded" ||
+    choice === "own" ||
     (packet?.artifactHashes.resume !== undefined &&
       shownResumeHash === packet.artifactHashes.resume);
+  const withheld = application?.packetAvailability === "withheld";
+  // What stands in the way besides the open questions, which have their own place in the card.
+  const otherBlockers = blockers.filter(
+    (blocker) => !groups || blocker !== needsInputCopy(groups.needsInput.length),
+  );
   const applyDisabled =
     busy ||
     checking ||
+    basicsLoading ||
     !href ||
-    blockers.length > 0 ||
+    otherBlockers.length > 0 ||
     !resumeShown ||
     (application?.status !== undefined &&
       !["preparing", "review_required", "approved"].includes(application.status)) ||
-    application?.packetAvailability === "withheld" ||
+    withheld ||
     letterPending;
 
-  function apply(forceUploaded = false) {
+  /** Everything a press of Apply asks for first, then Apply itself. */
+  function pressApply(press: ApplyPress = {}) {
     // Nothing starts until the Profile holds the basics every application asks.
     if (basicsBlocked) {
       setBasicsOpen(true);
       return;
     }
+    if (extensionMissing() && !appliesWithoutExtension()) {
+      setNotice(undefined);
+      setExtensionAsk(press);
+      return;
+    }
+    apply(press);
+  }
+
+  /**
+   * Runs the steps of an Apply press. The employer's page opens now, on the click, so no popup
+   * blocker applies, and is pointed at the job only once the application is approved.
+   */
+  function onEmployerPage(steps: () => Promise<Application>) {
     // A second click while one is running must not open another employer tab.
     if (starting.current) return;
-    const displayedHash = packet?.packetHash;
     // The extension's side panel opens beside the employer page, in the turn of this click. This
     // must come before window.open: opening a window uses up the click's permission to open a
     // panel (Chrome then refuses it: "may only be called in response to a user gesture").
     if (href) requestExtensionPanel(nativeExtensionId(), nativeExtensionMessenger());
-    // Open the employer page now, on the candidate's click, so no popup blocker applies; it is
-    // pointed at the page only after the application is ready. The link back to this page is
-    // severed first, and it carries no data.
+    // The link back to this page is severed first, and the new page carries no data.
     let employerTab: Window | null = null;
     try {
       employerTab = href ? window.open("", "_blank") : null;
@@ -787,61 +950,141 @@ function JobApplicationWorkspace({
     }
     void run(async () => {
       try {
-        let current = await ensureApplication();
-        const chosen = forceUploaded
-          ? {
-              resume: "uploaded" as const,
-              needsNewPacket:
-                packetResumeSource(current.currentPacket) !== "uploaded" ||
-                !packetCarries(current.currentPacket, screening.current),
-            }
-          : applyPlan(
-              current,
-              generationView(current, nativeMaterials, Date.now()),
-              screening.current,
-            );
-        if (chosen.needsNewPacket) {
-          current = await ensureEditable(current);
-          const next = await prepare(current, { resume: "uploaded" });
-          if (!next) throw new Error("Preparation started");
-          current = next;
-        }
-        current = await approveForApply(current, displayedHash, chosen.resume);
-        setAppliedPacketHash(current.currentPacket?.packetHash);
+        const approved = await steps();
         if (href && employerTab && !employerTab.closed) employerTab.location.replace(href);
         employerTab = null;
-        await startHandoff(current, chosen.resume);
+        const source = packetResumeSource(approved.currentPacket);
+        await startHandoff(approved, source === "generated" ? "generated" : "uploaded");
       } finally {
         if (employerTab && !employerTab.closed) employerTab.close();
       }
     });
   }
 
-  /** Apply is the approval of the exact packet shown. The server still binds it to that packet. */
-  async function approveForApply(
+  /** Stops an Apply press with words in place of an approval. */
+  function stop(copy: string): never {
+    setNotice(copy);
+    throw new Error("Stopped");
+  }
+
+  function apply({ answers }: ApplyPress) {
+    const resume = choice === "own" ? "uploaded" : "generated";
+    const displayed = packet;
+    const displayedLetter = liveLetter;
+    const profile = { ...screening.current };
+    onEmployerPage(async () => {
+      stopLetter();
+      let current = await ensureApplication();
+      const before = current.currentPacket;
+      const atMs = Date.now();
+      const ready = generationView(current, nativeMaterials, atMs).kind === "ready";
+      if (resume === "generated" && !ready) stop(TAILORED_TOO_OLD_COPY);
+      const needsNewPacket =
+        answers !== undefined ||
+        (resume === "generated"
+          ? applyPlan(current, { kind: "ready" }, profile, atMs).needsNewPacket
+          : packetResumeSource(before) !== "uploaded" || !packetCarries(before, profile));
+      if (needsNewPacket) {
+        // An update keeps the tailored resume as it is. It never makes another or swaps it.
+        if (resume === "generated" && resumeToKeep(before, nativeMaterials, atMs) !== "generate")
+          stop(TAILORED_TOO_OLD_COPY);
+        current = await ensureEditable(current);
+        const next = await prepare(current, {
+          resume: resume === "generated" ? "generate" : "uploaded",
+          profile,
+          ...(answers ? { answers } : {}),
+        });
+        if (!next) throw new Error("Preparation started");
+        current = next;
+        if (answers) {
+          forgetQuestionDrafts(current.id);
+          setDrafts({});
+        }
+      }
+      // The approval covers the resume and letter the candidate was shown, and no other.
+      if (resume === "generated" && !sameFiles(current, displayed, displayedLetter !== undefined))
+        stop(TAILORED_CHANGED_COPY);
+      current = await approveForApply(current);
+      forgetWantedCoverLetter(current.id);
+      setUnseen([]);
+      setSettledApproval(approvalKey(current.currentPacket?.packetHash, profile));
+      return current;
+    });
+  }
+
+  /** Whether the application still holds the exact resume and letter of the packet shown before. */
+  function sameFiles(
     current: Application,
-    displayedHash: string | undefined,
-    resume: "generated" | "uploaded",
-  ): Promise<Application> {
+    shown: Application["currentPacket"],
+    withLetter: boolean,
+  ): boolean {
+    const now = current.currentPacket;
+    const letterOf = (value: Application["currentPacket"]) =>
+      value?.temporaryMaterials?.find((item) => item.kind === "cover_letter")?.contentSha256;
+    return (
+      now?.artifactHashes.resume !== undefined &&
+      now.artifactHashes.resume === shown?.artifactHashes.resume &&
+      letterOf(now) === (withLetter ? letterOf(shown) : undefined)
+    );
+  }
+
+  /**
+   * Replaces the earlier approval after the Profile changed. The press approves the changed answers
+   * it was shown with and no others: if anything else turned out different, it is listed and the
+   * candidate presses Apply again.
+   */
+  function updateAndApply(changes: readonly AnswerChange[], profile: Entries) {
+    const opened = application;
+    if (!opened) return;
+    const resume =
+      packetResumeSource(opened.currentPacket) === "generated" ? "generate" : "uploaded";
+    const hadLetter = liveLetter !== undefined;
+    onEmployerPage(async () => {
+      if (
+        resume === "generate" &&
+        resumeToKeep(opened.currentPacket, nativeMaterials, Date.now()) !== "generate"
+      )
+        stop(TAILORED_TOO_OLD_COPY);
+      const next = await prepare(await ensureEditable(opened), { resume, profile });
+      if (!next) throw new Error("Preparation started");
+      if (resume === "generate" && !sameFiles(next, opened.currentPacket, hadLetter))
+        stop(TAILORED_CHANGED_COPY);
+      const others = unseenChanges(
+        opened.currentPacket,
+        next.currentPacket,
+        new Set(changes.map((change) => change.fieldKey)),
+      );
+      // A changed answer that was saved as something else than what was shown counts as unseen too.
+      const different = profileChanges(next.currentPacket, profile).flatMap(({ fieldKey }) => {
+        const field = next.currentPacket?.fields.find((item) => item.fieldKey === fieldKey);
+        return [{ fieldKey, value: field?.value ?? null }];
+      });
+      if (others.length || different.length) {
+        setUnseen([...others, ...different]);
+        stop("More answers changed than we showed you. Check them above, then press Apply.");
+      }
+      const approved = await approveForApply(next);
+      setSettledApproval(approvalKey(approved.currentPacket?.packetHash, profile));
+      return approved;
+    });
+  }
+
+  /** Apply is the approval of the exact packet. The server still binds it to that packet. */
+  async function approveForApply(current: Application): Promise<Application> {
     let next = current;
     if (next.status === "approved" && next.currentAction === "re_review")
       next = await ensureEditable(next);
     if (next.status === "review_required") {
       const nextGroups = reviewGroups(next);
-      // Checks and the resume preview belong to the packet the candidate was shown. A packet that
-      // was rebuilt during this click inherits none of them.
-      const rebuilt = next.currentPacket?.packetHash !== displayedHash;
       const confirmed: ReadonlySet<string> = new Set(
         explicitReviewFields(nextGroups).map((field) => field.fieldKey),
       );
-      if (!canApply(nextGroups, confirmed) || (rebuilt && resume === "generated")) {
-        setNotice(
-          rebuilt
-            ? "Your answers were updated. Check the resume shown above, then press Apply."
-            : "Some answers are still missing. Complete your profile, then press Apply.",
-        );
-        throw new Error("Needs input");
+      if (nextGroups.needsInput.length > 0) {
+        toQuestions.current = true;
+        stop("We did not open the employer's page yet. It needs these answers from you first.");
       }
+      if (!canApply(nextGroups, confirmed))
+        stop("Some answers are still missing. Complete your profile, then press Apply.");
       next = await settle(
         await applicationsCall("POST", `/api/platform/applications/${next.id}/approval`, {
           ...options,
@@ -855,10 +1098,8 @@ function JobApplicationWorkspace({
         next.id,
       );
     }
-    if (next.status !== "approved" || next.currentAction !== "ready_to_submit") {
-      setNotice("That action is not available in the current state.");
-      throw new Error("Not approved");
-    }
+    if (next.status !== "approved" || next.currentAction !== "ready_to_submit")
+      stop("That action is not available in the current state.");
     return next;
   }
 
@@ -872,7 +1113,7 @@ function JobApplicationWorkspace({
     const settleHandoff = (state: ExtensionHandoffState) =>
       setHandoffState({ packetHash: currentPacket.packetHash, state });
     if (!extensionId || !messenger || !approved) {
-      settleHandoff({ phase: "unavailable" });
+      settleHandoff({ phase: approved ? "by_hand" : "unavailable" });
       return;
     }
     withdrawTransfer();
@@ -1029,14 +1270,13 @@ function JobApplicationWorkspace({
       await ensureEditable(settled).catch(() => undefined);
   }
 
-  /** Saves the candidate's answers together in one packet update. */
-  async function provideEntries(current: Application, values: Entries) {
-    const next = { ...entries, ...values };
-    setEntries(next);
+  /** Prepares the packet again with what it has, keeping a tailored resume that is still good. */
+  async function prepareAgain(current: Application, selected?: SavedApplicationAnswerSelection) {
     const editable = await ensureEditable(current);
     await prepare(editable, {
       resume: resumeToKeep(editable.currentPacket, nativeMaterials, Date.now()),
-      answers: next,
+      profile: { ...screening.current },
+      ...(selected ? { selected } : {}),
     });
   }
 
@@ -1055,16 +1295,8 @@ function JobApplicationWorkspace({
   useEffect(() => {
     if (!application || !refillPacketHash || historyRefill.current === refillPacketHash) return;
     historyRefill.current = refillPacketHash;
-    void run(() => provideEntries(application, {}));
+    void run(() => prepareAgain(application));
   }, [refillPacketHash]);
-
-  const actions: ApplicationReviewActions | undefined = application
-    ? {
-        async onProvideEntry({ fieldKey, value }) {
-          await provideEntries(application, { [fieldKey]: value });
-        },
-      }
-    : undefined;
 
   const applied = application?.status === "applied";
   const onAppliedRef = useRef(onApplied);
@@ -1096,6 +1328,58 @@ function JobApplicationWorkspace({
         (attempt) => attempt.status === "ambiguous" || attempt.status === "taken_over",
       ));
 
+  // Approved with a tailored resume or letter that has since been deleted: nothing can be sent from
+  // it, so the choice comes back instead of the employer step.
+  const approvalExpired = approvedReady && materialsExpired(packet?.temporaryMaterials);
+  const choosing = !terminal && !inFlight && (!approvedReady || approvalExpired);
+  // Profile answers saved after the approval. They are shown, and only a press covers them.
+  const changedAnswers =
+    approvedReady &&
+    !approvalExpired &&
+    settledApproval !== approvalKey(packet?.packetHash, screening.current)
+      ? profileChanges(packet, screening.current)
+      : [];
+  // A live cover letter belongs to the resume it was written for, so the server makes no other one.
+  const blockedByLetter =
+    nativeMaterials && liveLetter !== undefined && !liveResume && view.kind !== "preparing";
+  const generating = choosing && choice === "tailored" && view.kind === "preparing";
+  const step: "tailor" | "letter" | "questions" | "apply" =
+    choice === "tailored" && !liveResume
+      ? "tailor"
+      : letterChosen
+        ? "letter"
+        : openQuestions.length > 0
+          ? "questions"
+          : "apply";
+  const stage =
+    checking && !application
+      ? "checking"
+      : lookupFailed
+        ? "lost"
+        : !choosing
+          ? changedAnswers.length > 0
+            ? "update"
+            : (application?.status ?? "none")
+          : extensionAsk
+            ? "extension"
+            : view.kind === "expired" && picked === undefined
+              ? "expired"
+              : generating || letterPending
+                ? "working"
+                : "choose";
+
+  // When a press replaces what is on the card, the pressed button is gone: focus goes to the new
+  // heading. A card that changes by itself after working leaves focus alone.
+  const previousStage = useRef(stage);
+  useEffect(() => {
+    const previous = previousStage.current;
+    previousStage.current = stage;
+    if (previous === stage || previous === "checking") return;
+    if (previous === "working" && stage === "choose") return;
+    if (document.activeElement === document.body)
+      card.current?.querySelector<HTMLElement>('h3[tabindex="-1"]')?.focus();
+  }, [stage]);
+
   // Once the submission is logged this step keeps one word and nothing else, unless the caller
   // shows the submitted state itself.
   if (application?.status === "applied")
@@ -1105,228 +1389,505 @@ function JobApplicationWorkspace({
       </p>
     );
 
-  return (
-    <section aria-labelledby={headingId} className="apply-flow">
-      <h2 id={headingId} className="visually-hidden">
+  const phone = onPhone();
+  const applyHint = (
+    <p className="apply-hint">
+      Opens the employer's page. You confirm sensitive answers and the final submit there.
+    </p>
+  );
+  const letterMinutes = liveLetter ? expiresInMinutes(liveLetter, clock) : 0;
+  const makeLabel =
+    view.kind === "failed"
+      ? "Try again"
+      : view.kind === "expired"
+        ? "Make it again"
+        : "Tailor my resume";
+  const letterTickBox = letterOffered ? (
+    <>
+      <label className="letter-choice">
+        <input
+          type="checkbox"
+          checked={letterTicked && choice === "tailored"}
+          disabled={busy || choice === "own"}
+          aria-describedby={choice === "own" ? `${headingId}-letter` : undefined}
+          onChange={(event) => {
+            setLetterTick(event.target.checked);
+            setCoverLetterNotice(undefined);
+            if (!event.target.checked) {
+              stopLetter();
+              if (application) forgetWantedCoverLetter(application.id);
+            }
+          }}
+        />
+        Add a cover letter
+      </label>
+      {choice === "own" ? (
+        <p id={`${headingId}-letter`} className="apply-hint">
+          A cover letter can only be added to a tailored resume.
+        </p>
+      ) : null}
+    </>
+  ) : null;
+  const tailorButton = (
+    <>
+      <button
+        ref={mainButton}
+        type="button"
+        className="apply-main"
+        disabled={busy || checking || basicsLoading || letterPending || blockedByLetter}
+        onClick={tailor}
+      >
+        {busy ? "Working…" : basicsLoading ? "Checking your profile…" : makeLabel}
+      </button>
+      {blockedByLetter ? (
+        <p className="apply-hint">
+          You can tailor your resume in about {letterMinutes} min, when your cover letter for this
+          job is deleted.
+        </p>
+      ) : null}
+    </>
+  );
+
+  const chooseCard = (
+    <>
+      <h3 id={headingId} tabIndex={-1}>
         Apply to this job
-      </h2>
-      {requireBasics ? (
-        <ApplicationBasicsDialog
-          basics={basics}
-          open={basicsOpen}
-          onClose={() => setBasicsOpen(false)}
+      </h3>
+      <fieldset className="resume-options" disabled={busy || letterPending}>
+        <legend className="visually-hidden">Which resume to send</legend>
+        <label className="resume-option">
+          <input
+            type="radio"
+            name={`${headingId}-resume`}
+            checked={choice === "own"}
+            onChange={() => {
+              setPicked("own");
+              stopLetter();
+            }}
+          />
+          <span>
+            <strong>Use my resume</strong>
+            <span>{ownFileName ?? "The newest one on your Resume page."}</span>
+          </span>
+        </label>
+        <label className="resume-option">
+          <input
+            type="radio"
+            name={`${headingId}-resume`}
+            checked={choice === "tailored"}
+            onChange={() => setPicked("tailored")}
+          />
+          <span>
+            <strong>Tailor it to this job</strong>
+            <span>We never add a bullet, a number or a skill you did not list.</span>
+          </span>
+        </label>
+      </fieldset>
+      {generating ? (
+        <div className="generating">
+          <p role="status" className="generating-line">
+            <span className="spinner" aria-hidden="true" />
+            Tailoring your resume. This usually takes {GENERATION_TYPICAL_DURATION}.
+          </p>
+          <p className="apply-hint">
+            {view.requestedAtMs === undefined
+              ? null
+              : `Started ${formatElapsed(elapsedSeconds(view.requestedAtMs, clock))} ago. `}
+            You can leave this page. To apply now, pick your own resume above.
+          </p>
+        </div>
+      ) : null}
+      {choice === "tailored" && view.kind === "ready" && application ? (
+        <TailoredResume
+          application={application}
+          material={view.material}
+          nativeMaterials={nativeMaterials}
+          nowMs={clock}
+          busy={busy || letterPending}
+          updating={busy}
+          fileName={resumeFileNameFor(application)}
+          onPreviewShown={setShownResumeHash}
+          onReload={() => refresh(application.id)}
+          {...(fetchImplementation ? { fetchImplementation } : {})}
         />
       ) : null}
-      {checking && !application ? (
-        <p role="status">Checking for an existing application...</p>
-      ) : lookupFailed ? (
+      {preparation ? (
+        <ApplicationPreparationProgress
+          key={preparation.id}
+          preparation={preparation}
+          onResolved={preparationResolved}
+          onMissing={preparationMissing}
+          {...(fetchImplementation ? { fetchImplementation } : {})}
+        />
+      ) : letterAlreadyRunning && application ? (
+        <CoverLetterAlreadyRunning
+          applicationId={application.id}
+          onArrived={(current) => {
+            acceptApplication(current);
+            setLetterAlreadyRunning(false);
+            setNotice("Your cover letter is ready.");
+          }}
+          onGaveUp={() => {
+            setLetterAlreadyRunning(false);
+            setLetterTick(true);
+            setCoverLetterNotice("The cover letter did not arrive. Ask for it again.");
+          }}
+          {...(fetchImplementation ? { fetchImplementation } : {})}
+        />
+      ) : liveLetter && application ? (
+        <CoverLetterPreview
+          key={`${application.id}:${packet?.id}:${packet?.packetHash}`}
+          application={application}
+          material={liveLetter}
+          nowMs={clock}
+          busy={busy || checking}
+          note={
+            choice === "own"
+              ? "It is sent only with your tailored resume, not with your own."
+              : undefined
+          }
+          onWriteAgain={
+            coverLetterPreparationEnabled && liveResume && choice === "tailored"
+              ? writeLetter
+              : undefined
+          }
+          {...(fetchImplementation ? { fetchImplementation } : {})}
+        />
+      ) : null}
+      {letterTickBox}
+      {generating && letterChosen ? (
+        <p className="apply-hint">
+          {letterNext
+            ? "We write your cover letter as soon as your resume is ready."
+            : `When your resume is ready, press "Write my cover letter".`}
+        </p>
+      ) : null}
+      {!letterPending && coverLetterNotice ? <p role="alert">{coverLetterNotice}</p> : null}
+      {application &&
+      !letterPending &&
+      savedAnswerSelectionEnabled &&
+      application.status === "review_required" ? (
+        <SavedApplicationAnswers
+          key={`${application.id}:${application.revision}`}
+          application={application}
+          {...(fetchImplementation ? { fetchImplementation } : {})}
+          onPrepare={(selection) => run(() => prepareAgain(application, selection))}
+        />
+      ) : null}
+      {unseen.length > 0 ? (
+        <section aria-label="Check what changed" className="check-changes">
+          <h4>Check what changed</h4>
+          <ChangedAnswers changes={unseen} />
+        </section>
+      ) : null}
+      {approvalExpired ? (
+        <p>
+          Your tailored resume or cover letter timed out after you pressed Apply. If you already
+          submitted this application, do not apply again.
+        </p>
+      ) : null}
+      {choice === "tailored" && view.kind === "failed" ? (
+        <p role="alert">
+          {generationFailureCopy(view.code)}
+          {view.code === "no_resume" ? (
+            <>
+              {" "}
+              <a href="/resume">Add a resume</a>
+            </>
+          ) : null}
+        </p>
+      ) : null}
+      {generating ? null : letterPending ? (
+        <p className="apply-hint">You can apply when your cover letter is ready.</p>
+      ) : step === "tailor" ? (
         <>
-          <p role="alert">
-            This application could not be opened. Check your account and try again.
-          </p>
-          <button type="button" onClick={() => setLookupAttempt((current) => current + 1)}>
-            Reload application
+          {tailorButton}
+          <p className="apply-hint">You see the new resume before you apply.</p>
+        </>
+      ) : step === "letter" ? (
+        <>
+          <button
+            ref={mainButton}
+            type="button"
+            className="apply-main"
+            disabled={busy || checking}
+            onClick={writeLetter}
+          >
+            {busy ? "Working…" : "Write my cover letter"}
           </button>
+          <p className="apply-hint">
+            You see the letter before you apply. Untick it to apply without one.
+          </p>
         </>
       ) : (
         <>
-          {!terminal && !inFlight && !approvedReady ? (
-            <>
-              {/* A cover letter being written never hides the resume: only the letter's own
-                  section shows its progress, and the resume's actions wait for it. */}
-              <GeneratedResumePanel
-                application={application}
-                view={view}
-                nativeMaterials={nativeMaterials}
-                nowMs={clock}
-                busy={busy || letterPending}
-                updating={busy}
-                fileName={application ? resumeFileNameFor(application) : ""}
-                onGenerate={() => generate()}
-                onApplyWithUploaded={() => apply(true)}
-                onPreviewShown={setShownResumeHash}
-                onReload={async () => {
-                  if (application) await refresh(application.id);
-                }}
-                {...(fetchImplementation ? { fetchImplementation } : {})}
-              />
-              {preparation ? (
-                <ApplicationPreparationProgress
-                  key={preparation.id}
-                  preparation={preparation}
-                  onResolved={preparationResolved}
-                  onMissing={preparationMissing}
-                  {...(fetchImplementation ? { fetchImplementation } : {})}
-                />
-              ) : letterAlreadyRunning && application ? (
-                <CoverLetterAlreadyRunning
-                  applicationId={application.id}
-                  onArrived={(current) => {
-                    acceptApplication(current);
-                    setLetterAlreadyRunning(false);
-                    setNotice("Your cover letter is ready.");
-                  }}
-                  onGaveUp={() => {
-                    setLetterAlreadyRunning(false);
-                    setCoverLetterNotice("The cover letter did not arrive. Generate it again.");
-                  }}
-                  {...(fetchImplementation ? { fetchImplementation } : {})}
-                />
-              ) : (
-                <CoverLetterSection
-                  key={`${application?.id}:${packet?.id}:${packet?.packetHash}`}
-                  application={application}
-                  enabled={Boolean(coverLetterPreparationEnabled)}
-                  busy={busy || checking}
-                  waitingForResume={view.kind === "preparing"}
-                  onGenerate={() => {
-                    setCoverLetterNotice(undefined);
-                    generate(true);
-                  }}
-                  {...(fetchImplementation ? { fetchImplementation } : {})}
-                />
-              )}
-              {!letterPending && coverLetterNotice ? <p role="alert">{coverLetterNotice}</p> : null}
-              {application &&
-              !letterPending &&
-              savedAnswerSelectionEnabled &&
-              application.status === "review_required" ? (
-                <SavedApplicationAnswers
-                  key={`${application.id}:${application.revision}`}
-                  application={application}
-                  {...(fetchImplementation ? { fetchImplementation } : {})}
-                  onPrepare={async (selection) => {
-                    await run(async () => {
-                      await prepare(application, {
-                        resume: resumeToKeep(
-                          application.currentPacket,
-                          nativeMaterials,
-                          Date.now(),
-                        ),
-                        selected: selection,
-                      });
-                    });
-                  }}
-                />
-              ) : null}
-              <section aria-label="Apply" className="apply-action">
-                <p>
-                  {plan.resume === "generated"
-                    ? "Apply will use your generated resume (PDF), exactly as shown above."
-                    : view.kind === "preparing"
-                      ? "Apply now uses your own uploaded resume. To use the generated one, wait for it to finish."
-                      : "Apply will use your own uploaded resume, unchanged."}{" "}
-                  It opens the employer's page. You confirm sensitive answers and the final submit
-                  there.
-                </p>
-                {!href ? (
-                  <p>
-                    We do not have a safe link to this application page. Find the job on the
-                    employer's site.
-                  </p>
-                ) : null}
-                {blockers.length > 0 ? (
-                  <ul aria-label="Why you cannot apply yet" aria-live="polite">
-                    {blockers.map((blocker) => (
-                      <li key={blocker}>
-                        {blocker}
-                        {openQuestions.length > 0 &&
-                        blocker === needsInputCopy(openQuestions.length) ? (
-                          <>
-                            {" "}
-                            <button
-                              type="button"
-                              className="link-action"
-                              onClick={() =>
-                                document
-                                  .getElementById(openQuestionInputId(openQuestionsId, 0))
-                                  ?.focus()
-                              }
-                            >
-                              {openQuestions.length === 1
-                                ? "Answer the open question"
-                                : `Answer the ${openQuestions.length} open questions`}
-                            </button>
-                          </>
-                        ) : null}
-                      </li>
-                    ))}
-                  </ul>
-                ) : null}
-                {application && openQuestions.length > 0 ? (
-                  <OpenQuestions
-                    key={`${application.id}:${packet?.packetHash ?? ""}`}
-                    fields={openQuestions}
-                    idPrefix={openQuestionsId}
-                    disabled={busy || letterPending}
-                    onSave={(values) => run(() => provideEntries(application, values))}
-                  />
-                ) : null}
-                <button
-                  ref={applyButton}
-                  type="button"
-                  className="primary-action"
-                  disabled={applyDisabled}
-                  onClick={() => apply()}
-                >
-                  {busy ? "Working..." : "Apply"}
-                </button>
-              </section>
-            </>
+          {withheld ? (
+            <p>We cannot open the answers saved for this application right now. Try again later.</p>
           ) : null}
-          {application && inFlight && !awaitingOutcome ? (
-            <section aria-label="Apply" className="apply-action">
-              <p role="status">
-                This application is between steps and cannot be recorded yet. This clears by itself
-                within about 15 minutes. Then you can say what happened or start over.
-              </p>
-              <button type="button" onClick={() => void refresh(application.id)}>
-                Check again
-              </button>
-            </section>
-          ) : null}
-          {approvedReady && !packetCarries(packet, screening.current) ? (
-            <p role="status">
-              Your Profile has answers this application was approved without, such as your desired
-              salary, so the employer's form will not get them. Choose Start over, then press Apply.
+          {!href ? (
+            <p>
+              We do not have a safe link to this application page. Find the job on the employer's
+              site.
             </p>
           ) : null}
-          {application && (approvedReady || awaitingOutcome) ? (
-            <ApplyPanel
-              application={application}
-              applyUrl={applyUrl}
-              handoff={handoff}
-              promptOutcome={
-                runUnreported ||
-                (appliedPacketHash !== undefined && appliedPacketHash === packet?.packetHash)
-              }
-              checkingOutcome={checkingOutcome}
-              {...(fetchImplementation ? { fetchImplementation } : {})}
-              onRecordSubmission={({ outcome, observation }) =>
-                recordSubmission(outcome, observation)
-              }
-              onStartOver={() =>
-                run(async () => {
-                  await ensureEditable(application);
-                })
-              }
-            />
+          {otherBlockers.length > 0 ? (
+            <ul aria-label="Why you cannot apply yet" aria-live="polite">
+              {otherBlockers.map((blocker) => (
+                <li key={blocker}>{blocker}</li>
+              ))}
+            </ul>
           ) : null}
-          {application && terminal ? (
-            <ApplicationReviewPanel
-              application={application}
-              actions={
-                actions ?? {
-                  onProvideEntry: () => undefined,
-                }
-              }
-              acknowledged={acknowledged}
-              onToggle={() => undefined}
-            />
+          {!resumeShown ? (
+            <p className="apply-hint">
+              You can apply once your tailored resume is shown above, or pick your own resume.
+            </p>
           ) : null}
+          {step === "questions" && application ? (
+            <OpenQuestions
+              key={application.id}
+              fields={openQuestions}
+              idPrefix={openQuestionsId}
+              headingRef={questionsHeading}
+              disabled={busy || letterPending}
+              canSubmit={!applyDisabled}
+              submitLabel={busy ? "Working…" : "Save and apply"}
+              drafts={drafts}
+              onDraftsChange={(next) => {
+                keepQuestionDrafts(application.id, next);
+                setDrafts(next);
+              }}
+              onSubmit={(answers) => pressApply({ answers })}
+            >
+              {applyHint}
+            </OpenQuestions>
+          ) : (
+            <>
+              <button
+                ref={mainButton}
+                type="button"
+                className="apply-main"
+                disabled={applyDisabled}
+                onClick={() => pressApply()}
+              >
+                {busy ? "Working…" : basicsLoading ? "Checking your profile…" : "Apply"}
+              </button>
+              {applyHint}
+            </>
+          )}
         </>
       )}
-      {notice ? <p role="status">{notice}</p> : null}
-    </section>
+    </>
+  );
+
+  const expiredCard = (
+    <>
+      <h3 id={headingId} tabIndex={-1}>
+        Your tailored resume timed out
+      </h3>
+      <p>
+        We delete it after {GENERATED_RESUME_LIFETIME_MINUTES} minutes to protect your information.
+      </p>
+      {approvalExpired ? (
+        <p>If you already submitted this application, do not apply again.</p>
+      ) : null}
+      {letterTickBox}
+      {tailorButton}
+      <button
+        type="button"
+        className="secondary-button apply-main"
+        disabled={busy}
+        onClick={() => {
+          setNotice(undefined);
+          setPicked("own");
+        }}
+      >
+        Use my own resume
+      </button>
+    </>
+  );
+
+  const withoutExtension = () => {
+    const press = extensionAsk ?? {};
+    rememberApplyWithoutExtension();
+    setExtensionAsk(undefined);
+    apply(press);
+  };
+  const notNow = (
+    <button type="button" className="link-button" onClick={() => setExtensionAsk(undefined)}>
+      Not now
+    </button>
+  );
+  const extensionCard = phone ? (
+    <>
+      <h3 id={headingId} tabIndex={-1}>
+        We fill in forms on a computer
+      </h3>
+      <p>
+        In Chrome on a computer, our extension fills in the employer's form for you. On this phone
+        you fill it in yourself.
+      </p>
+      <button type="button" className="apply-main" onClick={withoutExtension}>
+        Apply on this phone
+      </button>
+      <p className="apply-links">{notNow}</p>
+    </>
+  ) : (
+    <>
+      <h3 id={headingId} tabIndex={-1}>
+        Add the extension once
+      </h3>
+      <p>It fills in the employer's form for you. Without it you copy everything by hand.</p>
+      <a
+        className="button-link apply-main"
+        href={extensionInstallUrl()}
+        target="_blank"
+        rel="noopener noreferrer"
+        onClick={() => setInstallOpened(true)}
+      >
+        Get the Chrome extension<span className="visually-hidden"> (opens in a new tab)</span>
+      </a>
+      {installOpened ? (
+        <p role="status">
+          When you have added it, reload this page and press Apply.
+          {Object.values(drafts).some((draft) => draft.trim())
+            ? " Reloading clears the answers you typed here."
+            : ""}
+        </p>
+      ) : null}
+      <p className="apply-links">
+        <button type="button" className="link-button" onClick={withoutExtension}>
+          Apply without it
+        </button>
+        {notNow}
+      </p>
+    </>
+  );
+
+  const updateCard = (
+    <>
+      <h3 id={headingId} tabIndex={-1}>
+        Your profile changed
+      </h3>
+      <p>
+        You changed {changedAnswers.length === 1 ? "this answer" : "these answers"} after you
+        approved this application.
+      </p>
+      <ChangedAnswers changes={changedAnswers} />
+      <button
+        type="button"
+        className="apply-main"
+        disabled={busy || !href}
+        onClick={() => updateAndApply(changedAnswers, { ...screening.current })}
+      >
+        {busy ? "Working…" : "Update and apply"}
+      </button>
+      <p className="apply-hint">
+        This replaces your earlier approval with one for the new answers. It opens the employer's
+        page. You confirm sensitive answers and the final submit there.
+      </p>
+      <p className="apply-links">
+        <button
+          type="button"
+          className="link-button"
+          disabled={busy}
+          onClick={() => setSettledApproval(approvalKey(packet?.packetHash, screening.current))}
+        >
+          I already used the earlier answers
+        </button>
+      </p>
+    </>
+  );
+
+  return (
+    <>
+      <section
+        ref={card}
+        aria-label={stage === "checking" || stage === "lost" ? "Apply to this job" : undefined}
+        aria-labelledby={
+          stage === "checking" || stage === "lost" || (!choosing && stage !== "update")
+            ? undefined
+            : headingId
+        }
+        className="apply-flow"
+        tabIndex={-1}
+      >
+        {requireBasics ? (
+          <ApplicationBasicsDialog
+            basics={basics}
+            open={basicsOpen}
+            onClose={() => setBasicsOpen(false)}
+          />
+        ) : null}
+        {stage === "checking" ? (
+          <p role="status">Checking for an existing application…</p>
+        ) : stage === "lost" ? (
+          <>
+            <p role="alert">
+              This application could not be opened. Check your account and try again.
+            </p>
+            <button
+              type="button"
+              className="secondary-button"
+              onClick={() => setLookupAttempt((current) => current + 1)}
+            >
+              Reload application
+            </button>
+          </>
+        ) : stage === "extension" ? (
+          extensionCard
+        ) : stage === "expired" ? (
+          expiredCard
+        ) : choosing ? (
+          chooseCard
+        ) : stage === "update" ? (
+          updateCard
+        ) : application && inFlight && !awaitingOutcome ? (
+          <>
+            <h3 tabIndex={-1}>We are waiting for your application</h3>
+            <p role="status">
+              This application is between steps and cannot be recorded yet. This clears by itself
+              within about 15 minutes. Then you can say what happened or start over.
+            </p>
+            <button
+              type="button"
+              className="secondary-button"
+              onClick={() => void refresh(application.id)}
+            >
+              Check again
+            </button>
+          </>
+        ) : application && (approvedReady || awaitingOutcome) ? (
+          <ApplyPanel
+            application={application}
+            applyUrl={applyUrl}
+            handoff={handoff}
+            checkingOutcome={checkingOutcome}
+            {...(fetchImplementation ? { fetchImplementation } : {})}
+            onRecordSubmission={({ outcome, observation }) =>
+              recordSubmission(outcome, observation)
+            }
+            onStartOver={() =>
+              run(async () => {
+                await ensureEditable(application);
+              })
+            }
+          />
+        ) : application && terminal ? (
+          <ApplicationReviewPanel
+            application={application}
+            actions={{ onProvideEntry: () => undefined }}
+            acknowledged={NONE_ACKNOWLEDGED}
+            onToggle={() => undefined}
+          />
+        ) : null}
+        {notice ? <p role="status">{notice}</p> : null}
+      </section>
+      {href &&
+      !withheld &&
+      !busy &&
+      (stage === "choose" || stage === "expired" || stage === "update") ? (
+        <ApplyBar card={card} jobTitle={jobTitle} />
+      ) : null}
+    </>
   );
 }

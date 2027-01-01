@@ -1,19 +1,30 @@
 /* Applying: the resume and cover letter for a job, its open questions, and the final step. */
 
+/* One card: what to send, one button, and whatever comes next takes its place. */
 .apply-flow {
   display: grid;
-  gap: 14px;
+  grid-template-columns: minmax(0, 1fr);
+  align-content: start;
+  gap: 12px;
+  max-width: 760px;
   margin-top: 24px;
+  padding: 18px 20px 20px;
+  border-radius: var(--radius-card);
+  background: var(--tint);
+  scroll-margin-top: 16px;
 }
 
-.apply-flow h2,
-.apply-flow h3,
-.apply-flow h4,
-.apply-flow p {
+/* The card takes focus so reading starts there; it is not a control. */
+.apply-flow:focus-visible {
+  outline: none;
+}
+
+.apply-flow :is(h3, h4, h5, p, ul, ol, dl, dd, form, fieldset) {
   margin: 0;
 }
 
-.apply-flow p {
+.apply-flow p,
+.apply-flow dd {
   overflow-wrap: anywhere;
 }
 
@@ -22,17 +33,215 @@
   position: absolute;
 }
 
-.apply-flow p > .link-button {
+.apply-flow button:not(.apply-main),
+.apply-flow .button-link:not(.apply-main) {
+  justify-self: start;
+}
+
+/* The one main button of the card, and the button that is its equal alternative. */
+.apply-flow .apply-main {
+  width: 100%;
+}
+
+.apply-flow .apply-hint {
+  color: var(--text-muted);
+  font-size: 0.9375rem;
+}
+
+.apply-flow .link-button {
   min-height: 44px;
 }
 
-/* The link's press area is taller than its words; this keeps the card's bottom edge even. */
-.apply-flow .resume-step > p:last-child:has(> .link-button:only-child) {
+.apply-flow .apply-links {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0 24px;
   margin-bottom: -10px;
 }
 
-.apply-flow > h2 {
-  font-size: 1.1875rem;
+/* The resume choice: each option is one large press target with its words. */
+.apply-flow .resume-options {
+  display: grid;
+  gap: 10px;
+}
+
+.apply-flow .resume-option {
+  display: flex;
+  align-items: flex-start;
+  gap: 12px;
+  margin: 0;
+  padding: 12px 14px;
+  border: 1px solid var(--field-border);
+  border-radius: 10px;
+  background: var(--surface);
+  cursor: pointer;
+}
+
+.apply-flow .resume-option > span {
+  display: grid;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.apply-flow .resume-option strong {
+  color: var(--text);
+  font-size: 1rem;
+  font-weight: 500;
+}
+
+.apply-flow .resume-option:has(:checked) {
+  border-color: var(--accent);
+  box-shadow: inset 0 0 0 1px var(--accent);
+}
+
+.apply-flow .resume-option:has(:focus-visible) {
+  outline: 3px solid var(--focus);
+  outline-offset: 2px;
+}
+
+.apply-flow .resume-option :focus-visible {
+  outline: none;
+}
+
+.apply-flow .resume-options:disabled .resume-option {
+  background: none;
+  cursor: not-allowed;
+}
+
+.apply-flow .letter-choice:has(:disabled) {
+  color: var(--text-muted);
+}
+
+.apply-flow .letter-choice + .apply-hint {
+  margin-top: -14px;
+  padding-left: 32px;
+}
+
+/* Parts of the card that follow a line: the letter, the outcome question, what changed. */
+.apply-flow :is(.letter-step, .apply-outcome, .check-changes, .form-check, .open-questions) {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 10px;
+}
+
+.apply-flow :is(.letter-step, .apply-outcome, .check-changes, .open-questions) {
+  padding-top: 14px;
+  border-top: 1px solid var(--line);
+}
+
+.apply-flow .apply-panel,
+.apply-flow > section:not([class]) {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 12px;
+}
+
+.apply-flow .letter-text {
+  display: grid;
+  gap: 10px;
+  max-height: 340px;
+  padding: 14px 16px;
+  overflow: auto;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  background: var(--surface);
+}
+
+.apply-flow .changed-answers {
+  display: grid;
+  gap: 2px;
+}
+
+.apply-flow .changed-answers dt {
+  font-weight: 500;
+}
+
+.apply-flow .changed-answers dd + dt {
+  margin-top: 8px;
+}
+
+/* Open questions */
+
+.apply-flow .open-questions fieldset,
+.apply-flow .open-questions ol {
+  display: grid;
+  gap: 16px;
+  padding: 0;
+  list-style: none;
+}
+
+.apply-flow .open-questions li {
+  display: grid;
+  gap: 6px;
+}
+
+.apply-flow .open-questions label {
+  margin: 0;
+}
+
+.apply-flow .open-questions textarea {
+  min-height: 96px;
+  resize: vertical;
+}
+
+.apply-flow .question-error {
+  color: var(--danger);
+}
+
+.apply-flow .open-questions .yes-no {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px;
+}
+
+.apply-flow .yes-no legend {
+  font-weight: 500;
+}
+
+.apply-flow .yes-no label {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 44px;
+  padding: 6px 20px;
+  border: 1px solid var(--field-border);
+  border-radius: var(--radius-pill);
+  background: var(--surface);
+  font-weight: 600;
+  cursor: pointer;
+}
+
+/* The words are the button. The radio itself stays in place for the keyboard and screen readers. */
+.apply-flow .yes-no input {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  margin: 0;
+  opacity: 0;
+  cursor: pointer;
+}
+
+.apply-flow .yes-no label:has(:checked) {
+  border-color: var(--accent);
+  background: var(--accent);
+  color: var(--on-accent);
+}
+
+.apply-flow .yes-no label:has(:checked)::before {
+  width: 6px;
+  height: 11px;
+  margin-top: -3px;
+  border: solid currentcolor;
+  border-width: 0 2px 2px 0;
+  content: "";
+  transform: rotate(45deg);
+}
+
+.apply-flow .yes-no label:has(:focus-visible) {
+  outline: 3px solid var(--focus);
+  outline-offset: 2px;
 }
 
 .apply-submitted {
@@ -43,141 +252,6 @@
   background: var(--tint);
   color: var(--accent);
   font-weight: 600;
-}
-
-.apply-flow .resume-step,
-.apply-flow .apply-action,
-.apply-flow .apply-panel,
-.apply-flow > section {
-  display: grid;
-  grid-template-columns: minmax(0, 1fr);
-  align-content: start;
-  gap: 10px;
-  min-width: 0;
-  padding: 18px 20px;
-  border-radius: var(--radius-card);
-  background: var(--tint);
-}
-
-.apply-flow > section button {
-  justify-self: start;
-}
-
-/* The step that picks saved answers: each question and its choice form one group. */
-.apply-flow > section > fieldset,
-.apply-flow > section > fieldset > div {
-  display: grid;
-  grid-template-columns: minmax(0, 1fr);
-  gap: 12px;
-  margin: 0;
-}
-
-.apply-flow > section > fieldset > div {
-  gap: 6px;
-  padding-top: 12px;
-  border-top: 1px solid var(--line);
-}
-
-.apply-flow > section label {
-  margin: 0;
-}
-
-/* Its buttons share a line when there is room; everything else has a line of its own. */
-.apply-flow .apply-panel {
-  display: flex;
-  flex-wrap: wrap;
-}
-
-.apply-flow .apply-panel > :not(button) {
-  flex: 1 1 100%;
-}
-
-/* The one place on a job that carries the full accent color: the step that applies. */
-.apply-flow .apply-action {
-  background: var(--accent);
-  color: var(--on-accent);
-}
-
-.apply-flow .apply-action > button {
-  justify-self: stretch;
-  border-color: var(--surface);
-  background: var(--surface);
-  color: var(--accent);
-}
-
-.apply-flow .apply-action > button:hover:not(:disabled) {
-  border-color: var(--tint);
-  background: var(--tint);
-}
-
-.apply-flow .apply-action > button:disabled {
-  opacity: 0.65;
-}
-
-.apply-flow .apply-action > ul {
-  margin: 0;
-  padding-left: 20px;
-}
-
-.apply-flow .apply-action .link-action {
-  color: inherit;
-}
-
-.apply-flow .apply-action > button:focus-visible,
-.apply-flow .apply-action .link-action:focus-visible {
-  outline-color: var(--on-accent);
-}
-
-.apply-flow .open-questions {
-  display: grid;
-  gap: 8px;
-  padding: 16px;
-  border-radius: 10px;
-  background: var(--surface);
-  color: var(--text);
-}
-
-.apply-flow .open-questions form {
-  margin: 4px 0 0;
-}
-
-.apply-flow .open-questions fieldset {
-  display: grid;
-  gap: 14px;
-  margin: 0;
-}
-
-.apply-flow .open-questions ol {
-  display: grid;
-  gap: 14px;
-  margin: 0;
-  padding: 0;
-}
-
-.apply-flow .open-questions li {
-  display: grid;
-  gap: 4px;
-}
-
-.apply-flow .open-questions label {
-  margin: 0;
-}
-
-.apply-flow .open-questions button[type="submit"] {
-  justify-self: start;
-}
-
-.apply-flow .apply-panel > button ~ button,
-.modal-actions button ~ button {
-  border-color: var(--field-border);
-  background: var(--surface);
-  color: var(--text);
-}
-
-.apply-flow .apply-panel > button ~ button:hover:not(:disabled),
-.modal-actions button ~ button:hover:not(:disabled) {
-  border-color: var(--accent);
-  background: var(--tint);
 }
 
 .apply-flow .generating {
@@ -244,40 +318,52 @@
   border-top: 1px solid var(--line);
 }
 
-/* An open job with no list beside it: the resume on the left, the other steps down the right. */
-@media (min-width: 1200px) {
-  .jobs[data-list="none"] .apply-flow {
-    grid-template-columns: minmax(0, 1fr) 400px;
-    grid-template-rows: repeat(6, auto) 1fr;
-    gap: 0 14px;
-  }
-
-  .jobs[data-list="none"] .apply-flow > * {
-    grid-column: 2;
-    margin-bottom: 14px;
-  }
-
-  .jobs[data-list="none"] .apply-flow > h2 {
-    grid-column: 1 / -1;
-  }
-
-  .jobs[data-list="none"] .apply-flow > h2 ~ .resume-main {
-    grid-row: 2 / -1;
-    grid-column: 1;
-    align-self: start;
-  }
-
-  /* With no resume step, such as after applying, the steps use the full width. */
-  .jobs[data-list="none"] .apply-flow:not(:has(> .resume-main)) > * {
-    grid-column: 1 / -1;
-  }
+/*
+ * On a phone, the way back to the card while it is out of view. It sits on the dock's upper edge and
+ * the page gets the same room at its end, so it never covers the last words.
+ */
+.apply-bar {
+  display: none;
 }
 
-/* The answers to check and the history a submitted application carried. */
+@media (max-width: 999px) {
+  .apply-bar {
+    position: fixed;
+    right: 10px;
+    bottom: calc(86px + env(safe-area-inset-bottom));
+    left: 10px;
+    z-index: 4;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 14px;
+    max-width: 520px;
+    margin: 0 auto;
+    padding: 8px 8px 8px 18px;
+    border-radius: var(--radius-pill);
+    background: var(--surface);
+    box-shadow: var(--shadow-float);
+  }
 
-.apply-flow > section ul,
-.apply-flow > section ol {
-  margin: 0;
+  .apply-bar-job {
+    min-width: 0;
+    overflow: hidden;
+    font-weight: 500;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+
+  .apply-bar button {
+    flex: none;
+  }
+
+  html:has(.apply-bar) {
+    scroll-padding-bottom: 176px;
+  }
+
+  .jobs .jobs-detail:has(.apply-bar) {
+    padding-bottom: calc(172px + env(safe-area-inset-bottom));
+  }
 }
 
 /*

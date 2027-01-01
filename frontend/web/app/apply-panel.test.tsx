@@ -164,10 +164,6 @@ describe("safeApplyUrl", () => {
   });
 });
 
-function dialog(): HTMLElement | null {
-  return container.querySelector('[role="dialog"]');
-}
-
 describe("ApplyPanel", () => {
   it("offers Start over before anything is recorded, only when the caller can reopen", async () => {
     const onStartOver = vi.fn();
@@ -180,17 +176,23 @@ describe("ApplyPanel", () => {
     expect(container.textContent).not.toContain("Start over");
   });
 
-  it("is minimal: a heading, the employer link and one record action", async () => {
+  it("is one place: the employer link, then the question with its two answers", async () => {
     await mount();
     const link = container.querySelector("a");
     expect(link?.getAttribute("href")).toBe("https://boards.example.test/jobs/1");
     expect(link?.getAttribute("target")).toBe("_blank");
     expect(link?.getAttribute("rel")).toBe("noopener noreferrer");
-    expect(container.querySelectorAll("button")).toHaveLength(1);
+    expect(link?.className).toContain("apply-main");
+    expect(container.querySelector("h3")?.textContent).toBe("Finish on the employer's page");
+    expect(container.querySelector("h4")?.textContent).toBe("Did you submit it?");
+    expect(Array.from(container.querySelectorAll("button")).map((b) => b.textContent)).toEqual([
+      "I submitted it",
+      "I did not",
+    ]);
     expect(container.textContent).not.toMatch(
       /Stop waiting|different resume|review link|copy by hand|Record what happened|DOCX|Download Word/iu,
     );
-    expect(dialog()).toBeNull();
+    expect(container.querySelector('[role="dialog"]')).toBeNull();
   });
 
   it("says so plainly when there is no safe link", async () => {
@@ -200,10 +202,10 @@ describe("ApplyPanel", () => {
   });
 
   it.each([
-    ["armed", "uploaded resume", approved()],
-    ["armed", "generated resume (PDF)", approved({ generated: true })],
-    ["waiting_for_extension", "generated resume (PDF)", approved({ generated: true })],
-    ["resume_sent", "generated resume (PDF)", approved({ generated: true })],
+    ["armed", "own resume", approved()],
+    ["armed", "tailored resume (PDF)", approved({ generated: true })],
+    ["waiting_for_extension", "tailored resume (PDF)", approved({ generated: true })],
+    ["resume_sent", "tailored resume (PDF)", approved({ generated: true })],
   ] as const)(
     "tells the candidate which resume the extension will use (%s)",
     async (phase, copy, application) => {
@@ -217,38 +219,48 @@ describe("ApplyPanel", () => {
     expect(container.textContent).toContain("The extension did not answer");
   });
 
-  it("shows a generated resume that expired, with no employer link or record action", async () => {
+  it("shows a tailored resume that timed out, with no employer link or answer", async () => {
     const application = approved({ generated: true });
     const material = application.currentPacket?.temporaryMaterials?.[0];
     if (!material) throw Error("Missing fixture material");
     material.completedAtMs = Date.now() - 3_600_000;
     material.expiresAtMs = material.completedAtMs + 1_800_000;
     await mount({ application, handoff: { phase: "armed" } });
-    expect(container.querySelector('[role="alert"]')?.textContent).toContain(
-      "generated resume expired",
-    );
+    expect(container.textContent).toContain("Your tailored resume timed out and was deleted");
     expect(container.querySelector("a")).toBeNull();
-    expect(button("Record submission").disabled).toBe(true);
+    expect(container.querySelectorAll("button")).toHaveLength(0);
   });
 
-  it("opens recording in a dialog and records the outcome in that one step", async () => {
+  it("records a submission with one press", async () => {
     const onRecordSubmission = vi.fn(async () => undefined);
     await mount({ onRecordSubmission });
-    await act(async () => button("Record submission").click());
-    const open = dialog();
-    expect(open?.getAttribute("aria-modal")).toBe("true");
-    expect(open?.textContent).toContain("Did you submit the application");
-    expect(onRecordSubmission).not.toHaveBeenCalled();
-    await act(async () => button("It was not submitted").click());
+    await act(async () => button("I submitted it").click());
     expect(onRecordSubmission).toHaveBeenCalledWith({
-      outcome: "not_submitted",
+      outcome: "submitted",
       observation: undefined,
     });
-    expect(dialog()).toBeNull();
-    await act(async () => button("Record submission").click());
-    await act(async () => button("I submitted it").click());
-    expect(onRecordSubmission).toHaveBeenLastCalledWith({
-      outcome: "submitted",
+  });
+
+  it("warns about a duplicate and asks again before it records that it was not submitted", async () => {
+    const onRecordSubmission = vi.fn(async () => undefined);
+    await mount({ onRecordSubmission });
+    await act(async () => button("I did not").click());
+    expect(onRecordSubmission).not.toHaveBeenCalled();
+    expect(document.activeElement?.textContent).toContain(
+      "applying again sends the employer a duplicate",
+    );
+    // Going back records nothing and returns to the question.
+    await act(async () => button("Go back").click());
+    await act(
+      async () => new Promise((resolve) => requestAnimationFrame(() => resolve(undefined))),
+    );
+    expect(document.activeElement).toBe(button("I did not"));
+    expect(onRecordSubmission).not.toHaveBeenCalled();
+    await act(async () => button("I did not").click());
+    await act(async () => button("Yes, it was not submitted").click());
+    expect(onRecordSubmission).toHaveBeenCalledOnce();
+    expect(onRecordSubmission).toHaveBeenCalledWith({
+      outcome: "not_submitted",
       observation: undefined,
     });
   });
@@ -264,48 +276,26 @@ describe("ApplyPanel", () => {
       material.expiresAtMs = material.completedAtMs + 1_800_000;
       const onRecordSubmission = vi.fn(async () => undefined);
       await mount({ application, onRecordSubmission });
-      expect(button("Record submission").disabled).toBe(false);
-      expect(container.textContent).not.toContain("generated resume expired");
-      await act(async () => button("Record submission").click());
+      expect(container.textContent).not.toContain("timed out");
       await act(async () => button("I submitted it").click());
       expect(onRecordSubmission).toHaveBeenCalledOnce();
     },
   );
 
-  it("opens the outcome dialog by itself once Apply was pressed, and only then", async () => {
-    await mount();
-    expect(dialog()).toBeNull();
-    await mount({ promptOutcome: true });
-    expect(dialog()?.textContent).toContain("Did you submit the application");
-    await act(async () => button("Cancel").click());
-    expect(dialog()).toBeNull();
-    expect(button("Record submission").disabled).toBe(false);
+  it("does not make opening the page again the main step when the result is not known", async () => {
+    await mount({ application: { ...approved(), status: "reconciliation_required" } });
+    expect(container.querySelector("h3")?.textContent).toBe("Check whether it was submitted");
+    expect(container.querySelector("a")?.className).toContain("secondary-button");
   });
 
-  it("closes the dialog with Cancel or Escape and returns focus to the trigger", async () => {
-    await mount();
-    await act(async () => button("Record submission").click());
-    await act(async () => button("Cancel").click());
-    expect(dialog()).toBeNull();
-    expect(document.activeElement).toBe(button("Record submission"));
-    await act(async () => button("Record submission").click());
-    await act(async () => {
-      dialog()?.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true }));
-    });
-    expect(dialog()).toBeNull();
-  });
-
-  it("shows fixed copy in the dialog when recording cannot start", async () => {
+  it("shows fixed copy when recording cannot start", async () => {
     await mount({
       onRecordSubmission: async () => {
         throw new Error("SECRET upstream detail");
       },
     });
-    await act(async () => button("Record submission").click());
     await act(async () => button("I submitted it").click());
-    expect(dialog()?.querySelector("[role=status]")?.textContent).toContain(
-      "That did not go through",
-    );
+    expect(container.textContent).toContain("That did not go through");
     expect(container.textContent).not.toContain("SECRET");
   });
 
@@ -321,15 +311,14 @@ describe("ApplyPanel", () => {
     (application as { packetAvailability?: string }).packetAvailability = "withheld";
     await mount({ application });
     expect(container.querySelector("a")).toBeNull();
-    await act(async () => button("Record submission").click());
     expect(button("I submitted it").disabled).toBe(false);
   });
 
-  it("has no automated accessibility violations, closed or open", async () => {
+  it("has no automated accessibility violations, before or after I did not", async () => {
     await mount({ handoff: { phase: "armed" } });
     const rules = { rules: { "color-contrast": { enabled: false } } };
     expect((await axe.run(container, rules)).violations.map((v) => v.id)).toEqual([]);
-    await act(async () => button("Record submission").click());
+    await act(async () => button("I did not").click());
     expect((await axe.run(container, rules)).violations.map((v) => v.id)).toEqual([]);
   });
 });
@@ -344,10 +333,10 @@ it("requires a fresh explicit form match before recording a form-bound approved 
   };
   const record = vi.fn();
   await mount({ application, onRecordSubmission: record });
-  await act(async () => button("Record submission").click());
   expect(button("I submitted it").disabled).toBe(true);
-  expect(button("It was not submitted").disabled).toBe(true);
+  expect(button("I did not").disabled).toBe(true);
   await act(async () => button("I submitted it").click());
+  await act(async () => button("I did not").click());
   expect(record).not.toHaveBeenCalled();
-  expect(dialog()?.textContent).toContain("questions are still the ones you approved");
+  expect(container.textContent).toContain("questions are still the ones you approved");
 });

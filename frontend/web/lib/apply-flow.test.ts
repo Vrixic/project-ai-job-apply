@@ -8,6 +8,8 @@ import {
   generationFailureCopy,
   generationView,
   packetResumeSource,
+  profileChanges,
+  unseenChanges,
 } from "./apply-flow";
 
 const HASH = "a".repeat(64);
@@ -237,7 +239,51 @@ describe("copy and timing helpers", () => {
       generationFailureCopy,
     );
     expect(new Set(copies).size).toBe(3);
-    expect(copies[0]).toContain("uploaded resume");
+    expect(copies[0]).toContain("could not find a resume");
     expect(copies[2]).toContain("not ready within 3 minutes");
+  });
+});
+
+describe("answers that changed after an approval", () => {
+  const field = (fieldKey: string, value: unknown, origin = "user_entered") =>
+    ({ fieldKey, value, origin }) as never;
+  const packetOf = (...fields: never[]) => ({ fields }) as never;
+
+  it("names each Profile answer the packet does not hold, with what it was", () => {
+    const packet = packetOf(
+      field("job.salary_expectation", 120_000),
+      field("disclosure.non_compete", false),
+      field("authorization.sponsorship", "No", "answer_vault"),
+    );
+    expect(
+      profileChanges(packet, {
+        "job.salary_expectation": 125_000,
+        "disclosure.non_compete": false,
+        "authorization.sponsorship": true,
+        "authorization.countries": "US",
+      }),
+    ).toEqual([
+      { fieldKey: "job.salary_expectation", value: 125_000, previous: 120_000 },
+      { fieldKey: "authorization.countries", value: "US" },
+    ]);
+  });
+
+  it("finds every other difference between two packets, and none in files or shown answers", () => {
+    const before = packetOf(
+      field("job.salary_expectation", 1),
+      field("job.notice_period", "2 weeks"),
+      field("contact.phone", "old"),
+      field("documents.resume", "a"),
+    );
+    const after = packetOf(
+      field("job.salary_expectation", 2),
+      field("job.notice_period", "3 months"),
+      field("documents.resume", "b"),
+    );
+    expect(unseenChanges(before, after, new Set(["job.salary_expectation"]))).toEqual([
+      { fieldKey: "job.notice_period", value: "3 months", previous: "2 weeks" },
+      { fieldKey: "contact.phone", value: null, previous: "old" },
+    ]);
+    expect(unseenChanges(before, before, new Set())).toEqual([]);
   });
 });
