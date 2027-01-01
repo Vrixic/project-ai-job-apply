@@ -155,8 +155,8 @@ export function ManualFormConfirmation({
   }
 
   return (
-    <div>
-      <h4>Confirm the current employer form</h4>
+    <div className="form-check">
+      <h5>Check the employer's form first</h5>
       <p>
         Before you submit on the employer's site, press Copy employer question structure in the
         extension, then paste it here within 60 seconds. We check that the questions are still the
@@ -173,12 +173,19 @@ export function ManualFormConfirmation({
           setDraft(event.target.value);
         }}
       />
-      <button type="button" disabled={busy || !draft} onClick={() => void check()}>
-        Check current form
-      </button>
-      <button type="button" onClick={() => clear()}>
-        Clear current form
-      </button>
+      <div className="button-row">
+        <button
+          type="button"
+          className="secondary-button"
+          disabled={busy || !draft}
+          onClick={() => void check()}
+        >
+          Check current form
+        </button>
+        <button type="button" className="secondary-button" onClick={() => clear()}>
+          Clear current form
+        </button>
+      </div>
       {observation ? (
         <label>
           <input

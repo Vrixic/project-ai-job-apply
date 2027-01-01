@@ -2,7 +2,7 @@
 
 import type { Application } from "@ai-job-apply/api-contracts";
 import { workdayPosting } from "@ai-job-apply/ats-sdk/workday-url";
-import { type KeyboardEvent, useEffect, useId, useRef, useState } from "react";
+import { useEffect, useId, useRef, useState } from "react";
 import { materialsExpired } from "../lib/application-material-lifetime";
 import { applicationsProblemCode, applicationsProblemCopy } from "../lib/applications-client";
 import { packetResumeSource } from "../lib/apply-flow";
@@ -43,7 +43,10 @@ export type ExtensionHandoffState =
   | { phase: "armed" }
   | { phase: "waiting_for_extension" }
   | { phase: "resume_sent" }
-  | { phase: "unavailable" };
+  /** The extension is installed but did not answer. */
+  | { phase: "unavailable" }
+  /** There is no extension to hand anything to: the candidate fills in the form. */
+  | { phase: "by_hand" };
 
 /**
  * Shown once the candidate pressed Apply. The employer page is open and, when the extension is
@@ -51,14 +54,13 @@ export type ExtensionHandoffState =
  * here. For Greenhouse and Ashby the candidate answers every sensitive question on the employer
  * page and then presses the extension's fill-and-submit button, which submits once (ADR-053). On
  * Lever the extension fills and attaches, and the candidate presses the page's own submit button;
- * anywhere else the candidate submits by hand. Recording what happened opens a small dialog, so the
- * page stays minimal.
+ * anywhere else the candidate submits by hand. Whether it was submitted is asked right here, and
+ * saying it was not takes a second step that warns about sending a duplicate.
  */
 export function ApplyPanel({
   application,
   applyUrl,
   handoff = { phase: "none" },
-  promptOutcome = false,
   checkingOutcome = false,
   onRecordSubmission,
   onStartOver,
@@ -67,17 +69,9 @@ export function ApplyPanel({
   application: Application;
   applyUrl?: string | undefined;
   handoff?: ExtensionHandoffState;
-  /**
-   * True once the candidate pressed Apply and was sent to the employer's page: the outcome dialog
-   * is then waiting when they come back, so they never have to find the button.
-   */
-  promptOutcome?: boolean;
-  /**
-   * True while it is still being asked whether the extension recorded the submission. The dialog
-   * that opens by itself waits for the answer; one the candidate opened does not.
-   */
+  /** True while it is still being asked whether the extension recorded the submission. */
   checkingOutcome?: boolean;
-  /** Records what the candidate says happened on the employer's page. One step, no second panel. */
+  /** Records what the candidate says happened on the employer's page. */
   onRecordSubmission(input: {
     outcome: "submitted" | "not_submitted";
     observation?: ManualFormObservation | undefined;
@@ -87,39 +81,31 @@ export function ApplyPanel({
   fetchImplementation?: typeof globalThis.fetch;
 }) {
   const headingId = useId();
-  const dialogHeadingId = useId();
+  const questionId = useId();
   const [message, setMessage] = useState<string>();
   const [recording, setRecording] = useState(false);
-  const [open, setOpen] = useState(false);
-  const [prompted, setPrompted] = useState(false);
+  /** "I did not" was pressed, so the warning about a duplicate is shown before it is recorded. */
+  const [confirming, setConfirming] = useState(false);
   const [observation, setObservation] = useState<ManualFormObservation>();
-  const trigger = useRef<HTMLButtonElement>(null);
-  const dialog = useRef<HTMLDivElement>(null);
+  const didNot = useRef<HTMLButtonElement>(null);
+  const warning = useRef<HTMLParagraphElement>(null);
   const packet = application.currentPacket;
   const href = safeApplyUrl(applyUrl);
   const source = packetResumeSource(packet);
-  // Before recording starts, the generated resume must still be valid. Once an attempt is open
+  // Before recording starts, the tailored resume must still be valid. Once an attempt is open
   // (the candidate is already on the employer's page) only the outcome is asked for.
   const starting = application.status === "approved";
   const expired = starting && materialsExpired(packet?.temporaryMaterials);
 
-  function close() {
-    setOpen(false);
-    setMessage(undefined);
-    trigger.current?.focus();
-  }
+  useEffect(() => {
+    if (confirming) warning.current?.focus();
+  }, [confirming]);
 
-  const shown = open && !(prompted && checkingOutcome);
-  useEffect(() => {
-    if (shown) dialog.current?.focus();
-  }, [shown]);
-  // biome-ignore lint/correctness/useExhaustiveDependencies: open once when Apply is pressed.
-  useEffect(() => {
-    if (promptOutcome && !expired) {
-      setPrompted(true);
-      setOpen(true);
-    }
-  }, [promptOutcome]);
+  function goBack() {
+    setConfirming(false);
+    setMessage(undefined);
+    requestAnimationFrame(() => didNot.current?.focus());
+  }
 
   const formUnconfirmed = Boolean(
     starting &&
@@ -133,7 +119,7 @@ export function ApplyPanel({
     setMessage(undefined);
     try {
       await onRecordSubmission({ outcome, observation });
-      setOpen(false);
+      setConfirming(false);
     } catch (error) {
       // A known failure code carries its own fixed copy; anything else keeps the general text.
       const code = error instanceof Error ? error.message : "";
@@ -147,66 +133,47 @@ export function ApplyPanel({
     }
   }
 
-  function onDialogKeyDown(event: KeyboardEvent<HTMLDivElement>) {
-    if (event.key === "Escape") {
-      event.stopPropagation();
-      close();
-      return;
-    }
-    if (event.key !== "Tab") return;
-    // Keep keyboard focus inside the open dialog.
-    const items = Array.from(
-      dialog.current?.querySelectorAll<HTMLElement>(
-        "button:not([disabled]), textarea, input, a[href]",
-      ) ?? [],
-    );
-    const first = items[0];
-    const last = items[items.length - 1];
-    if (!first || !last) return;
-    if (
-      event.shiftKey &&
-      (document.activeElement === first || document.activeElement === dialog.current)
-    ) {
-      event.preventDefault();
-      last.focus();
-    } else if (!event.shiftKey && document.activeElement === last) {
-      event.preventDefault();
-      first.focus();
-    }
-  }
-
   // A withheld packet grants nothing. With an attempt already open only the outcome is asked for.
   const withheld = application.packetAvailability === "withheld";
   if (withheld && starting) return null;
 
-  const resumeName = source === "generated" ? "generated resume (PDF)" : "uploaded resume";
+  const resumeName = source === "generated" ? "tailored resume (PDF)" : "own resume";
+  // With a page run still open, or a result that is not known, opening the page again is not the
+  // next step: a second submission would be a duplicate.
+  const openIsMain = starting || application.status === "takeover";
+  const unsure = application.status === "reconciliation_required";
 
   return (
     <section aria-labelledby={headingId} className="apply-panel">
-      <h3 id={headingId}>Finish on the employer's page</h3>
+      <h3 id={headingId} tabIndex={-1}>
+        {unsure ? "Check whether it was submitted" : "Finish on the employer's page"}
+      </h3>
       {expired ? (
-        <p role="alert">
-          Your generated resume expired. Start over to generate it again, or apply with your
-          uploaded resume.
+        <p>
+          Your tailored resume timed out and was deleted. Start over to make it again or to use your
+          own resume. If you already submitted this application, do not apply again.
         </p>
-      ) : application.status === "reconciliation_required" ? (
+      ) : unsure ? (
         <p role="alert">
-          We could not confirm whether this was submitted. Check, then press Record submission
-          before you apply again.
+          We could not confirm whether this was submitted. Check the employer's page or your email,
+          then answer below before you apply again.
         </p>
       ) : application.status === "submitting" ? (
         <p role="status">
-          A fill on the employer's page started and has not reported back, so it is not known how
-          far it got. It may still be filling, or waiting for you there. Finish on the employer's
-          page, then record whether you submitted the application.
+          The extension started filling in the form and has not reported back. It may still be
+          filling, or waiting for you there. Finish on the employer's page, then answer below.
         </p>
       ) : application.status === "takeover" ? (
         <p role="status">
-          Submit the application on the employer's page. When the employer's page confirms it, the
-          ApplyDash extension records it here. If it does not, record it yourself.
+          Check the form there and submit it. When the employer confirms it, the ApplyDash extension
+          records it here.
         </p>
-      ) : !starting ? null : handoff.phase === "unavailable" ? (
-        <p role="status">The extension did not answer. Finish on the employer's page by hand.</p>
+      ) : handoff.phase === "by_hand" ? (
+        <p role="status">Fill in the form there and submit it, then tell us below.</p>
+      ) : handoff.phase === "unavailable" ? (
+        <p role="status">
+          The extension did not answer. Fill in the form there and submit it, then tell us below.
+        </p>
       ) : handoff.phase !== "none" && href && workdayPosting(href) ? (
         <p role="status">
           Sign in on the employer's page yourself, then open the ApplyDash extension and press the
@@ -216,93 +183,106 @@ export function ApplyPanel({
         </p>
       ) : handoff.phase !== "none" ? (
         <p role="status">
-          Answer any sensitive questions yourself on the employer's page, then open the ApplyDash
-          extension and press "Fill and submit my application". It will use your {resumeName} and
-          submit once. If it cannot, finish by hand.
+          Answer any sensitive questions yourself there, then open the ApplyDash extension and press
+          "Fill and submit my application". It uses your {resumeName} and submits once. When the
+          employer confirms it, we record it here.
         </p>
-      ) : null}
-      {open && !shown ? <p role="status">Checking whether your submission was recorded…</p> : null}
+      ) : (
+        <p>Check the form there and submit it. When the employer confirms it, we record it here.</p>
+      )}
       {href && !expired && !withheld ? (
-        <p>
-          <a href={href} target="_blank" rel="noopener noreferrer">
-            Open the employer's page (new tab)
-          </a>
-        </p>
+        <a
+          className={openIsMain ? "button-link apply-main" : "button-link secondary-button"}
+          href={href}
+          target="_blank"
+          rel="noopener noreferrer"
+        >
+          Open the employer's page<span className="visually-hidden"> (opens in a new tab)</span>
+        </a>
       ) : !href && !withheld ? (
         <p>
           We do not have a safe link to this application page. Find the job on the employer's site.
         </p>
       ) : null}
-      <button
-        type="button"
-        ref={trigger}
-        disabled={expired}
-        onClick={() => {
-          setPrompted(false);
-          setOpen(true);
-        }}
-      >
-        Record submission
-      </button>
-      {starting && onStartOver ? (
-        <button type="button" disabled={recording} onClick={() => void onStartOver()}>
-          Start over
-        </button>
-      ) : null}
-      {shown ? (
-        <div className="modal-backdrop">
-          {/* biome-ignore lint/a11y/noStaticElementInteractions: the dialog handles Escape and Tab for its own focus trap. */}
-          <div
-            ref={dialog}
-            className="modal-panel"
-            role="dialog"
-            aria-modal="true"
-            aria-labelledby={dialogHeadingId}
-            tabIndex={-1}
-            onKeyDown={onDialogKeyDown}
-          >
-            <h4 id={dialogHeadingId}>Record submission</h4>
-            <p>
-              {starting && packet?.form
-                ? "Confirm the current form below, then tell us what happened on the employer's site."
-                : "Did you submit the application on the employer's site?"}
-            </p>
-            {starting && packet?.form ? (
-              <ManualFormConfirmation
-                key={`${application.id}:${application.revision}`}
-                application={application}
-                {...(fetchImplementation ? { fetchImplementation } : {})}
-                onChange={setObservation}
-              />
-            ) : null}
-            <p role="status" aria-live="polite">
-              {message}
-            </p>
-            <p>
-              Choose “It was not submitted” only if you are sure. If it did go through, applying
-              again sends the employer a duplicate.
-            </p>
-            <div className="modal-actions">
+      {expired ? null : (
+        <section aria-labelledby={questionId} className="apply-outcome">
+          <h4 id={questionId}>Did you submit it?</h4>
+          {starting && packet?.form ? (
+            <ManualFormConfirmation
+              key={`${application.id}:${application.revision}`}
+              application={application}
+              {...(fetchImplementation ? { fetchImplementation } : {})}
+              onChange={setObservation}
+            />
+          ) : null}
+          {checkingOutcome ? (
+            <p role="status">Checking whether your submission was recorded…</p>
+          ) : null}
+          {confirming ? (
+            <>
+              <p ref={warning} tabIndex={-1}>
+                Are you sure it was not submitted? If it did go through, applying again sends the
+                employer a duplicate.
+              </p>
+              <div className="button-row">
+                <button
+                  type="button"
+                  className="secondary-button"
+                  disabled={recording || formUnconfirmed}
+                  onClick={() => void recordSubmission("not_submitted")}
+                >
+                  {recording ? "Saving…" : "Yes, it was not submitted"}
+                </button>
+                <button
+                  type="button"
+                  className="secondary-button"
+                  disabled={recording}
+                  onClick={goBack}
+                >
+                  Go back
+                </button>
+              </div>
+            </>
+          ) : (
+            <div className="button-row">
               <button
                 type="button"
+                className="secondary-button"
                 disabled={recording || formUnconfirmed}
                 onClick={() => void recordSubmission("submitted")}
               >
-                I submitted it
+                {recording ? "Saving…" : "I submitted it"}
               </button>
               <button
+                ref={didNot}
                 type="button"
+                className="secondary-button"
                 disabled={recording || formUnconfirmed}
-                onClick={() => void recordSubmission("not_submitted")}
+                onClick={() => {
+                  setMessage(undefined);
+                  setConfirming(true);
+                }}
               >
-                It was not submitted
-              </button>
-              <button type="button" onClick={close}>
-                Cancel
+                I did not
               </button>
             </div>
-          </div>
-        </div>
+          )}
+          <p role="status" aria-live="polite">
+            {message}
+          </p>
+        </section>
+      )}
+      {starting && onStartOver ? (
+        <p>
+          <button
+            type="button"
+            className="link-button"
+            disabled={recording}
+            onClick={() => void onStartOver()}
+          >
+            Start over
+          </button>
+        </p>
       ) : null}
     </section>
   );

@@ -115,14 +115,22 @@ export function ApplicationPreparationProgress({
   }, [preparation, cycle, onResolved, onMissing, fetchImplementation]);
 
   return (
-    <section aria-label="Your cover letter" className="resume-step">
-      <h3>Your cover letter</h3>
-      <p role="status">
-        {message ?? (state === "queued" ? "Cover letter queued." : "Writing your cover letter.")}
+    <section aria-label="Your cover letter" className="letter-step">
+      <h4>Your cover letter</h4>
+      <p role="status" className={paused ? undefined : "generating-line"}>
+        {paused ? null : <span className="spinner" aria-hidden="true" />}
+        {message ??
+          (state === "queued"
+            ? "Your cover letter is next in line."
+            : "Writing your cover letter.")}
       </p>
       <p>You can leave this page; the letter will be here when you come back.</p>
       {paused ? (
-        <button type="button" onClick={() => setCycle((current) => current + 1)}>
+        <button
+          type="button"
+          className="secondary-button"
+          onClick={() => setCycle((current) => current + 1)}
+        >
           Check again
         </button>
       ) : null}
@@ -182,8 +190,8 @@ export function CoverLetterAlreadyRunning({
   }, [applicationId, fetchImplementation]);
 
   return (
-    <section aria-label="Your cover letter" className="resume-step">
-      <h3>Your cover letter</h3>
+    <section aria-label="Your cover letter" className="letter-step">
+      <h4>Your cover letter</h4>
       <p role="status">
         A cover letter is already being written for this job. It will appear here by itself.
       </p>

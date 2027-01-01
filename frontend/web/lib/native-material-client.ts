@@ -39,7 +39,7 @@ export function nativeMaterialReadFailureCopy(
     if (error.phase === "service")
       return `Your ${document} could not be loaded right now. Try again before it expires.`;
   }
-  return `We could not verify your ${document}. Generate it again.`;
+  return `We could not verify your ${document}. Make it again.`;
 }
 
 const MAX_BYTES = 512 * 1024;
