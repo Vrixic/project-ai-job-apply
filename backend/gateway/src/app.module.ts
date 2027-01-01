@@ -96,6 +96,7 @@ import { compileComponentValidator, formatValidationErrors } from "@ai-job-apply
 import {
   type ApplicationsApi,
   ApplicationsUnavailableError,
+  type UploadedResumeSource,
 } from "@ai-job-apply/applications-service";
 import {
   type AccessTokenVerifier,
@@ -119,6 +120,7 @@ import {
   type DocumentStore,
   ResumeDocumentLimitError,
   ResumeNotDeletableError,
+  ResumeNotReplaceableError,
   ResumeUploadInProgressError,
 } from "@ai-job-apply/documents-service";
 import {
@@ -247,6 +249,7 @@ import {
 } from "./applications-http.js";
 import { withNativeMaterialCredential } from "./native-material-availability.js";
 import type { NativeMaterialWithdrawalApi } from "./native-owner-material-cleanup.js";
+import { OriginalResumeTransportError } from "./original-resume-client.js";
 import { shownDepartment } from "./shown-department.js";
 import type { RawBodyRequest, StripeBillingGateway } from "./stripe-billing.js";
 import { temporaryMaterialRequestSignal } from "./temporary-material-http.js";
@@ -275,6 +278,7 @@ const ENTITLEMENTS = Symbol("ENTITLEMENTS");
 const STRIPE_BILLING = Symbol("STRIPE_BILLING");
 const NOTIFICATIONS = Symbol("NOTIFICATIONS");
 const DOCUMENT_STORE = Symbol("DOCUMENT_STORE");
+const ORIGINAL_RESUMES = Symbol("ORIGINAL_RESUMES");
 const CANDIDATE_DATA_EXPORT_DOWNLOADS = Symbol("CANDIDATE_DATA_EXPORT_DOWNLOADS");
 const TOKEN_VERIFIER = Symbol("TOKEN_VERIFIER");
 const ID_TOKEN_VERIFIER = Symbol("ID_TOKEN_VERIFIER");
@@ -408,6 +412,7 @@ const SAFE_ROUTE_TEMPLATES = new Set([
   "/v1/profile/application-answers/:answerId",
   "/v1/resumes",
   "/v1/resumes/uploads",
+  "/v1/resumes/:documentId/file",
   "/v1/jobs/search",
   "/v1/jobs/:jobId",
   "/v1/jobs/:jobId/match-assessment",
@@ -732,6 +737,16 @@ class ProblemDetailsFilter implements ExceptionFilter {
       status = HttpStatus.CONFLICT;
       code = "resume_upload_in_progress";
       title = "A resume is still being processed";
+      detail = exception.message;
+    } else if (exception instanceof ResumeNotReplaceableError) {
+      status = HttpStatus.CONFLICT;
+      code = "resume_not_replaceable";
+      title = "The resume to replace is gone";
+      detail = exception.message;
+    } else if (exception instanceof OriginalResumeTransportError) {
+      status = HttpStatus.SERVICE_UNAVAILABLE;
+      code = "document_intake_unavailable";
+      title = "Resume intake is unavailable";
       detail = exception.message;
     } else if (exception instanceof ResumeNotDeletableError) {
       status = HttpStatus.CONFLICT;
@@ -2035,6 +2050,8 @@ class CandidateController {
     @Inject(MATCH_ASSESSMENTS) private readonly matchAssessments: MatchAssessments,
     @Inject(ENTITLEMENTS) private readonly entitlements: EntitlementReadService,
     @Inject(DOCUMENT_STORE) private readonly documents: DocumentStore,
+    @Inject(ORIGINAL_RESUMES)
+    private readonly originalResumes: Pick<UploadedResumeSource, "file"> | null,
     @Inject(CANDIDATE_DATA_EXPORT_DOWNLOADS)
     private readonly candidateDataExportDownloads: CandidateDataExportDownloadSigner | null,
     @Inject(CLOCK) private readonly clock: () => Date,
@@ -3212,9 +3229,34 @@ class CandidateController {
 
   @Get("/resumes")
   @Header("cache-control", "no-store")
-  async listResumes(@Req() request: AuthenticatedRequest): Promise<ResumeDocumentCollection> {
+  async listResumes(
+    @Req() request: AuthenticatedRequest,
+    @Res({ passthrough: true }) reply: FastifyReply,
+  ): Promise<ResumeDocumentCollection> {
     const user = await this.identity.resolve(request, "documents:read");
-    return this.documents.listResumeDocuments(user.id);
+    const resumes = await this.documents.listResumeDocuments(user.id);
+    // A header, so a client built before these actions existed still accepts the body.
+    reply.header("resume-actions", this.originalResumes ? "replace, view" : "replace");
+    return resumes;
+  }
+
+  @Get("/resumes/:documentId/file")
+  @Header("cache-control", "no-store")
+  async getResumeFile(
+    @Req() request: AuthenticatedRequest,
+    @Param("documentId") documentId: string,
+  ): Promise<ApplicationUploadedResumeFile> {
+    if (
+      (request.query && Object.keys(request.query as Record<string, unknown>).length > 0) ||
+      !UUID_V7_PATTERN.test(documentId)
+    ) {
+      throw new HttpException("Resume file input is invalid", HttpStatus.BAD_REQUEST);
+    }
+    const user = await this.identity.resolve(request, "documents:read");
+    // Documents looks the file up by owner and document together, so another candidate's resume is simply not found.
+    const file = await this.originalResumes?.file(user.id, documentId);
+    if (!file) throw new HttpException("Resume was not found", HttpStatus.NOT_FOUND);
+    return file;
   }
 
   @Delete("/resumes/:documentId")
@@ -4162,6 +4204,8 @@ export interface AppModuleOptions {
   stripeBilling?: StripeBillingGateway;
   notifications?: NotificationsApi;
   documents: DocumentStore;
+  /** Reads one original resume file for its owner. Without it, viewing is neither offered nor served. */
+  originalResumes?: Pick<UploadedResumeSource, "file">;
   trust: TrustApplicationService;
   trustReviewerAuthority: OidcTrustReviewerAuthority;
   candidateDataExportDownloads?: CandidateDataExportDownloadSigner;
@@ -4223,6 +4267,7 @@ export class AppModule {
         { provide: STRIPE_BILLING, useValue: options.stripeBilling ?? null },
         { provide: NOTIFICATIONS, useValue: options.notifications ?? null },
         { provide: DOCUMENT_STORE, useValue: options.documents },
+        { provide: ORIGINAL_RESUMES, useValue: options.originalResumes ?? null },
         { provide: TRUST_APPLICATION, useValue: options.trust },
         { provide: TRUST_REVIEWER_AUTHORITY, useValue: options.trustReviewerAuthority },
         {

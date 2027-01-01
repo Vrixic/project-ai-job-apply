@@ -660,6 +660,16 @@
         "responses": {
           "200": {
             "description": "Resume documents owned by the current candidate",
+            "headers": {
+              "Resume-Actions": {
+                "required": false,
+                "description": "What this server can do with a parsed resume beyond deleting it, as a comma-separated list: `replace` (an upload may name the resume it replaces) and `view` (the original file can be read). It is a header and not a body field so that a client built before it existed keeps accepting the response. Absent means neither.",
+                "schema": {
+                  "type": "string",
+                  "pattern": "^(?:replace|view)(?:, (?:replace|view))*$"
+                }
+              }
+            },
             "content": {
               "application/json": {
                 "schema": {
@@ -786,6 +796,64 @@
           },
           "409": {
             "$ref": "#/components/responses/Conflict"
+          }
+        }
+      }
+    },
+    "/resumes/{documentId}/file": {
+      "get": {
+        "operationId": "getResumeFile",
+        "security": [
+          {
+            "oidc": ["documents:read"]
+          }
+        ],
+        "description": "The original file of one of the caller's own parsed resumes, in its original format. Owner-scoped: a resume that is absent, deleted, not parsed or not the caller's is not found, so the answer never says whether someone else's resume exists. Files above 2 MiB are refused. The response is not cacheable and must not be persisted, logged or placed in a URL.",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "documentId",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Owner-scoped original resume file",
+            "headers": {
+              "Cache-Control": {
+                "required": true,
+                "schema": {
+                  "type": "string",
+                  "enum": ["no-store"]
+                }
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApplicationUploadedResumeFile"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "503": {
+            "$ref": "#/components/responses/ServiceUnavailable"
           }
         }
       }
@@ -8400,6 +8468,11 @@
           "sha256": {
             "type": "string",
             "pattern": "^[a-f0-9]{64}$"
+          },
+          "replacesDocumentId": {
+            "type": "string",
+            "format": "uuid",
+            "description": "One of the caller's own parsed resumes that this upload replaces. It keeps its place and stays in use until the new file is parsed; only then is it deleted, in the same step. If the new file is refused or fails, it stays. The pair counts as one resume against the plan limit."
           }
         },
         "additionalProperties": false
@@ -13477,7 +13550,7 @@
           "sha256": {
             "type": "string",
             "pattern": "^[a-f0-9]{64}$",
-            "description": "SHA-256 of the original file bytes. Equals the current packet's resume hash."
+            "description": "SHA-256 of the original file bytes. For an application's file it equals the current packet's resume hash."
           },
           "sizeBytes": {
             "type": "integer",

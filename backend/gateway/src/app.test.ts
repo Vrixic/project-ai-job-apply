@@ -15,6 +15,7 @@ import {
   PreparationNotFoundError,
   RestrictedPacketStoreUnavailableError,
   StalePacketError,
+  type UploadedResumeFileBody,
   UploadedResumeTooLargeError,
 } from "@ai-job-apply/applications-service";
 import type { PrivilegedModerationAuditWriter } from "@ai-job-apply/profile-service/privileged-moderation-audit";
@@ -58,6 +59,7 @@ import {
   type DocumentStore,
   ResumeDocumentLimitError,
   ResumeNotDeletableError,
+  ResumeNotReplaceableError,
   ResumeUploadInProgressError,
   ResumeUploadRegistrationError,
 } from "@ai-job-apply/documents-service";
@@ -140,6 +142,7 @@ import {
   createApiGatewayHandler,
   createInvocationPrincipalBridge,
 } from "./lambda.js";
+import { OriginalResumeTransportError } from "./original-resume-client.js";
 import { createStripeBillingGateway, type StripeBillingGateway } from "./stripe-billing.js";
 import type { TrustReviewerAssignment } from "./trust-reviewer-authority.js";
 
@@ -905,6 +908,9 @@ async function createApp(
     trustReviewerAssignments?: readonly TrustReviewerAssignment[];
     applications?: ApplicationsApi;
     documents?: DocumentStore;
+    originalResumes?: {
+      file(userId: string, id: string): Promise<UploadedResumeFileBody | undefined>;
+    };
     restrictedAnswerVault?: RestrictedAnswerVaultStore;
     profileSections?: ProfileSectionStore;
     stripeBilling?: StripeBillingGateway;
@@ -983,6 +989,7 @@ async function createApp(
     ...(options.stripeBilling ? { stripeBilling: options.stripeBilling } : {}),
     ...(options.notifications ? { notifications: options.notifications } : {}),
     documents,
+    ...(options.originalResumes ? { originalResumes: options.originalResumes } : {}),
     ...(options.applications ? { applications: options.applications } : {}),
     ...(options.trust ? { trust: options.trust } : {}),
     ...(options.trustReviewerAssignments
@@ -5518,6 +5525,7 @@ describe("resume upload refusals (ADR-032)", () => {
   it.each([
     [new ResumeUploadInProgressError(), 409, "resume_upload_in_progress"],
     [new ResumeDocumentLimitError(1), 409, "resume_document_limit"],
+    [new ResumeNotReplaceableError(), 409, "resume_not_replaceable"],
     [new EntitlementUnavailableError(), 503, "entitlement_unavailable"],
   ])("maps %s to a stable problem without leaking detail", async (error, status, code) => {
     const { app, issuer } = await createApp({ documents: refusing(error) });
@@ -5537,6 +5545,110 @@ describe("resume upload refusals (ADR-032)", () => {
       expect(response.body).not.toMatch(/synthetic-resume|aaaaaaaa/);
     } finally {
       await app.close();
+    }
+  });
+});
+
+describe("replacing and viewing a resume (ADR-033 amendment)", () => {
+  const documentId = "018f92b0-4ad7-7b1d-8f44-b7ae694c85c1";
+  const file = {
+    documentId,
+    fileName: "synthetic-resume.pdf",
+    format: "pdf" as const,
+    mediaType: "application/pdf" as const,
+    sha256: "a".repeat(64),
+    sizeBytes: 4,
+    contentBase64: "JVBERg==",
+  };
+
+  it("says in a header what it can do, leaving the body as older clients know it", async () => {
+    for (const [originalResumes, expected] of [
+      [undefined, "replace"],
+      [{ file: async () => file }, "replace, view"],
+    ] as const) {
+      const { app, issuer } = await createApp(originalResumes ? { originalResumes } : {});
+      try {
+        const token = await issuer.issue("candidate-resume", { scope: "documents:read" });
+        const listed = await app.inject({
+          method: "GET",
+          url: "/v1/resumes",
+          headers: { authorization: `Bearer ${token}` },
+        });
+        expect(listed.headers["resume-actions"]).toBe(expected);
+        expect(listed.json()).toEqual({ documents: [] });
+      } finally {
+        await app.close();
+      }
+    }
+  });
+
+  it("reads the file as the signed-in owner only, uncached, and refuses everyone else", async () => {
+    const asked: string[][] = [];
+    let owner: string | undefined;
+    const { app, issuer } = await createApp({
+      originalResumes: {
+        async file(userId, id) {
+          asked.push([userId, id]);
+          owner ??= userId;
+          return userId === owner ? file : undefined;
+        },
+      },
+    });
+    try {
+      const url = `/v1/resumes/${documentId}/file`;
+      const read = async (subject: string, scope = "documents:read", target = url) =>
+        app.inject({
+          method: "GET",
+          url: target,
+          headers: { authorization: `Bearer ${await issuer.issue(subject, { scope })}` },
+        });
+      const mine = await read("candidate-one");
+      expect(mine.statusCode).toBe(200);
+      expect(mine.headers["cache-control"]).toBe("no-store");
+      expect(mine.json()).toEqual(file);
+      const theirs = await read("candidate-two");
+      expect(theirs.statusCode).toBe(404);
+      expect(theirs.json()).toMatchObject({ code: "not_found" });
+      expect(theirs.body).not.toMatch(/synthetic-resume|JVBERg/);
+      expect(asked.map(([, id]) => id)).toEqual([documentId, documentId]);
+      expect(asked[0]?.[0]).not.toBe(asked[1]?.[0]);
+
+      expect((await read("candidate-one", "profile:read")).statusCode).toBe(403);
+      expect((await app.inject({ method: "GET", url })).statusCode).toBe(401);
+      for (const bad of ["/v1/resumes/not-a-uuid/file", `${url}?owner=someone`])
+        expect((await read("candidate-one", "documents:read", bad)).statusCode).toBe(400);
+      expect(asked).toHaveLength(2);
+    } finally {
+      await app.close();
+    }
+  });
+
+  it("is absent when reading files is off, and plainly unavailable when the reader fails", async () => {
+    for (const [originalResumes, status, code] of [
+      [undefined, 404, "not_found"],
+      [
+        {
+          file: async () => {
+            throw new OriginalResumeTransportError();
+          },
+        },
+        503,
+        "document_intake_unavailable",
+      ],
+    ] as const) {
+      const { app, issuer } = await createApp(originalResumes ? { originalResumes } : {});
+      try {
+        const token = await issuer.issue("candidate-resume", { scope: "documents:read" });
+        const response = await app.inject({
+          method: "GET",
+          url: `/v1/resumes/${documentId}/file`,
+          headers: { authorization: `Bearer ${token}` },
+        });
+        expect(response.statusCode).toBe(status);
+        expect(response.json()).toMatchObject({ code });
+      } finally {
+        await app.close();
+      }
     }
   });
 });

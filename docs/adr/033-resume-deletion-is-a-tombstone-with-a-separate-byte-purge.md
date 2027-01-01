@@ -58,3 +58,26 @@ rights, or adding a purge role, is an IAM change that needs its own reviewed pla
 - **New `deleted` status.** Rejected: it would collide with the failure-code check and the legal-transition
   trigger, and would blur processing state with candidate intent.
 - **Replace in place.** Rejected by the owner in favor of delete then upload.
+
+## Amendment: replacing a resume in one step (2027-01-01)
+
+The owner approved Replace and View on the resume page. This supersedes the consequence and the alternative above that
+rejected replacing in place.
+
+1. **An upload may name the resume it replaces.** `CreateResumeUploadRequest` gains an optional `replacesDocumentId`. It
+   must be a parsed resume this candidate still has; otherwise the upload is refused with `409 resume_not_replaceable`,
+   the same answer whether it is gone, unread or someone else's.
+2. **The old resume stays in use until the new one is parsed.** The transaction that marks the new one parsed also
+   writes the old one's tombstone, retires its unreviewed suggestions and records `resume.deleted` with
+   `replaced: true`. A new file that is refused, fails or never arrives changes nothing.
+3. **The limit holds.** The two count as one against the plan. Registration, deletion and this step take the same
+   per-candidate lock, and only one upload may be in progress, so two requests at once cannot both pass.
+4. **No migration.** The link is kept in the registration's own stored answer (`documents.idempotency_keys`), which is
+   already removed with the document's purge and with the account. It is never returned to the caller.
+5. **Viewing.** `GET /v1/resumes/{documentId}/file` returns the original file of one parsed resume to its owner, through
+   the existing owner-scoped Documents read (exact object version, digest checked again, 2 MiB at most). It follows the
+   same switch as attaching the original, `UPLOADED_RESUME_ATTACHMENT_ENABLED`.
+6. **What the server offers is in a header.** `GET /v1/resumes` answers `Resume-Actions: replace, view`. Its body is
+   unchanged, because released clients refuse a body field they do not know.
+7. **Release order.** The document processor first, then the Gateway. With an older processor the new resume would be
+   parsed but the old one kept.

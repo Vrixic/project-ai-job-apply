@@ -7,6 +7,7 @@ import type {
 } from "@ai-job-apply/api-contracts";
 import type postgres from "postgres";
 import { v7 as uuidv7 } from "uuid";
+import { RESUME_UPLOAD_SCOPE, resumeSlotLock } from "./resume-slot.js";
 import type { ResumeUploadSigner } from "./upload-signer.js";
 
 export * from "./original-resume-contract.js";
@@ -49,6 +50,14 @@ export class ResumeNotDeletableError extends Error {
   constructor() {
     super("The resume is still being processed and cannot be deleted yet");
     this.name = "ResumeNotDeletableError";
+  }
+}
+
+/** The resume named as the one to replace is not a parsed resume this candidate still has. */
+export class ResumeNotReplaceableError extends Error {
+  constructor() {
+    super("The resume to replace is no longer available");
+    this.name = "ResumeNotReplaceableError";
   }
 }
 
@@ -164,16 +173,29 @@ function mapDocument(row: ResumeDocumentRow): ResumeDocument {
 
 function requestHash(input: CreateResumeUploadRequest): string {
   return createHash("sha256")
-    .update(JSON.stringify([input.fileName, input.mediaType, input.sizeBytes, input.sha256]))
+    .update(
+      JSON.stringify([
+        input.fileName,
+        input.mediaType,
+        input.sizeBytes,
+        input.sha256,
+        // Absent for an ordinary upload, so a registration stored before replacing existed still matches.
+        ...(input.replacesDocumentId ? [input.replacesDocumentId] : []),
+      ]),
+    )
     .digest("hex");
 }
 
-function storedUploadResponse(
-  response: CreateResumeUploadResponse | string,
-): CreateResumeUploadResponse {
-  return typeof response === "string"
-    ? (JSON.parse(response) as CreateResumeUploadResponse)
-    : response;
+/**
+ * A registration's stored answer. For a replacement it also names the resume being replaced, which the processor reads
+ * when the new one is parsed. The row goes with the document's purge and with the account, so nothing outlives either.
+ */
+type StoredUploadResponse = CreateResumeUploadResponse & { replacesDocumentId?: string };
+
+function storedUploadResponse(response: StoredUploadResponse | string): CreateResumeUploadResponse {
+  const { document, upload } =
+    typeof response === "string" ? (JSON.parse(response) as StoredUploadResponse) : response;
+  return { document, upload };
 }
 
 export class PostgresDocumentStore implements DocumentStore {
@@ -212,7 +234,8 @@ export class PostgresDocumentStore implements DocumentStore {
     traceId: string,
   ): Promise<CreateResumeUploadResponse> {
     const hash = requestHash(input);
-    const scope = "documents.resume-upload.create.v1";
+    const scope = RESUME_UPLOAD_SCOPE;
+    const { replacesDocumentId } = input;
     // Resolved before the transaction so no lock is held while Billing is consulted; it rejects (503 upstream) rather
     // than guess when the plan cannot be evaluated.
     const maxStoredResumes = await this.limits.maxStoredResumes(userId);
@@ -228,7 +251,7 @@ export class PostgresDocumentStore implements DocumentStore {
       `;
         stage = "IDEMPOTENCY_READ";
         const prior = await transaction<
-          Array<{ requestHash: string; response: CreateResumeUploadResponse | string }>
+          Array<{ requestHash: string; response: StoredUploadResponse | string }>
         >`
         SELECT request_hash AS "requestHash", response
         FROM documents.idempotency_keys
@@ -246,7 +269,7 @@ export class PostgresDocumentStore implements DocumentStore {
         // both pass the count below.
         stage = "SLOT_LOCK";
         await transaction`
-        SELECT pg_advisory_xact_lock(hashtext(${`${userId}:documents.resume-slot`}))
+        SELECT pg_advisory_xact_lock(hashtext(${resumeSlotLock(userId)}))
       `;
         stage = "SLOT_ABANDON";
         const abandoned = await transaction<Array<{ id: string; version: number }>>`
@@ -283,7 +306,23 @@ export class PostgresDocumentStore implements DocumentStore {
         if (inFlight > 0) {
           throw new ResumeUploadInProgressError();
         }
-        const stored = occupied.reduce((total, { count }) => total + count, 0);
+        let replacedId: string | undefined;
+        let stored = occupied.reduce((total, { count }) => total + count, 0);
+        if (replacesDocumentId) {
+          const replaced = await transaction<Array<{ id: string }>>`
+          SELECT id
+          FROM documents.resume_documents
+          WHERE id = ${replacesDocumentId}
+            AND user_id = ${userId}
+            AND deleted_at IS NULL
+            AND status = 'parsed'
+          FOR UPDATE
+        `;
+          replacedId = replaced[0]?.id;
+          if (!replacedId) throw new ResumeNotReplaceableError();
+          // The new resume takes this one's place, so the two count once. This one stays until the other is parsed.
+          stored -= 1;
+        }
         if (stored >= maxStoredResumes) {
           throw new ResumeDocumentLimitError(maxStoredResumes);
         }
@@ -327,7 +366,11 @@ export class PostgresDocumentStore implements DocumentStore {
         // store its shared client, which installs an identity JSON serializer (see createApplicationsDatabase), so
         // the driver wrapper fails there with ERR_INVALID_ARG_TYPE. `::text::jsonb` keeps the parameter a plain
         // string on every client and still stores structured JSONB (a bare `::jsonb` double-encodes on a plain client).
-        const idempotencyResponse = JSON.stringify(response);
+        const storedResponse: StoredUploadResponse = {
+          ...response,
+          ...(replacedId ? { replacesDocumentId: replacedId } : {}),
+        };
+        const idempotencyResponse = JSON.stringify(storedResponse);
         await transaction`
         INSERT INTO documents.idempotency_keys (user_id, scope, key, request_hash, response)
         VALUES (${userId}, ${scope}, ${idempotencyKey}, ${hash}, ${idempotencyResponse}::text::jsonb)
@@ -350,6 +393,7 @@ export class PostgresDocumentStore implements DocumentStore {
         error instanceof DocumentIdempotencyConflictError ||
         error instanceof ResumeDocumentLimitError ||
         error instanceof ResumeUploadInProgressError ||
+        error instanceof ResumeNotReplaceableError ||
         error instanceof ResumeUploadRegistrationError
       ) {
         throw error;
@@ -363,7 +407,7 @@ export class PostgresDocumentStore implements DocumentStore {
       // Same per-candidate lock as registration, so a deletion and an upload for one candidate are ordered and the slot
       // freed here is seen by the next registration.
       await transaction`
-        SELECT pg_advisory_xact_lock(hashtext(${`${userId}:documents.resume-slot`}))
+        SELECT pg_advisory_xact_lock(hashtext(${resumeSlotLock(userId)}))
       `;
       const rows = await transaction<Array<{ status: string; deletedAt: Date | string | null }>>`
         SELECT status, deleted_at AS "deletedAt"
