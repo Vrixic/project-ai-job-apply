@@ -336,4 +336,33 @@ describe("the lists on the Jobs page", () => {
     expect(searches().at(-1)?.body.filters).toEqual({ workModes: ["on_site"] });
     expect(document.activeElement).toBe(button("Filters (1)"));
   });
+
+  it("takes a filter off the search that was made, leaving words typed since in their boxes", async () => {
+    await render();
+    const box = (name: "query" | "company" | "location") =>
+      container.querySelectorAll<HTMLInputElement>(".job-filter > input")[
+        ["query", "company", "location"].indexOf(name)
+      ] as HTMLInputElement;
+    const chip = (name: string) =>
+      act(async () => container.querySelector<HTMLElement>(`[aria-label="${name}"]`)?.click());
+    await type(box("company"), "Quill");
+    await type(box("location"), "Chicago");
+    await act(async () =>
+      container.querySelector<HTMLButtonElement>('button[type="submit"]')?.click(),
+    );
+    await type(box("query"), "designer");
+    await type(box("location"), "Portland");
+    await chip("Quill: remove this company filter");
+    expect(searches().at(-1)?.body).not.toHaveProperty("query");
+    expect(searches().at(-1)?.body.filters).toEqual({ location: "Chicago" });
+    expect([box("query").value, box("company").value, box("location").value]).toEqual([
+      "designer",
+      "",
+      "Portland",
+    ]);
+    // Typed over since: the filter goes, the new words stay.
+    await chip("Chicago: remove this location filter");
+    expect(searches().at(-1)?.body.filters ?? {}).toEqual({});
+    expect(box("location").value).toBe("Portland");
+  });
 });

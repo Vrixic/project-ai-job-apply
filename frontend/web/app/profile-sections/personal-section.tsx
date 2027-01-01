@@ -216,15 +216,18 @@ function Fold({
   title,
   detail,
   disabled,
+  startsOpen = false,
   children,
 }: {
   title: string;
   detail: string;
   disabled: boolean;
+  /** True while it holds something Save would keep that nobody has been shown. */
+  startsOpen?: boolean;
   children: ReactNode;
 }) {
   return (
-    <details className="profile-fold">
+    <details className="profile-fold" open={startsOpen}>
       <summary>
         <strong>{title}</strong>
         <span>{detail}</span>
@@ -613,6 +616,7 @@ export function PersonalSection({
               LINK_FIELDS.filter(({ kind }) => values.links[kind].trim()).map(({ short }) => short),
               "LinkedIn, GitHub, portfolio",
             )}${linksNote}`}
+            startsOpen={LINK_FIELDS.some(({ kind }) => form.filled[kind])}
             disabled={busy}
           >
             {LINK_FIELDS.map((item) => (

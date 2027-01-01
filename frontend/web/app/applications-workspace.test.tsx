@@ -15,6 +15,7 @@ import {
   holdUploadedResume,
   uploadedResumeKey,
 } from "../lib/uploaded-resume-cache";
+import { canRemove } from "./application-list-state";
 import { ApplicationsWorkspace } from "./applications-workspace";
 
 // The viewer needs a canvas that jsdom does not have; it is proven in a real browser separately.
@@ -1283,6 +1284,75 @@ describe("ApplicationsWorkspace: Apply", () => {
     expect(bff.app?.status).toBe("review_required");
     expect(button("Apply")).toBeDefined();
     expect(container.textContent).not.toContain("Finish on the employer's page");
+  });
+
+  describe("when Apply was pressed and how it ended can no longer be recorded", () => {
+    const pressed = async (change: Record<string, unknown>) => {
+      const bff = new FakeBff();
+      await mount(bff);
+      await click("Apply");
+      expect(bff.app?.status).toBe("approved");
+      bff.app = { ...bff.app, ...change } as Application;
+      act(() => root.unmount());
+      root = createRoot(container);
+      bff.calls.length = 0;
+      return bff;
+    };
+    const view = (bff: FakeBff, jobGone: boolean) =>
+      act(async () => {
+        root.render(
+          <ApplicationsWorkspace
+            jobId={JOB}
+            fetchImplementation={bff.fetch}
+            {...(jobGone ? { jobGone } : { applyUrl: "https://boards.example.test/jobs/1" })}
+          />,
+        );
+        for (let index = 0; index < 20; index += 1) await Promise.resolve();
+      });
+    const sent = (bff: FakeBff) =>
+      bff.calls.filter(({ method, url }) => method === "POST" && !url.endsWith("/search"));
+    const withheldNow = { packetAvailability: "withheld", currentPacket: undefined };
+
+    it.each([
+      ["a gone job", true, {}],
+      ["a gone job and an approval that ran out", true, { currentAction: "re_review" }],
+      ["a gone job and answers that cannot be read", true, withheldNow],
+      ["an approval that ran out", false, { currentAction: "re_review" }],
+      [
+        "an approval that ran out since it was read",
+        false,
+        { approval: { expiresAt: "2026-01-01T00:00:00.000Z" } },
+      ],
+    ])("with %s, 'I did not' ends the approval", async (_name, gone, change) => {
+      const bff = await pressed(change);
+      await view(bff, gone);
+      expect(container.querySelector("h4")?.textContent).toBe("Did you submit it?");
+      await click("I did not");
+      expect(sent(bff)).toEqual([]);
+      await click("Yes, it was not submitted");
+      expect(sent(bff).map(({ url }) => url.split("/").at(-1))).toEqual(["reopen"]);
+      expect(bff.app && canRemove(bff.app)).toBe(true);
+      expect(container.textContent).not.toContain("Did you submit it?");
+      if (gone) expect(container.querySelector('a[href="/jobs?view=applications"]')).not.toBeNull();
+    });
+
+    // The platform would end the approval, and then the application could be removed or sent twice.
+    it.each([
+      ["a gone job", true, {}, "this job is gone"],
+      ["an approval that ran out", false, { currentAction: "re_review" }, "too much time"],
+      ["answers that cannot be read", false, withheldNow, "right now"],
+    ])(
+      "with %s, 'I submitted it' says it cannot be recorded and changes nothing",
+      async (_name, gone, change, why) => {
+        const bff = await pressed(change);
+        await view(bff, gone);
+        await click("I submitted it");
+        expect(container.textContent).toContain(why);
+        expect(container.textContent).toContain("Do not apply again.");
+        expect(sent(bff)).toEqual([]);
+        expect(bff.app && canRemove(bff.app)).toBe(false);
+      },
+    );
   });
 
   it("lets the candidate start over from an approved application", async () => {

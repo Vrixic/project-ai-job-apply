@@ -167,6 +167,17 @@
   border-top: 1px solid var(--line);
 }
 
+/* The question comes first when the rest of the card is about something else. */
+.apply-flow > .apply-outcome {
+  padding-top: 0;
+  border-top: 0;
+}
+
+.apply-flow > .apply-outcome:has(~ h3) {
+  padding-bottom: 14px;
+  border-bottom: 1px solid var(--line);
+}
+
 .apply-flow .apply-panel,
 .apply-flow > section:not([class]) {
   display: grid;

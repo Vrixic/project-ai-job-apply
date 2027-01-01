@@ -45,8 +45,9 @@ describe("which application can be removed", () => {
       expect(entry({ status: "review_required", attempts: [{ status }] })).toBe(false);
     },
   );
-  it("not while it was approved and may have been sent by hand", () => {
+  it("never an approved one, which may have been sent by hand, however old the approval is", () => {
     expect(entry({ status: "approved", currentAction: "ready_to_submit" })).toBe(false);
+    expect(entry({ status: "approved", currentAction: "re_review" })).toBe(false);
     expect(
       entry({ status: "approved", currentAction: "re_review", packetAvailability: "withheld" }),
     ).toBe(false);
@@ -57,7 +58,6 @@ describe("which application can be removed", () => {
     expect(
       entry({ status: "review_required", attempts: [{ status: "reconciled_not_submitted" }] }),
     ).toBe(true);
-    expect(entry({ status: "approved", currentAction: "re_review" })).toBe(true);
   });
 });
 
@@ -107,12 +107,17 @@ describe("what an application is waiting for", () => {
     [
       "an approval",
       waiting({ status: "approved", currentAction: "ready_to_submit" }),
-      "Ready to submit",
+      "Did you submit it?",
     ],
     [
       "an approval that ran out",
       waiting({ status: "approved", currentAction: "re_review" }),
-      "Ready to check",
+      "Did you submit it?",
+    ],
+    [
+      "an approval that cannot be read",
+      waiting({ status: "approved", packetAvailability: "withheld" }, null),
+      "Did you submit it?",
     ],
     [
       "changed answers",

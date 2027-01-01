@@ -54,6 +54,12 @@ describe("extension privacy-safe action errors", () => {
     expect(cause("provider said: secret-token")).toBeUndefined();
   });
 
+  it("does not call a session ended when nobody answered", () => {
+    const silent = Object.assign(new Error("token_request_failed"), { unreached: true });
+    expect(safeActionErrorMessage(silent, "refresh")).toContain("cannot be reached");
+    expect(actionErrorCause(silent, "refresh")).toBe("sign_in_not_reached");
+  });
+
   it("keeps unknown errors non-disclosing", () => {
     const message = safeActionErrorMessage(
       new Error("request included a token, provider body, and private identifier"),

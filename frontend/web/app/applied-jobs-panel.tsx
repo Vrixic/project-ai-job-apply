@@ -239,9 +239,6 @@ export function AppliedJobsPanel({
       <fieldset className="applications-ask" aria-label={words}>
         <p>
           {words} You cannot pick {chosen.length === 1 ? "it" : "them"} up again.
-          {chosen.some((application) => application.status === "approved")
-            ? " If you already sent it to the employer, keep it."
-            : ""}
         </p>
         <button
           type="button"
@@ -406,19 +403,14 @@ export function AppliedJobsPanel({
               <ol className="job-results" aria-label="Posting gone">
                 {closed.map((application) => {
                   const row = named(application);
-                  const allowed = canRemove(application);
                   return (
                     <li key={application.id}>
                       <JobRow
                         {...row}
                         href={undefined}
-                        note={
-                          allowed
-                            ? undefined
-                            : "You pressed Apply on this one. If you did not send it, you can remove it a day later."
-                        }
+                        note={undefined}
                         action={
-                          allowed && asking !== application.id
+                          canRemove(application) && asking !== application.id
                             ? removeButton(
                                 application.id,
                                 "Remove",

@@ -156,7 +156,7 @@ describe("AppliedJobsPanel", () => {
   });
 
   it("splits what is in progress from what is submitted, asking only whether an open posting still exists", async () => {
-    const ready = numbered(1, { status: "approved", currentAction: "ready_to_submit" });
+    const ready = numbered(1, { status: "review_required", currentAction: "review_and_approve" });
     const unsure = numbered(2, {
       status: "reconciliation_required",
       currentAction: "confirm_submission_status",
@@ -259,21 +259,31 @@ describe("AppliedJobsPanel", () => {
     expect(container.textContent).toContain("This job can no longer be viewed.");
   });
 
-  it("still leads to the question whether it was submitted when the posting is gone", async () => {
-    vi.stubGlobal(
-      "fetch",
-      vi.fn(async (input: RequestInfo | URL) =>
-        String(input).endsWith("/api/platform/applications/search")
-          ? respond({ items: [application({ status: "reconciliation_required" })] })
-          : respond({ code: "not_found" }, 404),
-      ),
-    );
-    act(() => root.render(<AppliedJobsPanel authenticated />));
-    await flush();
-    expect(container.querySelector(`a.button-link[href="/jobs?job=${JOB_1}"]`)?.textContent).toBe(
-      "Answer",
-    );
-  });
+  it.each([
+    { status: "reconciliation_required" },
+    { status: "approved", currentAction: "ready_to_submit" },
+    { status: "approved", currentAction: "re_review" },
+    { status: "approved", currentAction: "re_review", packetAvailability: "withheld" },
+  ] as Partial<Application>[])(
+    "still leads to the question whether it was submitted when the posting is gone: %o",
+    async (state) => {
+      vi.stubGlobal(
+        "fetch",
+        vi.fn(async (input: RequestInfo | URL) =>
+          String(input).endsWith("/api/platform/applications/search")
+            ? respond({ items: [application({ ...state, attempts: [] })] })
+            : respond({ code: "not_found" }, 404),
+        ),
+      );
+      act(() => root.render(<AppliedJobsPanel authenticated />));
+      await flush();
+      expect(container.querySelector(`a.button-link[href="/jobs?job=${JOB_1}"]`)?.textContent).toBe(
+        "Answer",
+      );
+      expect(container.textContent).toContain("Did you submit it?");
+      expect(container.querySelector("[data-remove]")).toBeNull();
+    },
+  );
 
   it("lists an unfinished application apart, with nothing to press, once its posting is gone", async () => {
     const kept = numbered(1, { status: "review_required", currentAction: "review_and_approve" });
@@ -386,10 +396,11 @@ describe("AppliedJobsPanel", () => {
         open(1, { status: "reconciliation_required" }),
         open(2, { status: "takeover" }),
         open(3, { status: "approved", currentAction: "ready_to_submit" }),
+        open(4, { status: "approved", currentAction: "re_review" }),
         application(),
       ]);
       await show();
-      expect(container.querySelectorAll("li")).toHaveLength(4);
+      expect(container.querySelectorAll("li")).toHaveLength(5);
       expect(container.querySelector("[data-remove]")).toBeNull();
     });
 
@@ -408,18 +419,21 @@ describe("AppliedJobsPanel", () => {
     it("removes all whose job is gone, skipping one that may have been sent, and counts honestly", async () => {
       const first = open(1);
       const second = open(2);
-      const pressed = open(3, { status: "approved", currentAction: "ready_to_submit" });
+      const pressed = open(3, { status: "approved", currentAction: "re_review" });
       const cancels = serve([first, second, pressed], {
         gone: true,
         refuse: { [second.id]: "application_revision_conflict" },
       });
       await show();
-      expect(container.textContent).toContain("Posting gone (3)");
+      expect(container.textContent).toContain("Posting gone (2)");
       await press(button("Remove all 2"));
       await press(button("Yes, remove them"));
       expect(cancels.map(({ id }) => id)).toEqual([first.id, second.id]);
       expect(container.querySelector('[role="alert"]')?.textContent).toContain("1 of 2 removed.");
-      expect(container.textContent).toContain("Posting gone (2)");
+      expect(container.textContent).toContain("Posting gone (1)");
+      expect(container.querySelector('ol[aria-label="In progress"]')?.textContent).toContain(
+        "Role 3",
+      );
     });
   });
 

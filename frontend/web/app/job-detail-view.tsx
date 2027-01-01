@@ -64,7 +64,7 @@ function failureMessage(status: number): string {
 }
 
 /**
- * The apply step for a job whose posting is gone, only while an earlier application still
+ * The apply step for a job whose posting is gone or closed, only while an earlier application still
  * waits for the candidate to say whether they submitted it. Nothing new can be started from here.
  */
 function UnansweredApplication({ jobId }: { jobId: string }) {
@@ -79,7 +79,7 @@ function UnansweredApplication({ jobId }: { jobId: string }) {
     return () => controller.abort();
   }, [jobId]);
   return applicationId ? (
-    <ApplicationsWorkspace jobId={jobId} applicationId={applicationId} requireBasics />
+    <ApplicationsWorkspace jobId={jobId} applicationId={applicationId} jobGone requireBasics />
   ) : null;
 }
 
@@ -338,6 +338,8 @@ export function JobDetailView({
                     applyUrl={result.detail.sources[0]?.canonicalUrl}
                     requireBasics
                   />
+                ) : applicationsUiEnabled ? (
+                  <UnansweredApplication jobId={result.detail.id} />
                 ) : null}
                 <JobSkills key={`skills-${result.detail.id}`} skills={result.detail.skills} />
                 <JobDescriptionView

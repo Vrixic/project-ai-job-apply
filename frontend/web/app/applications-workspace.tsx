@@ -7,6 +7,7 @@ import {
   type PrepareApplicationPacketRequest,
 } from "@ai-job-apply/api-contracts";
 import { validateApplication } from "@ai-job-apply/api-contracts/browser-validators";
+import Link from "next/link";
 import { Fragment, useCallback, useEffect, useId, useRef, useState } from "react";
 import { applicationFieldLabel } from "../lib/application-field-labels";
 import { materialDeadline, materialsExpired } from "../lib/application-material-lifetime";
@@ -96,7 +97,12 @@ import {
   reviewGroups,
 } from "./application-review-state";
 import { ApplyBar } from "./apply-bar";
-import { ApplyPanel, type ExtensionHandoffState, safeApplyUrl } from "./apply-panel";
+import {
+  ApplyPanel,
+  type ExtensionHandoffState,
+  type OutcomeClosed,
+  safeApplyUrl,
+} from "./apply-panel";
 import { CoverLetterPreview, TailoredResume, useTicker } from "./generated-resume-panel";
 import type { ManualFormObservation } from "./manual-form-confirmation";
 import { OpenQuestions, type QuestionAnswers } from "./open-questions";
@@ -190,6 +196,7 @@ export function ApplicationsWorkspace({
   coverLetterPreparationEnabled = coverLetterUiEnabled,
   savedAnswerSelectionEnabled = savedAnswersUiEnabled,
   requireBasics = false,
+  jobGone = false,
   onApplied,
 }: {
   jobId: string;
@@ -203,6 +210,8 @@ export function ApplicationsWorkspace({
   savedAnswerSelectionEnabled?: boolean;
   /** Holds Apply and Tailor back until the Profile has the basics every application asks. */
   requireBasics?: boolean;
+  /** The job is gone: all that is left is to say whether its application was submitted. */
+  jobGone?: boolean;
   /** Called once the candidate's submission is logged. The caller then owns showing it. */
   onApplied?: () => void;
 }) {
@@ -216,6 +225,7 @@ export function ApplicationsWorkspace({
       coverLetterPreparationEnabled={coverLetterPreparationEnabled}
       savedAnswerSelectionEnabled={savedAnswerSelectionEnabled}
       requireBasics={requireBasics}
+      jobGone={jobGone}
       {...(onApplied ? { onApplied } : {})}
       {...(fetchImplementation ? { fetchImplementation } : {})}
     />
@@ -231,6 +241,7 @@ function JobApplicationWorkspace({
   coverLetterPreparationEnabled,
   savedAnswerSelectionEnabled,
   requireBasics = false,
+  jobGone = false,
   onApplied,
 }: Parameters<typeof ApplicationsWorkspace>[0]) {
   const headingId = useId();
@@ -1306,6 +1317,12 @@ function JobApplicationWorkspace({
   ) {
     if (!application) return;
     let current = application;
+    if (outcomeClosed) {
+      // Only "I did not" gets here. No attempt can be opened any more, so the approval ends.
+      if (outcome === "not_submitted") await ensureEditable(current);
+      window.dispatchEvent(new Event(APPLICATIONS_CHANGED_EVENT));
+      return;
+    }
     if (current.status === "approved") {
       const result = await startManualApplicationSubmission(
         current.id,
@@ -1323,13 +1340,23 @@ function JobApplicationWorkspace({
       ["ambiguous", "taken_over", "started", "dispatched"].includes(candidate.status),
     );
     if (!attempt) {
-      setNotice("That action is not available in the current state.");
+      // Something in the application had changed, so the platform ended the approval instead.
+      if (outcome === "not_submitted" && current.status === "review_required") {
+        window.dispatchEvent(new Event(APPLICATIONS_CHANGED_EVENT));
+        return;
+      }
+      setNotice(
+        current.status === "review_required"
+          ? "We could not record that, because the job or your application changed. If you sent it, do not apply again."
+          : "That action is not available in the current state.",
+      );
       throw new Error("No open attempt");
     }
     const settled = await reconcile(current, attempt.id, outcome);
     // Nothing reached the employer, so go back to preparing and let the candidate apply again.
     if (outcome === "not_submitted" && settled.status === "approved")
       await ensureEditable(settled).catch(() => undefined);
+    window.dispatchEvent(new Event(APPLICATIONS_CHANGED_EVENT));
   }
 
   /** Prepares the packet again with what it has, keeping a tailored resume that is still good. */
@@ -1377,6 +1404,7 @@ function JobApplicationWorkspace({
   const approvedReady =
     application?.status === "approved" &&
     application.currentAction === "ready_to_submit" &&
+    !(application.approval && Date.parse(application.approval.expiresAt) <= Date.now()) &&
     application.packetAvailability !== "withheld";
   const inFlight =
     application?.status === "submitting" ||
@@ -1399,11 +1427,24 @@ function JobApplicationWorkspace({
 
   // Approved with a tailored resume or letter that has since been deleted: nothing can be sent from
   // it, so the choice comes back instead of the employer step.
-  const approvalExpired = approvedReady && materialsExpired(packet?.temporaryMaterials);
-  const choosing = !terminal && !inFlight && (!approvedReady || approvalExpired);
+  const approvalExpired =
+    application?.status === "approved" && materialsExpired(packet?.temporaryMaterials);
+  const choosing = !jobGone && !terminal && !inFlight && (!approvedReady || approvalExpired);
+  // Apply was pressed, and how it ended can no longer be recorded: only "I did not" can be.
+  const outcomeClosed: OutcomeClosed | undefined =
+    application?.status !== "approved"
+      ? undefined
+      : jobGone
+        ? "gone"
+        : withheld
+          ? "withheld"
+          : choosing
+            ? "lapsed"
+            : undefined;
   // Profile answers saved after the approval. They are shown, and only a press covers them.
   const changedAnswers =
     approvedReady &&
+    !jobGone &&
     !approvalExpired &&
     settledApproval !== approvalKey(packet?.packetHash, screening.current)
       ? profileChanges(packet, screening.current)
@@ -1951,6 +1992,14 @@ function JobApplicationWorkspace({
             onClose={() => setBasicsOpen(false)}
           />
         ) : null}
+        {application && outcomeClosed && stage !== "checking" && stage !== "lost" ? (
+          <ApplyPanel
+            key={application.id}
+            application={application}
+            closed={outcomeClosed}
+            onRecordSubmission={({ outcome }) => recordSubmission(outcome)}
+          />
+        ) : null}
         {stage === "checking" ? (
           <p role="status">Checking for an existing application…</p>
         ) : stage === "lost" ? (
@@ -1989,7 +2038,7 @@ function JobApplicationWorkspace({
               Check again
             </button>
           </>
-        ) : application && (approvedReady || awaitingOutcome) ? (
+        ) : application && !outcomeClosed && (approvedReady || awaitingOutcome) ? (
           <ApplyPanel
             application={application}
             applyUrl={applyUrl}
@@ -2017,6 +2066,13 @@ function JobApplicationWorkspace({
             acknowledged={NONE_ACKNOWLEDGED}
             onToggle={() => undefined}
           />
+        ) : application && jobGone && !outcomeClosed ? (
+          <>
+            <h3 tabIndex={-1}>Not marked as submitted</h3>
+            <p role="status">
+              You can remove it from <Link href="/jobs?view=applications">your applications</Link>.
+            </p>
+          </>
         ) : null}
         {notice ? <p role="status">{notice}</p> : null}
       </section>

@@ -81,6 +81,7 @@ const selectionSummary = node<HTMLElement>("#selection-summary");
 const deliveryReadiness = node<HTMLElement>("#delivery-readiness");
 const sessionSupport = node<HTMLElement>("#session-support");
 const loginButton = node<HTMLButtonElement>("#login");
+const retrySessionButton = node<HTMLButtonElement>("#retry-session");
 const logoutButton = node<HTMLButtonElement>("#logout");
 const inspectButton = node<HTMLButtonElement>("#inspect");
 const applyStart = node<HTMLElement>("#apply-start");
@@ -148,8 +149,20 @@ let appealSubmitting = false;
 let appealOutcome: string | undefined;
 let busy = false;
 let authenticated = false;
-/** An ended session is renewed once by itself. Another try follows only after a working session. */
-let renewalTried = false;
+/**
+ * An ended session is renewed once by itself. Refused: only signing in helps. Not reached: nothing is
+ * known, so the session is kept and can be tried again.
+ */
+let renewal: "tried" | "refused" | "unreached" | undefined;
+/** Without an answer it is tried one more time by itself, when the browser is back online. */
+let retriedByItself = false;
+/** What the worker names when the session itself was turned down. */
+const REFUSALS = [
+  "token_request_failed",
+  "invalid_token_identity",
+  "identity_changed",
+  "required_scope_missing",
+];
 let fieldSequence = 0;
 let currentTabKey = "";
 let previewTabKey = "";
@@ -192,6 +205,7 @@ function unfold(part: HTMLDetailsElement): void {
 function controls(): HTMLButtonElement[] {
   return [
     loginButton,
+    retrySessionButton,
     logoutButton,
     contributeButton,
     retryButton,
@@ -257,10 +271,11 @@ function renderSessionStatus(status: AuthStatus): void {
   authenticated = status.authenticated;
   if (!authenticated) appealOutcome = undefined;
   if (!authenticated) renderReceipts([], "sign_in_required");
-  // A session that ended and could not be renewed: signing in again is the only way on.
+  // A session that ended and was not renewed: signing in again is the only way on.
   const expired = status.configured && !authenticated && status.refreshAvailable;
-  const ended = expired && renewalTried;
-  const renewing = expired && !ended;
+  const ended = expired && renewal === "refused";
+  const unreached = expired && renewal === "unreached";
+  const renewing = expired && !ended && !unreached;
   document.documentElement.toggleAttribute("data-session-ended", ended);
   authStatus.textContent = !status.configured
     ? "Sign-in is not available"
@@ -270,9 +285,12 @@ function renderSessionStatus(status: AuthStatus): void {
         ? "Sign in again"
         : renewing
           ? "Checking…"
-          : "Signed out";
-  loginButton.hidden = authenticated || !status.configured || renewing;
-  logoutButton.hidden = !authenticated && !ended;
+          : unreached
+            ? "Not connected"
+            : "Signed out";
+  loginButton.hidden = authenticated || !status.configured || renewing || unreached;
+  retrySessionButton.hidden = !unreached;
+  logoutButton.hidden = !authenticated && !ended && !unreached;
   logoutButton.textContent = ended ? "Sign out of this device" : "Sign out";
 
   // Signing in is the next step only when a job waits to be shared, or after the session ended.
@@ -285,23 +303,41 @@ function renderSessionStatus(status: AuthStatus): void {
         : NO_SHARING
       : ended
         ? "You were signed out to keep your account safe."
-        : extensionConfiguration.applicationHandoffWebOrigin
-          ? "Sign in to apply to jobs and to share them."
-          : "Sign in to share a job.";
+        : unreached
+          ? "ApplyDash cannot be reached right now. Check your connection. Nothing was lost."
+          : extensionConfiguration.applicationHandoffWebOrigin
+            ? "Sign in to apply to jobs and to share them."
+            : "Sign in to share a job.";
 }
 
 /**
  * Renews an ended session by itself, one time: the worker renews the same account only and drops
- * any other answer. If that fails the panel asks to sign in again and tries nothing further.
+ * any other answer. Turned down, the panel asks to sign in again and tries nothing further. Without
+ * an answer it says so and offers Try again.
  */
 async function renewSession(status: AuthStatus): Promise<void> {
-  if (status.authenticated) renewalTried = false;
-  if (status.authenticated || !status.configured || !status.refreshAvailable || renewalTried)
+  if (status.authenticated) {
+    renewal = undefined;
+    retriedByItself = false;
+  }
+  if (status.authenticated || !status.configured || !status.refreshAvailable || renewal) return;
+  renewal = "tried";
+  const answer = await send({ action: "refresh" });
+  const renewed = answer.status ?? status;
+  if (renewed.authenticated) {
+    renewal = undefined;
+    retriedByItself = false;
     return;
-  renewalTried = true;
-  const renewed = (await send({ action: "refresh" })).status ?? status;
-  if (renewed.authenticated) renewalTried = false;
-  else renderSessionStatus(renewed);
+  }
+  renewal = REFUSALS.includes(answer.cause ?? "") ? "refused" : "unreached";
+  renderSessionStatus(renewed);
+}
+
+/** Asks again for the state of the session, which renews it once more. */
+async function retrySession(): Promise<void> {
+  if (busy || renewal !== "unreached") return;
+  renewal = undefined;
+  await invoke({ action: "status" });
 }
 
 function renderStatus(response: ExtensionResponse): void {
@@ -842,6 +878,12 @@ async function contribute(capture: SanitizedJobCapture): Promise<void> {
 }
 
 loginButton.addEventListener("click", () => void invoke({ action: "login" }));
+retrySessionButton.addEventListener("click", () => void retrySession());
+window.addEventListener("online", () => {
+  if (retriedByItself || busy || renewal !== "unreached") return;
+  retriedByItself = true;
+  void retrySession();
+});
 logoutButton.addEventListener("click", () => {
   appealOutcome = undefined;
   if (ownerActionStatus) ownerActionStatus.textContent = "";

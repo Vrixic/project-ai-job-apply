@@ -321,7 +321,7 @@ describe("JobDetailView", () => {
   it.each([
     ["reconciliation_required", true],
     ["takeover", true],
-    ["approved", false],
+    ["approved", true],
     ["review_required", false],
   ])(
     "for an earlier application that is %s on a posting that is gone, asks whether it was submitted: %s",

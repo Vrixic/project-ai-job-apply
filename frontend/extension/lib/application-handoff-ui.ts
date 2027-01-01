@@ -34,6 +34,8 @@ const WORKER_HEARTBEAT_MS = 20_000;
 /** How often, and how far apart, a page is looked at before it is said to hold no form. */
 const FORM_LOOKS = 3;
 const FORM_LOOK_AGAIN_MS = 1_500;
+/** When it is looked at again, quietly, after that: a form can open in place, at the same address. */
+const LATE_LOOKS_MS = [3_000, 8_000, 20_000];
 
 /**
  * How long the panel waits for each answer before it stops waiting and says so. Every step has its
@@ -74,6 +76,8 @@ interface Press {
 type Blocked =
   /** The answers can be copied into the form in front. */
   | "copy"
+  /** The same, on a site that is switched off: looking at the page again changes nothing. */
+  | "off"
   /** The page may not be the job's, so the answers stay away from it: the resume is the help. */
   | "resume"
   /** The way on is another page, or a press the message names. */
@@ -82,7 +86,7 @@ type Blocked =
   | "apply";
 
 const BLOCKED_STAGES: Readonly<Record<string, Blocked>> = {
-  "provider-off": "copy",
+  "provider-off": "off",
   "form-none": "copy",
   "form-several": "copy",
   "form-job": "resume",
@@ -196,6 +200,8 @@ export function mountApplicationHandoff() {
   let filled = false;
   /** Why nothing can be filled on the page in front, as the message on screen says it. */
   let blocked: Blocked | undefined;
+  /** The page that was refused, for as long as that stands: `none` if it only had no form yet. */
+  let refusal: { link: string; key: string | undefined; none: boolean } | undefined;
   const closed = () =>
     settled && (input.value === "" || settled.link === input.value) ? settled.state : undefined;
   /** Puts each button where it belongs now. Called after anything that changes that. */
@@ -218,12 +224,18 @@ export function mountApplicationHandoff() {
         !execution ||
         state !== undefined ||
         copying ||
-        !text.includes(selectButton.textContent ?? "");
+        !(
+          text.includes(selectButton.textContent ?? "") ||
+          blocked === "copy" ||
+          blocked === "resume" ||
+          (refusal !== undefined && blocked === "elsewhere")
+        );
       selectButton.classList.toggle("secondary", !elsewhere);
     }
     openForm?.classList.toggle("secondary", !elsewhere);
     load.hidden = state !== undefined || copying;
-    load.classList.toggle("secondary", blocked !== "copy");
+    const copyFirst = blocked === "copy" || blocked === "off";
+    load.classList.toggle("secondary", !copyFirst);
     resumeLink.hidden =
       state !== undefined ||
       copying ||
@@ -240,8 +252,7 @@ export function mountApplicationHandoff() {
     if (!front || !tools) return;
     const inFront = new Set<HTMLButtonElement | null>([openForm, fillButton, selectButton]);
     if (!filled) inFront.add(applyButton);
-    if (blocked === "copy" || (load.textContent && text.includes(load.textContent)))
-      inFront.add(load);
+    if (copyFirst || (load.textContent && text.includes(load.textContent))) inFront.add(load);
     if (state === "submitted" || state === "unknown") inFront.add(clear);
     buttons.forEach((button, index) => {
       const place = inFront.has(button) ? front : tools;
@@ -794,7 +805,8 @@ export function mountApplicationHandoff() {
     hideSite();
     clearTimeout(opening);
     opening = undefined;
-    resting = away = undefined;
+    resting = away = refusal = undefined;
+    clearTimeout(lateTimer);
     // The answers on screen make way for the press.
     if (snapshot) void endPreview();
     busy = true;
@@ -823,6 +835,45 @@ export function mountApplicationHandoff() {
     busy = false;
     own.button.disabled = false;
     opening = setTimeout(() => endOpening(late, "error", "elsewhere"), OPENING_MS);
+  };
+  let lateTimer: ReturnType<typeof setTimeout> | undefined;
+  /** Nothing else was started or shown since the page was refused, and the page is in front. */
+  const stillRefused = async (at: typeof refusal) => {
+    const idle = () =>
+      at !== undefined &&
+      refusal === at &&
+      !busy &&
+      snapshot === undefined &&
+      input.value === at.link &&
+      document.visibilityState !== "hidden";
+    return idle() && (await activeTabKey())?.key === at?.key && idle();
+  };
+  /**
+   * A page without a form is looked at a few more times, without a word: nothing on screen changes
+   * unless there is a form now. Then the page is prepared as if the candidate had pressed it.
+   */
+  const lookLater = (look = 0) => {
+    clearTimeout(lateTimer);
+    const at = refusal;
+    const wait = LATE_LOOKS_MS[look];
+    if (!at?.none || wait === undefined) return;
+    lateTimer = setTimeout(async () => {
+      const see = (action: string) =>
+        ask({ action, reviewLink: at.link }, ANSWER_MS.page).catch(() => undefined);
+      if (await stillRefused(at)) {
+        const selected = await see("application_native_select");
+        const there =
+          selected?.ok === true ||
+          (selected?.stage === "employer-tab" &&
+            refusal === at &&
+            (await see("application_native_find_form"))?.ok === true);
+        if (there && (await stillRefused(at))) {
+          selectButton?.click();
+          return;
+        }
+      }
+      if (refusal === at) lookLater(look + 1);
+    }, wait);
   };
   const FORM_LATE =
     "The application form has not finished opening. Check the employer tab. When the form is there, press Use this employer page.";
@@ -882,6 +933,8 @@ export function mountApplicationHandoff() {
     if (refusedText) {
       const next = refusedTone(found?.stage) === undefined;
       if (!next) wanted = undefined;
+      refusal = { link: reviewLink, key: page?.key, none: found?.stage === "form-none" };
+      lookLater();
       tell(
         own,
         waiting && found?.stage === "form-page-access"
@@ -1426,6 +1479,8 @@ export function mountApplicationHandoff() {
         // This build may not act on this employer site (kill switch off, or no accepted evidence).
         const switchedOff = action === "select" && stage === "provider-off";
         const refusedForm = action === "select" ? formRefusedText(stage) : undefined;
+        // The page is no longer a prepared one: coming back to it, or the icon, looks again.
+        if (refusedForm) preparedFor = undefined;
         tell(
           own,
           noAnswer
@@ -1566,8 +1621,15 @@ export function mountApplicationHandoff() {
         preparedFor = undefined;
         write("");
       }
-      // Pressed again on the website: what was refused before is tried anew.
-      if (blocked === "apply" && lastExpires !== response.expiresAtMs) preparedFor = undefined;
+      // Pressed again on the website: whatever was refused before is tried anew.
+      if (
+        lastExpires !== response.expiresAtMs &&
+        (blocked !== undefined || away?.stood.blocked !== undefined)
+      ) {
+        preparedFor = refusal = away = undefined;
+        if (snapshot) void endPreview();
+        write("");
+      }
       takeOver(response.reviewLink);
       nameJob(response.reviewLink, response.job);
       lastExpires = response.expiresAtMs;
@@ -1588,7 +1650,9 @@ export function mountApplicationHandoff() {
         // Back on the page that was prepared: what was said of it is true again.
         if (away?.link === response.reviewLink && page) restore(away.stood);
         away = undefined;
-        return;
+        // A page that was refused may have its form by now: a click on the icon, or coming back to
+        // it, looks again. The answers stay while they are being copied.
+        if (!refusal || refusal.key !== page?.key || snapshot) return;
       }
       if (openForm) openForm.hidden = true;
       if (page?.blank || page?.loading) {
@@ -1965,6 +2029,8 @@ export function mountApplicationHandoff() {
   });
   window.addEventListener("pagehide", () => discard());
   window.addEventListener("focus", expires);
+  // The candidate went from the panel to the page, perhaps to press the employer's Apply button.
+  window.addEventListener("blur", () => lookLater());
   document.addEventListener("visibilitychange", () => {
     if (document.visibilityState === "hidden") discard("", true);
     else {

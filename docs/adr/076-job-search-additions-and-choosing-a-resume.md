@@ -19,8 +19,9 @@ application made with the candidate's own resume always took the newest upload.
    employer's stored mode, the locations, the title where a mode stands apart, and explicit phrases
    about the job in the description.
 3. **A missing way of working is better than an invented one.** Denials, questions, conditions, part
-   of the week, and other things called remote, hybrid or on-site add nothing. A job that does not
-   say returns no `workModes` and matches no filter.
+   of the week, and other things called remote, hybrid or on-site add nothing. "This role is not
+   remote" also removes remote found elsewhere, except the employer's stored mode. A job that does
+   not say returns no `workModes` and matches no filter.
 4. **New search inputs are signed into the cursor only when present**, so older cursors still
    verify. Without `include` the response has no new field.
 5. **`resumeDocumentId` names one of the candidate's own uploads**, only with `resume: "uploaded"`.

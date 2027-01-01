@@ -471,6 +471,15 @@ describe("details found in a resume", () => {
     expect(writes()).toEqual([]);
   });
 
+  it("opens the folded part that holds a suggestion, and keeps it open while it is edited", async () => {
+    await render();
+    const links = field("GitHub address").closest("details") as HTMLDetailsElement;
+    expect(links.open).toBe(true);
+    expect(container.querySelectorAll("details[open]")).toHaveLength(1);
+    await type(field("GitHub address"), "https://github.com/other");
+    expect(links.open).toBe(true);
+  });
+
   it("saves what the boxes hold, and takes the suggestion off the list", async () => {
     await render();
     await click("Save personal details");

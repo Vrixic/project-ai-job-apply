@@ -65,6 +65,8 @@ async function oauthPost(
   let reader: ReadableStreamDefaultReader<Uint8Array> | undefined;
   let responseBody: ReadableStream<Uint8Array> | null | undefined;
   let timer: ReturnType<typeof setTimeout> | undefined;
+  /** No answer that settles anything: the session may still be good, and can be tried again. */
+  const unreached = () => Object.assign(new Error(failure), { unreached: true });
   const work = async (): Promise<unknown> => {
     let response: Response;
     try {
@@ -78,13 +80,15 @@ async function oauthPost(
         signal: controller.signal,
       });
     } catch {
-      throw new Error(failure);
+      throw unreached();
     }
     responseBody = response.body;
     if (controller.signal.aborted) {
       void responseBody?.cancel().catch(() => undefined);
-      throw new Error(failure);
+      throw unreached();
     }
+    // Only these refuse the request itself; a busy or broken server does not.
+    if (!response.ok && ![400, 401, 403].includes(response.status)) throw unreached();
     if (!response.ok || response.redirected) throw new Error(failure);
     if (action === "revoke") return undefined;
     try {
@@ -100,7 +104,7 @@ async function oauthPost(
       let total = 0;
       while (true) {
         const next = await reader.read();
-        if (controller.signal.aborted) throw new Error(failure);
+        if (controller.signal.aborted) throw unreached();
         if (next.done) break;
         total += next.value.byteLength;
         if (total > MAXIMUM_TOKEN_RESPONSE_BYTES) throw new Error("invalid_token_response");
@@ -114,7 +118,7 @@ async function oauthPost(
       }
       return JSON.parse(new TextDecoder("utf-8", { fatal: true }).decode(bytes)) as unknown;
     } catch {
-      throw new Error(controller.signal.aborted ? failure : "invalid_token_response");
+      throw controller.signal.aborted ? unreached() : new Error("invalid_token_response");
     } finally {
       reader?.releaseLock();
       reader = undefined;
@@ -127,7 +131,7 @@ async function oauthPost(
       new Promise<never>((_resolve, reject) => {
         timer = setTimeout(() => {
           controller.abort();
-          reject(new Error(failure));
+          reject(unreached());
         }, AUTH_REQUEST_TIMEOUT_MILLISECONDS);
       }),
     ]);

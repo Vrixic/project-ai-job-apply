@@ -92,8 +92,9 @@ for rationale and acceptance; retain automated underlying security/reliability t
   to trusted `chrome.storage.session` contexts. Concurrent refreshes share one exchange; session
   generations and ordered storage commits reject obsolete responses. Explicit logout clears prior
   credentials before network completion, even if a newer sign-in is cancelled, without clearing
-  a newer successful login. The panel renews an ended session by itself once; if that fails it
-  offers only Sign in, with Sign out below.
+  a newer successful login. The panel renews an ended session by itself once; if that is
+  refused it offers only Sign in, with Sign out below. Without an answer (no connection, a busy
+  server) the session is kept and the panel offers Try again.
 - OAuth token and revocation requests refuse redirects and browser cookies, bypass caches, and
   have a ten-second whole-request deadline. Token bodies must be bounded UTF-8 JSON (64 KiB).
   An expired but refreshable session keeps its Sign in and Sign out controls visible; this never
@@ -379,7 +380,8 @@ copies remain under the candidate's control.
 
 When nothing can be filled here (no form, another page, a site switched off) the panel offers no
 Fill: the main button is **Copy my answers** or **Get my resume**. Fill returns by itself when a form
-is found.
+is found: a refused page is looked at again on an icon click, on coming back to it or on pressing
+**Use this employer page**, and a page without a form a few more times by itself.
 
 How a run ended is a headline, then **Left for you** and **Check these answers** (`lib/run-result.ts`
 turns each note code into its own line with the answer given; the reasons are one press away), with

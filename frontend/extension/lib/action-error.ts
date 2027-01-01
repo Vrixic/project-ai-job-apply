@@ -1,3 +1,6 @@
+/** Nobody answered, so nothing is known about the session: it is not refused. */
+const notReached = (error: unknown) => (error as { unreached?: unknown }).unreached === true;
+
 export function safeActionErrorMessage(error: unknown, action: string): string {
   if (action.startsWith("application_native_"))
     return "Press Apply on the ApplyDash website, then open the matching employer page.";
@@ -50,6 +53,8 @@ export function safeActionErrorMessage(error: unknown, action: string): string {
     return "The job details are too large to send. This job cannot be shared. No shortened text was shared.";
   }
   if (message === "token_request_failed") {
+    if (action !== "login" && notReached(error))
+      return "ApplyDash cannot be reached right now. Check your connection, then try again.";
     return action === "login"
       ? "Sign-in did not finish. Try again in a minute."
       : "You are signed out. Sign in again to continue.";
@@ -96,6 +101,7 @@ const NAMED_CAUSES = [
 /** The technical cause, as a fixed name for support. Shown apart from what the candidate reads. */
 export function actionErrorCause(error: unknown, action: string): string | undefined {
   const message = error instanceof Error ? error.message : "";
+  if (message === "token_request_failed" && notReached(error)) return "sign_in_not_reached";
   if (NAMED_CAUSES.includes(message)) return message;
   if (message.includes("authorization callback") || message.includes("callback state"))
     return "sign_in_answer_rejected";

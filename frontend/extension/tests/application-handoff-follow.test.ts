@@ -580,6 +580,98 @@ describe("a job shared from the employer's own website (ADR-070)", () => {
     },
   );
 
+  describe("a form that appears at the same address after the page was refused", () => {
+    const FILL = [
+      { name: "Fill and submit my application", quiet: false },
+      { name: "Fill only, I will submit", quiet: true },
+    ];
+    const AGAIN = { name: "Use this employer page", quiet: true };
+    let here: boolean;
+    let expiresAtMs: number;
+    beforeEach(async () => {
+      document.body.innerHTML = await panelMarkup();
+      here = false;
+      expiresAtMs = 1;
+      const before = send.getMockImplementation() as (message: object) => unknown;
+      send.mockImplementation(async (message) =>
+        message.action === "application_pending_intent"
+          ? { ok: true, reviewLink: LINK, expiresAtMs }
+          : message.action === "application_native_select" && here
+            ? { ok: true, resume: "uploaded" }
+            : before(message),
+      );
+    });
+    async function refused(stage: string) {
+      find = () => ({ ok: false, stage });
+      mountApplicationHandoff();
+      await settle();
+      await vi.advanceTimersByTimeAsync(3_100);
+      expect(status()).toMatch(/Nothing was (?:opened or )?filled/u);
+    }
+
+    it.each(["form-none", "form-several", "form-job", "form-title", "form-employer"])(
+      "always offers another look, and one press brings Fill back (%s)",
+      async (stage) => {
+        await refused(stage);
+        expect(shownActions()).toContainEqual(AGAIN);
+        here = true;
+        document.querySelector<HTMLButtonElement>("[data-native-select]")?.click();
+        await settle();
+        expect(shownActions()).toEqual(FILL);
+      },
+    );
+
+    it.each(["form-none", "form-job", "form-page-access"])(
+      "looks again on an icon click or on coming back to the tab (%s)",
+      async (stage) => {
+        find = () => ({ ok: false, stage });
+        mountApplicationHandoff();
+        await settle();
+        await vi.advanceTimersByTimeAsync(3_100);
+        here = true;
+        await switchTo({ id: 7, url: LISTING, status: "complete" });
+        expect(shownActions()).toEqual(FILL);
+      },
+    );
+
+    it("looks again by itself a few times, without a word, and then stops", async () => {
+      await refused("form-none");
+      const said = [status(), shownActions()];
+      const before = selects().length;
+      for (let second = 0; second < 300; second++) {
+        await vi.advanceTimersByTimeAsync(1_000);
+        expect([status(), shownActions()]).toEqual(said);
+      }
+      expect(selects().length - before).toBe(3);
+      // Going to the page starts a few more looks; the form is there by then.
+      here = true;
+      window.dispatchEvent(new Event("blur"));
+      await vi.advanceTimersByTimeAsync(3_500);
+      expect(shownActions()).toEqual(FILL);
+      expect(calls("application_native_apply")).toHaveLength(0);
+    });
+
+    it("does not look again by itself at a page that belongs to another job", async () => {
+      await refused("form-job");
+      const before = selects().length;
+      window.dispatchEvent(new Event("blur"));
+      await vi.advanceTimersByTimeAsync(60_000);
+      expect(selects()).toHaveLength(before);
+    });
+
+    it.each(["form-none", "form-job"])(
+      "starts anew when Apply is pressed again on the website (%s)",
+      async (stage) => {
+        await refused(stage);
+        here = true;
+        expiresAtMs = 2;
+        tabChanged();
+        await settle();
+        expect(shownActions()).toEqual(FILL);
+      },
+    );
+  });
+
   it("puts back what it said of the page after a look at another tab or a hidden panel", async () => {
     document.body.innerHTML = await panelMarkup();
     tab = { id: 7, url: EMBED, status: "complete" };

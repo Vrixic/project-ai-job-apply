@@ -43,6 +43,14 @@ async function click(name: string) {
     await new Promise((resolve) => setTimeout(resolve, 5));
   });
 }
+/** Presses the check and waits for its answer, however long the machine takes. */
+async function checkForm() {
+  await click("Check current form");
+  await vi.waitFor(async () => {
+    await act(async () => {});
+    expect(container.querySelector('[role="status"]')?.textContent).not.toBe("");
+  });
+}
 async function paste() {
   const textarea = container.querySelector("textarea");
   await act(async () => {
@@ -133,7 +141,7 @@ describe("fresh form confirmation before manual Apply", () => {
   it("requires explicit confirmation and preserves the original capture timestamp", async () => {
     observed.capturedAt -= 1000;
     await paste();
-    await click("Check current form");
+    await checkForm();
     expect(changed.mock.calls.at(-1)?.[0]).toBeUndefined();
     await act(async () =>
       (container.querySelector('input[type="checkbox"]') as HTMLInputElement).click(),
@@ -171,7 +179,7 @@ describe("fresh form confirmation before manual Apply", () => {
     if (kind === "challenge") observed.form.challengePresent = true;
     if (kind === "inactive") job.status = "inactive";
     await paste();
-    await click("Check current form");
+    await checkForm();
     expect(container.querySelector('input[type="checkbox"]')).toBeNull();
     expect(changed.mock.calls.every((call) => call[0] === undefined)).toBe(true);
   });
@@ -196,7 +204,7 @@ describe("fresh form confirmation before manual Apply", () => {
   it("refuses confirmation at the original deadline and clears on leaving the page", async () => {
     observed.capturedAt -= 59_000;
     await paste();
-    await click("Check current form");
+    await checkForm();
     vi.spyOn(Date, "now").mockReturnValue(observed.capturedAt + 60_000);
     await act(async () =>
       (container.querySelector('input[type="checkbox"]') as HTMLInputElement).click(),

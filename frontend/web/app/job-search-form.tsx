@@ -484,10 +484,11 @@ export function JobSearchForm({
       focused instanceof HTMLElement && root.current?.contains(focused) ? focused : undefined;
   }
 
-  async function startSearch(nextFields: JobSearchFields) {
+  /** `boxes`: what the form shows, when it holds changes that are not part of this search. */
+  async function startSearch(nextFields: JobSearchFields, boxes: JobSearchFields = nextFields) {
     if (!authenticatedRef.current || searchChain.current) return;
     setFiltersOpen(false);
-    setFields(nextFields);
+    setFields(boxes);
     setSubmittedFields(nextFields);
     setItems([]);
     setCursor(undefined);
@@ -509,7 +510,11 @@ export function JobSearchForm({
   async function removeFilter(filter: ActiveFilter) {
     // The button that was pressed goes away with its filter.
     focusToRestore.current = filtersToggle.current ?? undefined;
-    await startSearch(filter.remove(fields));
+    if (!submittedFields) return;
+    // Words typed but not searched for stay in their boxes, and are not searched for now either.
+    const box = filter.key === "company" || filter.key === "location" ? filter.key : undefined;
+    const edited = box !== undefined && fields[box].trim() !== submittedFields[box].trim();
+    await startSearch(filter.remove(submittedFields), edited ? fields : filter.remove(fields));
   }
 
   /** Saves a job or, given its entry on the saved list, takes it off. */

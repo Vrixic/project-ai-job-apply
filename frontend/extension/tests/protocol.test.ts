@@ -332,6 +332,25 @@ describe("extension Auth0 protocol lifecycle", () => {
     expect(browser.records.get("auth0Session")).toEqual(original);
   });
 
+  it.each([
+    ["no connection", async () => Promise.reject(new TypeError("offline")), true],
+    ["a broken server", async () => new Response("", { status: 503 }), true],
+    ["too many requests", async () => new Response("", { status: 429 }), true],
+    ["a refused token", async () => new Response("", { status: 403 }), undefined],
+    ["an invalid grant", async () => new Response("", { status: 400 }), undefined],
+  ] as const)(
+    "tells %s apart from a session that was refused",
+    async (_name, answer, unreached) => {
+      const session = await storedSession();
+      const browser = installChrome({ initialSession: session });
+      vi.stubGlobal("fetch", vi.fn(answer));
+      const error = await (await protocol()).refresh().catch((reason: unknown) => reason);
+      expect(error).toMatchObject({ message: "token_request_failed" });
+      expect((error as { unreached?: true }).unreached).toBe(unreached);
+      expect(browser.records.get("auth0Session")).toEqual(session);
+    },
+  );
+
   it("retains the last valid session when a replayed refresh token is rejected", async () => {
     const identityFence = await accountFence("auth0|candidate-one");
     const original: SessionRecord = {

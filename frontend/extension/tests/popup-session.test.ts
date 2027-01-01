@@ -39,10 +39,13 @@ async function idle(): Promise<void> {
 
 async function popup(status: SessionStatus) {
   const sendMessage = vi.fn(
-    async (_message: unknown): Promise<{ ok: boolean; status: SessionStatus; error?: string }> => ({
-      ok: true,
-      status,
-    }),
+    async (
+      message: unknown,
+    ): Promise<{ ok: boolean; status: SessionStatus; error?: string; cause?: string }> =>
+      // An ended session is turned down when the panel renews it.
+      (message as { action?: string }).action === "refresh" && !status.authenticated
+        ? { ok: false, status, cause: "token_request_failed" }
+        : { ok: true, status },
   );
   vi.stubGlobal("chrome", {
     runtime: {
@@ -372,7 +375,11 @@ describe("popup retained-session lifecycle", () => {
   });
 
   it("tries to renew one time, then offers only Sign in, with Sign out below", async () => {
-    const actions = await opened(() => ({ ok: true, status: expiredSession }));
+    const actions = await opened((action) => ({
+      ok: action !== "refresh",
+      status: expiredSession,
+      ...(action === "refresh" ? { cause: "token_request_failed" } : {}),
+    }));
     button("inspect").click();
     await idle();
     button("inspect").click();
@@ -385,6 +392,40 @@ describe("popup retained-session lifecycle", () => {
     expect(button("login").classList.contains("quiet")).toBe(false);
     expect(document.querySelector("#detail")?.textContent).not.toMatch(/Auth0|refresh/iu);
   });
+
+  it.each(["sign_in_not_reached", "invalid_token_response", undefined])(
+    "does not call the session ended without an answer, and offers Try again (%s)",
+    async (cause) => {
+      let online = false;
+      const actions = await opened((action) => ({
+        ok: online || action !== "refresh",
+        status: { ...expiredSession, authenticated: online && action === "refresh" },
+        ...(action === "refresh" && !online ? { cause } : {}),
+      }));
+      const tries = () => actions.filter((action) => action === "refresh").length;
+      button("inspect").click();
+      await idle();
+      expect(tries()).toBe(1);
+      expect(document.documentElement.hasAttribute("data-session-ended")).toBe(false);
+      expect(document.querySelector("#detail")?.textContent).toContain("cannot be reached");
+      expect(document.body.textContent).not.toContain("You were signed out to keep");
+      expect([button("login").hidden, button("retry-session").hidden]).toEqual([true, false]);
+      // Back online it is tried once more by itself, however often that is reported.
+      for (let report = 0; report < 3; report++) {
+        window.dispatchEvent(new Event("online"));
+        await idle();
+      }
+      await vi.waitFor(() => expect(tries()).toBe(2));
+      await idle();
+      online = true;
+      button("retry-session").click();
+      await vi.waitFor(() =>
+        expect(document.querySelector("#auth-status")?.textContent).toBe("Signed in"),
+      );
+      expect(button("retry-session").hidden).toBe(true);
+      expect(tries()).toBe(3);
+    },
+  );
 
   it("never signs in again after Sign out", async () => {
     const sendMessage = await popup({ ...expiredSession, authenticated: true });
