@@ -1,5 +1,7 @@
 import { describe, expect, it } from "vitest";
-import { historyNote } from "../lib/application-handoff-ui";
+import { historyNote as noteLines } from "../lib/run-result";
+
+const historyNote = (note: string) => noteLines(note).map(({ text }) => text);
 
 describe("history notes in words", () => {
   it("names the details Autofill left for each entry, never a value", () => {

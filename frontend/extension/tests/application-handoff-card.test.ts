@@ -133,7 +133,7 @@ describe("the application card without a link", () => {
     await arrive();
     expect(card()).toBe(true);
     expect(field().value).toBe(LINK);
-    expect(line()).toContain("Employer tab selected");
+    expect(line()).toContain("The employer page is ready.");
   });
 
   it("shows that an application is being prepared, and goes when none comes", async () => {
@@ -216,7 +216,7 @@ describe("the link is picked up without the candidate", () => {
     expect(field().value).toBe(LINK);
     run?.(FILLED);
     await settle();
-    expect(line()).toContain("Filled for your review");
+    expect(line()).toContain("Filled. Not submitted yet.");
     await beat();
     expect(field().value).toBe(NEXT);
   });
@@ -263,7 +263,7 @@ describe("what is not finished stays in reach without a link", () => {
     run?.(FILLED);
     await settle();
     expect(card()).toBe(true);
-    expect(line()).toContain("Filled for your review");
+    expect(line()).toContain("Filled. Not submitted yet.");
   });
 
   it("keeps the questions a finished fill left to the candidate", async () => {
@@ -299,7 +299,8 @@ describe("what is not finished stays in reach without a link", () => {
     });
     run?.({ ...FILLED, notes });
     await settle();
-    expect(line()).toContain(said);
+    expect(line()).toContain("Partly filled. Not submitted yet.");
+    expect(find('[data-result-list="left"]').textContent).toContain(said);
     expect(line()).toContain("cannot see on this site whether you submitted");
     expect(line()).not.toContain("ApplyDash records it");
     expect(document.body.textContent).toContain("Autofill has ended on this page.");

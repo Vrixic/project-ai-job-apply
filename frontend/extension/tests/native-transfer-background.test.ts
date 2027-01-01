@@ -381,7 +381,11 @@ function uploadedSetup(change: Record<string, unknown> = {}) {
 
 it("pulls the candidate's own uploaded resume with the extension's own session and holds only the original bytes", async () => {
   const f = uploadedSetup();
-  await expect(f.composition.select(LINK)).resolves.toEqual({ ok: true, resume: "uploaded" });
+  await expect(f.composition.select(LINK)).resolves.toEqual({
+    ok: true,
+    resume: "uploaded",
+    job: { title: "Synthetic Engineer", company: "Synthetic Company" },
+  });
   const request = f.send.mock.calls.find(([url]) => String(url).includes("/resume/uploaded"));
   expect(String(request?.[0])).toBe(
     `https://api.example.invalid/v1/applications/${APP}/resume/uploaded`,
@@ -430,7 +434,11 @@ it.each([
 it("keeps the selection and its file when the same page is selected again", async () => {
   const f = uploadedSetup();
   await f.composition.select(LINK);
-  await expect(f.composition.select(LINK)).resolves.toEqual({ ok: true, resume: "uploaded" });
+  await expect(f.composition.select(LINK)).resolves.toEqual({
+    ok: true,
+    resume: "uploaded",
+    job: { title: "Synthetic Engineer", company: "Synthetic Company" },
+  });
   const pulls = f.send.mock.calls.filter(([url]) => String(url).includes("/resume/uploaded"));
   expect(pulls).toHaveLength(1);
   expect(f.composition.consumeSelected(LINK).files).toHaveLength(1);

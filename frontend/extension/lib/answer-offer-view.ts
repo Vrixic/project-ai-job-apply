@@ -25,7 +25,7 @@ export function showAnswerOffer(
   heading.textContent = "Save your answers for next time?";
   const about = doc.createElement("p");
   about.textContent =
-    "ApplyDash fills these in when another employer asks the same question. You can change them in your Profile under Application answers.";
+    "ApplyDash fills these in when another employer asks the same question. You can change them in your Profile, under Saved answers.";
   const list = doc.createElement("ul");
   const buttons = doc.createElement("div");
   buttons.className = "answer-offer-actions";
@@ -133,7 +133,7 @@ export function showAnswerOffer(
         about.remove();
         buttons.remove();
         heading.textContent = saved === 1 ? "1 answer saved" : `${saved} answers saved`;
-        note.textContent = "Find them in your Profile under Application answers.";
+        note.textContent = "Find them in your Profile, under Saved answers.";
         // Answers from a later page open a new offer.
         onClose();
       });

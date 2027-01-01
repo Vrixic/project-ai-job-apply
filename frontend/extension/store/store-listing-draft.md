@@ -8,9 +8,10 @@ Preview public job details before adding them to a shared, verified job database
 
 ## Detailed description
 
-ApplyDash Job Capture is designed to inspect only the current job page you explicitly choose. It
+ApplyDash Job Capture is designed to read only the job page you explicitly choose, by clicking its
+toolbar icon there or pressing **Read this page**. It
 shows the structured public fields it detected and separates location from work type. Pressing
-**Add job to shared database** sends all available captured public fields. That button is the explicit
+**Share this job** sends all available captured public fields. That button is the explicit
 command; there is no separate private-save mode or redundant approval checkbox.
 
 The design uses temporary current-tab access rather than persistent browsing access. It does not

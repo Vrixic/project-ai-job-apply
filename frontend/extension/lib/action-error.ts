@@ -1,8 +1,8 @@
 export function safeActionErrorMessage(error: unknown, action: string): string {
   if (action.startsWith("application_native_"))
-    return "Press Apply on the ApplyDash website, then open the matching employer page. File transfer requires an enabled, accepted application adapter.";
+    return "Press Apply on the ApplyDash website, then open the matching employer page.";
   if (action === "application_form_capture")
-    return "Open the exact employer page of this application, then capture again. Challenges and unsupported forms must be completed manually.";
+    return "Open the exact employer page of this application, then try again. A page Autofill does not know is yours to fill in.";
   if (action.startsWith("application_handoff_"))
     return "Open the matching employer page and try again. If the approval has run out, press Apply on the ApplyDash website again. Sign in again if needed.";
   const message = error instanceof Error ? error.message : "";
@@ -11,7 +11,7 @@ export function safeActionErrorMessage(error: unknown, action: string): string {
     message.includes("access_denied") ||
     message === "authorization_cancelled"
   ) {
-    return "Authentication action cancelled.";
+    return "Sign-in was cancelled.";
   }
   // The browser's own sign-in window errors (chrome.identity.launchWebAuthFlow). Auth0 answers an
   // unregistered callback URL with an error page, which the browser reports as one of these two.
@@ -29,25 +29,25 @@ export function safeActionErrorMessage(error: unknown, action: string): string {
     return "Log in again to continue.";
   }
   if (message === "capture_required") {
-    return "Inspect the current page again before continuing.";
+    return "Press Read this page again before you share the job.";
   }
   if (message === "private_save_unsupported") {
-    return "This job can be added to shared jobs for review, but not saved privately.";
+    return "This job can be shared, but not saved privately.";
   }
   if (message === "retention_policy_required") {
     return "Pending-item retention must be configured before adding a job.";
   }
   if (message === "contribution_capability_disabled") {
-    return "Public contribution is currently disabled by its signed capability policy.";
+    return "Sharing jobs is switched off right now.";
   }
   if (message === "development_contribution_disabled") {
-    return "This unpacked development build accepts only explicitly selected and detector-enabled provider pages for extension version 0.2.0.";
+    return "Jobs from this site cannot be shared with this build yet.";
   }
   if (message === "queue_capacity_reached") {
     return "The delivery queue is full. Retry pending items or remove stopped items.";
   }
   if (message === "contribution_request_too_large") {
-    return "Job details exceed the 64 KiB delivery limit. This job cannot be added. No shortened text was shared.";
+    return "The job details are too large to send. This job cannot be shared. No shortened text was shared.";
   }
   if (message === "token_request_failed") {
     return action === "login"

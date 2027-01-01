@@ -148,6 +148,7 @@ describe("isolated real extension provider builds", () => {
       for (const file of ["sidepanel.html"]) {
         const html = await readFile(join(candidate.root, "dist", file), "utf8");
         for (const marker of [
+          'id="developer-options"',
           'id="queue-panel"',
           'id="contributions-panel"',
           'id="appeal-dialog"',
@@ -157,6 +158,10 @@ describe("isolated real extension provider builds", () => {
         ]) {
           expect(html.includes(marker)).toBe(mode === "true");
         }
+        // They stay out of the way, under More options.
+        if (mode === "true")
+          for (const id of ["queue-panel", "contributions-panel"])
+            expect(html.indexOf('id="developer-options"')).toBeLessThan(html.indexOf(`id="${id}"`));
         expect(html).toContain('id="inspect"');
         expect(html).toContain('id="contribute"');
         expect(html).toContain('data-extension-surface="side-panel"');

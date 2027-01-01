@@ -404,6 +404,8 @@ export async function executeApprovedApplication(options: {
       outcome: result.kind === "confirmed" ? "confirmed" : "review_required",
       // What the page run reported, with no content, so the popup can say whether it filled.
       result: result.kind,
+      // Left out when the page never answered: then nobody can say it was not pressed.
+      ...(own && commandSent && !options.fillOnly ? {} : { submitPressed }),
       ...(pageStage ? { pageStage } : {}),
       ...(shownNotes?.length ? { notes: shownNotes } : {}),
       reviewLink: selection.reviewLink,

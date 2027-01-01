@@ -1,4 +1,6 @@
 import { createHash } from "node:crypto";
+import { readFile } from "node:fs/promises";
+import { resolve } from "node:path";
 import type { Application, CanonicalJobDetail } from "@ai-job-apply/api-contracts";
 import { activeJobRevisionDigestInput } from "@ai-job-apply/api-contracts/job-revision-canonical";
 export const APP = "00000000-0000-7000-8000-000000000001";
@@ -6,6 +8,11 @@ export const JOB = "00000000-0000-7000-8000-000000000002";
 export const WEB = "https://candidate.example";
 export const EMPLOYER = "https://employer.example/jobs/synthetic";
 export const LINK = `${WEB}/jobs?application=${APP}&job=${JOB}`;
+/** The panel's own markup, so its card, its parts and the sharing part around it are the real ones. */
+export async function panelMarkup() {
+  const html = await readFile(resolve(import.meta.dirname, "../static/popup.html"), "utf8");
+  return new DOMParser().parseFromString(html, "text/html").querySelector("main")?.outerHTML ?? "";
+}
 export function handoffFixture(now = Date.now()) {
   const at = new Date(now - 60_000).toISOString();
   const job: CanonicalJobDetail = {

@@ -49,6 +49,8 @@ export type ExtensionMessage =
   | {
       action:
         | "capture"
+        /** Reads the page the toolbar icon was just clicked on, and no other. */
+        | "capture_clicked"
         | "clear_queue"
         | "clear_stopped"
         | "login"
@@ -187,6 +189,7 @@ export function parseExtensionMessage(value: unknown): ExtensionMessage | undefi
   if (
     [
       "capture",
+      "capture_clicked",
       "application_handoff_clear",
       "application_native_clear",
       "application_native_cancel",

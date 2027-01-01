@@ -28,7 +28,7 @@ export function showSiteAccess(
     `Without this, you click the ApplyDash icon again each time you come back to ${host}, for example after signing in. Chrome asks you to confirm, for this one site only.`,
   );
   text(
-    "ApplyDash uses it only for an application you approved, or when you press Inspect current tab. To take it back, right-click the ApplyDash icon, choose Manage extension, and remove the site under Site access.",
+    "ApplyDash uses it only for an application you approved, or when you press Read this page. To take it back, right-click the ApplyDash icon, choose Manage extension, and remove the site under Site access.",
   );
   const button = (words: string, name: string, press: () => void) => {
     const element = document.createElement("button");

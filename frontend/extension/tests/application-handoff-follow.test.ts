@@ -79,7 +79,7 @@ describe("the side panel follows the page in front of the candidate", () => {
     mountApplicationHandoff();
     await settle();
     expect(selects()).toEqual([[{ action: "application_native_select", reviewLink: LINK }]]);
-    expect(status()).toContain("Employer tab selected");
+    expect(status()).toContain("The employer page is ready.");
   });
 
   it("prepares it for the next employer page without being reopened", async () => {
@@ -378,7 +378,7 @@ describe("a job shared from the employer's own website (ADR-070)", () => {
     expect(status()).toContain("Opening the application form");
     tabChanged();
     await settle();
-    expect(status()).toContain("Employer tab selected");
+    expect(status()).toContain("The employer page is ready.");
     expect([fill()?.hidden, apply()?.hidden, open()?.hidden]).toEqual([false, false, true]);
     expect(document.documentElement.dataset.applicationWorking).toBeUndefined();
     expect(calls("application_native_apply")).toHaveLength(0);
@@ -425,7 +425,7 @@ describe("a job shared from the employer's own website (ADR-070)", () => {
     expect(open()?.hidden).toBe(true);
     tabChanged();
     await settle();
-    expect(status()).toContain("Employer tab selected");
+    expect(status()).toContain("The employer page is ready.");
     expect(calls("application_native_apply")).toHaveLength(0);
   });
 
@@ -441,7 +441,7 @@ describe("a job shared from the employer's own website (ADR-070)", () => {
     await settle();
     tabChanged();
     await settle();
-    expect(status()).toContain("Employer tab selected");
+    expect(status()).toContain("The employer page is ready.");
     expect([fill()?.hidden, apply()?.hidden, open()?.hidden]).toEqual([false, false, true]);
   });
 
@@ -509,7 +509,7 @@ describe("a job shared from the employer's own website (ADR-070)", () => {
       const before = calls("application_native_apply").length;
       lost = false;
       await switchTo({ id: 7, url: EMBED, status: "complete" });
-      expect(status()).toContain("Employer tab selected");
+      expect(status()).toContain("The employer page is ready.");
       expect(calls("application_native_apply")).toHaveLength(before);
     }
   });

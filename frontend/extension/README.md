@@ -38,8 +38,8 @@ for rationale and acceptance; retain automated underlying security/reliability t
   session is still valid. Expired/missing sessions and unreadable storage still hide history;
   network actions keep proactive refresh and existing authorization. No background history polling.
 
-- Queue and shared-job section headers keep keyboard focus inside their clipped cards. From
-  **Inspect current tab** with no preview, Tab reaches **Delivery queue**, then **Your shared jobs**.
+- Queue and shared-job section headers keep keyboard focus inside their clipped cards. Both are
+  under **More options**, after **Read this page** and the account buttons when there is no preview.
   Press Enter or Space on a section header to expand it; Tab then reaches its enabled controls.
   Shift+Tab moves backward. The signed-out history refresh remains disabled, as intended.
 
@@ -84,7 +84,7 @@ for rationale and acceptance; retain automated underlying security/reliability t
   No API shape, SQL, provider or runtime authority changes.
 
 - A side-panel product shell (the toolbar icon opens it, docked to the right at the window's full
-  height, and it stays open across tabs) with one explicit **Add job to shared database** action
+  height, and it stays open across tabs) with one explicit **Share this job** action
   after a field-level preview. The extension does not present a separate private-save action or a
   redundant approval checkbox.
 - Auth0 public-client authorization code + PKCE, rotating refresh, revocation, and tokens confined
@@ -190,7 +190,9 @@ headers, form values, authentication material, or private notes. No telemetry pr
 
 ## Manifest permissions
 
-- `activeTab` — temporary access only after the candidate presses **Inspect current tab**.
+- `activeTab` — temporary access to the page the candidate clicks the toolbar icon on. That click also
+  has the page read once, if no application is open; otherwise a page is read only when the candidate
+  presses **Read this page**. A tab change, a page load or any other notice never reads one.
 - `scripting` — executes the self-contained structured field reader in that selected tab.
 - `identity` — launches the Auth0 system-browser flow.
 - `storage` — session credentials and the sanitized pending queue.
@@ -223,7 +225,7 @@ The signed policy is read only from `/v1/extension/contribution-capability-polic
 HTTPS API origin. A received envelope may live for at most 24 hours; source selects no policy,
 signing key, background polling interval, or activation value. The local 15-second readiness
 cooldown limits user-initiated requests; it does not extend signed validity. After renewal, wait
-at least 15 seconds since the last check and press **Inspect current tab**, or open the side panel on another page.
+at least 15 seconds since the last check and press **Read this page**, or open the side panel on another page.
 Existing builds need one rebuild/reload to receive this readiness fix; subsequent policy renewals
 do not require an extension reload.
 
@@ -363,13 +365,22 @@ rechecks. No clipboard-read or employer-host permission is added; default-off pe
 The web workspace independently needs `NEXT_PUBLIC_APPLICATION_EXTENSION_HANDOFF=enabled`.
 
 The link is never typed: pressing Apply on the website hands the application to the panel, which
-shows “Application review handoff” by itself (the card is hidden while it has no link). Only an
+shows the application, under the job's name, by itself (the card is hidden while it has no link, and
+the sharing part is hidden while there is one). Only an
 execution build receives it, so a build with the handoff alone has no way in. Each answer copy rechecks the
 current account, tab, job, packet, approval and original material expiry/withdrawal. Restricted
 answers require question/context confirmation on every copy. Documents stay in the native web
 workspace; the extension performs no fill or submission. Return to the linked application to
 record and confirm manual submission. Previews expire within 60 seconds and clear on identity
 change, exit or explicit clear. Clipboard copies remain under the candidate's control.
+
+How a run ended is a headline, then **Left for you** and **Please check** (`lib/run-result.ts` turns each
+note code into its own line), with the filled fields folded and support codes under **More options**.
+After a confirmed submission, or when it is not known whether one went out, the panel offers no fill
+and no submit for that application, also when it is opened again, until Apply is pressed on the
+website anew. The worker writes "unknown" before a submit run starts, so a lost worker leaves that.
+This is only what the panel offers: the checks that stop a second submission are the server's and
+the executor's, as before.
 
 `node scripts/tests/d3-browser-assurance/handoff.mjs` from the repository root exercises production
 handoff UI/background and generated static validators under MV3 script CSP with a real Chromium
