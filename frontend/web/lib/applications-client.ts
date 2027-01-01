@@ -33,6 +33,8 @@ const COPY: Readonly<Record<string, string>> = {
     "The job, form, or documents changed. Prepare the application again to review the new version.",
   application_resume_too_large:
     "Your uploaded resume is larger than 2 MB, which is too large to attach automatically. Upload a smaller copy in your profile, or generate a resume for this job.",
+  application_resume_unavailable:
+    "The resume you chose is no longer available. Choose another one. Nothing was sent.",
   application_approval_refused: "That approval was not accepted. Review the highlighted answers.",
   application_state_conflict: "That action is not available in the current state.",
   application_attempt_refused: "That submission step is not allowed right now.",
@@ -146,6 +148,40 @@ export async function startManualApplicationSubmission(
       message: applicationsProblemCopy("applications_unavailable"),
     };
   }
+}
+
+/** Why an application was not removed, when it is not simply that the platform could not be asked. */
+const REMOVE_REFUSED: Readonly<Record<string, string>> = {
+  application_state_conflict:
+    "It may have been sent, so it stays. Open the job and say whether you submitted it.",
+  application_revision_conflict:
+    "It changed a moment ago, so it was not removed. Check it, then try again.",
+};
+
+/**
+ * Takes an unfinished application off the list for good. It names the revision the candidate was
+ * shown, so the server refuses one that has moved on since, above all one that may have been sent.
+ */
+export async function removeApplication(
+  application: Pick<Application, "id" | "revision">,
+  options: ApplicationsCallOptions = {},
+): Promise<{ ok: true } | { ok: false; message: string }> {
+  const result = await applicationsCall(
+    "POST",
+    `/api/platform/applications/${application.id}/cancel`,
+    {
+      ...options,
+      body: { expectedRevision: application.revision },
+      idempotencyKey: commandKey("cancel", application.id, application.revision),
+    },
+  );
+  if (result.ok && result.application.status === "cancelled") return { ok: true };
+  return {
+    ok: false,
+    message:
+      (result.ok ? undefined : REMOVE_REFUSED[result.code]) ??
+      "It could not be removed. Try again.",
+  };
 }
 
 /** One key per user action at one revision: a repeated click replays the same command. */

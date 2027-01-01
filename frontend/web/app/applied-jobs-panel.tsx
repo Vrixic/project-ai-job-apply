@@ -3,13 +3,16 @@
 import type { Application, ApplicationJobCopy } from "@ai-job-apply/api-contracts";
 import Link from "next/link";
 import { useEffect, useRef, useState } from "react";
-import { APPLICATIONS_CHANGED_EVENT, listApplications } from "../lib/applications-client";
+import { flushSync } from "react-dom";
+import {
+  APPLICATIONS_CHANGED_EVENT,
+  listApplications,
+  removeApplication,
+} from "../lib/applications-client";
 import { parseJobDetail } from "../lib/job-detail";
-import { applicationWaiting, confirmedAt, mayHaveBeenSent } from "./application-list-state";
-import { JobRow, RowDate } from "./job-row";
-
-/** Minutes left on a tailored resume are shown, so the list follows the clock. */
-const CLOCK_MS = 15_000;
+import { applicationWaiting, canRemove, mayHaveBeenSent } from "./application-list-state";
+import { ApplicationStatusLabel, useListClock } from "./application-status";
+import { JobRow } from "./job-row";
 
 /** The server answers few requests at once, and the rest of the page needs some of them. */
 const POSTING_CHECKS_AT_ONCE = 4;
@@ -18,6 +21,9 @@ interface JobName {
   title: string;
   company?: string;
 }
+
+/** Asks for every application whose posting is gone, where one application is named by its id. */
+const ALL_GONE = "all";
 
 const jobHref = (application: Application) =>
   `/jobs?job=${encodeURIComponent(application.canonicalJobId)}`;
@@ -41,18 +47,25 @@ export function AppliedJobsPanel({
   const checked = useRef(new Set<string>());
   const [failed, setFailed] = useState(false);
   const [refreshVersion, setRefreshVersion] = useState(0);
-  const [now, setNow] = useState(Date.now);
+  const now = useListClock();
   const headingRef = useRef<HTMLHeadingElement>(null);
+  /** What the candidate is asked about before it is removed. */
+  const [asking, setAsking] = useState<string>();
+  const [removing, setRemoving] = useState(false);
+  const removingRef = useRef(false);
+  const [removeNotice, setRemoveNotice] = useState<{ text: string; failed: boolean }>();
+  const mounted = useRef(true);
+  useEffect(() => {
+    mounted.current = true;
+    return () => {
+      mounted.current = false;
+    };
+  }, []);
 
   useEffect(() => {
     const refresh = () => setRefreshVersion((value) => value + 1);
     window.addEventListener(APPLICATIONS_CHANGED_EVENT, refresh);
     return () => window.removeEventListener(APPLICATIONS_CHANGED_EVENT, refresh);
-  }, []);
-
-  useEffect(() => {
-    const timer = window.setInterval(() => setNow(Date.now()), CLOCK_MS);
-    return () => window.clearInterval(timer);
   }, []);
 
   // What was done in an open job shows here once that job is closed or another one is opened.
@@ -74,7 +87,6 @@ export function AppliedJobsPanel({
         setFailed(true);
         return;
       }
-      setNow(Date.now());
       setCopies(result.jobs);
       setApplications(result.applications);
     });
@@ -170,6 +182,92 @@ export function AppliedJobsPanel({
     };
   };
 
+  const removable = closed.filter(canRemove);
+
+  /** Removes one after the other, and says exactly how many went. */
+  async function remove(chosen: readonly Application[]) {
+    if (removingRef.current || chosen.length === 0) return;
+    removingRef.current = true;
+    setRemoving(true);
+    setRemoveNotice(undefined);
+    const removed = new Set<string>();
+    let problem: string | undefined;
+    for (const application of chosen) {
+      const result = await removeApplication(application);
+      if (result.ok) removed.add(application.id);
+      else problem ??= result.message;
+    }
+    removingRef.current = false;
+    // Read again either way: a refused one has changed, and a lost answer may have removed it.
+    window.dispatchEvent(new Event(APPLICATIONS_CHANGED_EVENT));
+    if (!mounted.current) return;
+    setRemoving(false);
+    setAsking(undefined);
+    setApplications((current) => current?.filter(({ id }) => !removed.has(id)));
+    setRemoveNotice(
+      chosen.length === 1
+        ? { text: problem ?? "Application removed.", failed: problem !== undefined }
+        : {
+            text:
+              problem === undefined
+                ? `${removed.size} applications removed.`
+                : `${removed.size} of ${chosen.length} removed. The others are still in this list, so you can try again.`,
+            failed: problem !== undefined,
+          },
+    );
+    headingRef.current?.focus();
+  }
+
+  const removeButton = (key: string, label: string, name: string, className: string) => (
+    <button
+      type="button"
+      className={className}
+      data-remove={key}
+      aria-label={name}
+      disabled={removing}
+      onClick={() => {
+        setRemoveNotice(undefined);
+        setAsking(key);
+      }}
+    >
+      {label}
+    </button>
+  );
+
+  const question = (key: string, chosen: readonly Application[], words: string) =>
+    asking === key ? (
+      <fieldset className="applications-ask" aria-label={words}>
+        <p>
+          {words} You cannot pick {chosen.length === 1 ? "it" : "them"} up again.
+        </p>
+        <button
+          type="button"
+          className="danger-button"
+          disabled={removing}
+          onClick={() => void remove(chosen)}
+        >
+          {removing ? "Removing…" : chosen.length === 1 ? "Yes, remove it" : "Yes, remove them"}
+        </button>
+        <button
+          type="button"
+          className="secondary-button"
+          // biome-ignore lint/a11y/noAutofocus: the question took the place of the button that had the focus
+          autoFocus
+          disabled={removing}
+          onClick={(event) => {
+            const list = event.currentTarget.closest("section");
+            flushSync(() => setAsking(undefined));
+            list?.querySelector<HTMLElement>(`[data-remove="${key}"]`)?.focus();
+          }}
+        >
+          Keep {chosen.length === 1 ? "it" : "them"}
+        </button>
+      </fieldset>
+    ) : null;
+
+  const askToRemove = (application: Application, title: string) =>
+    question(application.id, [application], `Remove your application for ${title}?`);
+
   return (
     <section aria-label="Applications" className="applications">
       {failed ? (
@@ -191,6 +289,14 @@ export function AppliedJobsPanel({
       <h2 className="visually-hidden" ref={headingRef} tabIndex={-1}>
         Applications
       </h2>
+      {removeNotice ? (
+        <p
+          role={removeNotice.failed ? "alert" : "status"}
+          className="jobs-hint applications-removed"
+        >
+          {removeNotice.text}
+        </p>
+      ) : null}
       {!applications ? (
         failed ? null : (
           <p role="status" className="jobs-hint">
@@ -213,7 +319,7 @@ export function AppliedJobsPanel({
             <>
               <h2 className="applications-heading">In progress ({waiting.length})</h2>
               <ol className="job-results" aria-label="In progress">
-                {waiting.map(({ application, waiting: { text, outcomeNeeded } }) => {
+                {waiting.map(({ application, waiting: { outcomeNeeded } }) => {
                   const row = named(application);
                   // Whether it was submitted can be answered even when the posting is gone.
                   const job = mayHaveBeenSent(application)
@@ -224,21 +330,34 @@ export function AppliedJobsPanel({
                     <li key={application.id}>
                       <JobRow
                         {...job}
-                        status={<span data-urgent={outcomeNeeded}>{text}</span>}
+                        status={<ApplicationStatusLabel application={application} now={now} />}
                         action={
-                          job.href ? (
-                            <Link
-                              href={job.href}
-                              className={
-                                outcomeNeeded ? "button-link" : "button-link secondary-button"
-                              }
-                              aria-label={`${action}: ${job.title}`}
-                            >
-                              {action}
-                            </Link>
-                          ) : undefined
+                          asking === application.id ? undefined : (
+                            <>
+                              {job.href ? (
+                                <Link
+                                  href={job.href}
+                                  className={
+                                    outcomeNeeded ? "button-link" : "button-link secondary-button"
+                                  }
+                                  aria-label={`${action}: ${job.title}`}
+                                >
+                                  {action}
+                                </Link>
+                              ) : null}
+                              {canRemove(application)
+                                ? removeButton(
+                                    application.id,
+                                    "Remove",
+                                    `Remove: ${job.title}`,
+                                    "link-button",
+                                  )
+                                : null}
+                            </>
+                          )
                         }
                       />
+                      {askToRemove(application, job.title)}
                     </li>
                   );
                 })}
@@ -250,20 +369,11 @@ export function AppliedJobsPanel({
               <h2 className="applications-heading">Submitted ({submitted.length})</h2>
               <ol className="job-results" aria-label="Submitted">
                 {submitted.map((application) => {
-                  const at = confirmedAt(application);
                   return (
                     <li key={application.id}>
                       <JobRow
                         {...named(application)}
-                        status={
-                          <span>
-                            {at ? (
-                              <RowDate label="Submitted" word="Submitted" value={at} />
-                            ) : (
-                              "Submitted"
-                            )}
-                          </span>
-                        }
+                        status={<ApplicationStatusLabel application={application} now={now} />}
                       />
                     </li>
                   );
@@ -277,12 +387,43 @@ export function AppliedJobsPanel({
               <p className="jobs-hint">
                 These jobs are no longer on ApplyDash, so these applications cannot be finished.
               </p>
+              {removable.length > 1 && asking !== ALL_GONE
+                ? removeButton(
+                    ALL_GONE,
+                    `Remove all ${removable.length}`,
+                    `Remove all ${removable.length} applications whose job is gone`,
+                    "secondary-button applications-remove-all",
+                  )
+                : null}
+              {question(
+                ALL_GONE,
+                removable,
+                `Remove all ${removable.length} applications whose job is gone?`,
+              )}
               <ol className="job-results" aria-label="Posting gone">
-                {closed.map((application) => (
-                  <li key={application.id}>
-                    <JobRow {...named(application)} href={undefined} note={undefined} />
-                  </li>
-                ))}
+                {closed.map((application) => {
+                  const row = named(application);
+                  return (
+                    <li key={application.id}>
+                      <JobRow
+                        {...row}
+                        href={undefined}
+                        note={undefined}
+                        action={
+                          canRemove(application) && asking !== application.id
+                            ? removeButton(
+                                application.id,
+                                "Remove",
+                                `Remove: ${row.title}`,
+                                "link-button",
+                              )
+                            : undefined
+                        }
+                      />
+                      {askToRemove(application, row.title)}
+                    </li>
+                  );
+                })}
               </ol>
             </>
           ) : null}

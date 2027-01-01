@@ -15,6 +15,7 @@ import {
   useSyncExternalStore,
 } from "react";
 import { APPLICATIONS_CHANGED_EVENT, listAppliedApplications } from "../lib/applications-client";
+import { fromOlderPlatform } from "../lib/job-search-older-platform";
 import { JOBS_VIEWS, type JobsView, jobsViewAddress, jobsViewFrom } from "../lib/jobs-view";
 import {
   addSavedJobs,
@@ -24,8 +25,10 @@ import {
 } from "../lib/known-saved-jobs";
 import { clearLastJobSearch, readLastJobSearch, saveLastJobSearch } from "../lib/last-job-search";
 import { JobPostingSlot } from "./job-posting-slot";
-import { JobColumns, JobRow, rowLocation } from "./job-row";
+import { isNewJob, JobColumns, JobRow, rowLocation } from "./job-row";
 import {
+  type ActiveFilter,
+  activeFilters,
   appendJobSearchPage,
   buildJobSearchRequest,
   hasJobFilters,
@@ -33,7 +36,9 @@ import {
   jobSearchFailureAction,
   noJobsMatch,
 } from "./job-search-state";
+import { JobsListAddress } from "./jobs-list-address";
 import { SAVED_JOBS_CHANGED_EVENT } from "./saved-jobs-panel";
+import { WayOfWorkingFilter } from "./way-of-working-filter";
 
 // Applications is shown only when the deployment turns the surface on at build time; the platform
 // still refuses callers whose token lacks the Applications permissions.
@@ -43,6 +48,7 @@ const initialFields: JobSearchFields = {
   query: "",
   company: "",
   location: "",
+  workModes: [],
   sort: "relevance",
 };
 
@@ -57,6 +63,7 @@ const jobSearchTimeoutMilliseconds = 20_000;
 const saveJobTimeoutMessage = "Saving timed out. Try again; nothing is saved twice.";
 const removeJobTimeoutMessage = "Removing timed out. Try again.";
 const removeJobFailureMessage = "The job could not be removed from your Saved list. Try again.";
+const unsaidLeftOut = "Jobs that do not say their way of working are left out.";
 const saveJobFailureMessage = "The job could not be saved. Try again; nothing is saved twice.";
 
 interface SaveJobIntent {
@@ -84,7 +91,7 @@ interface JobSearchChain {
 }
 
 type JobSearchRequestResult =
-  | { action: "success"; page: JobSearchPage }
+  | { action: "success"; page: JobSearchPage; older: boolean }
   | { action: "restart" }
   | { action: "error"; message: string };
 
@@ -112,6 +119,7 @@ export function JobSearchForm({
   authenticated,
   savedPanel,
   appliedPanel,
+  setupLine,
   detail,
   selectedJobId,
 }: {
@@ -123,6 +131,8 @@ export function JobSearchForm({
    * only while the tab is open, so what it lists is read anew each time.
    */
   appliedPanel?: ReactNode;
+  /** One line above the jobs, for someone who cannot apply yet. */
+  setupLine?: ReactNode;
   /** The open job: beside the list on a wide screen, a screen of its own on a narrow one. */
   detail?: ReactNode;
   /** Which job `detail` shows, to mark its row and to save it. */
@@ -134,6 +144,9 @@ export function JobSearchForm({
   // it was opened from stays as it is.
   const address = useSearchParams();
   const wantedView = address?.has("job") ? undefined : jobsViewFrom(address?.get("view"));
+  const wantedWords = address?.has("job")
+    ? undefined
+    : address?.get("query")?.trim().slice(0, 200).trim() || undefined;
   const addressView = wantedView === "applications" && !appliedPanel ? "search" : wantedView;
   const [seenAddressView, setSeenAddressView] = useState(addressView);
   const [jobsView, setJobsView] = useState<JobsView>(addressView ?? "search");
@@ -146,6 +159,7 @@ export function JobSearchForm({
   const tabRefs = useRef(new Map<JobsView, HTMLButtonElement>());
   const [filtersOpen, setFiltersOpen] = useState(false);
   const filterFormId = useId();
+  const filtersToggle = useRef<HTMLButtonElement>(null);
   const root = useRef<HTMLDivElement>(null);
   const keywords = useRef<HTMLInputElement>(null);
   const previousJobId = useRef(selectedJobId);
@@ -155,6 +169,8 @@ export function JobSearchForm({
   const [appliedJobIds, setAppliedJobIds] = useState<ReadonlySet<string>>(() => new Set());
   const [appliedRefresh, setAppliedRefresh] = useState(0);
   const [cursor, setCursor] = useState<string>();
+  /** The platform that answered does not know when a job was added or its way of working. */
+  const [olderPlatform, setOlderPlatform] = useState(false);
   const [searching, setSearching] = useState(false);
   const [savingJobId, setSavingJobId] = useState<string>();
   const [message, setMessage] = useState<string>();
@@ -225,7 +241,9 @@ export function JobSearchForm({
     focusToRestore.current = undefined;
     // On a touch screen, focusing a text field would open the keyboard over the results.
     const touch = window.matchMedia?.("(pointer: coarse)").matches === true;
-    if (authenticatedRef.current && !(touch && target instanceof HTMLInputElement)) target.focus();
+    if (!authenticatedRef.current || (touch && target instanceof HTMLInputElement)) return;
+    // On a phone the filters fold away after a search, and the pressed button with them.
+    (target.checkVisibility?.() === false ? filtersToggle.current : target)?.focus();
   }, [searching, savingJobId]);
 
   // A link inside a list that leads to another list goes away with it; the new tab takes the focus.
@@ -280,7 +298,7 @@ export function JobSearchForm({
   // memory only, never in browser storage.
   // biome-ignore lint/correctness/useExhaustiveDependencies: runs once, when the page opens
   useEffect(() => {
-    if (!authenticatedRef.current) return;
+    if (!authenticatedRef.current || wantedWords) return;
     const saved = readLastJobSearch();
     if (!saved) {
       // The Jobs page opens on a list, not on an empty screen.
@@ -294,7 +312,17 @@ export function JobSearchForm({
     setSubmittedFields(saved.fields);
     setItems(saved.items);
     setCursor(saved.cursor);
+    setOlderPlatform(saved.olderPlatform === true);
   }, []);
+
+  // A link can ask for a search, such as for jobs like one that is gone. It leaves the address once
+  // it is taken up, so a reload, Back or a later search does not meet it again.
+  // biome-ignore lint/correctness/useExhaustiveDependencies: only new words, or the end of the search before them, start it.
+  useEffect(() => {
+    if (!wantedWords || !authenticated || searching) return;
+    window.history.replaceState(null, "", jobsViewAddress("search"));
+    void startSearch({ ...initialFields, query: wantedWords });
+  }, [wantedWords, authenticated, searching]);
 
   // The search is kept while it has results, replaced by the next one, and dropped when a search finds
   // nothing or the candidate signs out.
@@ -305,11 +333,16 @@ export function JobSearchForm({
     }
     if (!submittedFields || searching) return;
     if (items.length > 0) {
-      saveLastJobSearch({ fields: submittedFields, items, ...(cursor ? { cursor } : {}) });
+      saveLastJobSearch({
+        fields: submittedFields,
+        items,
+        ...(cursor ? { cursor } : {}),
+        ...(olderPlatform ? { olderPlatform } : {}),
+      });
     } else {
       clearLastJobSearch();
     }
-  }, [authenticated, submittedFields, searching, items, cursor]);
+  }, [authenticated, submittedFields, searching, items, cursor, olderPlatform]);
 
   function update<Key extends keyof JobSearchFields>(key: Key, value: JobSearchFields[Key]) {
     setFields((current) => ({ ...current, [key]: value }));
@@ -354,7 +387,14 @@ export function JobSearchForm({
           const searchResponse = await fetch("/api/platform/jobs/search", {
             method: "POST",
             headers: { "content-type": "application/json" },
-            body: JSON.stringify(buildJobSearchRequest(requestFields, nextCursor)),
+            // Going on with a list keeps the words its cursor was made with.
+            body: JSON.stringify(
+              buildJobSearchRequest(
+                requestFields,
+                nextCursor,
+                nextCursor !== undefined && olderPlatform,
+              ),
+            ),
             signal: controller.signal,
           });
           if (!searchResponse.ok) {
@@ -367,7 +407,11 @@ export function JobSearchForm({
               ? { action: "restart" }
               : { action: "error", message: problem.message };
           }
-          return { action: "success", page: (await searchResponse.json()) as JobSearchPage };
+          return {
+            action: "success",
+            page: (await searchResponse.json()) as JobSearchPage,
+            older: fromOlderPlatform(searchResponse),
+          };
         })(),
         deadline,
       ]);
@@ -375,6 +419,7 @@ export function JobSearchForm({
       if (response.action === "restart") return "restart";
       if (response.action === "error") throw new Error(response.message);
       const { page } = response;
+      if (!nextCursor) setOlderPlatform(response.older);
       setItems((current) => (nextCursor ? appendJobSearchPage(current, page) : page.items));
       setCursor(page.nextCursor);
       setMessage(page.items.length === 0 && !nextCursor ? noJobsMatch(requestFields) : undefined);
@@ -439,9 +484,11 @@ export function JobSearchForm({
       focused instanceof HTMLElement && root.current?.contains(focused) ? focused : undefined;
   }
 
-  async function startSearch(nextFields: JobSearchFields) {
+  /** `boxes`: what the form shows, when it holds changes that are not part of this search. */
+  async function startSearch(nextFields: JobSearchFields, boxes: JobSearchFields = nextFields) {
     if (!authenticatedRef.current || searchChain.current) return;
-    setFields(nextFields);
+    setFiltersOpen(false);
+    setFields(boxes);
     setSubmittedFields(nextFields);
     setItems([]);
     setCursor(undefined);
@@ -458,6 +505,16 @@ export function JobSearchForm({
     // The button that was pressed goes away with the filters it cleared.
     focusToRestore.current = keywords.current ?? undefined;
     await startSearch({ ...initialFields, sort: fields.sort });
+  }
+
+  async function removeFilter(filter: ActiveFilter) {
+    // The button that was pressed goes away with its filter.
+    focusToRestore.current = filtersToggle.current ?? undefined;
+    if (!submittedFields) return;
+    // Words typed but not searched for stay in their boxes, and are not searched for now either.
+    const box = filter.key === "company" || filter.key === "location" ? filter.key : undefined;
+    const edited = box !== undefined && fields[box].trim() !== submittedFields[box].trim();
+    await startSearch(filter.remove(submittedFields), edited ? fields : filter.remove(fields));
   }
 
   /** Saves a job or, given its entry on the saved list, takes it off. */
@@ -584,6 +641,8 @@ export function JobSearchForm({
     );
   }
 
+  const shownFilters = submittedFields ? activeFilters(submittedFields) : [];
+
   const primaryFilters = (
     <>
       <label className="job-filter job-filter-keywords">
@@ -600,12 +659,13 @@ export function JobSearchForm({
       </label>
       {/* Shown only on a narrow screen, where the other filters stay folded away until asked for. */}
       <button
+        ref={filtersToggle}
         type="button"
         className="job-filters-toggle secondary-button"
         aria-expanded={filtersOpen}
         onClick={() => setFiltersOpen((open) => !open)}
       >
-        Filters
+        Filters{shownFilters.length > 0 ? ` (${shownFilters.length})` : ""}
       </button>
       <label className="job-filter">
         <span>Company</span>
@@ -625,6 +685,13 @@ export function JobSearchForm({
           disabled={!authenticated || searching}
         />
       </label>
+      {olderPlatform ? null : (
+        <WayOfWorkingFilter
+          chosen={fields.workModes}
+          onChange={(workModes) => update("workModes", workModes)}
+          disabled={searching}
+        />
+      )}
       {hasJobFilters(fields) || (submittedFields && hasJobFilters(submittedFields)) ? (
         <button
           type="button"
@@ -653,7 +720,7 @@ export function JobSearchForm({
           disabled={!authenticated || searching}
         >
           <option value="relevance">Relevance</option>
-          <option value="freshness">Newest first</option>
+          <option value="added">{olderPlatform ? "Recently checked" : "Newest first"}</option>
         </select>
       </label>
       <button
@@ -706,7 +773,7 @@ export function JobSearchForm({
           hiddenApplied > 0
             ? ` ${hiddenApplied} you already applied to ${hiddenApplied === 1 ? "is" : "are"} in Applications.`
             : ""
-        }`
+        }${submittedFields.workModes.length > 0 ? ` ${unsaidLeftOut}` : ""}`
       : undefined;
   const shownMessage = message ?? loaded;
   const nothingFound =
@@ -725,6 +792,9 @@ export function JobSearchForm({
       {nothingFound ? <strong>{shownMessage}</strong> : shownMessage}
       {nothingFound && submittedFields && hasJobFilters(submittedFields) ? (
         <>
+          {submittedFields.workModes.length > 0 ? (
+            <span className="jobs-message-next">{unsaidLeftOut} </span>
+          ) : null}
           <span className="jobs-message-next">Try fewer words, or start again.</span>
           <button type="button" onClick={() => void clearSearch()}>
             Clear search
@@ -752,7 +822,7 @@ export function JobSearchForm({
       {visibleItems.length > 0 ? <h2 className="visually-hidden">Search results</h2> : null}
       {visibleItems.length > 0 && (
         <>
-          <JobColumns date="Last checked" />
+          <JobColumns date={olderPlatform ? "Last checked" : "Added"} />
           <ol className="job-results" aria-label="Job search results">
             {visibleItems.map((job) => (
               <li key={job.id}>
@@ -766,7 +836,19 @@ export function JobSearchForm({
                   location={
                     job.locations.length > 0 ? rowLocation(job.locations) : "Location flexible"
                   }
-                  date={{ label: "Last checked", word: "Checked", value: job.lastVerifiedAt }}
+                  {...(olderPlatform
+                    ? {
+                        date: {
+                          label: "Last checked",
+                          word: "Checked",
+                          value: job.lastVerifiedAt,
+                        },
+                      }
+                    : {
+                        date: { label: "Added", word: "Added", value: job.firstObservedAt },
+                        isNew: isNewJob(job.firstObservedAt, Date.now()),
+                        workModes: job.workModes,
+                      })}
                   action={saveButton(job.id, job.title)}
                 />
               </li>
@@ -863,11 +945,37 @@ export function JobSearchForm({
           <div className="job-filter-secondary" hidden={jobsView !== "search"}>
             {sortAndSubmit(filterFormId)}
           </div>
+          {/* A phone folds the filters away, so what is still on shows here. */}
+          {shownFilters.length > 0 ? (
+            <ul
+              className="job-filters-on"
+              aria-label="Filters that are on"
+              hidden={jobsView !== "search"}
+            >
+              {shownFilters.map((filter) => (
+                <li key={filter.key}>
+                  <button
+                    type="button"
+                    className="secondary-button"
+                    aria-label={`${filter.value}: remove this ${filter.kind} filter`}
+                    disabled={searching}
+                    onClick={() => void removeFilter(filter)}
+                  >
+                    <span>{filter.value}</span>
+                    <svg viewBox="0 0 24 24" aria-hidden="true">
+                      <path d="M6 6l12 12M18 6L6 18" />
+                    </svg>
+                  </button>
+                </li>
+              ))}
+            </ul>
+          ) : null}
         </div>
         {jobsView === "search" || messageAbout === "save" ? status : null}
         <div className="jobs-split">
           <div className="jobs-list">
             <div {...panel("search")}>
+              {setupLine}
               {!shownMessage && !searching && visibleItems.length === 0 ? (
                 <p className="jobs-hint">Choose any filters you want, then press Search.</p>
               ) : null}
@@ -899,7 +1007,9 @@ export function JobSearchForm({
                 {selectedJobId ? saveButton(selectedJobId) : null}
                 <span className="jobs-posting" ref={setPostingSlot} />
               </div>
-              <JobPostingSlot.Provider value={postingSlot}>{detail}</JobPostingSlot.Provider>
+              <JobsListAddress.Provider value={jobsViewAddress(jobsView)}>
+                <JobPostingSlot.Provider value={postingSlot}>{detail}</JobPostingSlot.Provider>
+              </JobsListAddress.Provider>
             </section>
           ) : null}
         </div>

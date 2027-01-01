@@ -98,10 +98,10 @@ export function buildJobPreferenceRequest(fields: JobPreferenceFields): JobPrefe
   const targetRoles = normalizePreferenceValues(fields.targetRoles);
   const locations = normalizePreferenceValues(fields.locations);
   if (locations.length > 10) {
-    return { ok: false, message: "Save no more than ten locations." };
+    return { ok: false, message: "Save no more than ten places." };
   }
   if (fields.workModes.length === 0) {
-    return { ok: false, message: "Select at least one work mode." };
+    return { ok: false, message: "Tick at least one way you are willing to work." };
   }
 
   const salaryMinimum = fields.salaryMinimum.trim();

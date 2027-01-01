@@ -3,21 +3,24 @@ import { type AnswerOfferView, showAnswerOffer } from "./answer-offer-view";
 import type { ApprovedHandoff } from "./application-handoff";
 import { FORM_CAPTURE_FAILURE, HANDOFF_FAILURE } from "./application-handoff";
 import {
+  type ChoiceReplies,
   type ChoiceResult,
   type ChoiceResultsView,
   choiceLines,
   choiceSummary,
   isChoiceResult,
+  needsOk,
   showChoiceResults,
 } from "./choice-results";
 import { extensionConfiguration } from "./config";
 import { type DraftOffer, offerDrafts } from "./draft-choice";
 import { STEPPED_BUDGET_MS } from "./execution-budget";
+import { fieldName, inFormOrder } from "./field-names";
 import { parseFillProgressMessage } from "./fill-progress";
 import { type FillProgressView, showFillProgress } from "./fill-progress-view";
 import { formFoundText, formRefusedText } from "./form-link-view";
 import { afterSubmit, outcomeUnknown, type ResultLine, readNotes } from "./run-result";
-import { resultLink, showRunResult } from "./run-result-view";
+import { outward, resultLink, showRunResult } from "./run-result-view";
 import type { AnswerOffer } from "./saved-answers";
 import { isTokenRenewal } from "./session-change";
 import { siteAccessBuilt } from "./site-access";
@@ -31,6 +34,8 @@ const WORKER_HEARTBEAT_MS = 20_000;
 /** How often, and how far apart, a page is looked at before it is said to hold no form. */
 const FORM_LOOKS = 3;
 const FORM_LOOK_AGAIN_MS = 1_500;
+/** When it is looked at again, quietly, after that: a form can open in place, at the same address. */
+const LATE_LOOKS_MS = [3_000, 8_000, 20_000];
 
 /**
  * How long the panel waits for each answer before it stops waiting and says so. Every step has its
@@ -67,9 +72,41 @@ interface Press {
   uncertain: boolean;
 }
 
-/** Shown when this build may not act on the employer site on screen (its registry gate is closed). */
-const SWITCHED_OFF =
-  "Autofill is switched off for this employer site in this build of the extension, so nothing can be filled here. Fill in the page yourself. (A Workday site needs the owner's authorization record in the build.)";
+/** What works on a page where nothing can be filled: the main button is never Fill there. */
+type Blocked =
+  /** The answers can be copied into the form in front. */
+  | "copy"
+  /** The same, on a site that is switched off: looking at the page again changes nothing. */
+  | "off"
+  /** The page may not be the job's, so the answers stay away from it: the resume is the help. */
+  | "resume"
+  /** The way on is another page, or a press the message names. */
+  | "elsewhere"
+  /** Only a new Apply on the website helps. */
+  | "apply";
+
+const BLOCKED_STAGES: Readonly<Record<string, Blocked>> = {
+  "provider-off": "off",
+  "form-none": "copy",
+  "form-several": "copy",
+  "form-job": "resume",
+  "form-title": "resume",
+  "form-employer": "resume",
+  "form-sign-in": "elsewhere",
+  "form-page-access": "elsewhere",
+  "form-page-changed": "elsewhere",
+};
+const blockedAt = (stage: unknown): Blocked | undefined =>
+  typeof stage === "string" && Object.hasOwn(BLOCKED_STAGES, stage)
+    ? BLOCKED_STAGES[stage]
+    : undefined;
+
+/** Shown when this extension may not act on the employer site on screen (its registry gate is closed). */
+const SWITCHED_OFF = {
+  headline: "We cannot fill in this employer's form yet.",
+  rest: "Nothing was filled or sent. You can still apply: copy your answers into the form.",
+};
+const ANSWERS = "Your answers";
 
 /** What must stay in reach without a link: open questions, and a fill that did not end complete. */
 const UNFINISHED = [
@@ -130,7 +167,13 @@ export function mountApplicationHandoff() {
   const heading = section.querySelector<HTMLElement>("#application-handoff-heading");
   const companyLine = section.querySelector<HTMLElement>("[data-handoff-company]");
   const promise = section.querySelector<HTMLElement>("[data-native-promise]");
-  const nativeInstructions = section.querySelector<HTMLElement>("[data-native-instructions]");
+  const resumeLink = document.createElement("a");
+  resumeLink.className = "link-button";
+  resumeLink.dataset.handoffResume = "";
+  resumeLink.textContent = "Get my resume";
+  resumeLink.hidden = true;
+  front?.append(resumeLink);
+  const back = section.querySelector<HTMLButtonElement>("[data-handoff-back]");
   const execution = extensionConfiguration.applicationExecutionEnabled;
   const control = (name: string) => section.querySelector<HTMLButtonElement>(`[data-${name}]`);
   const openForm = control("native-open-form");
@@ -138,19 +181,11 @@ export function mountApplicationHandoff() {
   const applyButton = control("native-apply");
   const fillButton = control("native-fill");
   const formButton = control("handoff-form");
-  const nativeClear = control("native-clear");
   const FILL_LABEL = fillButton?.textContent ?? "";
   /** In this order, in front or under More options. */
-  const buttons = [
-    openForm,
-    selectButton,
-    applyButton,
-    fillButton,
-    load,
-    formButton,
-    nativeClear,
-    clear,
-  ].filter((button): button is HTMLButtonElement => button !== null);
+  const buttons = [openForm, selectButton, applyButton, fillButton, load, clear].filter(
+    (button): button is HTMLButtonElement => button !== null,
+  );
 
   /** The job of the application on screen, once ApplyDash has said which one it is. */
   let job: { link: string; title: string; company: string } | undefined;
@@ -163,6 +198,10 @@ export function mountApplicationHandoff() {
   let lastExpires: unknown;
   /** The page was filled for the candidate, who submits it there. */
   let filled = false;
+  /** Why nothing can be filled on the page in front, as the message on screen says it. */
+  let blocked: Blocked | undefined;
+  /** The page that was refused, for as long as that stands: `none` if it only had no form yet. */
+  let refusal: { link: string; key: string | undefined; none: boolean } | undefined;
   const closed = () =>
     settled && (input.value === "" || settled.link === input.value) ? settled.state : undefined;
   /** Puts each button where it belongs now. Called after anything that changes that. */
@@ -175,19 +214,45 @@ export function mountApplicationHandoff() {
       companyLine.textContent = named?.company ?? "";
       companyLine.hidden = !named?.company;
     }
-    for (const button of [selectButton, applyButton, fillButton])
-      if (button) button.hidden = state !== undefined || !execution;
-    for (const button of [load, formButton]) if (button) button.hidden = state !== undefined;
+    /** The approved answers are on screen, to be copied by hand. */
+    const copying = snapshot !== undefined;
+    const fillable = execution && state === undefined && blocked === undefined && !copying;
+    for (const button of [applyButton, fillButton]) if (button) button.hidden = !fillable;
+    const elsewhere = blocked === "elsewhere";
+    if (selectButton) {
+      selectButton.hidden =
+        !execution ||
+        state !== undefined ||
+        copying ||
+        !(
+          text.includes(selectButton.textContent ?? "") ||
+          blocked === "copy" ||
+          blocked === "resume" ||
+          (refusal !== undefined && blocked === "elsewhere")
+        );
+      selectButton.classList.toggle("secondary", !elsewhere);
+    }
+    openForm?.classList.toggle("secondary", !elsewhere);
+    load.hidden = state !== undefined || copying;
+    const copyFirst = blocked === "copy" || blocked === "off";
+    load.classList.toggle("secondary", !copyFirst);
+    resumeLink.hidden =
+      state !== undefined ||
+      copying ||
+      input.value === "" ||
+      blocked === undefined ||
+      blocked === "apply";
+    outward(resumeLink, input.value);
+    resumeLink.classList.toggle("secondary", blocked !== "resume");
+    if (back) back.hidden = !copying;
+    if (formButton) formButton.hidden = state !== undefined;
     if (state && openForm) openForm.hidden = true;
-    for (const words of [promise, nativeInstructions])
-      if (words) words.hidden = state !== undefined || !execution;
+    if (promise) promise.hidden = !fillable;
     if (fillButton) fillButton.textContent = filled ? "Fill again" : FILL_LABEL;
     if (!front || !tools) return;
-    const inFront = new Set<HTMLButtonElement | null>([openForm, fillButton]);
+    const inFront = new Set<HTMLButtonElement | null>([openForm, fillButton, selectButton]);
     if (!filled) inFront.add(applyButton);
-    // A message that names a button puts that button beside it.
-    for (const button of [selectButton, load, nativeClear])
-      if (button?.textContent && text.includes(button.textContent)) inFront.add(button);
+    if (copyFirst || (load.textContent && text.includes(load.textContent))) inFront.add(load);
     if (state === "submitted" || state === "unknown") inFront.add(clear);
     buttons.forEach((button, index) => {
       const place = inFront.has(button) ? front : tools;
@@ -196,13 +261,21 @@ export function mountApplicationHandoff() {
       if (place === tools && (button === document.activeElement || press?.button === button))
         return;
       const focused = button === document.activeElement;
-      const next = buttons.slice(index + 1).find((other) => other.parentElement === place);
+      const next =
+        buttons.slice(index + 1).find((other) => other.parentElement === place) ??
+        (place === front ? resumeLink : null);
       place.insertBefore(button, next ?? null);
       if (focused) button.focus({ preventScroll: true });
     });
   };
   /** The panel's one status line. An error looks like one and is announced at once. */
-  const write = (words: Words, tone?: "error", codes: readonly string[] = []) => {
+  const write = (
+    words: Words,
+    tone?: "error",
+    codes: readonly string[] = [],
+    nothingToFill?: Blocked,
+  ) => {
+    blocked = nothingToFill;
     status.setAttribute("role", tone ? "alert" : "status");
     status.setAttribute("aria-live", tone ? "assertive" : "polite");
     if (tone) status.dataset.tone = tone;
@@ -226,6 +299,30 @@ export function mountApplicationHandoff() {
     }
     arrange();
   };
+  /** What the card says now, to be put back after the candidate was elsewhere for a moment. */
+  const standing = () => ({
+    words: [...status.childNodes],
+    lists: [...(result?.childNodes ?? [])],
+    tone: status.dataset.tone === "error" ? ("error" as const) : undefined,
+    support: support?.textContent ?? "",
+    blocked,
+  });
+  type Standing = ReturnType<typeof standing>;
+  const restore = (stood: Standing) => {
+    write("", stood.tone, [], stood.blocked);
+    status.append(...stood.words);
+    result?.append(...stood.lists);
+    if (result) result.hidden = stood.lists.length === 0;
+    if (support) {
+      support.textContent = stood.support;
+      support.hidden = stood.support === "";
+    }
+    arrange();
+  };
+  /** What was said before the answers were shown. */
+  let resting: Standing | undefined;
+  /** What was said of the prepared page, while another page or no panel is in front. */
+  let away: { link: string; stood: Standing } | undefined;
   /** The application went out, may have, or is being sent: what the panel shows instead. */
   const showSettled = (codes: readonly string[] = []) => {
     if (!settled) return;
@@ -321,7 +418,7 @@ export function mountApplicationHandoff() {
   /** What AI answered on the pages of the run in progress, one list for each time it was asked. */
   const stepViews: ChoiceResultsView[] = [];
   let stepResults: ChoiceResult[] = [];
-  let stepConfirmed = 0;
+  let stepConfirmed: ChoiceReplies["chosen"] = [];
   /** The candidate's own answers from the page, offered to be saved. It outlives the run. */
   let answerOffer: AnswerOfferView | undefined;
   const showOffer = (offers: readonly AnswerOffer[]) => {
@@ -343,7 +440,7 @@ export function mountApplicationHandoff() {
   const clearStepChoices = () => {
     for (const view of stepViews.splice(0)) view.dispose();
     stepResults = [];
-    stepConfirmed = 0;
+    stepConfirmed = [];
   };
   const showStepChoices = (result: ChoiceResult) => {
     stepResults.push(result);
@@ -356,7 +453,8 @@ export function mountApplicationHandoff() {
             accept,
           });
           const chosen = answer?.ok === true && answer.applied === true;
-          if (chosen) stepConfirmed += 1;
+          const proposal = result.proposals.find((one) => one.ref === ref);
+          if (chosen && proposal && "option" in proposal) stepConfirmed.push(proposal);
           return chosen;
         }),
       );
@@ -372,7 +470,7 @@ export function mountApplicationHandoff() {
       {
         asked: stepResults.reduce((sum, result) => sum + result.asked, 0),
         applied,
-        proposals: stepConfirmed ? stepResults.flatMap((result) => result.proposals) : [],
+        proposals: stepConfirmed.length ? stepResults.flatMap((result) => result.proposals) : [],
         left: 0,
         ...(unavailable ? { unavailable } : {}),
       },
@@ -403,9 +501,15 @@ export function mountApplicationHandoff() {
     return answer?.ok === true && answer.shown === true;
   };
   /** How a press ended. Not shown over a newer press, nor after the panel stopped listening. */
-  const tell = (own: Press, words: Words, tone?: "error", codes: readonly string[] = []) => {
+  const tell = (
+    own: Press,
+    words: Words,
+    tone?: "error",
+    codes: readonly string[] = [],
+    nothingToFill?: Blocked,
+  ) => {
     if (own.silent || (press && press !== own)) return false;
-    write(words, tone, codes);
+    write(words, tone, codes, nothingToFill);
     // The result comes first; what was filled is listed below it.
     fillView?.below(result ?? undefined);
     return true;
@@ -431,13 +535,15 @@ export function mountApplicationHandoff() {
     const counts = showRunResult(
       result,
       names.length && more > 0
-        ? [...lines, { kind: "left", text: `And ${more} more on the page.` }]
+        ? [...lines, { kind: "left", text: `And ${more} more on the page.`, intro: true }]
         : lines,
       [
         ...names.map((label, index) => ({ label, show: () => showQuestion(index, label) })),
         ...open.map(({ label, required }) => ({ label, optional: !required })),
       ],
+      new URL("/profile?tab=background", extensionConfiguration.applicationHandoffWebOrigin).href,
     );
+    for (const view of [...stepViews, choiceView]) view?.listed();
     const said = [
       counts.left ? `${counts.left} left for you` : "",
       counts.check ? `${counts.check} to check` : "",
@@ -667,7 +773,8 @@ export function mountApplicationHandoff() {
     const goOn = `ApplyDash may continue on ${site}. Go to the application form there, and this panel goes on by itself. If it does not, press Use this employer page.`;
     if (answer.held === true) {
       // The page in front is another site, so the way on is back to the job's own.
-      if (status.textContent === said && !(await activeTabKey())?.visible) write(goOn);
+      if (status.textContent === said && !(await activeTabKey())?.visible)
+        write(goOn, undefined, [], "elsewhere");
       return;
     }
     if (answer.declined === true) return;
@@ -675,11 +782,14 @@ export function mountApplicationHandoff() {
       siteView = undefined;
       if (!allowed) {
         write(
-          `${site} was not allowed. Autofill still works: click the ApplyDash icon on the page with the application form.`,
+          `${site} was not allowed. ApplyDash can still fill in the form: click the ApplyDash icon on the page with the application form.`,
+          undefined,
+          [],
+          "elsewhere",
         );
         return;
       }
-      write(goOn);
+      write(goOn, undefined, [], "elsewhere");
       preparedFor = undefined;
       void offerPendingIntent();
     });
@@ -695,6 +805,10 @@ export function mountApplicationHandoff() {
     hideSite();
     clearTimeout(opening);
     opening = undefined;
+    resting = away = refusal = undefined;
+    clearTimeout(lateTimer);
+    // The answers on screen make way for the press.
+    if (snapshot) void endPreview();
     busy = true;
     press = {
       button,
@@ -707,12 +821,12 @@ export function mountApplicationHandoff() {
     return press;
   };
   /** The opened form's page is there, or is not coming: the panel is back. */
-  const endOpening = (text: string, tone?: "error") => {
+  const endOpening = (text: string, tone?: "error", nothingToFill?: Blocked) => {
     if (opening === undefined) return;
     clearTimeout(opening);
     opening = undefined;
     working.end();
-    write(text, tone);
+    write(text, tone, [], nothingToFill);
   };
   /** The employer page is being opened: the view stays until it is prepared, a step of its own. */
   const awaitPage = (own: Press, late: string) => {
@@ -720,7 +834,46 @@ export function mountApplicationHandoff() {
     press = undefined;
     busy = false;
     own.button.disabled = false;
-    opening = setTimeout(() => endOpening(late, "error"), OPENING_MS);
+    opening = setTimeout(() => endOpening(late, "error", "elsewhere"), OPENING_MS);
+  };
+  let lateTimer: ReturnType<typeof setTimeout> | undefined;
+  /** Nothing else was started or shown since the page was refused, and the page is in front. */
+  const stillRefused = async (at: typeof refusal) => {
+    const idle = () =>
+      at !== undefined &&
+      refusal === at &&
+      !busy &&
+      snapshot === undefined &&
+      input.value === at.link &&
+      document.visibilityState !== "hidden";
+    return idle() && (await activeTabKey())?.key === at?.key && idle();
+  };
+  /**
+   * A page without a form is looked at a few more times, without a word: nothing on screen changes
+   * unless there is a form now. Then the page is prepared as if the candidate had pressed it.
+   */
+  const lookLater = (look = 0) => {
+    clearTimeout(lateTimer);
+    const at = refusal;
+    const wait = LATE_LOOKS_MS[look];
+    if (!at?.none || wait === undefined) return;
+    lateTimer = setTimeout(async () => {
+      const see = (action: string) =>
+        ask({ action, reviewLink: at.link }, ANSWER_MS.page).catch(() => undefined);
+      if (await stillRefused(at)) {
+        const selected = await see("application_native_select");
+        const there =
+          selected?.ok === true ||
+          (selected?.stage === "employer-tab" &&
+            refusal === at &&
+            (await see("application_native_find_form"))?.ok === true);
+        if (there && (await stillRefused(at))) {
+          selectButton?.click();
+          return;
+        }
+      }
+      if (refusal === at) lookLater(look + 1);
+    }, wait);
   };
   const FORM_LATE =
     "The application form has not finished opening. Check the employer tab. When the form is there, press Use this employer page.";
@@ -773,13 +926,15 @@ export function mountApplicationHandoff() {
         awaitPage(own, FORM_LATE);
         return { said: true };
       }
-      tell(own, foundText);
       if (openForm) openForm.hidden = false;
+      tell(own, foundText, undefined, [], "elsewhere");
       return { said: true };
     }
     if (refusedText) {
       const next = refusedTone(found?.stage) === undefined;
       if (!next) wanted = undefined;
+      refusal = { link: reviewLink, key: page?.key, none: found?.stage === "form-none" };
+      lookLater();
       tell(
         own,
         waiting && found?.stage === "form-page-access"
@@ -790,6 +945,8 @@ export function mountApplicationHandoff() {
             }`
           : refusedText,
         refusedTone(found?.stage),
+        [],
+        blockedAt(found?.stage),
       );
       if (SITE_STAGES.includes(String(found?.stage))) void offerSite(reviewLink);
       return { said: true };
@@ -820,6 +977,8 @@ export function mountApplicationHandoff() {
           refused ??
             "The application form could not be opened. Press Open the application form to try again.",
           "error",
+          [],
+          blockedAt(opened?.stage) ?? "elsewhere",
         );
       }
     } catch {
@@ -829,53 +988,17 @@ export function mountApplicationHandoff() {
         own,
         "The application form could not be opened. Press Open the application form to try again.",
         "error",
+        [],
+        "elsewhere",
       );
     } finally {
       if (waiting) awaitPage(own, FORM_LATE);
       else release(own);
     }
   });
-  nativeClear?.addEventListener("click", async ({ currentTarget }) => {
-    if (!execution) return;
-    const button = currentTarget as HTMLButtonElement;
-    button.disabled = true;
-    wanted = undefined;
-    if (openForm) openForm.hidden = true;
-    endOpening("");
-    // Whatever was pressed before goes no further; a run already sent still reports how it ended.
-    if (press) {
-      press.ended = true;
-      press.button.disabled = false;
-    }
-    working.end();
-    withdrawQuestions();
-    fillView?.dispose();
-    fillView = undefined;
-    clearStepChoices();
-    try {
-      const cleared = await ask({ action: "application_native_clear" }, ANSWER_MS.quick);
-      if (!cleared.ok) throw Error();
-      preparedFor = undefined;
-      filesHeld = false;
-      // Clearing the files changes nothing about an application that went out, or may have.
-      if (closed()) return showSettled();
-      write(
-        "Approved file transfer cleared. If ApplyDash had started to submit, open ApplyDash and check before you submit again.",
-      );
-    } catch {
-      write(
-        "The approved file transfer could not be cleared. Press Clear approved file transfer again, or close this panel.",
-        "error",
-      );
-    } finally {
-      button.disabled = false;
-    }
-  });
-  for (const action of ["select", "clear", "fill", "apply"] as const) {
+  for (const action of ["select", "fill", "apply"] as const) {
     const button = section.querySelector<HTMLButtonElement>(`[data-native-${action}]`);
     if (!button || !execution) continue;
-    button.hidden = false;
-    if (action === "clear") continue;
     button.addEventListener("click", async () => {
       // It went out, or may have: nothing here fills or submits it again.
       if (closed()) return;
@@ -998,7 +1121,12 @@ export function mountApplicationHandoff() {
           if (result) {
             let settledChoices = choiceLines(result);
             if (result.applied.length || result.proposals.length) {
-              const confirmed = { chosen: 0, declined: 0 };
+              const confirmed: ChoiceReplies = { chosen: [], declined: 0 };
+              const askFor = (count: number) =>
+                write({
+                  headline: needsOk(count),
+                  rest: "Filling starts after that. Nothing is submitted.",
+                });
               const view = showChoiceResults(status, result, async (ref, accept, option) => {
                 if (accept) own.wrote = true;
                 const answer = await ask(
@@ -1012,14 +1140,20 @@ export function mountApplicationHandoff() {
                   ANSWER_MS.choices,
                 );
                 const chosen = answer?.ok === true && answer.applied === true;
-                if (chosen) confirmed.chosen += 1;
+                const proposal = result.proposals.find((one) => one.ref === ref);
+                const used = option ?? (proposal && "option" in proposal ? proposal.option : "");
+                if (chosen && proposal)
+                  confirmed.chosen.push({ question: proposal.question, option: used });
                 else confirmed.declined += 1;
+                const waiting =
+                  result.proposals.length - confirmed.chosen.length - confirmed.declined;
+                if (waiting > 0 && !own.cancelled && !own.ended) askFor(waiting);
                 return chosen && answer?.remembered === false ? "not_saved" : chosen;
               });
               choiceView = view;
               if (result.proposals.length) {
                 working.asking(() => view.dispose());
-                write("Confirm or skip the answers below. The fill starts after that.");
+                askFor(result.proposals.length);
                 if ((await view.settled) === "cancelled") own.cancelled = true;
                 if (stopped(own)) return;
                 // Every answer is settled now: say what was chosen, not what waited.
@@ -1103,14 +1237,16 @@ export function mountApplicationHandoff() {
                 drafts > 0
                   ? {
                       kind: "check",
-                      text: `Answers were written for ${drafts} ${drafts === 1 ? "question" : "questions"}: read ${drafts === 1 ? "it" : "them"} before you submit.`,
+                      text: `AI wrote ${drafts} ${drafts === 1 ? "answer" : "answers"}: read ${drafts === 1 ? "it" : "them"} before you submit`,
+                      reason: "Written from your Profile, in answer to the employer's questions.",
                     }
                   : {
                       kind: "left",
-                      text:
+                      text: "Open questions: write the answers yourself",
+                      reason:
                         drafted?.ok === true
-                          ? "No answer could be written (the question needs your own words, or your profile has too little to go on)."
-                          : "The answers could not be written.",
+                          ? "AI could not write an answer: a question needs your own words, or your Profile has too little to go on."
+                          : "The answers could not be written this time.",
                     },
               );
               if (drafted?.ok !== true && typeof drafted?.stage === "string" && drafted.stage)
@@ -1135,7 +1271,7 @@ export function mountApplicationHandoff() {
         }
         // The page was selected again for this press and the build may not act on it.
         if (typeof response.stage === "string" && response.stage.endsWith("provider-off")) {
-          tell(own, `${SWITCHED_OFF} Nothing was filled or submitted.`, "error");
+          tell(own, SWITCHED_OFF, undefined, [`stopped at: ${response.stage}`], "copy");
           return;
         }
         // The extension lost the page it had selected and found no single employer tab to take.
@@ -1158,16 +1294,22 @@ export function mountApplicationHandoff() {
         if (response.stage === "reconnect>approval" || response.stage === "reconnect>application") {
           tell(
             own,
-            "The last Autofill used this application's approval, or it has run out. Open ApplyDash and answer whether you submitted, then press Apply again: Autofill then starts from the page you are on. Nothing was filled or submitted.",
+            {
+              headline: "Did the last try go through?",
+              rest: "Answer in ApplyDash, then press Apply again. Nothing was filled or submitted this time.",
+            },
             "error",
+            [`stopped at: ${response.stage}`],
+            "apply",
           );
+          if (result && !own.silent) resultLink(result, "Open ApplyDash to answer", reviewLink);
           return;
         }
         // Read before any attempt exists: a page no run starts on.
         if (response.stage === "page-inspect") {
           tell(
             own,
-            "Autofill could not start on this page. It may still be loading, or be one Autofill never fills, such as sign-in or Review. Go to the page you want filled, or reload it, then press the button again. Nothing was filled or submitted.",
+            "Filling could not start on this page. It may still be loading, or be one ApplyDash never fills, such as sign-in or Review. Go to the page you want filled, or reload it, then press the button again. Nothing was filled or submitted.",
             "error",
             ["stopped at: page-inspect"],
           );
@@ -1219,7 +1361,11 @@ export function mountApplicationHandoff() {
               own,
               {
                 headline: `${notes.partly || waiting ? "Partly filled" : "Filled"}. Not submitted yet.`,
-                rest: `Check the employer page, then submit it there yourself or leave it. ${afterSubmit(response.notes)}`,
+                rest: `${
+                  lines.some(({ kind }) => kind === "left") || waiting
+                    ? "Finish these on the page, then submit there."
+                    : "Check the employer page, then submit there."
+                } ${afterSubmit(response.notes)}`,
               },
               lines,
               undefined,
@@ -1328,21 +1474,13 @@ export function mountApplicationHandoff() {
             settle(input.value || link, "unknown", where);
           return;
         }
-        const signedOut =
-          action === "select" &&
-          error instanceof Error &&
-          "stage" in error &&
-          error.stage === "sign-in";
+        const stage = error instanceof Error && "stage" in error ? error.stage : undefined;
+        const signedOut = action === "select" && stage === "sign-in";
         // This build may not act on this employer site (kill switch off, or no accepted evidence).
-        const switchedOff =
-          action === "select" &&
-          error instanceof Error &&
-          "stage" in error &&
-          error.stage === "provider-off";
-        const refusedForm =
-          action === "select" && error instanceof Error && "stage" in error
-            ? formRefusedText(error.stage)
-            : undefined;
+        const switchedOff = action === "select" && stage === "provider-off";
+        const refusedForm = action === "select" ? formRefusedText(stage) : undefined;
+        // The page is no longer a prepared one: coming back to it, or the icon, looks again.
+        if (refusedForm) preparedFor = undefined;
         tell(
           own,
           noAnswer
@@ -1361,18 +1499,12 @@ export function mountApplicationHandoff() {
                     ? refusedForm
                     : switchedOff
                       ? SWITCHED_OFF
-                      : "ApplyDash could not use this page. Check that it is the employer's page for this job and that you are signed in, then press Use this employer page. If the approval has run out, press Apply on the website again.",
-          refusedForm && refusedTone((error as { stage?: unknown }).stage) === undefined
-            ? undefined
-            : "error",
+                      : "ApplyDash could not use this page. Nothing was filled or sent. Check that it is the employer's page for this job and that you are signed in, then press Use this employer page. If the approval has run out, press Apply on the website again.",
+          switchedOff || (refusedForm && refusedTone(stage) === undefined) ? undefined : "error",
           where,
+          action === "select" ? (blockedAt(stage) ?? "elsewhere") : undefined,
         );
-        if (
-          refusedForm &&
-          SITE_STAGES.includes(String((error as { stage?: unknown }).stage)) &&
-          !own.ended &&
-          !own.silent
-        )
+        if (refusedForm && SITE_STAGES.includes(String(stage)) && !own.ended && !own.silent)
           void offerSite(input.value);
       } finally {
         release(own);
@@ -1469,6 +1601,8 @@ export function mountApplicationHandoff() {
           response.preparingUntilMs > Date.now();
         endOpening(
           "The application form is open. When it has loaded, press Use this employer page.",
+          undefined,
+          "elsewhere",
         );
         showPreparing(waiting ? (response.preparingUntilMs as number) : undefined);
         return;
@@ -1487,6 +1621,15 @@ export function mountApplicationHandoff() {
         preparedFor = undefined;
         write("");
       }
+      // Pressed again on the website: whatever was refused before is tried anew.
+      if (
+        lastExpires !== response.expiresAtMs &&
+        (blocked !== undefined || away?.stood.blocked !== undefined)
+      ) {
+        preparedFor = refusal = away = undefined;
+        if (snapshot) void endPreview();
+        write("");
+      }
       takeOver(response.reviewLink);
       nameJob(response.reviewLink, response.job);
       lastExpires = response.expiresAtMs;
@@ -1503,7 +1646,14 @@ export function mountApplicationHandoff() {
         return;
       }
       const page = await activeTabKey();
-      if (page?.key === preparedFor) return;
+      if (page?.key === preparedFor) {
+        // Back on the page that was prepared: what was said of it is true again.
+        if (away?.link === response.reviewLink && page) restore(away.stood);
+        away = undefined;
+        // A page that was refused may have its form by now: a click on the icon, or coming back to
+        // it, looks again. The answers stay while they are being copied.
+        if (!refusal || refusal.key !== page?.key || snapshot) return;
+      }
       if (openForm) openForm.hidden = true;
       if (page?.blank || page?.loading) {
         waitingSince ??= Date.now();
@@ -1526,8 +1676,9 @@ export function mountApplicationHandoff() {
       if (page && !page.visible) {
         const next =
           "Your application is ready. To continue, open the employer page and click the ApplyDash icon in Chrome's toolbar.";
+        if (preparedFor !== undefined) away ??= { link: response.reviewLink, stood: standing() };
         endOpening(next);
-        write(next);
+        write(next, undefined, [], "elsewhere");
         void offerSite(response.reviewLink);
         return;
       }
@@ -1597,6 +1748,11 @@ export function mountApplicationHandoff() {
       opening = undefined;
       working.end();
     }
+    // Only hidden: what was said of the page is put back with the panel, and never the answers.
+    const stood = resting ?? standing();
+    const link = input?.value ?? "";
+    away = hidden && !kept && !interrupted && link ? (away ?? { link, stood }) : undefined;
+    resting = undefined;
     withdrawQuestions();
     wanted = undefined;
     generation++;
@@ -1625,21 +1781,35 @@ export function mountApplicationHandoff() {
       .catch(() => undefined);
   }
   /** Ends what is shown of the application, and keeps its link: nobody can type it in again. */
-  function endPreview(message = "") {
+  function endPreview(message = "", tone: "error" | undefined = message ? "error" : undefined) {
     const link = input?.value ?? "";
+    const before = resting;
+    const nothingToFill = before ? before.blocked : blocked;
     const cleared = discard(message);
     if (input) input.value = link;
-    arrange();
+    write(message, tone, [], nothingToFill);
+    resting = before;
     showCard();
     return cleared;
   }
   function expires() {
     if (snapshot && Date.now() >= snapshot.deadline)
-      endPreview("This preview expired. Press Load approved answers again.");
+      endPreview(
+        "Your answers were shown for a minute and are hidden again. Press Copy my answers to see them again.",
+      );
   }
+  back?.addEventListener("click", () => {
+    const stood = resting;
+    void endPreview();
+    resting = undefined;
+    if (stood) restore(stood);
+    load.focus({ preventScroll: true });
+  });
   load.addEventListener("click", async () => {
     if (busy) return;
     const link = input.value;
+    resting ??= standing();
+    const pressed = document.activeElement === load;
     const clearing = endPreview();
     busy = true;
     load.disabled = true;
@@ -1662,100 +1832,25 @@ export function mountApplicationHandoff() {
       snapshot = response.handoff as ApprovedHandoff;
       snapshotId = response.snapshotId;
       nameJob(link, snapshot);
-      const named = document.createElement("h3");
-      named.textContent = `${snapshot.title} · ${snapshot.company}`;
-      content.replaceChildren(named);
+      const rows = inFormOrder(snapshot.fields).map((field) => answerRow(field, current));
       const returnLink = document.createElement("a");
       returnLink.href = snapshot.reviewLink;
       returnLink.textContent = "Open ApplyDash and record whether you submitted";
       returnLink.target = "_blank";
       returnLink.rel = "noopener noreferrer";
       returnLink.referrerPolicy = "no-referrer";
-      content.append(returnLink);
-      for (const field of snapshot.fields) {
-        const row = document.createElement("div");
-        const label = document.createElement("p");
-        label.textContent = field.fieldKey;
-        const value = document.createElement("p");
-        value.textContent = field.value;
-        const copy = document.createElement("button");
-        copy.type = "button";
-        copy.className = "secondary";
-        copy.textContent = `Copy ${field.fieldKey}`;
-        row.append(label, value);
-        if (field.context !== undefined) {
-          const context = document.createElement("p");
-          context.textContent = `Saved answer context: ${field.context || "none specified"}`;
-          row.append(context);
-        }
-        let confirmationInput: HTMLInputElement | undefined;
-        if (field.restricted) {
-          const confirmation = document.createElement("label");
-          const checkbox = document.createElement("input");
-          checkbox.type = "checkbox";
-          confirmationInput = checkbox;
-          confirmation.append(
-            checkbox,
-            " I checked this answer and the employer question/context match.",
-          );
-          copy.disabled = true;
-          checkbox.addEventListener("change", () => {
-            copy.disabled = !checkbox.checked;
-          });
-          row.append(confirmation);
-        }
-        copy.addEventListener("click", async () => {
-          expires();
-          if (
-            busy ||
-            !snapshot ||
-            !snapshotId ||
-            current !== generation ||
-            (field.restricted && !confirmationInput?.checked)
-          )
-            return;
-          busy = true;
-          copy.disabled = true;
-          try {
-            const result = await chrome.runtime.sendMessage({
-              action: "application_handoff_copy",
-              snapshotId,
-              fieldKey: field.fieldKey,
-              confirmed: true,
-            });
-            expires();
-            if (current !== generation || !snapshot) return;
-            if (
-              !result.ok ||
-              typeof result.value !== "string" ||
-              result.value !== field.value ||
-              (field.restricted && !confirmationInput?.checked)
-            )
-              throw new Error();
-            await navigator.clipboard.writeText(result.value);
-            if (current === generation)
-              write(
-                "Approved answer copied. Check it in the employer form before submitting yourself.",
-              );
-          } catch {
-            if (current === generation) void endPreview(HANDOFF_FAILURE);
-          } finally {
-            if (current === generation) {
-              busy = false;
-              if (confirmationInput) confirmationInput.checked = false;
-              copy.disabled = field.restricted;
-            }
-          }
-        });
-        row.append(copy);
-        content.append(row);
-      }
+      content.replaceChildren(...rows, returnLink);
       timer = setTimeout(expires, snapshot.deadline - Date.now());
-      write(
-        "Manual completion only. No fields are filled and nothing is submitted by the extension.",
-      );
+      write({
+        headline: ANSWERS,
+        rest: "Press one to copy it, then paste it into the form. Nothing is filled or sent for you.",
+      });
+      if (pressed)
+        content
+          .querySelector<HTMLElement>("button:not(:disabled), input")
+          ?.focus({ preventScroll: true });
     } catch {
-      if (current === generation) void endPreview(HANDOFF_FAILURE);
+      if (current === generation) noAnswers();
     } finally {
       if (current === generation) {
         busy = false;
@@ -1763,28 +1858,129 @@ export function mountApplicationHandoff() {
       }
     }
   });
+  /** The answers could not be shown or copied: the resume still helps where nothing can be filled. */
+  const noAnswers = () => {
+    if (resting?.blocked) resting.blocked = "resume";
+    void endPreview(HANDOFF_FAILURE);
+  };
+  /** One approved answer with its own Copy. A sensitive one is confirmed before every copy. */
+  const answerRow = (field: ApprovedHandoff["fields"][number], current: number) => {
+    const name = fieldName(field.fieldKey);
+    const row = document.createElement("div");
+    row.className = "answer-row";
+    const label = document.createElement("p");
+    label.textContent = name;
+    const value = document.createElement("p");
+    value.textContent = field.value;
+    const copy = document.createElement("button");
+    copy.type = "button";
+    copy.className = "secondary";
+    copy.textContent = "Copy";
+    copy.setAttribute("aria-label", `Copy ${name}`);
+    row.append(label, value);
+    if (field.context !== undefined) {
+      const context = document.createElement("p");
+      context.textContent = `Saved for: ${field.context || "no question named"}`;
+      row.append(context);
+    }
+    let confirmationInput: HTMLInputElement | undefined;
+    if (field.restricted) {
+      const confirmation = document.createElement("label");
+      const checkbox = document.createElement("input");
+      checkbox.type = "checkbox";
+      checkbox.setAttribute("aria-label", `${name}: the employer asks the same question`);
+      confirmationInput = checkbox;
+      confirmation.append(checkbox, " The employer asks the same question");
+      copy.disabled = true;
+      checkbox.addEventListener("change", () => {
+        copy.disabled = !checkbox.checked;
+      });
+      row.append(confirmation);
+    }
+    copy.addEventListener("click", async () => {
+      expires();
+      if (
+        busy ||
+        !snapshot ||
+        !snapshotId ||
+        current !== generation ||
+        (field.restricted && !confirmationInput?.checked)
+      )
+        return;
+      busy = true;
+      copy.disabled = true;
+      try {
+        const result = await chrome.runtime.sendMessage({
+          action: "application_handoff_copy",
+          snapshotId,
+          fieldKey: field.fieldKey,
+          confirmed: true,
+        });
+        expires();
+        if (current !== generation || !snapshot) return;
+        if (
+          !result.ok ||
+          typeof result.value !== "string" ||
+          result.value !== field.value ||
+          (field.restricted && !confirmationInput?.checked)
+        )
+          throw new Error();
+        await navigator.clipboard.writeText(result.value);
+        if (current === generation)
+          write({
+            headline: ANSWERS,
+            rest: `Copied: ${name}. Check it in the form before you submit it yourself.`,
+          });
+      } catch {
+        if (current === generation) noAnswers();
+      } finally {
+        if (current === generation) {
+          busy = false;
+          if (confirmationInput) confirmationInput.checked = false;
+          copy.disabled = field.restricted;
+        }
+      }
+    });
+    row.append(copy);
+    return row;
+  };
   clear.addEventListener("click", async () => {
     dismissed = input.value || taken;
-    if (settled) {
-      // Closed for good: the worker forgets its Apply too, so no submit is offered for it again.
-      settled = undefined;
-      void ask({ action: "application_native_clear" }, ANSWER_MS.quick).catch(() => undefined);
-    }
+    settled = undefined;
+    const running = runWaiting;
     void discard();
     const current = generation;
-    // A run may have used the files since this panel last knew: ask before saying they are held.
-    await ask({ action: "application_pending_intent" }, ANSWER_MS.quick)
-      .then(heldFiles)
-      .catch(() => undefined);
-    if (filesHeld && current === generation && !input.value && !busy && !status.textContent)
+    if (!running) {
+      fillView?.dispose();
+      fillView = undefined;
+      clearStepChoices();
+    }
+    preparedFor = undefined;
+    if (!execution) return;
+    // Closed for good: the worker forgets its Apply, the page it holds and the approved files.
+    const cleared = await ask({ action: "application_native_clear" }, ANSWER_MS.quick).catch(
+      () => undefined,
+    );
+    if (cleared?.ok === true) filesHeld = false;
+    if (current !== generation || input.value || status.textContent) return showCard();
+    if (cleared?.ok !== true)
       write(
-        "The link is cleared. ApplyDash still holds the approved files for this application: press Clear approved file transfer to remove them.",
+        "ApplyDash may still hold this application's files. Press Close this application again, or close this panel.",
+        "error",
       );
+    else if (running)
+      write(
+        "Closed. If ApplyDash had started to submit, open ApplyDash and check before you submit again.",
+      );
+    else showCard();
   });
   formButton?.addEventListener("click", async () => {
     if (busy) return;
     const reviewLink = input.value;
+    resting ??= standing();
+    const { blocked: nothingToFill } = resting;
     const clearing = endPreview();
+    resting = undefined;
     busy = true;
     load.disabled = true;
     const current = generation;
@@ -1800,7 +1996,10 @@ export function mountApplicationHandoff() {
       await navigator.clipboard.writeText(response.observedForm);
       if (current === generation)
         write(
-          "Question structure copied without entered answers. Paste it into the matching application's question review within 60 seconds. Clipboard copies remain under your control.",
+          "The form's questions were copied, without any answer entered there. Paste them into this application's question review in ApplyDash within 60 seconds. Nothing was filled or submitted.",
+          undefined,
+          [],
+          nothingToFill,
         );
     } catch {
       if (current === generation) void endPreview(FORM_CAPTURE_FAILURE);
@@ -1830,6 +2029,8 @@ export function mountApplicationHandoff() {
   });
   window.addEventListener("pagehide", () => discard());
   window.addEventListener("focus", expires);
+  // The candidate went from the panel to the page, perhaps to press the employer's Apply button.
+  window.addEventListener("blur", () => lookLater());
   document.addEventListener("visibilitychange", () => {
     if (document.visibilityState === "hidden") discard("", true);
     else {

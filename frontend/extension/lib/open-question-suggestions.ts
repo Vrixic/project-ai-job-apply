@@ -96,7 +96,7 @@ function workedThere(
   );
   if (!employers.length || employers.length !== jobs.length)
     return {
-      note: "This application carries no work history from your Profile to check. Choose your answer.",
+      note: "This application has no work history from your Profile to check. Choose your answer.",
     };
   if (employers.some((employer) => employerName(employer) === name))
     // "Currently" is not answered by a job of the past.
@@ -169,7 +169,7 @@ function openNote({ ref, question, options }: Question, fields: Fields): string 
   );
   return known
     ? `Your saved answer about ${topic} is for the United States, and it is not certain that this question is. Choose your answer for this job.`
-    : `This application carries no saved answer about ${topic}. Choose your answer for this job.`;
+    : `This application has no saved answer about ${topic}. Choose your answer for this job.`;
 }
 
 /**

@@ -161,7 +161,7 @@ describe("job preference form state", () => {
     });
     expect(buildJobPreferenceRequest({ ...fields, workModes: [] })).toEqual({
       ok: false,
-      message: "Select at least one work mode.",
+      message: "Tick at least one way you are willing to work.",
     });
   });
 

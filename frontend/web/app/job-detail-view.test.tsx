@@ -4,6 +4,7 @@ import type { CanonicalJobDetail } from "@ai-job-apply/api-contracts";
 import React, { act, type ReactNode, useLayoutEffect } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { clearLastJobSearch, saveLastJobSearch } from "../lib/last-job-search";
 import { JobDetailView } from "./job-detail-view";
 
 const JOB_ID = "00000000-0000-7000-8000-000000000001";
@@ -162,9 +163,17 @@ describe("JobDetailView", () => {
       ),
     );
     await act(async () => root.render(view()));
-    expect(facts()).toEqual(["Synthetic Company · Synthetic Engineering", "Remote - US"]);
+    expect(facts()).toEqual([
+      "Synthetic Company · Synthetic Engineering",
+      "Remote - US",
+      "Last checked September 10, 2026",
+    ]);
     await act(async () => root.render(view({ jobId: OTHER_JOB_ID })));
-    expect(facts()).toEqual(["Synthetic Company · Synthetic Engineering", "Remote - US"]);
+    expect(facts()).toEqual([
+      "Synthetic Company · Synthetic Engineering",
+      "Remote - US",
+      "Last checked September 10, 2026",
+    ]);
     expect(container.innerHTML).not.toMatch(/shared by a user|not confirmed with/i);
   });
 
@@ -260,7 +269,6 @@ describe("JobDetailView", () => {
   it.each([
     [401, "Sign in again to view job details and sources."],
     [403, "Your session is not allowed to view job details and sources."],
-    [404, "This posting is no longer available."],
     [503, "Job details are temporarily unavailable. Try again."],
   ])(
     "uses fixed error copy for %s without reading private problem fields",
@@ -280,21 +288,40 @@ describe("JobDetailView", () => {
       expect(readBody).not.toHaveBeenCalled();
       expect(container.textContent).not.toContain(PRIVATE_CANARY);
       expect(fetchMock).toHaveBeenCalledTimes(1);
-      if (status === 404) {
-        // Asking again cannot bring back a posting that is gone.
-        expect(container.querySelector("button")).toBeNull();
-        return;
-      }
       await click("Try again");
       expect(fetchMock).toHaveBeenCalledTimes(2);
       expect(container.textContent).toContain("Job details loaded.");
     },
   );
 
+  it("says calmly that a job is gone, with somewhere to go and nothing to try again", async () => {
+    const gone = Response.json({ detail: PRIVATE_CANARY }, { status: 404 });
+    vi.stubGlobal("fetch", vi.fn<typeof fetch>().mockResolvedValue(gone));
+    saveLastJobSearch({
+      fields: {} as never,
+      items: [{ id: JOB_ID, title: "Product & Design Engineer" }] as never,
+    });
+    await act(async () => root.render(view()));
+    clearLastJobSearch();
+    expect(container.querySelector('[role="alert"]')).toBeNull();
+    expect(container.querySelector("button")).toBeNull();
+    expect(container.querySelector("h3[data-job-gone]")?.textContent).toMatch(/is no longer on /u);
+    expect(container.textContent).not.toContain(PRIVATE_CANARY);
+    expect(
+      Array.from(container.querySelectorAll("a"), (link) => [
+        link.textContent,
+        link.getAttribute("href"),
+      ]),
+    ).toEqual([
+      ["Find similar jobs", "/jobs?query=Product+%26+Design+Engineer"],
+      ["Back to my list", "/jobs"],
+    ]);
+  });
+
   it.each([
     ["reconciliation_required", true],
     ["takeover", true],
-    ["approved", false],
+    ["approved", true],
     ["review_required", false],
   ])(
     "for an earlier application that is %s on a posting that is gone, asks whether it was submitted: %s",

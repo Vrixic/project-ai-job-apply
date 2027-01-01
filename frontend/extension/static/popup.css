@@ -58,7 +58,9 @@ html[data-application-state="preparing"] #application-handoff > :not([data-hando
 }
 
 /* While an application is open, sharing a job is out of the way. */
-html[data-application-open] main > :is(header, .inspection-action, #preview, #developer-options) {
+html[data-application-open]
+  main
+  > :is(header, #apply-start, #share-start, #preview, #developer-options) {
   display: none;
 }
 
@@ -202,24 +204,15 @@ h3 {
   margin: 0;
 }
 
-.lede,
 .detail,
 .privacy,
 .supporting-copy,
-.disclosure-content > p,
-.inspection-action > p {
+.disclosure-content > p {
   color: var(--muted);
   font-size: 13px;
   line-height: 1.48;
 }
 
-.lede {
-  margin: 8px 0 0;
-  max-width: 38ch;
-}
-
-.lede,
-.inspection-action > p,
 .privacy {
   color: var(--muted-on-canvas);
 }
@@ -234,21 +227,105 @@ h3 {
 }
 
 .session-card {
+  align-items: center;
+  column-gap: 10px;
+  display: grid;
+  grid-template:
+    "status actions" auto
+    "detail detail" auto
+    "support support" auto / 1fr auto;
   padding: 0 2px;
-}
-
-.session-card .actions.compact {
-  display: flex;
-  flex-wrap: wrap;
-  margin: 0;
 }
 
 .session-card .status {
   background: var(--surface);
+  grid-area: status;
+  justify-self: start;
+  margin: 0;
+  max-width: 100%;
+  text-align: left;
 }
 
 .session-card .detail {
   color: var(--ink);
+  grid-area: detail;
+}
+
+.session-card .session-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  grid-area: actions;
+}
+
+.session-card > details {
+  grid-area: support;
+}
+
+.session-card > details > p {
+  color: var(--muted-on-canvas);
+  font-size: 12px;
+  margin: 0;
+}
+
+/* The session ended and could not be renewed: signing in again is all there is to do. */
+html[data-session-ended] main > :not(.session-card, #application-handoff, dialog) {
+  display: none;
+}
+
+/* An open application stays in view, but filling needs a signed-in account. */
+html[data-session-ended] :is([data-native-apply], [data-native-fill]) {
+  display: none;
+}
+
+html[data-session-ended] .session-card {
+  background: var(--surface);
+  border-radius: 20px;
+  grid-template: "status" auto "detail" auto "actions" auto "support" auto / 1fr;
+  padding: 18px;
+}
+
+html[data-session-ended] .session-card .status {
+  background: none;
+  border-radius: 0;
+  font-size: 18px;
+  font-weight: 600;
+  letter-spacing: -0.01em;
+  padding: 0;
+}
+
+html[data-session-ended] .session-card .detail {
+  color: var(--muted);
+  margin: 4px 0 14px;
+}
+
+html[data-session-ended] .session-card .session-actions {
+  display: grid;
+}
+
+html[data-session-ended] #logout {
+  border-color: transparent;
+  font-size: 12px;
+  font-weight: 500;
+  justify-self: center;
+}
+
+/* Where to start: applying first, then sharing. */
+#apply-start > p,
+#share-start > p {
+  color: var(--muted);
+  font-size: 13px;
+  line-height: 1.48;
+  margin: 4px 0 12px;
+}
+
+#apply-start .link-button {
+  margin-bottom: 0;
+}
+
+#apply-start > h2,
+#share-start > h2 {
+  font-size: 16px;
 }
 
 .card,
@@ -380,10 +457,6 @@ button[data-reading] {
   opacity: 1;
 }
 
-.inspection-action > p {
-  margin: 6px 2px 0;
-}
-
 input[type="checkbox"] {
   accent-color: var(--accent);
 }
@@ -481,15 +554,104 @@ a.link-button:hover {
   border-color: var(--accent-strong);
 }
 
+a.link-button.secondary {
+  background: var(--surface);
+  border-color: var(--field-border);
+  color: var(--ink);
+}
+
+a.link-button.secondary:hover {
+  background: var(--tint);
+  border-color: var(--accent);
+}
+
+.handoff-actions > a.link-button {
+  margin-bottom: 0;
+}
+
 a:focus-visible,
 #preview-heading:focus-visible {
   outline: 3px solid var(--ink);
   outline-offset: 2px;
 }
 
-[data-handoff-content] a {
+[data-handoff-content] a,
+.run-result p > a {
   color: var(--accent);
   font-size: 13px;
+}
+
+[data-handoff-content] > a {
+  display: block;
+  padding: 12px 0;
+}
+
+/* One approved answer: its name, what is copied, and Copy beside it. */
+.answer-row {
+  border-top: 1px solid var(--line);
+  column-gap: 12px;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  padding: 10px 0;
+}
+
+#application-handoff .answer-row > :not(button) {
+  grid-column: 1;
+  margin: 0;
+  overflow-wrap: anywhere;
+}
+
+#application-handoff .answer-row > p:nth-of-type(2) {
+  color: var(--ink);
+  font-size: 14px;
+  white-space: pre-line;
+}
+
+.answer-row > label {
+  align-items: center;
+  display: flex;
+  font-size: 13px;
+  gap: 8px;
+  min-height: 44px;
+}
+
+.answer-row > label > input {
+  flex: none;
+  height: 20px;
+  width: 20px;
+}
+
+#application-handoff .answer-row > button {
+  align-self: center;
+  grid-column: 2;
+  grid-row: 1 / span 4;
+  width: auto;
+}
+
+/* What was answered, with the answer at the end of its line. */
+.answer-line {
+  column-gap: 12px;
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+}
+
+.answer-line > strong {
+  overflow-wrap: anywhere;
+}
+
+/* Why something is listed, a press away. */
+.run-result > details {
+  font-size: 13px;
+  margin-top: 4px;
+}
+
+.run-result > details > summary {
+  color: var(--accent);
+  cursor: pointer;
+  font-weight: 600;
+  line-height: 20px;
+  padding: 12px 0;
 }
 
 /* What the run left to the candidate, and what to check. */
@@ -972,6 +1134,28 @@ textarea {
 [data-choice-proposal] > select:focus-visible {
   outline: 3px solid var(--ink);
   outline-offset: 2px;
+}
+
+/* One question at a time, also when another page of the form asks more. */
+[data-choice-results]:has([data-choice-use])
+  ~ [data-choice-results]
+  [data-choice-proposal]:has([data-choice-use]) {
+  display: none;
+}
+
+[data-choice-results] > section > p {
+  font-size: 13px;
+  font-weight: 600;
+  margin: 12px 0 0;
+}
+
+[data-choice-results] > section > ul {
+  display: grid;
+  font-size: 13px;
+  gap: 8px;
+  list-style: none;
+  margin: 8px 0 0;
+  padding: 0;
 }
 
 [data-choice-proposal] > p.choice-question {

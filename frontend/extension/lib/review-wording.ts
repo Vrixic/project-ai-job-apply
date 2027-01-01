@@ -28,7 +28,7 @@ export function isRejectionReason(value: unknown): value is RejectionReason {
 export function reviewStepText(provider: AtsProvider | undefined): string {
   return provider === "workday" || provider === "other"
     ? "We review the job before adding it to search."
-    : "We check the job with its provider before adding it to search.";
+    : "We check the job with the employer's job board before adding it to search.";
 }
 
 /**

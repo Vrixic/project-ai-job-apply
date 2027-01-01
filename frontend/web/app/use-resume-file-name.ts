@@ -1,42 +1,57 @@
 "use client";
 
 import type { ResumeDocumentCollection } from "@ai-job-apply/api-contracts";
-import { useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
+import type { OwnResume } from "../lib/apply-flow";
 
 /**
- * The name of the resume an application uses when it is not tailored: the candidate's newest one
- * that could be read, which is how the server chooses it. Left out while unknown.
+ * The candidate's own resumes that could be read, newest first, which is how the server picks one
+ * when no other is named. `resumes` is left out while unknown, and never turned into an empty list
+ * by a failed read.
  */
-export function useResumeFileName(enabled: boolean): string | undefined {
-  const [name, setName] = useState<string>();
-  useEffect(() => {
-    if (!enabled) return;
-    let current = true;
-    const read = async () => {
+export function useOwnResumes(): {
+  resumes: readonly OwnResume[] | undefined;
+  loading: boolean;
+  reload: () => void;
+} {
+  const [resumes, setResumes] = useState<readonly OwnResume[]>();
+  const [loading, setLoading] = useState(true);
+  const mounted = useRef(true);
+  const reads = useRef(0);
+  const reload = useCallback(() => {
+    reads.current += 1;
+    const read = reads.current;
+    void (async () => {
       try {
         const response = await fetch("/api/platform/resumes", { cache: "no-store" });
         if (!response.ok) return;
         const { documents } = (await response.json()) as Partial<ResumeDocumentCollection>;
-        if (!current || !Array.isArray(documents)) return;
-        const [newest] = documents
-          .filter((document) => document.status === "parsed")
-          .sort(
-            (left, right) =>
-              String(right.updatedAt).localeCompare(String(left.updatedAt)) ||
-              String(right.id).localeCompare(String(left.id)),
-          );
-        setName(typeof newest?.fileName === "string" ? newest.fileName : undefined);
+        if (!mounted.current || read !== reads.current || !Array.isArray(documents)) return;
+        setResumes(
+          documents
+            .filter((document) => document.status === "parsed")
+            .sort(
+              (left, right) =>
+                String(right.updatedAt).localeCompare(String(left.updatedAt)) ||
+                String(right.id).localeCompare(String(left.id)),
+            )
+            .map(({ id, fileName, createdAt, sha256 }) => ({ id, fileName, createdAt, sha256 })),
+        );
       } catch {
         // The choice still says it is the candidate's own resume.
+      } finally {
+        if (mounted.current && read === reads.current) setLoading(false);
       }
-    };
-    const check = () => void read();
-    check();
-    window.addEventListener("focus", check);
+    })();
+  }, []);
+  useEffect(() => {
+    mounted.current = true;
+    reload();
+    window.addEventListener("focus", reload);
     return () => {
-      current = false;
-      window.removeEventListener("focus", check);
+      mounted.current = false;
+      window.removeEventListener("focus", reload);
     };
-  }, [enabled]);
-  return name;
+  }, [reload]);
+  return { resumes, loading, reload };
 }

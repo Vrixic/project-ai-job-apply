@@ -1,15 +1,55 @@
 "use client";
 
-import type { SavedJob, SavedJobPage } from "@ai-job-apply/api-contracts";
+import type { Application, SavedJob, SavedJobPage } from "@ai-job-apply/api-contracts";
 import Link from "next/link";
 import { useCallback, useEffect, useRef, useState } from "react";
+import { APPLICATIONS_CHANGED_EVENT, listApplications } from "../lib/applications-client";
 import {
   addSavedJobs,
   forgetSavedJob,
   knownSavedJobs,
   replaceSavedJobs,
 } from "../lib/known-saved-jobs";
+import { ApplicationStatusLabel, useListClock } from "./application-status";
 import { JobColumns, JobRow, rowLocation } from "./job-row";
+
+const noApplications: ReadonlyMap<string, Application> = new Map();
+
+/**
+ * By job, the candidate's newest application for it. Extra to the list: while it is not known, or
+ * cannot be read, it is empty and nothing is said about any job.
+ */
+function useApplicationsByJob(
+  wanted: boolean,
+  openJobId: string | undefined,
+): ReadonlyMap<string, Application> {
+  const [byJob, setByJob] = useState(noApplications);
+  const [version, setVersion] = useState(0);
+  useEffect(() => {
+    const refresh = () => setVersion((current) => current + 1);
+    window.addEventListener(APPLICATIONS_CHANGED_EVENT, refresh);
+    return () => window.removeEventListener(APPLICATIONS_CHANGED_EVENT, refresh);
+  }, []);
+  // What was done in an open job shows here once it is closed, so closing one reads again.
+  // biome-ignore lint/correctness/useExhaustiveDependencies: the last two only trigger a fresh read.
+  useEffect(() => {
+    if (!wanted || process.env.NEXT_PUBLIC_APPLICATIONS_UI !== "enabled") {
+      setByJob(noApplications);
+      return;
+    }
+    const controller = new AbortController();
+    void listApplications({ signal: controller.signal }).then((result) => {
+      if (controller.signal.aborted) return;
+      const next = new Map<string, Application>();
+      for (const application of result.ok ? result.applications : [])
+        if (!next.has(application.canonicalJobId))
+          next.set(application.canonicalJobId, application);
+      setByJob(next);
+    });
+    return () => controller.abort();
+  }, [wanted, version, openJobId]);
+  return byJob;
+}
 
 export const SAVED_JOBS_CHANGED_EVENT = "ai-job-apply:saved-jobs-changed";
 
@@ -95,6 +135,8 @@ export function SavedJobsPanel({
   >(undefined);
   const loadVersion = useRef(0);
   authenticatedRef.current = authenticated;
+  const applications = useApplicationsByJob(authenticated && items.length > 0, selectedJobId);
+  const now = useListClock(applications.size > 0);
 
   const load = useCallback(async (nextCursor: string | undefined, activeGeneration: number) => {
     const version = ++loadVersion.current;
@@ -302,6 +344,7 @@ export function SavedJobsPanel({
           <JobColumns />
           <ol className="job-results" aria-label="Saved jobs">
             {items.map((saved) => {
+              const application = applications.get(saved.requestedJobId);
               const available = saved.availability.state === "available";
               const job =
                 saved.availability.state === "available"
@@ -321,6 +364,11 @@ export function SavedJobsPanel({
                     company={job.company.name}
                     department={job.department}
                     location={rowLocation(job.locations)}
+                    status={
+                      application ? (
+                        <ApplicationStatusLabel application={application} now={now} />
+                      ) : undefined
+                    }
                     note={available ? undefined : "This job is no longer open."}
                     action={
                       <button

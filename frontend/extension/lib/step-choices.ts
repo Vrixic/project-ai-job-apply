@@ -2,6 +2,7 @@ import {
   type ChoiceAnswerFailure,
   type ChoiceQuestion,
   decideChoiceAnswers,
+  tooUnsure,
 } from "./choice-answer-api";
 import { type ChoiceResult, isChoiceResult } from "./choice-results";
 import {
@@ -307,7 +308,7 @@ export function createStepChoiceSession(options: {
     if (!decided.ok) return saved.size ? fromSaved(decided.reason) : failed(decided.reason);
     const proposals: { ref: string; question: string; option: string; probability: number }[] = [];
     decided.answers.answers.forEach((answer, index) => {
-      if (answer.status !== "decided") return;
+      if (answer.status !== "decided" || tooUnsure(answer)) return;
       if (answer.category === "standard") {
         if (!proposeOnly) standard.set(answer.ref, answer.option);
       } else {

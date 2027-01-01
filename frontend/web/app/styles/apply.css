@@ -108,6 +108,44 @@
   cursor: not-allowed;
 }
 
+/* The own resumes to choose from, under the option they belong to. */
+.apply-flow .own-resumes {
+  display: grid;
+  gap: 2px;
+  padding: 0 14px 0 32px;
+}
+
+.apply-flow .own-resumes label {
+  display: flex;
+  align-items: flex-start;
+  gap: 12px;
+  margin: 0;
+  padding: 6px 0;
+  cursor: pointer;
+}
+
+.apply-flow .own-resumes label > span {
+  display: grid;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.apply-flow .own-resumes label > span > span {
+  color: var(--text-muted);
+  font-size: 0.9375rem;
+}
+
+/* What to do on the employer's page, in order. */
+.apply-flow .apply-steps {
+  display: grid;
+  gap: 8px;
+  padding-left: 24px;
+}
+
+.apply-flow .apply-steps strong {
+  font-weight: 600;
+}
+
 .apply-flow .letter-choice:has(:disabled) {
   color: var(--text-muted);
 }
@@ -127,6 +165,17 @@
 .apply-flow :is(.letter-step, .apply-outcome, .check-changes, .open-questions) {
   padding-top: 14px;
   border-top: 1px solid var(--line);
+}
+
+/* The question comes first when the rest of the card is about something else. */
+.apply-flow > .apply-outcome {
+  padding-top: 0;
+  border-top: 0;
+}
+
+.apply-flow > .apply-outcome:has(~ h3) {
+  padding-bottom: 14px;
+  border-bottom: 1px solid var(--line);
 }
 
 .apply-flow .apply-panel,
@@ -444,6 +493,24 @@
   min-height: 0;
   padding: 16px 24px 32px;
   overflow: auto;
+}
+
+/* What can be done with the resume on screen, always in reach below it. */
+.resume-sheet-foot {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 10px;
+  padding: 12px 24px calc(12px + env(safe-area-inset-bottom));
+  border-top: 1px solid var(--line);
+  background: var(--surface);
+}
+
+.resume-sheet-foot p {
+  flex-basis: 100%;
+  margin: 0;
+  color: var(--text-muted);
+  font-size: 0.875rem;
 }
 
 .resume-sheet .resume-diff {

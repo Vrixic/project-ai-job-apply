@@ -69,21 +69,27 @@ export function EntrySection({
   const root = useRef<HTMLElement>(null);
   // Where focus goes once the form is gone: the entry it was opened from, or the Add button.
   const openedFrom = useRef<string | undefined>(undefined);
-  const wasEditing = useRef(false);
+  const focusOwed = useRef(false);
   useEffect(() => {
-    if (wasEditing.current && !editing)
-      (
-        root.current?.querySelector<HTMLElement>(`[data-edit="${openedFrom.current}"]`) ??
-        root.current?.querySelector<HTMLElement>("[data-add]")
-      )?.focus();
-    wasEditing.current = editing !== undefined;
-  }, [editing]);
+    if (editing) focusOwed.current = true;
+    // While something is being saved the buttons cannot take focus.
+    if (editing || busy || !focusOwed.current) return;
+    focusOwed.current = false;
+    // Someone who has gone on to something else meanwhile is left there.
+    if (document.activeElement && document.activeElement !== document.body) return;
+    const from = openedFrom.current;
+    (
+      root.current?.querySelector<HTMLElement>(`[data-edit="${from}"], [data-open="${from}"]`) ??
+      root.current?.querySelector<HTMLElement>("[data-add]")
+    )?.focus();
+  }, [editing, busy]);
 
   function open(next: Editing) {
     askFirst(`entry-${section.key}`, () => {
       setFormError(undefined);
       setMessage(undefined);
-      openedFrom.current = next.kind === "record" ? next.record.id : undefined;
+      openedFrom.current =
+        next.kind === "record" ? next.record.id : next.kind === "draft" ? next.draft.id : undefined;
       setEditing(next);
     });
   }
@@ -166,7 +172,8 @@ export function EntrySection({
         if (Object.keys(patch).length > 0) await updateEntry(section, current.record, patch);
         setMessage(`Saved ${section.singular}.`);
       } else {
-        await saveDraft(current.draft.id, { values: createBody(section, values) });
+        const saved = await saveDraft(current.draft.id, { values: createBody(section, values) });
+        if ("entryId" in saved) openedFrom.current = saved.entryId;
         void onDraftsChanged();
         setMessage(`Saved ${section.singular} from your resume.`);
       }
@@ -180,6 +187,9 @@ export function EntrySection({
     void run(async () => {
       await deleteEntry(section, record);
       if (!mounted.current) return;
+      // Reading goes on where the entry was: at the one after it, or before it if it was the last.
+      const at = entries.findIndex((entry) => entry.id === record.id);
+      openedFrom.current = (entries[at + 1] ?? entries[at - 1])?.id;
       setEditing(undefined);
       setMessage(`Deleted ${section.singular}.`);
       await refresh();
@@ -238,6 +248,40 @@ export function EntrySection({
 
   const Heading = part ? "h3" : "h2";
   const Subheading = part ? "h4" : "h3";
+  const nameOf = (values: unknown) =>
+    section.summary(values as Record<string, unknown>).primary || `untitled ${section.singular}`;
+  /** The form stands where its entry, its suggestion or the Add button was. */
+  const form = (current: Editing) => (
+    <EntryForm
+      section={section}
+      heading={Subheading}
+      title={
+        current.kind === "new"
+          ? `Add ${/^[aeiou]/u.test(section.singular) ? "an" : "a"} ${section.singular}`
+          : `Edit ${nameOf(current.kind === "record" ? current.record : current.draft.values)}`
+      }
+      initialValues={
+        current.kind === "new"
+          ? emptyValues(section)
+          : valuesFrom(
+              section,
+              (current.kind === "record"
+                ? current.record
+                : current.draft.values) as unknown as Record<string, unknown>,
+            )
+      }
+      submitLabel={current.kind === "new" ? `Add ${section.singular}` : "Save"}
+      busy={busy}
+      error={formError}
+      onSubmit={submit}
+      onCancel={() => setEditing(undefined)}
+      onDelete={
+        current.kind === "record"
+          ? { name: nameOf(current.record), run: () => remove(current.record) }
+          : undefined
+      }
+    />
+  );
 
   return (
     <section
@@ -279,6 +323,8 @@ export function EntrySection({
           )}
           <ul>
             {drafts.map((draft) => {
+              if (editing?.kind === "draft" && editing.draft.id === draft.id)
+                return <li key={draft.id}>{form(editing)}</li>;
               const summary = section.summary(draft.values as Record<string, unknown>);
               return (
                 <li className="profile-entry" key={draft.id}>
@@ -292,6 +338,7 @@ export function EntrySection({
                     </button>
                     <button
                       type="button"
+                      data-open={draft.id}
                       onClick={() => open({ kind: "draft", draft })}
                       disabled={busy || full}
                     >
@@ -329,6 +376,8 @@ export function EntrySection({
       ) : (
         <ul className="profile-entry-list">
           {entries.map((entry) => {
+            if (editing?.kind === "record" && editing.record.id === entry.id)
+              return <li key={entry.id}>{form(editing)}</li>;
             const summary = section.summary(entry as unknown as Record<string, unknown>);
             return (
               <li className="profile-entry" key={entry.id}>
@@ -353,43 +402,13 @@ export function EntrySection({
         </ul>
       )}
 
-      {!loaded ? null : editing ? (
-        <EntryForm
-          key={
-            editing.kind === "new"
-              ? "new"
-              : editing.kind === "record"
-                ? editing.record.id
-                : editing.draft.id
-          }
-          section={section}
-          initialValues={
-            editing.kind === "record"
-              ? valuesFrom(section, editing.record as unknown as Record<string, unknown>)
-              : editing.kind === "draft"
-                ? valuesFrom(section, editing.draft.values as Record<string, unknown>)
-                : emptyValues(section)
-          }
-          submitLabel={editing.kind === "new" ? `Add ${section.singular}` : "Save"}
-          busy={busy}
-          error={formError}
-          onSubmit={submit}
-          onCancel={() => setEditing(undefined)}
-          onDelete={
-            editing.kind === "record"
-              ? {
-                  name: section.summary(editing.record as unknown as Record<string, unknown>)
-                    .primary,
-                  run: () => remove(editing.record),
-                }
-              : undefined
-          }
-        />
+      {!loaded ? null : editing?.kind === "new" ? (
+        form(editing)
       ) : (
         <button
           type="button"
           data-add
-          className={part ? "secondary-button" : undefined}
+          className={part || editing ? "secondary-button" : undefined}
           onClick={() => open({ kind: "new" })}
           disabled={busy || full || loading}
         >

@@ -28,6 +28,7 @@ let jobs: Array<Record<string, unknown>>;
 let reorderStatus: number;
 let saveDraftStatus: (id: string) => number;
 let drafts: Array<Record<string, unknown>>;
+let personal: Record<string, unknown> | undefined;
 
 function skill(name: string, version = 1) {
   return {
@@ -74,6 +75,16 @@ function respond(method: string, path: string, body: unknown): Response {
     if (!found) return Response.json({ code: "not_found" }, { status: 404 });
     drafts = drafts.filter((item) => item.id !== id);
     if (!draft[2]) return new Response(null, { status: 204 });
+    if (found.section === "personal") {
+      personal = {
+        ...(body as { values: object }).values,
+        version: 1,
+        origin: "imported",
+        createdAt: at,
+        updatedAt: at,
+      };
+      return Response.json({ section: "personal", version: 1 }, { status: 201 });
+    }
     skills = [...skills, { ...skill((found.values as { name: string }).name), id }];
     return Response.json({ section: "skill", entryId: id, version: 1 }, { status: 201 });
   }
@@ -99,6 +110,7 @@ function respond(method: string, path: string, body: unknown): Response {
     return Response.json({ drafts });
   }
   if (method === "GET" && path === "/api/platform/profile/personal") {
+    if (personal) return Response.json(personal);
     return Response.json({ code: "not_found" }, { status: 404 });
   }
   if (method === "GET" && path === "/api/platform/profile/skill-entries") {
@@ -120,6 +132,7 @@ beforeEach(() => {
   vi.stubGlobal("React", React);
   skills = [];
   jobs = [];
+  personal = undefined;
   reorderStatus = 200;
   saveDraftStatus = () => 201;
   router.replace.mockClear();
@@ -390,6 +403,140 @@ describe("work experience order", () => {
   });
 });
 
+describe("editing where the entry is", () => {
+  const form = () => container.querySelector("form.profile-entry-open");
+  beforeEach(() => {
+    drafts = [];
+    jobs = [job(11, "Now Co", "2022-01-01"), job(12, "Middle Co", "2015-01-01", "2020-01-01")];
+  });
+
+  it("opens the form in the entry's place, named, and gives focus back to it", async () => {
+    await render();
+    await click("Background");
+    await click("Edit Developer at Now Co");
+    expect(form()?.closest("li")).toBe(container.querySelector(".profile-entry-list li"));
+    expect(document.activeElement?.textContent).toBe("Edit Developer at Now Co");
+    expect(() => buttonNamed("Edit Developer at Now Co")).toThrow();
+    await click("Cancel");
+    expect(form()).toBeNull();
+    expect(document.activeElement).toBe(buttonNamed("Edit Developer at Now Co"));
+  });
+
+  it("opens an empty form where the Add button was", async () => {
+    await render();
+    await click("Background");
+    await click("Add job");
+    expect(document.activeElement?.textContent).toBe("Add a job");
+    expect(form()?.closest("li")).toBeNull();
+  });
+});
+
+describe("details found in a resume", () => {
+  const field = (label: string) => {
+    const found = Array.from(container.querySelectorAll("label")).find(
+      (item) => item.textContent === label,
+    );
+    return document.getElementById(found?.htmlFor ?? "") as HTMLInputElement;
+  };
+  const closing = () => {
+    const event = new Event("beforeunload", { cancelable: true });
+    window.dispatchEvent(event);
+    return event.defaultPrevented;
+  };
+  beforeEach(() => {
+    drafts = [
+      {
+        id: draftId,
+        importId,
+        section: "personal",
+        values: {
+          fullName: "Other Name",
+          phone: "+1 503 555 0100",
+          links: [{ kind: "github", url: "https://github.com/synthetic" }],
+        },
+        createdAt: at,
+      },
+    ];
+  });
+
+  it("fills only empty boxes, says so, and neither saves them nor asks about them", async () => {
+    await render();
+    expect(field("Full name").value).toBe("Synthetic Person");
+    expect(field("Phone").value).toBe("+1 503 555 0100");
+    expect(field("GitHub address").value).toBe("https://github.com/synthetic");
+    expect(container.textContent).toContain("From your resume. Save to use it.");
+    expect(container.textContent).toContain("Your resume says Other Name.");
+    expect(bar()?.hidden).toBe(true);
+    expect(closing()).toBe(false);
+    expect(writes()).toEqual([]);
+  });
+
+  it("opens the folded part that holds a suggestion, and keeps it open while it is edited", async () => {
+    await render();
+    const links = field("GitHub address").closest("details") as HTMLDetailsElement;
+    expect(links.open).toBe(true);
+    expect(container.querySelectorAll("details[open]")).toHaveLength(1);
+    await type(field("GitHub address"), "https://github.com/other");
+    expect(links.open).toBe(true);
+  });
+
+  it("saves what the boxes hold, and takes the suggestion off the list", async () => {
+    await render();
+    await click("Save personal details");
+    expect(writes()).toHaveLength(1);
+    expect(writes()[0]?.path).toBe(`/api/platform/profile/import-drafts/${draftId}/save`);
+    expect(writes()[0]?.body).toEqual({
+      expectedPersonalVersion: 0,
+      values: {
+        fullName: "Synthetic Person",
+        phone: "+1 503 555 0100",
+        links: [{ kind: "github", url: "https://github.com/synthetic" }],
+      },
+    });
+    expect(container.textContent).toContain("Saved your personal details.");
+    expect(container.textContent).not.toContain("Your resume says");
+    expect(container.textContent).not.toContain("From your resume");
+  });
+
+  it("never replaces a saved detail, and does not bring back one that was cleared", async () => {
+    personal = {
+      fullName: "Saved Person",
+      phone: "+1 503 555 0199",
+      version: 3,
+      origin: "entered",
+      createdAt: at,
+      updatedAt: at,
+    };
+    await render();
+    expect(field("Phone").value).toBe("+1 503 555 0199");
+    expect(container.textContent).toContain("Your resume says +1 503 555 0100.");
+    await click("Use it: phone from your resume");
+    expect(field("Phone").value).toBe("+1 503 555 0100");
+    expect(closing()).toBe(true);
+    await type(field("GitHub address"), "");
+    expect(field("GitHub address").value).toBe("");
+  });
+
+  it("still saves the form when the suggestion is gone", async () => {
+    await render();
+    drafts = [];
+    await click("Save personal details");
+    expect(writes().map((call) => [call.method, call.path.split("/").at(-1)])).toEqual([
+      ["POST", "save"],
+      ["PUT", "personal"],
+    ]);
+  });
+
+  it("empties the boxes again when the details are discarded", async () => {
+    await render();
+    await click("Discard resume details");
+    expect(writes().map((call) => call.method)).toEqual(["DELETE"]);
+    expect(field("Phone").value).toBe("");
+    expect(field("Full name").value).toBe("Synthetic Person");
+    expect(container.textContent).not.toContain("Discard resume details");
+  });
+});
+
 describe("unsaved changes", () => {
   const nameField = () => container.querySelector<HTMLInputElement>('[data-needs="name"]');
   const link = () => {
@@ -468,7 +615,7 @@ describe("unsaved changes", () => {
     expect(bar()?.textContent).toContain("Changes saved");
     await click("Edit TypeScript");
     await type(container.querySelector<HTMLInputElement>('input[name="name"]'), "JavaScript");
-    await click("Edit TypeScript");
+    await click("Add skill");
     expect(question()?.hasAttribute("open")).toBe(true);
   });
 

@@ -181,9 +181,12 @@ const TWO_COLUMNS_FROM_WIDTH = 760;
 export function ResumeDiffViewer({
   originalBytes,
   tailoredBytes,
+  onReady,
 }: {
   originalBytes: Uint8Array;
   tailoredBytes: Uint8Array;
+  /** Whether both resumes are on screen: false while they load and when they cannot be shown. */
+  onReady?: (ready: boolean) => void;
 }) {
   const host = useRef<HTMLDivElement>(null);
   const [loaded, setLoaded] = useState<Loaded>({ phase: "loading" });
@@ -245,6 +248,12 @@ export function ResumeDiffViewer({
       });
     };
   }, [originalBytes, tailoredBytes]);
+
+  const ready = loaded.phase === "ready";
+  useEffect(() => {
+    onReady?.(ready);
+    return () => onReady?.(false);
+  }, [ready, onReady]);
 
   const diff = loaded.phase === "ready" ? loaded.diff : undefined;
   const changes = diff

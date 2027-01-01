@@ -26,6 +26,15 @@ export interface FieldConfig {
   help?: string;
   /** The choices of a select field. */
   options?: readonly string[];
+  /** A date at the end of something: the last day of its month, or none while it still goes on. */
+  ends?: {
+    /** The words of the tick box that stands for no end yet. */
+    current: string;
+    /** True when a saved start needs either an end or that tick. */
+    needed?: boolean;
+    /** How many years ahead an end can be chosen. */
+    yearsAhead: number;
+  };
 }
 
 export type SectionKey = "education" | "workExperience" | "skill" | "applicationAnswer";
@@ -96,7 +105,13 @@ export const PROFILE_SECTIONS: Readonly<Record<SectionKey, ProfileSectionConfig>
         maxLength: 200,
       },
       { name: "startDate", label: "Start date", type: "date", maxLength: 10 },
-      { name: "endDate", label: "End date", type: "date", maxLength: 10 },
+      {
+        name: "endDate",
+        label: "End date",
+        type: "date",
+        maxLength: 10,
+        ends: { current: "I study here now", yearsAhead: 10 },
+      },
     ],
     summary: (record) => ({
       primary: text(record.school),
@@ -124,14 +139,14 @@ export const PROFILE_SECTIONS: Readonly<Record<SectionKey, ProfileSectionConfig>
         label: "End date",
         type: "date",
         maxLength: 10,
-        help: "Leave empty if this is your current job.",
+        ends: { current: "I work here now", needed: true, yearsAhead: 1 },
       },
       {
         name: "bullets",
         label: "Achievements",
         type: "bullets",
         maxLength: 500,
-        help: "One per line, up to 20 lines of 500 characters. Autofill uses these as the job's role description.",
+        help: "One per line, up to 20 lines of 500 characters. ApplyDash uses these as the job's role description.",
       },
     ],
     summary: (record) => ({
@@ -188,6 +203,32 @@ export const PROFILE_SECTIONS: Readonly<Record<SectionKey, ProfileSectionConfig>
 
 export type FormValues = Record<string, string>;
 
+/** Holds "yes" while the box for "I work here now" is ticked. It is never sent: no end date is. */
+export const CURRENT = "current";
+
+/** The month ("02") and year ("2019") of a date field; "" for one that is not chosen yet. */
+export function monthYearOf(date: string): { month: string; year: string } {
+  const [year = "", month = ""] = date.split("-");
+  return { month, year };
+}
+
+/**
+ * The stored date for a month and year: the first day of a start, the last day of an end. The day
+ * that is already saved stays while its month and year are the chosen ones. Half a choice is kept as
+ * "2019-" or "-02", which is never sent.
+ */
+export function dateFrom(
+  { month, year }: { month: string; year: string },
+  edge: "start" | "end",
+  saved: string,
+): string {
+  if (!month && !year) return "";
+  if (!month || !year) return `${year}-${month}`;
+  if (saved.startsWith(`${year}-${month}-`)) return saved;
+  const last = new Date(Date.UTC(Number(year), Number(month), 0)).getUTCDate();
+  return `${year}-${month}-${edge === "start" ? "01" : last}`;
+}
+
 export function emptyValues(section: ProfileSectionConfig): FormValues {
   return Object.fromEntries(section.fields.map((field) => [field.name, ""]));
 }
@@ -197,16 +238,17 @@ export function valuesFrom(
   section: ProfileSectionConfig,
   source: Record<string, unknown>,
 ): FormValues {
-  return Object.fromEntries(
-    section.fields.map((field) => {
-      const value = source[field.name];
-      if (field.type === "bullets") {
-        const lines = Array.isArray(value) ? value.filter((v) => typeof v === "string") : [];
-        return [field.name, lines.join("\n")];
-      }
-      return [field.name, typeof value === "string" ? value : ""];
-    }),
-  );
+  const entries = section.fields.map((field): [string, string] => {
+    const value = source[field.name];
+    if (field.type === "bullets") {
+      const lines = Array.isArray(value) ? value.filter((v) => typeof v === "string") : [];
+      return [field.name, lines.join("\n")];
+    }
+    return [field.name, typeof value === "string" ? value : ""];
+  });
+  // A saved start without an end is how something that still goes on is stored.
+  if (section.dated && source.startDate && !source.endDate) entries.push([CURRENT, "yes"]);
+  return Object.fromEntries(entries);
 }
 
 function bulletLines(value: string): string[] {
@@ -224,6 +266,15 @@ export function validateValues(
   for (const field of section.fields) {
     const value = values[field.name] ?? "";
     if (field.required && !value.trim()) return `${field.label} is required.`;
+    if (field.type === "date" && value && !/^\d{4}-\d{2}-\d{2}$/u.test(value))
+      return `Choose both the month and the year of the ${field.label.toLowerCase()}.`;
+    if (field.ends) {
+      const current = values[CURRENT] === "yes";
+      if (current && !values.startDate)
+        return `Choose a start date, or take the tick off "${field.ends.current}".`;
+      if (field.ends.needed && !current && !value)
+        return `Choose an end date, or tick "${field.ends.current}".`;
+    }
     if (field.type === "bullets") {
       const lines = bulletLines(value);
       if (lines.length > 20) return "Add at most 20 achievements.";

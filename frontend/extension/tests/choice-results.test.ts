@@ -1,6 +1,11 @@
 // @vitest-environment jsdom
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { choiceSummary, isChoiceResult, showChoiceResults } from "../lib/choice-results";
+import {
+  choiceLines,
+  choiceSummary,
+  isChoiceResult,
+  showChoiceResults,
+} from "../lib/choice-results";
 
 const result = {
   asked: 3,
@@ -30,8 +35,8 @@ describe("isChoiceResult", () => {
 describe("choiceSummary", () => {
   it("says what AI chose, what waits for confirmation and what is still the candidate's", () => {
     const text = choiceSummary(result);
-    expect(text).toContain("AI chose 1 answer");
-    expect(text).toContain("1 answer waits for your confirmation");
+    expect(text).toContain("AI chose 1 answer.");
+    expect(text).toContain("1 answer needs your OK");
     expect(text).toContain("1 choice question still needs your own answer");
   });
 
@@ -39,7 +44,18 @@ describe("choiceSummary", () => {
     expect(choiceSummary({ ...result, asked: 0 })).toBe("");
     expect(
       choiceSummary({ asked: 2, applied: [], proposals: [], left: 2, unavailable: "unavailable" }),
-    ).toContain("not available right now");
+    ).toContain("not available");
+  });
+});
+
+describe("choiceLines", () => {
+  it("gives each answer a line of its own, and says how many are still the candidate's", () => {
+    const chosen = [{ question: "Sponsorship? *", option: "No" }];
+    expect(choiceLines(result, { chosen, declined: 1 })).toEqual([
+      expect.objectContaining({ kind: "check", text: "Office <b>days</b>?", answer: "No" }),
+      expect.objectContaining({ kind: "check", text: "Sponsorship?", answer: "No" }),
+      expect.objectContaining({ kind: "left", text: "2 choice questions: answer them yourself" }),
+    ]);
   });
 });
 
@@ -51,7 +67,16 @@ describe("showChoiceResults", () => {
     showChoiceResults(status, result, confirm);
     // Markup in a question is text, never elements.
     expect(document.querySelector("[data-choice-applied] b")).toBeNull();
-    expect(document.querySelector("[data-choice-applied]")?.textContent).toContain("<b>days</b>");
+    expect(document.querySelector("[data-choice-applied]")?.textContent).toBe(
+      "Office <b>days</b>? No",
+    );
+    const asked = document.querySelector("[data-choice-proposal=f4]");
+    expect(asked?.textContent).toContain("AI matched this to your saved answer: No. Use it here?");
+    expect([...(asked?.querySelectorAll("button") ?? [])].map((one) => one.textContent)).toEqual([
+      "Use No",
+      "I will answer it myself",
+    ]);
+    expect(document.body.textContent).not.toMatch(/%|Restricted/u);
     expect(confirm).not.toHaveBeenCalled();
     document.querySelector<HTMLButtonElement>("[data-choice-use=f4]")?.click();
     await vi.waitFor(() => expect(confirm).toHaveBeenCalledWith("f4", true));
@@ -69,7 +94,9 @@ describe("showChoiceResults", () => {
     document.querySelector<HTMLButtonElement>("[data-choice-skip=f4]")?.click();
     await vi.waitFor(() => expect(confirm).toHaveBeenCalledWith("f4", false));
     await vi.waitFor(() =>
-      expect(document.querySelector("[data-choice-proposal=f4]")?.textContent).toBe("Left to you."),
+      expect(document.querySelector("[data-choice-proposal=f4]")?.textContent).toBe(
+        "Sponsorship?Left to you.",
+      ),
     );
   });
 
@@ -93,16 +120,19 @@ describe("showChoiceResults", () => {
     );
     const row = (ref: string) => document.querySelector(`[data-choice-proposal=${ref}]`);
     expect(row("f1")?.textContent).toBe(
-      'Worked here?Not in your history.Use "No"I will answer it myself',
+      "Worked here?Not in your history.Use NoI will answer it myself",
     );
     expect(document.body.textContent).not.toContain("AI");
+    // One question at a time: the second comes once the first is answered.
+    expect(row("f2")).toBeNull();
+    document.querySelector<HTMLButtonElement>("[data-choice-use=f1]")?.click();
+    await vi.waitFor(() => expect(row("f2")).not.toBeNull());
+    expect(confirm.mock.calls).toEqual([["f1", true]]);
     const picks = Array.from(document.querySelectorAll<HTMLButtonElement>("[data-choice-use=f2]"));
     expect(picks.map((pick) => pick.textContent)).toEqual(["Yes", "No"]);
-    expect(confirm).not.toHaveBeenCalled();
     picks[1]?.click();
     await vi.waitFor(() => expect(row("f2")?.textContent).toContain("could not be saved"));
     expect(confirm).toHaveBeenCalledWith("f2", true, "No");
-    document.querySelector<HTMLButtonElement>("[data-choice-use=f1]")?.click();
     await expect(view.settled).resolves.toBe("done");
   });
 });

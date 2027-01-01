@@ -4,6 +4,7 @@ import { extensionConfiguration } from "../lib/config";
 import { appealEvidenceDigest } from "../lib/contribution-owner-api";
 import { CAPTURE_FIELDS, type CaptureField, type SanitizedJobCapture } from "../lib/job-capture";
 import { reviewStepText, shareBlockedText, sharedJobStatusText } from "../lib/review-wording";
+import { resultLink } from "../lib/run-result-view";
 import type { NamedContributionReceipt } from "../lib/shared-job-names";
 import { isIconNotice, isReadingNotice } from "../lib/side-panel";
 
@@ -47,6 +48,8 @@ interface ExtensionResponse {
   deliveryOutcome?: "acknowledged" | "pending" | "stopped" | "blocked" | "unconfirmed";
   capture?: SanitizedJobCapture;
   delivery?: DeliveryReadiness;
+  /** The technical cause of an error, as a fixed name for support. */
+  cause?: string;
   error?: string;
   ok: boolean;
   queue?: QueueStatus;
@@ -76,10 +79,12 @@ const previewHeading = node<HTMLElement>("#preview-heading");
 const fieldList = node<HTMLElement>("#field-list");
 const selectionSummary = node<HTMLElement>("#selection-summary");
 const deliveryReadiness = node<HTMLElement>("#delivery-readiness");
+const sessionSupport = node<HTMLElement>("#session-support");
 const loginButton = node<HTMLButtonElement>("#login");
-const refreshButton = node<HTMLButtonElement>("#refresh");
+const retrySessionButton = node<HTMLButtonElement>("#retry-session");
 const logoutButton = node<HTMLButtonElement>("#logout");
 const inspectButton = node<HTMLButtonElement>("#inspect");
+const applyStart = node<HTMLElement>("#apply-start");
 const contributeButton = node<HTMLButtonElement>("#contribute");
 const contributeOutcome = node<HTMLElement>("#contribute-outcome");
 const INSPECT_LABEL = inspectButton.textContent ?? "";
@@ -102,16 +107,15 @@ const appealForm = document.querySelector<HTMLFormElement>("#appeal-form");
 const appealEvidence = document.querySelector<HTMLTextAreaElement>("#appeal-evidence");
 const cancelAppeal = document.querySelector<HTMLButtonElement>("#cancel-appeal");
 
+const NO_SHARING = "Sharing jobs is not available right now.";
 const readinessCopy: Record<DeliveryReadinessReason, string> = {
-  development_capture_disabled: "Jobs from this site cannot be shared with this build yet.",
-  api_configuration_required: "Sharing is not set up in this build.",
-  identity_configuration_required: "Sign-in is not set up in this build.",
-  policy_configuration_required: extensionConfiguration.developmentContributions
-    ? "Configure the public-add preview authorization version before delivery."
-    : "Sharing is not set up in this build.",
+  development_capture_disabled: "Jobs from this site cannot be shared yet.",
+  api_configuration_required: NO_SHARING,
+  identity_configuration_required: "Sign-in is not working right now.",
+  policy_configuration_required: NO_SHARING,
   preview_required: "Read a job page first.",
   ready: "",
-  retention_configuration_required: "Sharing is not set up in this build.",
+  retention_configuration_required: NO_SHARING,
   sign_in_required: "Sign in to share this job.",
   signed_policy_disabled: "Sharing jobs is switched off right now.",
   signed_policy_unavailable:
@@ -119,21 +123,21 @@ const readinessCopy: Record<DeliveryReadinessReason, string> = {
 };
 
 const busyCopy: Record<string, string> = {
-  appeal: "Submitting the appeal…",
-  cancel_contribution: "Cancelling the contribution before verification…",
-  clear_queue: "Removing queued items…",
-  clear_stopped: "Removing stopped items…",
-  contribution_refresh: "Refreshing contribution status…",
+  appeal: "Sending the appeal…",
+  cancel_contribution: "Cancelling the shared job…",
+  clear_queue: "Removing the waiting jobs…",
+  clear_stopped: "Removing the stopped jobs…",
+  contribution_refresh: "Checking the shared job…",
   contribute: "Sharing the job…",
   login: "Opening sign in…",
   logout: "Signing out…",
-  refresh: "Refreshing the session…",
-  retry: "Retrying queued delivery…",
-  retry_stopped: "Retrying stopped delivery…",
+  refresh: "Signing you in again…",
+  retry: "Sharing the waiting jobs…",
+  retry_stopped: "Sharing the stopped jobs again…",
   status: "Checking…",
   shared_jobs_refresh: "Loading your latest shared jobs…",
-  trust_refresh: "Refreshing Trust status…",
-  withdraw: "Withdrawing the contribution…",
+  trust_refresh: "Checking the review…",
+  withdraw: "Withdrawing the shared job…",
 };
 
 let currentCapture: SanitizedJobCapture | undefined;
@@ -145,6 +149,20 @@ let appealSubmitting = false;
 let appealOutcome: string | undefined;
 let busy = false;
 let authenticated = false;
+/**
+ * An ended session is renewed once by itself. Refused: only signing in helps. Not reached: nothing is
+ * known, so the session is kept and can be tried again.
+ */
+let renewal: "tried" | "refused" | "unreached" | undefined;
+/** Without an answer it is tried one more time by itself, when the browser is back online. */
+let retriedByItself = false;
+/** What the worker names when the session itself was turned down. */
+const REFUSALS = [
+  "token_request_failed",
+  "invalid_token_identity",
+  "identity_changed",
+  "required_scope_missing",
+];
 let fieldSequence = 0;
 let currentTabKey = "";
 let previewTabKey = "";
@@ -172,7 +190,9 @@ function showReading(reading: boolean): void {
 /** With a job on screen, sharing it is the next thing to do; reading again is not. */
 function showPreview(shown: boolean): void {
   preview.hidden = !shown;
-  inspectButton.classList.toggle("secondary", shown);
+  applyStart.hidden = shown || !extensionConfiguration.applicationHandoffWebOrigin;
+  // Applying comes first where this extension can do it; sharing is then the quiet button.
+  inspectButton.classList.toggle("secondary", shown || !applyStart.hidden);
 }
 
 /** Opens a folded part, and the part it is in. */
@@ -185,7 +205,7 @@ function unfold(part: HTMLDetailsElement): void {
 function controls(): HTMLButtonElement[] {
   return [
     loginButton,
-    refreshButton,
+    retrySessionButton,
     logoutButton,
     contributeButton,
     retryButton,
@@ -251,31 +271,82 @@ function renderSessionStatus(status: AuthStatus): void {
   authenticated = status.authenticated;
   if (!authenticated) appealOutcome = undefined;
   if (!authenticated) renderReceipts([], "sign_in_required");
-  authStatus.textContent = status.configured
-    ? status.authenticated
+  // A session that ended and was not renewed: signing in again is the only way on.
+  const expired = status.configured && !authenticated && status.refreshAvailable;
+  const ended = expired && renewal === "refused";
+  const unreached = expired && renewal === "unreached";
+  const renewing = expired && !ended && !unreached;
+  document.documentElement.toggleAttribute("data-session-ended", ended);
+  authStatus.textContent = !status.configured
+    ? "Sign-in is not available"
+    : authenticated
       ? "Signed in"
-      : status.refreshAvailable
-        ? "Session expired"
-        : "Signed out"
-    : "Sign-in is not set up";
-  loginButton.hidden = status.authenticated || !status.configured;
-  refreshButton.hidden = !status.configured || !status.refreshAvailable;
-  logoutButton.hidden = !status.configured || (!status.authenticated && !status.refreshAvailable);
+      : ended
+        ? "Sign in again"
+        : renewing
+          ? "Checking…"
+          : unreached
+            ? "Not connected"
+            : "Signed out";
+  loginButton.hidden = authenticated || !status.configured || renewing || unreached;
+  retrySessionButton.hidden = !unreached;
+  logoutButton.hidden = !authenticated && !ended && !unreached;
+  logoutButton.textContent = ended ? "Sign out of this device" : "Sign out";
 
-  // Signing in is the next step only when a job waits to be shared.
-  loginButton.classList.toggle("quiet", currentCapture === undefined);
+  // Signing in is the next step only when a job waits to be shared, or after the session ended.
+  loginButton.classList.toggle("quiet", currentCapture === undefined && !ended);
   detail.textContent = !status.configured
-    ? "Sign-in is not set up in this build, so jobs cannot be shared."
-    : status.authenticated
+    ? "Sign-in is not available right now, so jobs cannot be shared."
+    : authenticated
       ? status.apiConfigured
         ? ""
-        : "Sharing is not set up in this build."
-      : status.refreshAvailable
-        ? "Your session ended. Refresh it or sign in again to share a job. Sign out removes the session from this device."
-        : "Sign in to share a job.";
+        : NO_SHARING
+      : ended
+        ? "You were signed out to keep your account safe."
+        : unreached
+          ? "ApplyDash cannot be reached right now. Check your connection. Nothing was lost."
+          : extensionConfiguration.applicationHandoffWebOrigin
+            ? "Sign in to apply to jobs and to share them."
+            : "Sign in to share a job.";
+}
+
+/**
+ * Renews an ended session by itself, one time: the worker renews the same account only and drops
+ * any other answer. Turned down, the panel asks to sign in again and tries nothing further. Without
+ * an answer it says so and offers Try again.
+ */
+async function renewSession(status: AuthStatus): Promise<void> {
+  if (status.authenticated) {
+    renewal = undefined;
+    retriedByItself = false;
+  }
+  if (status.authenticated || !status.configured || !status.refreshAvailable || renewal) return;
+  renewal = "tried";
+  const answer = await send({ action: "refresh" });
+  const renewed = answer.status ?? status;
+  if (renewed.authenticated) {
+    renewal = undefined;
+    retriedByItself = false;
+    return;
+  }
+  renewal = REFUSALS.includes(answer.cause ?? "") ? "refused" : "unreached";
+  renderSessionStatus(renewed);
+}
+
+/** Asks again for the state of the session, which renews it once more. */
+async function retrySession(): Promise<void> {
+  if (busy || renewal !== "unreached") return;
+  renewal = undefined;
+  await invoke({ action: "status" });
 }
 
 function renderStatus(response: ExtensionResponse): void {
+  sessionSupport.hidden = !response.cause;
+  const cause = sessionSupport.querySelector("p");
+  if (cause)
+    cause.textContent = response.cause
+      ? `If you ask for help, include this: ${response.cause}.`
+      : "";
   if (response.status) {
     renderSessionStatus(response.status);
   }
@@ -293,27 +364,25 @@ function renderStatus(response: ExtensionResponse): void {
   ) {
     const failure = response.queue.lastError
       ? {
-          contribution_capability_policy_unavailable:
-            extensionConfiguration.developmentContributions
-              ? "Development contribution unavailable"
-              : "Policy service unavailable",
-          authentication_required: "Sign in again to deliver",
-          http_429: "Rate limited",
-          http_5xx: "Server unavailable",
-          internal_error: "Internal server error",
-          invalid_response: "Invalid server response",
-          identity_changed: "Held for a different signed-in session",
-          job_contribution_unavailable: "Contribution service unavailable",
-          network_error: "Network unavailable",
-          request_rejected: "Request rejected",
-          request_too_large: "Job details exceed the delivery size limit",
-          retry_exhausted: "Retries exhausted",
-          retryable: "Delivery unavailable",
-          ugc_contribution_consent_unavailable: "Consent service unavailable",
+          contribution_capability_policy_unavailable: NO_SHARING,
+          authentication_required: "Sign in again to share them.",
+          http_429: "Too many were sent at once.",
+          http_5xx: "ApplyDash did not answer.",
+          internal_error: "Something went wrong in ApplyDash.",
+          invalid_response: "ApplyDash gave an answer that could not be read.",
+          identity_changed: "They wait for the account that shared them.",
+          job_contribution_unavailable: NO_SHARING,
+          network_error: "There is no connection.",
+          request_rejected: "ApplyDash did not accept a job.",
+          request_too_large: "A job is too long to share.",
+          retry_exhausted: "Several tries did not work.",
+          retryable: "ApplyDash did not answer.",
+          ugc_contribution_consent_unavailable: NO_SHARING,
         }[response.queue.lastError]
       : undefined;
-    const blocked = response.queue.blocked > 0 ? ` · ${response.queue.blocked} account-held` : "";
-    queueStatus.textContent = `${response.queue.pending} pending · ${response.queue.stopped} stopped${blocked}${failure ? ` · ${failure}` : ""}`;
+    const blocked =
+      response.queue.blocked > 0 ? ` · ${response.queue.blocked} for another account` : "";
+    queueStatus.textContent = `${response.queue.pending} waiting · ${response.queue.stopped} stopped${blocked}${failure ? ` · ${failure}` : ""}`;
     retryButton.hidden = response.queue.pending === 0;
     retryStoppedButton.hidden = response.queue.stopped === 0;
     clearStoppedButton.hidden = response.queue.stopped + response.queue.blocked === 0;
@@ -324,11 +393,11 @@ function renderStatus(response: ExtensionResponse): void {
   if (response.receipts) renderReceipts(response.receipts, response.sharedJobsState);
   if (response.ownerAction && ownerActionStatus && contributionsPanel) {
     const latestOutcome = {
-      ok: "Contribution information updated.",
-      not_found: "No owner-visible record is available yet. Refresh again after processing.",
-      unavailable: "The service is unavailable. Your saved receipt was kept; try again later.",
-      version_conflict: "The record changed. Refresh its status before trying again.",
-      rejected: "The request was not accepted. Refresh status before trying again.",
+      ok: "The shared job was updated.",
+      not_found: "There is nothing to show for this job yet. Press Refresh status again later.",
+      unavailable: "ApplyDash did not answer. Nothing was lost; try again later.",
+      version_conflict: "This job changed meanwhile. Press Refresh status, then try again.",
+      rejected: "ApplyDash did not accept this. Press Refresh status, then try again.",
     }[response.ownerAction];
     ownerActionStatus.textContent = appealOutcome
       ? `${appealOutcome} ${latestOutcome}`
@@ -366,17 +435,16 @@ function renderReceipts(
             : "History unavailable";
   sharedJobsStatus.textContent = {
     cached:
-      "Showing this device's saved status. Refresh shared jobs to load your latest 25 contributions from your account.",
+      "This is what this device saved. Press Refresh shared jobs to load your latest 25 from your account.",
     refreshed:
       "Your latest shared jobs were loaded. Up to 25 are kept on this device. Use Refresh status on a job for its latest review.",
-    sign_in_required:
-      "Sign in or refresh your session to load your shared jobs. Do not submit the jobs again.",
+    sign_in_required: "Sign in to load your shared jobs. Do not share the jobs again.",
     storage_unavailable:
-      "This device's contribution history could not be read. Close and reopen the extension, then try again. No data was cleared.",
+      "Your shared jobs could not be read on this device. Close and reopen the extension, then try again. Nothing was removed.",
     unavailable:
-      "Shared jobs could not be loaded. Saved receipts were kept; try Refresh shared jobs again later.",
+      "Shared jobs could not be loaded. The saved list was kept; press Refresh shared jobs again later.",
     rejected:
-      "The shared-job history response was not accepted. Saved receipts were kept; try again later.",
+      "The answer about your shared jobs could not be read. The saved list was kept; try again later.",
   }[state];
   if (!receipts.length) {
     const empty = document.createElement("p");
@@ -384,8 +452,8 @@ function renderReceipts(
       state === "refreshed"
         ? "No shared jobs were returned for this account."
         : state === "cached"
-          ? "No contribution receipts are saved on this device. This does not mean your shared jobs were deleted."
-          : "Your contribution history is not available in this view yet.";
+          ? "No shared jobs are saved on this device. This does not mean your shared jobs were deleted."
+          : "Your shared jobs cannot be shown yet.";
     contributionList.append(empty);
     return;
   }
@@ -426,7 +494,7 @@ function renderReceipts(
         if (
           action === "cancel_contribution" &&
           !window.confirm(
-            "Cancel this contribution before verification? This ends its publication authorization and keeps the receipt.",
+            "Cancel this shared job before it is checked? It will not be added to search.",
           )
         )
           return;
@@ -445,7 +513,7 @@ function renderReceipts(
     } else if (
       ["queued", "normalized", "awaiting_independent_verification"].includes(receipt.state)
     ) {
-      add("Cancel contribution", "cancel_contribution");
+      add("Cancel sharing", "cancel_contribution");
     }
     article.append(heading, about, status, actions);
     contributionList.append(article);
@@ -661,22 +729,22 @@ function successMessage(action: string, response: ExtensionResponse): string | u
       case "acknowledged":
         return `Job received for review. ${reviewStepText(currentCapture?.provider)}`;
       case "pending":
-        return "Job saved on this device, but delivery is not confirmed. ApplyDash will retry automatically; do not share it again.";
+        return "The job is saved on this device, but it is not known yet whether it was shared. ApplyDash tries again by itself; do not share it again.";
       case "stopped":
-        return "Job delivery stopped and has not been confirmed. Contact support before sharing it again.";
+        return "Sharing stopped, and it is not known whether the job arrived. Contact support before you share it again.";
       case "blocked":
-        return "Job delivery is held for the original signed-in account. Sign in with that account; do not share it again.";
+        return "This job waits for the account that shared it. Sign in with that account; do not share it again.";
       default:
-        return "Job delivery could not be confirmed. Do not share it again until its status is resolved.";
+        return "It is not known whether the job was shared. Do not share it again until that is clear.";
     }
   }
   if (action === "retry")
-    return "Queued delivery was retried. See the counts under Delivery queue.";
+    return "The waiting jobs were tried again. See Jobs waiting to be shared.";
   if (action === "retry_stopped") {
-    return "Stopped delivery was restarted with its original idempotency key.";
+    return "The stopped jobs are being shared again. Each is added once at most.";
   }
-  if (action === "clear_stopped") return "Stopped items were removed from this device.";
-  if (action === "clear_queue") return "All queued items were removed from this device.";
+  if (action === "clear_stopped") return "The stopped jobs were removed from this device.";
+  if (action === "clear_queue") return "All waiting jobs were removed from this device.";
   return undefined;
 }
 
@@ -705,6 +773,13 @@ function renderTabAccess(key: string): void {
 }
 
 async function invoke(message: Record<string, unknown>): Promise<ExtensionResponse> {
+  const response = await send(message);
+  // Signing out must never be followed by signing in again.
+  if (response.status && message.action !== "logout") await renewSession(response.status);
+  return response;
+}
+
+async function send(message: Record<string, unknown>): Promise<ExtensionResponse> {
   const action = String(message.action ?? "status");
   const busyAction = action === "enqueue" ? String(message.intent ?? action) : action;
   setBusy(true, busyAction);
@@ -803,7 +878,12 @@ async function contribute(capture: SanitizedJobCapture): Promise<void> {
 }
 
 loginButton.addEventListener("click", () => void invoke({ action: "login" }));
-refreshButton.addEventListener("click", () => void invoke({ action: "refresh" }));
+retrySessionButton.addEventListener("click", () => void retrySession());
+window.addEventListener("online", () => {
+  if (retriedByItself || busy || renewal !== "unreached") return;
+  retriedByItself = true;
+  void retrySession();
+});
 logoutButton.addEventListener("click", () => {
   appealOutcome = undefined;
   if (ownerActionStatus) ownerActionStatus.textContent = "";
@@ -825,7 +905,7 @@ retryButton?.addEventListener("click", () => void invoke({ action: "retry" }));
 retryStoppedButton?.addEventListener("click", () => {
   if (
     window.confirm(
-      "Retry stopped deliveries now? The original selected fields and idempotency keys will be reused.",
+      "Share the stopped jobs again now? The same details are sent, and each job is added once at most.",
     )
   ) {
     void invoke({ action: "retry_stopped" });
@@ -833,7 +913,7 @@ retryStoppedButton?.addEventListener("click", () => {
 });
 clearStoppedButton?.addEventListener("click", () => void invoke({ action: "clear_stopped" }));
 clearQueueButton?.addEventListener("click", () => {
-  if (window.confirm("Remove every pending and stopped item from this device?")) {
+  if (window.confirm("Remove every waiting and stopped job from this device?")) {
     void invoke({ action: "clear_queue" });
   }
 });
@@ -850,12 +930,7 @@ appealForm?.addEventListener("submit", async (event) => {
   if (!appealEvidence || !appealDialog || appealSubmitting || busy) return;
   const evidenceText = appealEvidence.value;
   const contributionId = appealContributionId;
-  if (
-    !contributionId ||
-    !evidenceText.trim() ||
-    !window.confirm("Submit this appeal evidence digest now?")
-  )
-    return;
+  if (!contributionId || !evidenceText.trim() || !window.confirm("Send this appeal now?")) return;
   appealSubmitting = true;
   setBusy(true, "appeal");
   let dispatched = false;
@@ -877,18 +952,18 @@ appealForm?.addEventListener("submit", async (event) => {
     appealOutcome = !authenticated
       ? undefined
       : confirmed
-        ? "Appeal recorded. An independent reviewer must resolve it."
+        ? "Appeal recorded. Another reviewer will decide."
         : response.ownerAction === "version_conflict"
-          ? "Appeal not recorded: the server reported a conflict. Refresh its status and contact the operator before submitting again."
-          : "Appeal submission was not confirmed. Refresh its status and contact the operator before submitting again.";
+          ? "Appeal not recorded: this job changed meanwhile. Press Refresh status and contact support before you send it again."
+          : "It is not known whether the appeal arrived. Press Refresh status and contact support before you send it again.";
     if (ownerActionStatus && authenticated && appealOutcome) {
       ownerActionStatus.textContent = appealOutcome;
       ownerActionStatus.focus();
     }
   } catch {
     const message = dispatched
-      ? "Appeal submission was not confirmed. Refresh its status and contact the operator before submitting again."
-      : "Appeal could not be prepared. Nothing was submitted. Your text is still available; try again.";
+      ? "It is not known whether the appeal arrived. Press Refresh status and contact support before you send it again."
+      : "The appeal could not be prepared. Nothing was submitted. Your text is still available; try again.";
     detail.textContent = message;
     // Keep the failure inside the modal so it is visible while the modal remains open.
     let failure = appealForm.querySelector<HTMLElement>("[data-appeal-error]");
@@ -917,6 +992,13 @@ async function readClickedPage(): Promise<void> {
 
 renderDeliveryReadiness();
 mountApplicationHandoff();
+if (extensionConfiguration.applicationHandoffWebOrigin)
+  resultLink(
+    node<HTMLElement>("#open-applydash"),
+    "Open ApplyDash",
+    new URL("/jobs", extensionConfiguration.applicationHandoffWebOrigin).href,
+  );
+showPreview(false);
 let ready = invoke({ action: "status" }).then(readClickedPage);
 chrome.runtime.onMessage?.addListener((message: unknown, sender) => {
   if (isIconNotice(message, sender, chrome.runtime.id))

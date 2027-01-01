@@ -10,7 +10,7 @@ import { employerPageForSource } from "@ai-job-apply/ats-sdk/observed-form";
 import type { AdapterRegistry } from "@ai-job-apply/ats-sdk/registry";
 import { executeApprovedApplication } from "./application-executor";
 import { parseHandoffLink, readApprovedHandoff, readJson } from "./application-handoff";
-import { decideChoiceAnswers } from "./choice-answer-api";
+import { decideChoiceAnswers, tooUnsure } from "./choice-answer-api";
 import {
   employerSitePage,
   type FormLink,
@@ -1283,8 +1283,8 @@ export function installNativeTransferBackground(options: {
         // What AI did not settle, or could not be asked, is put to the candidate with the reason.
         const settled = new Set(
           decided?.ok
-            ? decided.answers.answers.flatMap(({ ref, status }) =>
-                status === "decided" ? [ref] : [],
+            ? decided.answers.answers.flatMap((answer) =>
+                answer.status === "decided" && !tooUnsure(answer) ? [answer.ref] : [],
               )
             : [],
         );
@@ -1308,7 +1308,7 @@ export function installNativeTransferBackground(options: {
           { question: string; option: string; probability: number }
         >();
         for (const answer of decided?.ok ? decided.answers.answers : []) {
-          if (answer.status !== "decided") continue;
+          if (!settled.has(answer.ref) || answer.status !== "decided") continue;
           const question = byRef.get(answer.ref) ?? "";
           if (answer.category === "standard")
             standard.push({ ref: answer.ref, option: answer.option });

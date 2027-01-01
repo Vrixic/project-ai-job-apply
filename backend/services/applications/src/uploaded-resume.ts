@@ -26,8 +26,14 @@ export interface UploadedResumeFileBody extends UploadedResumeDescriptor {
  * never inferred from an outage.
  */
 export interface UploadedResumeSource {
-  /** The newest parsed resume, or undefined when the candidate has none. */
-  descriptor(ownerUserId: string): Promise<UploadedResumeDescriptor | undefined>;
+  /**
+   * The newest parsed resume or, with `documentId`, exactly that one. Undefined when the candidate
+   * has no such usable resume; whether it was deleted, unknown or someone else's is not told apart.
+   */
+  descriptor(
+    ownerUserId: string,
+    documentId?: string,
+  ): Promise<UploadedResumeDescriptor | undefined>;
   /** The exact original bytes of one owned document, or undefined when it is gone. */
   file(ownerUserId: string, documentId: string): Promise<UploadedResumeFileBody | undefined>;
   /**
@@ -47,6 +53,23 @@ export class UploadedResumeTooLargeError extends Error {
     super("The uploaded resume is too large to attach automatically");
     this.name = "UploadedResumeTooLargeError";
   }
+}
+
+/** The resume the candidate chose is not one they can use now: unknown, deleted, held or not theirs. */
+export class UploadedResumeNotFoundError extends Error {
+  constructor() {
+    super("The chosen resume is not available");
+    this.name = "UploadedResumeNotFoundError";
+  }
+}
+
+/** The document an uploaded-resume packet carries, or undefined for any other packet. */
+export function packetUploadedResumeId(
+  packet: ApplicationPacket | null | undefined,
+): string | undefined {
+  return packetUsesUploadedResume(packet)
+    ? packet?.fields.find((field) => field.fieldKey === "documents.resume")?.sourceFactIds[0]
+    : undefined;
 }
 
 /** A packet is bound to the uploaded resume when it carries a resume hash without a generated file. */

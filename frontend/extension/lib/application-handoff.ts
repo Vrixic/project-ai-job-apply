@@ -10,9 +10,9 @@ import { safeApiOrigin } from "./config";
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/u;
 export const HANDOFF_FAILURE =
-  "Open the matching employer page and try again. If the approval has run out, press Apply on the ApplyDash website again. Sign in again if needed.";
+  "Your answers cannot be shown here. Open the employer page of this job and try again. If it was a while ago, press Apply on the ApplyDash website again. Sign in again if needed. Nothing was filled or submitted.";
 export const FORM_CAPTURE_FAILURE =
-  "Open the exact employer page of this application, then capture again. Challenges and unsupported forms must be completed manually.";
+  "The questions could not be copied. Open this application's own employer page, then try again. Nothing was filled or submitted.";
 export interface HandoffLink {
   applicationId: string;
   jobId: string;

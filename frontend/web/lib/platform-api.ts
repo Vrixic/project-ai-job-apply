@@ -159,6 +159,10 @@ const declaredProblems = new Map<string, Readonly<DeclaredProblem>>([
     { code: "application_resume_too_large", title: "Uploaded resume is too large" },
   ],
   [
+    "409:application_resume_unavailable",
+    { code: "application_resume_unavailable", title: "Resume is not available" },
+  ],
+  [
     "409:application_approval_refused",
     { code: "application_approval_refused", title: "Approval refused" },
   ],

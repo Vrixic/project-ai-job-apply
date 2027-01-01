@@ -2,7 +2,7 @@
 
 import { useRouter } from "next/navigation";
 import { useEffect } from "react";
-import { settleSetup } from "../lib/setup-steps";
+import { rememberSetupComplete, settleSetup } from "../lib/setup-steps";
 import { readApplicationBasics } from "./use-application-basics";
 
 /** Long enough for a slow first answer, short enough that nobody waits for it in vain. */
@@ -27,6 +27,7 @@ export function SetupEntry({ accountKey }: { accountKey: string }) {
       .then(({ missing }) => {
         if (missing.length > 0) return go("/get-ready");
         settleSetup(accountKey);
+        rememberSetupComplete(accountKey);
         go("/jobs");
       })
       .catch(() => go("/jobs"));

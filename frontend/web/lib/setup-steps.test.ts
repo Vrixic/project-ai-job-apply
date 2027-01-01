@@ -35,6 +35,8 @@ describe("setupSteps", () => {
       ["questions", false],
       ["extension", false],
     ]);
+    // Only what is needed counts; the extension is listed apart.
+    expect(steps.filter((step) => step.optional).map((step) => step.key)).toEqual(["extension"]);
     expect(steps[1]?.detail).toBe("Name, email, phone, country, education and work");
     expect(steps[2]?.title).toBe("Answer 6 common questions");
     expect(steps[2]?.detail).toBe("Permission to work, salary, moving and start date");

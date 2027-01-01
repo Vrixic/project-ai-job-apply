@@ -306,7 +306,7 @@ describe("the working view", () => {
   it("ends on Clear, while a run already sent still reports how it ended", async () => {
     instant.application_native_clear = { ok: true };
     await press("[data-native-apply]");
-    await press("[data-native-clear]");
+    await press("[data-handoff-clear]");
     expect(working()).toBe(false);
     // Never a press that does nothing: the run is still ending.
     await press("[data-native-apply]");
@@ -322,10 +322,10 @@ describe("the working view", () => {
   it("does not reconnect or fill after Clear", async () => {
     instant.application_native_clear = { ok: true };
     await press("[data-native-fill]");
-    await press("[data-native-clear]");
+    await press("[data-handoff-clear]");
     await answer("application_native_apply", { ok: false, stage: "selection-or-resume:none" });
     expect(count("application_native_select")).toBe(0);
-    expect(line()).toContain("Approved file transfer cleared");
+    expect(line()).toContain("If ApplyDash had started to submit");
   });
 
   it.each([

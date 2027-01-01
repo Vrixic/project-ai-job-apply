@@ -1,6 +1,7 @@
 import Link from "next/link";
 import type { ReactNode } from "react";
 import { fullDate, shortDate } from "../lib/short-date";
+import { WORK_MODES, type WorkMode, workModeLabels } from "./job-search-state";
 
 /** A row has room for a few places. The open job names every one. */
 export function rowLocation(locations: readonly string[]): string {
@@ -37,6 +38,14 @@ export function JobColumns({ date }: { date?: string }) {
   );
 }
 
+const NEW_MS = 3 * 24 * 60 * 60_000;
+
+/** Added to ApplyDash within the last three days. */
+export function isNewJob(addedAt: string, nowMs: number): boolean {
+  const age = nowMs - Date.parse(addedAt);
+  return age >= 0 && age < NEW_MS;
+}
+
 /**
  * One job in a list: a table row on a wide screen, two short lines beside an open job or on a phone.
  * With an `href` the whole row opens the job.
@@ -50,6 +59,8 @@ export function JobRow({
   department,
   location,
   date,
+  isNew = false,
+  workModes = [],
   status,
   note,
   action,
@@ -64,6 +75,9 @@ export function JobRow({
   location?: string | undefined;
   /** `label` for screen readers and `word` for the eye; a table column already says it. */
   date?: { label: string; word: string; value: string } | undefined;
+  isNew?: boolean;
+  /** Every way of working the posting offers. Empty when it does not say. */
+  workModes?: readonly WorkMode[] | undefined;
   /** What an application is waiting for, or when it was submitted. */
   status?: ReactNode;
   note?: ReactNode;
@@ -89,6 +103,20 @@ export function JobRow({
         <small className="job-row-date">
           <RowDate {...date} />
         </small>
+      ) : null}
+      {isNew || workModes.length > 0 ? (
+        <div className="job-row-tags">
+          {isNew ? <span className="job-tag job-row-new">New</span> : null}
+          {workModes.length > 0 ? (
+            <ul className="job-row-modes" aria-label="Way of working">
+              {WORK_MODES.filter((mode) => workModes.includes(mode)).map((mode) => (
+                <li key={mode} className="job-tag">
+                  {workModeLabels[mode]}
+                </li>
+              ))}
+            </ul>
+          ) : null}
+        </div>
       ) : null}
       {status ? <p className="job-row-status">{status}</p> : null}
       {note ? <p className="job-row-note">{note}</p> : null}

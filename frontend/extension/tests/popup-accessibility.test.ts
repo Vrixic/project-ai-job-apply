@@ -5,12 +5,13 @@ const staticRoot = new URL("../static/", import.meta.url);
 const entrypoint = new URL("../entrypoints/popup.ts", import.meta.url);
 
 describe("popup and side-panel source assurance", () => {
-  it("describes missing development UGC settings as preview authorization, not signed-policy renewal", async () => {
+  it("says that sharing is not available, never which setting is missing", async () => {
     const source = await readFile(entrypoint, "utf8");
-    expect(source).toContain(
-      'policy_configuration_required: extensionConfiguration.developmentContributions\n    ? "Configure the public-add preview authorization version before delivery."',
-    );
+    for (const reason of ["api", "policy", "retention"])
+      expect(source).toContain(`${reason}_configuration_required: NO_SHARING`);
+    expect(source).toContain('NO_SHARING = "Sharing jobs is not available right now."');
   });
+
   it("provides semantic controls, live status, disclosures, and visible focus treatment", async () => {
     const [html, css] = await Promise.all([
       readFile(new URL("popup.html", staticRoot), "utf8"),
@@ -106,7 +107,13 @@ describe("popup and side-panel source assurance", () => {
     ])
       expect(facts).toContain(fact);
     // What only an application does is shown in a build that has them.
-    expect(facts.match(/<li data-application-fact hidden>/gu)).toHaveLength(4);
+    expect(facts.match(/<li data-application-fact hidden>/gu)).toHaveLength(6);
+  });
+
+  it("puts applying before sharing", async () => {
+    const html = await readFile(new URL("popup.html", staticRoot), "utf8");
+    expect(html.indexOf('id="apply-start"')).toBeGreaterThan(0);
+    expect(html.indexOf('id="apply-start"')).toBeLessThan(html.indexOf('id="share-start"'));
   });
 
   it("puts the sign-in row first, in the markup and so for the keyboard and a screen reader", async () => {
@@ -125,7 +132,7 @@ describe("popup and side-panel source assurance", () => {
   it("hides the sharing part while an application is open", async () => {
     const css = await readFile(new URL("popup.css", staticRoot), "utf8");
     expect(css).toMatch(
-      /html\[data-application-open\] main > :is\(header, \.inspection-action, #preview, #developer-options\) \{\s*display: none;/u,
+      /html\[data-application-open\]\s+main\s+> :is\(header, #apply-start, #share-start, #preview, #developer-options\) \{\s*display: none;/u,
     );
   });
 

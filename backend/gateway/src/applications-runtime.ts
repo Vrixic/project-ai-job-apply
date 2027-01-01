@@ -22,6 +22,7 @@ import {
   type LiveBindingsSource,
   type MetricSink,
   PostgresApplicationStore,
+  packetUploadedResumeId,
   packetUsesUploadedResume,
   type ResumeFileBody,
   type ResumePreviewBody,
@@ -432,10 +433,12 @@ export function createApplicationsRuntime(options: ApplicationsRuntimeOptions): 
           (reference) => reference.kind === "tailored_resume",
         )?.contentSha256;
       } else if (packetUsesUploadedResume(view.currentPacket)) {
-        // The candidate's own file: current only while the same bytes are still their resume.
-        if (!options.uploadedResumes) throw new ApplicationsUnavailableError();
+        // The candidate's own file, by the document the packet carries: current while that upload is
+        // still theirs with the same bytes, whether or not it is their newest (ADR-076).
+        const documentId = packetUploadedResumeId(view.currentPacket);
+        if (!options.uploadedResumes || !documentId) throw new ApplicationsUnavailableError();
         try {
-          resume = (await options.uploadedResumes.descriptor(ownerUserId))?.sha256;
+          resume = (await options.uploadedResumes.descriptor(ownerUserId, documentId))?.sha256;
         } catch {
           throw new ApplicationsUnavailableError();
         }

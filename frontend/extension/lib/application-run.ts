@@ -1,9 +1,10 @@
 import type { ApplicationSubmissionResultRequest } from "@ai-job-apply/api-contracts";
-import { buildFillPlan, type PacketValue } from "@ai-job-apply/ats-sdk/plan";
+import type { PacketValue } from "@ai-job-apply/ats-sdk/plan";
 import type { AdapterRegistry } from "@ai-job-apply/ats-sdk/registry";
 import { isActionable } from "./actionable";
 import { runBudgetMs } from "./execution-budget";
 import { writtenValueMatches } from "./field-value";
+import { buildFillPlan } from "./fill-plan";
 import { type FillProgressEvent, progressItems } from "./fill-progress";
 import type { TransferredNativeFile } from "./native-material-transfer";
 import type {

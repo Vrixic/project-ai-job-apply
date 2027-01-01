@@ -176,6 +176,58 @@ describe("job-search success-response boundary", () => {
     expect(await validateJobSearchResponse(sanitized)).toBe(sanitized);
   });
 
+  describe("with a platform that does not know the newer search words yet", () => {
+    const ask = (body: unknown) =>
+      searchJobs(
+        new Request("http://localhost/api/platform/jobs/search", {
+          method: "POST",
+          headers: { "content-type": "application/json" },
+          body: JSON.stringify(body),
+        }),
+      );
+    const refusal = (code = "invalid_request") => jsonResponse({ code }, { status: 400 });
+    const sent = () =>
+      mocks.forwardPlatformRequest.mock.calls.map(([, init]) => JSON.parse(init.body));
+    const newest = { query: "synthetic", sort: "added", include: ["workModes"], pageSize: 10 };
+
+    it("asks once more in the older words and says so", async () => {
+      mocks.forwardPlatformRequest
+        .mockResolvedValueOnce(refusal())
+        .mockResolvedValueOnce(jsonResponse({ items: [summary] }));
+      const response = await ask(newest);
+      expect(response.status).toBe(200);
+      expect(response.headers.get("job-search-platform")).toBe("older");
+      expect(sent()).toEqual([newest, { query: "synthetic", sort: "freshness", pageSize: 10 }]);
+    });
+
+    it("never asks a third time", async () => {
+      mocks.forwardPlatformRequest.mockImplementation(async () => refusal());
+      const response = await ask(newest);
+      expect(response.status).toBe(400);
+      expect(response.headers.has("job-search-platform")).toBe(false);
+      expect(mocks.forwardPlatformRequest).toHaveBeenCalledTimes(2);
+    });
+
+    it.each([
+      ["a way-of-working filter", { ...newest, filters: { workModes: ["remote"] } }, undefined],
+      ["a cursor", { ...newest, cursor: "opaque.cursor" }, undefined],
+      ["nothing newer in the request", { sort: "freshness" }, undefined],
+      ["another refusal", newest, "invalid_job_search"],
+    ])("does not ask again with %s", async (_case, body, code) => {
+      mocks.forwardPlatformRequest.mockImplementation(async () => refusal(code));
+      expect((await ask(body)).status).toBe(400);
+      expect(mocks.forwardPlatformRequest).toHaveBeenCalledTimes(1);
+    });
+
+    it("passes ways of working on from a platform that knows them, without the mark", async () => {
+      const item = { ...summary, workModes: ["remote", "hybrid", "on_site"] };
+      mocks.forwardPlatformRequest.mockResolvedValueOnce(jsonResponse({ items: [item] }));
+      const response = await ask(newest);
+      expect(response.headers.has("job-search-platform")).toBe(false);
+      expect(await response.json()).toEqual({ items: [item] });
+    });
+  });
+
   it("validates the request before forwarding and contains a private route success", async () => {
     mocks.forwardPlatformRequest.mockResolvedValueOnce(
       jsonResponse({ items: [{ ...summary, provider: privateCanary }] }),

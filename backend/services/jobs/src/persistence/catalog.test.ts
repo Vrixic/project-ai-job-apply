@@ -2,6 +2,7 @@ import { createHmac } from "node:crypto";
 import type postgres from "postgres";
 import { describe, expect, it } from "vitest";
 import {
+  type ActiveJobSearchInput,
   type CatalogObservation,
   ConflictingObservationError,
   PostgresJobCatalog,
@@ -390,7 +391,9 @@ describe("PostgresJobCatalog active read parameters", () => {
       rankKey: "1.000000",
     };
     let searchCount = 0;
-    const transaction = (() => {
+    const transaction = ((strings: TemplateStringsArray) => {
+      // An optional part of the query that was not asked for is an empty fragment, not a query.
+      if (!strings.join("").trim()) return [];
       searchCount += 1;
       return Promise.resolve(
         searchCount % 2 === 1
@@ -568,6 +571,19 @@ describe("PostgresJobCatalog active read parameters", () => {
     await expect(catalog.searchActiveJobs({ filters: { verifiedWithinDays: 0 } })).rejects.toThrow(
       "freshness",
     );
+    for (const workModes of [[], ["unknown"], ["remote", "remote"], "remote"]) {
+      await expect(
+        catalog.searchActiveJobs({ filters: { workModes } } as unknown as ActiveJobSearchInput),
+      ).rejects.toThrow("Way-of-working filter is invalid");
+    }
+    for (const include of [[], ["description"], ["workModes", "workModes"]]) {
+      await expect(
+        catalog.searchActiveJobs({ include } as unknown as ActiveJobSearchInput),
+      ).rejects.toThrow("include is invalid");
+    }
+    await expect(
+      catalog.searchActiveJobs({ sort: "newest" } as unknown as ActiveJobSearchInput),
+    ).rejects.toThrow("sort is invalid");
     await expect(catalog.searchActiveJobs({ cursor: "not+base64" })).rejects.toThrow("cursor");
     await expect(catalog.searchActiveJobs({ cursor: `${"a".repeat(1024)}.b` })).rejects.toThrow(
       "cursor",

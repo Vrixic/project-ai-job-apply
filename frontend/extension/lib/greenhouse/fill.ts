@@ -1,8 +1,9 @@
-import { buildFillPlan, type PacketValue, packetAnswer } from "@ai-job-apply/ats-sdk/plan";
+import { type PacketValue, packetAnswer } from "@ai-job-apply/ats-sdk/plan";
 import type { AdapterRegistry } from "@ai-job-apply/ats-sdk/registry";
 import { chooseSalaryOption, salaryAnswer } from "@ai-job-apply/ats-sdk/salary";
 import { RUN_BUDGET_MS } from "../execution-budget";
 import { writtenValueMatches } from "../field-value";
+import { buildFillPlan } from "../fill-plan";
 import { selectChosenOption, selectExactOption } from "./combobox";
 import type { GreenhouseInspection } from "./inspect";
 

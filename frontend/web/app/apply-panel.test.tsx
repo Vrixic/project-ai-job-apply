@@ -1,5 +1,7 @@
 // @vitest-environment jsdom
 
+import { readFileSync } from "node:fs";
+import { join } from "node:path";
 import type { Application } from "@ai-job-apply/api-contracts";
 import axe from "axe-core";
 import React, { act } from "react";
@@ -213,6 +215,34 @@ describe("ApplyPanel", () => {
       expect(container.querySelector("[role=status]")?.textContent).toContain(copy);
     },
   );
+
+  it("names both of the extension's buttons as they are written there, in three steps", async () => {
+    await mount({ handoff: { phase: "armed" }, resumeFileName: "pat-older.pdf" });
+    const panel = readFileSync(
+      join(import.meta.dirname, "../../extension/static/popup.html"),
+      "utf8",
+    );
+    expect(container.querySelectorAll(".apply-steps li")).toHaveLength(3);
+    const named = Array.from(
+      container.querySelectorAll(".apply-steps strong"),
+      (b) => b.textContent,
+    );
+    expect(named).toEqual(["Fill only, I will submit", "Fill and submit my application"]);
+    for (const label of named) expect(panel).toContain(`>${label}</button>`);
+    expect(container.textContent).toContain("own resume, pat-older.pdf");
+  });
+
+  it("gives no extension steps to someone without it, or when the result is not known", async () => {
+    await mount({ handoff: { phase: "by_hand" } });
+    expect(container.querySelector(".apply-steps")).toBeNull();
+    expect(container.textContent).toContain("Fill in the form there and submit it");
+    await mount({
+      application: { ...approved(), status: "reconciliation_required" },
+      handoff: { phase: "armed" },
+    });
+    expect(container.querySelector(".apply-steps")).toBeNull();
+    expect(button("I submitted it").disabled).toBe(false);
+  });
 
   it("falls back to a plain instruction when the extension did not answer", async () => {
     await mount({ handoff: { phase: "unavailable" } });

@@ -186,6 +186,34 @@ describe("choice answers during a run of several pages", () => {
     });
   });
 
+  it("does not put forward a sensitive answer AI is not sure of", async () => {
+    fetchImplementation.mockImplementation(async () =>
+      Response.json({
+        answers: [
+          { ...decided("c0", "Yes", "standard"), probability: 0.8 },
+          { ...decided("c1", "No", "restricted"), probability: 0.89 },
+          ANSWERS.answers[2],
+        ],
+      }),
+    );
+    const choices = session();
+    choices.begin(PAGE);
+    expect(await choices.handle(ask, sender())).toEqual({
+      standard: [{ ref: "c0", option: "Yes" }],
+      proposed: [],
+    });
+    await choices.handle(
+      { schema: "application-step-choices-applied.v1", applied: ["c0"] },
+      sender(),
+    );
+    expect(parseStepChoiceResult(toPanel.mock.calls[0]?.[0])).toMatchObject({
+      proposals: [],
+      left: 2,
+    });
+    expect(await choices.confirm("c1", true)).toEqual({ ok: true, applied: false });
+    expect(toPage).not.toHaveBeenCalled();
+  });
+
   it("sends no answer to the page when the candidate skips a proposal", async () => {
     const choices = session();
     choices.begin(PAGE);

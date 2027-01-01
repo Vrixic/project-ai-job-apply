@@ -1,8 +1,9 @@
 import type { ApplicationSubmissionResultRequest } from "@ai-job-apply/api-contracts";
-import { buildFillPlan, mayAskAi, type PacketValue } from "@ai-job-apply/ats-sdk/plan";
+import { mayAskAi, type PacketValue } from "@ai-job-apply/ats-sdk/plan";
 import type { AdapterRegistry } from "@ai-job-apply/ats-sdk/registry";
 import { isActionable } from "./actionable";
 import { STEPPED_BUDGET_MS } from "./execution-budget";
+import { buildFillPlan } from "./fill-plan";
 import {
   applyFillProgress,
   type FillProgressEvent,

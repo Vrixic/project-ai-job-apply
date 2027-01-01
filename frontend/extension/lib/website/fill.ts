@@ -1,7 +1,8 @@
 import { formStructureDigestInput } from "@ai-job-apply/ats-sdk/observed-form";
-import { buildFillPlan, type PacketValue, packetAnswer } from "@ai-job-apply/ats-sdk/plan";
+import { type PacketValue, packetAnswer } from "@ai-job-apply/ats-sdk/plan";
 import { RUN_BUDGET_MS } from "../execution-budget";
 import { writtenValueMatches } from "../field-value";
+import { buildFillPlan } from "../fill-plan";
 import type { ApplicationInspection, FillAuthority } from "../providers/types";
 import { chooseWebsiteOption, formsOf, tick, unchosen } from "./choice";
 import { CANDIDATE_ONLY, isDropdown, modelOf, readWebsiteForm } from "./inspect";

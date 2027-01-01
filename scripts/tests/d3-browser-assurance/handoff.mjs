@@ -122,20 +122,27 @@ try {
     document.querySelector("#application-review-link").value = link;
     document.querySelector("#application-handoff").hidden = false;
   }, LINK);
-  await page.getByRole("button", { name: "Load approved answers", exact: true }).click();
-  const copy = page.getByRole("button", { name: "Copy authorization.us_authorized", exact: true });
+  // Both are behind "More options", and the second one also behind "Details for support".
+  await page.evaluate(() => {
+    for (const fold of document.querySelectorAll("#application-handoff details")) fold.open = true;
+  });
+  await page.getByRole("button", { name: "Copy my answers", exact: true }).click();
+  const copy = page.getByRole("button", {
+    name: "Copy Allowed to work in the United States",
+    exact: true,
+  });
   await copy.waitFor();
   assert.equal(await copy.isEnabled(), false);
   await page
     .getByRole("checkbox", {
-      name: "I checked this answer and the employer question/context match.",
+      name: "Allowed to work in the United States: the employer asks the same question",
       exact: true,
     })
     .check();
   await copy.click();
   await page
     .getByText(
-      "Approved answer copied. Check it in the employer form before submitting yourself.",
+      "Copied: Allowed to work in the United States. Check it in the form before you submit it yourself.",
       { exact: true },
     )
     .waitFor();
@@ -157,14 +164,14 @@ try {
   await page.evaluate(() => window.handoffSyntheticBoundary.navigate("https://other.example/"));
   await page
     .getByRole("checkbox", {
-      name: "I checked this answer and the employer question/context match.",
+      name: "Allowed to work in the United States: the employer asks the same question",
       exact: true,
     })
     .check();
   await copy.click();
   await page
     .getByText(
-      "Open the matching employer page and try again. If the approval has run out, press Apply on the ApplyDash website again. Sign in again if needed.",
+      "Your answers cannot be shown here. Open the employer page of this job and try again. If it was a while ago, press Apply on the ApplyDash website again. Sign in again if needed. Nothing was filled or submitted.",
       { exact: true },
     )
     .waitFor();
@@ -173,7 +180,7 @@ try {
     window.handoffSyntheticBoundary.navigate("https://employer.example/jobs/synthetic"),
   );
   await page.getByRole("button", { name: "Copy employer question structure", exact: true }).click();
-  await page.getByText(/Question structure copied without entered answers/u).waitFor();
+  await page.getByText(/questions were copied, without any answer entered there/u).waitFor();
   const observedText = await page.evaluate(() => navigator.clipboard.readText());
   const observed = JSON.parse(observedText);
   assert.equal(observed.schema, "application-observed-form.v1");
@@ -244,7 +251,7 @@ try {
   );
   await page.bringToFront();
   await page.getByRole("button", { name: "Copy employer question structure", exact: true }).click();
-  await page.getByText(/Question structure copied without entered answers/u).waitFor();
+  await page.getByText(/questions were copied, without any answer entered there/u).waitFor();
   const freshText = await page.evaluate(() => navigator.clipboard.readText());
   await web.bringToFront();
   await web.getByLabel("Current employer question structure", { exact: true }).fill(freshText);

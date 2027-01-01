@@ -108,3 +108,10 @@ export async function decideChoiceAnswers(options: {
     clearTimeout(timer);
   }
 }
+
+/** How sure AI has to be to put a sensitive answer forward: what the Gateway asks of itself. */
+const SURE_ENOUGH = 0.9;
+
+/** A sensitive answer AI is not sure of is not put forward: the question stays the candidate's. */
+export const tooUnsure = (answer: { category: string; probability: number }) =>
+  answer.category !== "standard" && answer.probability < SURE_ENOUGH;

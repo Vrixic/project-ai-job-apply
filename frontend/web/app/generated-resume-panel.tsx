@@ -75,6 +75,8 @@ interface TailoredResumeProps {
   onPreviewShown(contentSha256: string): void;
   /** Reads the application again before another try at loading the resume. */
   onReload?: (() => Promise<void>) | undefined;
+  /** Applying from the comparison: what to know first and, when it can be done there, the press. */
+  apply?: { note: string; press?: () => void };
   fetchImplementation?: typeof globalThis.fetch;
 }
 
@@ -89,6 +91,7 @@ function ReadyResume({
   fileName,
   onPreviewShown,
   onReload,
+  apply,
   fetchImplementation,
 }: TailoredResumeProps & { packet: Packet }) {
   const [attempt, setAttempt] = useState(0);
@@ -105,6 +108,8 @@ function ReadyResume({
     ? `${material.generationId}:${material.version}`
     : `${application.id}:${packet.artifactHashes.resume ?? packet.packetHash}`;
   const autoOpened = useRef(false);
+  /** The two resumes are on screen in the comparison, so this one can be approved from there. */
+  const [compared, setCompared] = useState(false);
   const seeButton = useRef<HTMLButtonElement>(null);
   const wasOpen = useRef(false);
   const resumeHash = packet.artifactHashes.resume;
@@ -256,6 +261,13 @@ function ReadyResume({
     if (!comparisonSeen(comparisonId)) void openComparison(true);
   }, [loaded.phase]);
 
+  // The panel goes away at once and the press runs in the same click, as the card's button would.
+  function applyFromComparison(press: () => void) {
+    wasOpen.current = false;
+    closeComparison();
+    press();
+  }
+
   // Closing the panel hands focus back to the button that opens it again.
   useEffect(() => {
     if (comparison.phase === "open") {
@@ -351,8 +363,31 @@ function ReadyResume({
       {comparison.phase === "loading" ? <p role="status">Loading your uploaded resume…</p> : null}
       {comparison.phase === "error" ? <p role="alert">{comparison.message}</p> : null}
       {comparison.phase === "open" && loaded.phase === "ready" ? (
-        <ResumeCompareSheet title="What changed in your resume" onClose={closeComparison}>
-          <ResumeDiffViewer originalBytes={comparison.original} tailoredBytes={loaded.bytes} />
+        <ResumeCompareSheet
+          title="What changed in your resume"
+          onClose={closeComparison}
+          footer={
+            compared && apply ? (
+              <>
+                <p>{apply.note}</p>
+                {apply.press ? (
+                  <button
+                    type="button"
+                    disabled={busy}
+                    onClick={() => apply.press && applyFromComparison(apply.press)}
+                  >
+                    Apply with this resume
+                  </button>
+                ) : null}
+              </>
+            ) : undefined
+          }
+        >
+          <ResumeDiffViewer
+            originalBytes={comparison.original}
+            tailoredBytes={loaded.bytes}
+            onReady={setCompared}
+          />
         </ResumeCompareSheet>
       ) : null}
       <p role="status" aria-live="polite">

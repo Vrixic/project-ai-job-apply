@@ -23,6 +23,7 @@ export * from "./persistence/contribution-review-evidence.js";
 export * from "./persistence/department-choice.js";
 export * from "./persistence/ingestion-orchestration.js";
 export * from "./persistence/job-skills.js";
+export { OFFERED_WORK_MODES, type OfferedWorkMode } from "./persistence/offered-work-modes.js";
 export * from "./persistence/reporting.js";
 export * from "./persistence/revalidation.js";
 export * from "./persistence/schema.js";

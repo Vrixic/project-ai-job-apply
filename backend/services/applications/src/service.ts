@@ -78,7 +78,7 @@ import {
 } from "./temporary-cover-letter-read.js";
 import { temporaryMaterialReasons } from "./temporary-material.js";
 import {
-  packetUsesUploadedResume,
+  packetUploadedResumeId,
   UPLOADED_RESUME_MAXIMUM_BYTES,
   type UploadedResumeSource,
 } from "./uploaded-resume.js";
@@ -133,6 +133,8 @@ export interface PacketPreparationSource {
     form: FormBinding | null;
     /** `uploaded` binds the candidate's own resume instead of generating one. */
     resume?: "generate" | "uploaded";
+    /** Exactly this upload of the candidate's, with `uploaded` only. Absent: the newest. */
+    resumeDocumentId?: string;
   }): Promise<PacketPreparation>;
 }
 
@@ -298,6 +300,7 @@ export interface ApplicationsApi {
       vaultSelections?: readonly VaultSelection[];
       form?: FormBinding;
       resume?: "generate" | "uploaded";
+      resumeDocumentId?: string;
     },
     idempotencyKey: string,
   ): Promise<Application>;
@@ -830,14 +833,12 @@ export class ApplicationsService implements ApplicationsApi {
     const uploaded = this.dependencies.uploadedResumes;
     if (!uploaded) throw new ApplicationsUnavailableError();
     // Only a packet bound to the candidate's own resume may read it, and never a terminal one.
-    if (!packet || !packetUsesUploadedResume(packet) || !packet.artifactHashes.resume)
+    const documentId = packetUploadedResumeId(packet);
+    if (!packet?.artifactHashes.resume || !documentId)
       throw new StalePacketError(["resume_changed"]);
     if (view.application.status === "applied" || view.application.status === "cancelled")
       throw new StalePacketError(["resume_changed"]);
     const expected = packet.artifactHashes.resume;
-    const sourceFact = packet.fields.find((field) => field.fieldKey === "documents.resume");
-    const documentId = sourceFact?.sourceFactIds[0];
-    if (!documentId) throw new StalePacketError(["resume_changed"]);
     let file: Awaited<ReturnType<UploadedResumeSource["file"]>>;
     try {
       file = await uploaded.file(ownerUserId, documentId);
@@ -933,6 +934,7 @@ export class ApplicationsService implements ApplicationsApi {
       vaultSelections?: readonly VaultSelection[];
       form?: FormBinding;
       resume?: "generate" | "uploaded";
+      resumeDocumentId?: string;
     },
     idempotencyKey: string,
   ): Promise<Application> {
@@ -945,6 +947,9 @@ export class ApplicationsService implements ApplicationsApi {
       form: snapshot.form ?? null,
       ...(snapshot.vaultSelections ? { vaultSelections: snapshot.vaultSelections } : {}),
       ...(snapshot.resume ? { resume: snapshot.resume } : {}),
+      ...(snapshot.resumeDocumentId === undefined
+        ? {}
+        : { resumeDocumentId: snapshot.resumeDocumentId }),
     });
     // Saving answers on a generated resume keeps that resume and its cover letter while they are
     // live, so the candidate neither waits for nor re-checks a new resume, nor loses the letter.

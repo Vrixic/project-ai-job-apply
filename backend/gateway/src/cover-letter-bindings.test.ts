@@ -120,6 +120,73 @@ describe("current cover-letter approval binding", () => {
     expect(fixture.letters.binding).not.toHaveBeenCalled();
   });
 
+  describe("a packet with the candidate's own resume", () => {
+    const documentId = "019d04cf-1f80-7000-8000-000000000104";
+    function uploadedSetup(
+      descriptor: NonNullable<ApplicationsRuntimeOptions["uploadedResumes"]>["descriptor"],
+    ) {
+      const fixture = setup(false);
+      const view = {
+        application: { id: applicationId, ownerUserId: owner, canonicalJobId: jobId },
+        currentPacket: {
+          artifactHashes: { resume: hash },
+          fields: [
+            {
+              fieldKey: "documents.resume",
+              origin: "confirmed_fact",
+              value: hash,
+              sourceFactIds: [documentId],
+            },
+          ],
+        },
+      } as unknown as ApplicationView;
+      fixture.get.mockResolvedValueOnce(view).mockResolvedValueOnce(view);
+      fixture.options.uploadedResumes = {
+        descriptor,
+        file: vi.fn(async () => undefined),
+        generationFile: vi.fn(async () => undefined),
+      };
+      return fixture;
+    }
+    const bound = (fixture: ReturnType<typeof setup>) =>
+      fixture.approve.mock.calls[0]?.[0].current.resumeHash;
+
+    it("stays current by its own document after a newer upload", async () => {
+      const descriptor = vi.fn(async (_owner: string, id?: string) =>
+        id === documentId
+          ? { documentId, sha256: hash, sizeBytes: 1 }
+          : { documentId: jobId, sha256: "b".repeat(64), sizeBytes: 1 },
+      );
+      const fixture = uploadedSetup(descriptor);
+      await fixture.run();
+      expect(descriptor).toHaveBeenCalledWith(owner, documentId);
+      expect(bound(fixture)).toBe(hash);
+    });
+
+    it("is changed once that document is deleted or holds other bytes", async () => {
+      const deleted = uploadedSetup(async () => undefined);
+      await deleted.run();
+      expect(deleted.approve).toHaveBeenCalledTimes(1);
+      expect(bound(deleted)).toBeUndefined();
+      vi.restoreAllMocks();
+      const replaced = uploadedSetup(async () => ({
+        documentId,
+        sha256: "b".repeat(64),
+        sizeBytes: 1,
+      }));
+      await replaced.run();
+      expect(bound(replaced)).not.toBe(hash);
+    });
+
+    it("is never declared changed by an outage", async () => {
+      const fixture = uploadedSetup(async () => {
+        throw new Error("Synthetic private transport failure");
+      });
+      await expect(fixture.run()).rejects.toThrow(ApplicationsUnavailableError);
+      expect(fixture.approve).not.toHaveBeenCalled();
+    });
+  });
+
   it("preparation acceptance and status remain default-off even when a Documents read port is supplied", async () => {
     const fixture = setup();
     const runtime = createApplicationsRuntime(fixture.options);

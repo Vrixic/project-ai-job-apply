@@ -10,6 +10,8 @@ export interface SetupStep {
   /** The words of the button that opens the step. */
   action: string;
   done: boolean;
+  /** It helps, but nobody needs it to apply, so it is listed apart and not counted. */
+  optional?: true;
   /** What is still missing in this step, in the order it is asked. */
   missing: readonly MissingBasic[];
 }
@@ -104,6 +106,7 @@ export function setupSteps(
       detail: "It fills in the employer's form, in Chrome on a computer",
       action: "Get it",
       done: extension === "installed",
+      optional: true,
       missing: [],
     });
   return steps;
@@ -120,6 +123,28 @@ export function settleSetup(accountKey: string): void {
   if (!/^[0-9a-f]{1,64}$/u.test(accountKey)) return;
   // biome-ignore lint/suspicious/noDocumentCookie: the Cookie Store API is not in every browser
   document.cookie = `${SETUP_SETTLED_COOKIE}=${accountKey}; Max-Age=${A_YEAR_IN_SECONDS}; Path=/; SameSite=Lax`;
+}
+
+const COMPLETE_KEY = "applydash-setup-complete";
+
+/**
+ * Whether this account was seen with everything an application needs, so the line above the jobs
+ * does not read the whole profile on every visit. Only a hint: Apply always checks by itself.
+ */
+export function setupWasComplete(accountKey: string): boolean {
+  try {
+    return accountKey !== "" && window.localStorage.getItem(COMPLETE_KEY) === accountKey;
+  } catch {
+    return false;
+  }
+}
+
+export function rememberSetupComplete(accountKey: string): void {
+  try {
+    if (accountKey) window.localStorage.setItem(COMPLETE_KEY, accountKey);
+  } catch {
+    // Without storage the profile is only read again on the next visit.
+  }
 }
 
 const RETURN_KEY = "applydash-setup-return";

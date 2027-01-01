@@ -104,11 +104,18 @@ export class LambdaOriginalResumeClient implements UploadedResumeSource {
     return value;
   }
 
-  /** The candidate's current resume identity. An unreadable document is an outage, not "none". */
-  async descriptor(ownerUserId: string) {
-    const result = await this.invoke("descriptor", ownerUserId);
+  /**
+   * The identity of the candidate's newest resume, or of the one named. An unreadable document is an
+   * outage, not "none".
+   */
+  async descriptor(ownerUserId: string, documentId?: string) {
+    const result = await this.invoke("descriptor", ownerUserId, documentId ? { documentId } : {});
     if (result.status === "no_resume") return undefined;
-    if (result.status !== "ready" || !validDocument(result.document))
+    if (
+      result.status !== "ready" ||
+      !validDocument(result.document) ||
+      (documentId !== undefined && result.document.id !== documentId)
+    )
       throw new OriginalResumeTransportError();
     return {
       documentId: result.document.id,

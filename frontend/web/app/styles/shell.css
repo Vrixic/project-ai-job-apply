@@ -143,7 +143,93 @@ html:has(.app-shell) {
   stroke-linejoin: round;
 }
 
+/* What is ready, above the dock. Another bar that is showing there stays below it. */
+
+.ready-bar {
+  position: fixed;
+  right: 10px;
+  bottom: calc(88px + env(safe-area-inset-bottom));
+  left: 10px;
+  z-index: 39;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  max-width: 480px;
+  margin: 0 auto;
+  padding: 7px 8px 7px 20px;
+  border: 1px solid var(--line);
+  border-radius: 32px;
+  background: var(--surface);
+  box-shadow: var(--shadow-float);
+}
+
+.app-shell:has(.unsaved-bar:not([hidden])) .ready-bar {
+  bottom: calc(156px + env(safe-area-inset-bottom));
+}
+
+.ready-bar p {
+  display: grid;
+  flex: 1;
+  min-width: 0;
+  margin: 0;
+  line-height: 1.35;
+}
+
+.ready-bar strong {
+  display: -webkit-box;
+  overflow: hidden;
+  font-weight: 600;
+  overflow-wrap: anywhere;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+}
+
+.ready-bar span {
+  color: var(--text-muted);
+  font-size: 0.875rem;
+}
+
+.ready-bar > :is(a, button) {
+  flex: none;
+}
+
+.ready-bar-close {
+  width: 44px;
+  padding: 0;
+  border-color: transparent;
+  background: none;
+  color: var(--text);
+}
+
+.ready-bar-close:hover:not(:disabled) {
+  border-color: transparent;
+  background: var(--tint);
+}
+
+.ready-bar-close svg {
+  width: 20px;
+  height: 20px;
+  fill: none;
+  stroke: currentcolor;
+  stroke-width: 1.8;
+  stroke-linecap: round;
+}
+
+/* The end of a page can be scrolled clear of it too. */
+.app-shell:has(.ready-bar) {
+  --bar-room: 82px;
+  padding-bottom: 190px;
+}
+
+html:has(.ready-bar) {
+  scroll-padding-bottom: 190px;
+}
+
 @media (max-width: 999px) {
+  .app-shell:has(.apply-bar:not([hidden])) .ready-bar {
+    bottom: calc(156px + env(safe-area-inset-bottom));
+  }
+
   .app-topbar {
     padding: 0 20px;
   }
@@ -163,14 +249,15 @@ html:has(.app-shell) {
     border-radius: 24px 24px 0 0;
   }
 
-  .app-shell {
+  .app-shell,
+  .app-shell:has(.ready-bar) {
     padding-bottom: 0;
   }
 
   .dashboard-content > section::after {
     /* The white sheet runs under the dock, so its last row can still be scrolled clear of it. */
     display: block;
-    height: calc(84px + env(safe-area-inset-bottom));
+    height: calc(84px + var(--bar-room, 0px) + env(safe-area-inset-bottom));
     content: "";
   }
 

@@ -16,6 +16,7 @@ import type { ApplicationRecord } from "./store.js";
 import { StalePacketError } from "./store.js";
 import {
   UPLOADED_RESUME_MAXIMUM_BYTES,
+  UploadedResumeNotFoundError,
   type UploadedResumeSource,
   UploadedResumeTooLargeError,
 } from "./uploaded-resume.js";
@@ -318,8 +319,11 @@ export class FactBackedPacketSource implements PacketPreparationSource {
     vaultSelections?: readonly VaultSelection[];
     form: PacketPreparation["form"];
     resume?: "generate" | "uploaded";
+    resumeDocumentId?: string;
   }): Promise<PacketPreparation> {
     input = structuredClone(input);
+    if (input.resumeDocumentId !== undefined && input.resume !== "uploaded")
+      throw new PacketInvariantError("A chosen resume needs the uploaded resume option");
     const selections = input.vaultSelections ?? [];
     if (
       selections.length > 20 ||
@@ -453,10 +457,15 @@ export class FactBackedPacketSource implements PacketPreparationSource {
       if (!this.dependencies.uploadedResume) throw new ApplicationsUnavailableError();
       let uploaded: Awaited<ReturnType<UploadedResumeSource["descriptor"]>>;
       try {
-        uploaded = await this.dependencies.uploadedResume(input.ownerUserId);
+        uploaded = await (input.resumeDocumentId === undefined
+          ? this.dependencies.uploadedResume(input.ownerUserId)
+          : this.dependencies.uploadedResume(input.ownerUserId, input.resumeDocumentId));
       } catch {
         throw new ApplicationsUnavailableError();
       }
+      // A chosen resume is that exact one or nothing: never the newest, never no resume at all.
+      if (input.resumeDocumentId !== undefined && uploaded?.documentId !== input.resumeDocumentId)
+        throw new UploadedResumeNotFoundError();
       if (uploaded && uploaded.sizeBytes > UPLOADED_RESUME_MAXIMUM_BYTES)
         throw new UploadedResumeTooLargeError();
       artifactHashes = uploaded ? { resume: uploaded.sha256 } : {};

@@ -60,6 +60,21 @@ describe("the original resume client", () => {
     );
   });
 
+  it("describes the newest resume, or exactly the one named", async () => {
+    const { subject, sent } = client(() => ready({ contentBase64: undefined }));
+    const described = { documentId: DOCUMENT, sha256: sha(PDF), sizeBytes: PDF.byteLength };
+    expect(await subject.descriptor(OWNER)).toEqual(described);
+    expect(await subject.descriptor(OWNER, DOCUMENT)).toEqual(described);
+    const request = { kind: "original-resume-v1", mode: "descriptor", ownerUserId: OWNER };
+    expect(sent).toEqual([request, { ...request, documentId: DOCUMENT }]);
+    for (const value of sent) expect(parseOriginalResumeRequest(value)).toEqual(value);
+    await expect(subject.descriptor(OWNER, OTHER_DOCUMENT)).rejects.toBeInstanceOf(
+      OriginalResumeTransportError,
+    );
+    const none = client(() => ({ schema: ORIGINAL_RESUME_RESULT_SCHEMA, status: "no_resume" }));
+    expect(await none.subject.descriptor(OWNER, DOCUMENT)).toBeUndefined();
+  });
+
   describe("the original a generated resume was made from", () => {
     it("names only the application and the generation, never a document", async () => {
       const { subject, sent } = client(() => ready());

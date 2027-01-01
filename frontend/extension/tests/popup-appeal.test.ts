@@ -110,12 +110,11 @@ describe("appeal submission feedback", () => {
     send.mockResolvedValueOnce({ ...baseline, ok: false, ownerAction: "version_conflict" });
     submit();
     await idle();
-    expect(outcome()).toContain("server reported a conflict");
-    expect(outcome()).not.toContain("record changed");
+    expect(outcome()).toContain("this job changed meanwhile");
     send.mockResolvedValue({ ...baseline, ownerAction: "ok" });
     click("Refresh status");
     await idle();
-    expect(outcome()).toContain("server reported a conflict");
+    expect(outcome()).toContain("this job changed meanwhile");
     expect(document.querySelector("#contribution-list")?.textContent).toContain(
       "Taken down after a review.",
     );
@@ -126,7 +125,7 @@ describe("appeal submission feedback", () => {
     send.mockResolvedValue({ ...baseline, ownerAction: "ok" });
     submit();
     await idle();
-    expect(outcome()).toContain("submission was not confirmed");
+    expect(outcome()).toContain("not known whether the appeal arrived");
   });
 
   it("shows digest failures inside the open dialog without sending anything", async () => {
@@ -175,7 +174,7 @@ describe("appeal submission feedback", () => {
     send.mockResolvedValueOnce({ ...baseline, ok: false, ownerAction: "rejected" });
     submit();
     await idle();
-    expect(outcome()).toContain("submission was not confirmed");
+    expect(outcome()).toContain("not known whether the appeal arrived");
     send.mockResolvedValue({ ok: true, status: { ...status, authenticated: false }, receipts: [] });
     required<HTMLButtonElement>("#logout").click();
     await idle();

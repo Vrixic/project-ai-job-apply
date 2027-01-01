@@ -2,7 +2,7 @@
 
 import Link from "next/link";
 import { useEffect } from "react";
-import { settleSetup, setupSteps } from "../../../lib/setup-steps";
+import { rememberSetupComplete, settleSetup, setupSteps } from "../../../lib/setup-steps";
 import { extensionPresence, SetupStepList } from "../../setup-step-list";
 import { useApplicationBasics } from "../../use-application-basics";
 
@@ -12,7 +12,9 @@ export function GetReadyClient({ accountKey }: { accountKey: string }) {
   const ready = basics.status === "ready" && basics.missing.length === 0;
 
   useEffect(() => {
-    if (ready) settleSetup(accountKey);
+    if (!ready) return;
+    settleSetup(accountKey);
+    rememberSetupComplete(accountKey);
   }, [ready, accountKey]);
 
   return (

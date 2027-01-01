@@ -11,9 +11,33 @@ export interface ApplicationWaiting {
   outcomeNeeded?: boolean;
 }
 
-/** It may have been sent: only the candidate can still say, even when its posting is gone. */
+/**
+ * It may have been sent: only the candidate can still say, even when its posting is gone. An
+ * approval counts as well, however old it is: from Apply on the employer's page is open.
+ */
 export const mayHaveBeenSent = ({ status }: Application): boolean =>
-  status === "submitting" || status === "takeover" || status === "reconciliation_required";
+  status === "approved" ||
+  status === "submitting" ||
+  status === "takeover" ||
+  status === "reconciliation_required";
+
+const OUTSTANDING_ATTEMPTS: readonly string[] = [
+  "started",
+  "dispatched",
+  "ambiguous",
+  "taken_over",
+];
+
+/**
+ * Whether an application can be taken off the list. Never while it may have been sent: an approved
+ * one stays until "Did you submit it?" is answered with "I did not", which ends the approval. The
+ * server itself would allow it for an approval, so this is the only thing in the way.
+ */
+export function canRemove(application: Application): boolean {
+  if (application.attempts.some((attempt) => OUTSTANDING_ATTEMPTS.includes(attempt.status)))
+    return false;
+  return application.status === "preparing" || application.status === "review_required";
+}
 
 /** What an application that is not submitted is waiting for. */
 export function applicationWaiting(
@@ -22,6 +46,7 @@ export function applicationWaiting(
   nowMs: number,
 ): ApplicationWaiting {
   switch (application.status) {
+    case "approved":
     case "reconciliation_required":
       return { text: "Did you submit it?", order: 0, outcomeNeeded: true };
     case "submitting":
@@ -49,7 +74,6 @@ export function applicationWaiting(
   if (minutes) return { text: `Resume ready, ${minutes}`, order: 3 };
   if (resume.kind === "expired") return { text: "Resume timed out", order: 5 };
   if (resume.kind === "failed") return { text: "Resume could not be made", order: 5 };
-  if (application.currentAction === "ready_to_submit") return { text: "Ready to submit", order: 4 };
   return { text: "Ready to check", order: 4 };
 }
 

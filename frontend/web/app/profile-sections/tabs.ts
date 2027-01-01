@@ -47,7 +47,7 @@ export const PARTS_OF: Readonly<
     { id: "screening", label: "Permission to work" },
     { id: "salary", label: "Salary" },
     { id: "preferences", label: "Start date and moving" },
-    { id: "locations", label: "Locations" },
+    { id: "locations", label: "Places and ways of working" },
   ],
 };
 

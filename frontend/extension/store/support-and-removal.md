@@ -33,7 +33,7 @@ the contribution boundary using the final implemented behavior and approved poli
 Until the remaining controls and a real monitored channel exist, the only truthful operational
 statement is that the extension is not available for public use or store distribution.
 
-Your shared jobs and Delivery queue are development-only tools. Their removal does not remove
+Your shared jobs and Jobs waiting to be shared are development-only tools. Their removal does not remove
 the underlying owner APIs or rights obligations. Do not describe those panels in end-user listing
 screenshots or help, and do not require further manual panel tests. The single scope decision is
 in the [Phase 2 document](../../../docs/product/delivery/phase-2-extension-and-community.md#development-only-extension-diagnostics).
