@@ -13,7 +13,7 @@ import {
 describe("job preference form state", () => {
   it("starts with intentionally empty fields", () => {
     expect(emptyJobPreferenceFields()).toEqual({
-      targetRoles: [""],
+      targetRoles: [],
       locations: [],
       workModes: [],
       employmentTypes: [],
@@ -152,25 +152,17 @@ describe("job preference form state", () => {
     });
   });
 
-  const requiredCases: [Partial<JobPreferenceFields>, string][] = [
-    [{ targetRoles: [""] }, "Add at least one target role."],
-    [{ workModes: [] }, "Select at least one work mode."],
-    [{ employmentTypes: [] }, "Select at least one employment type."],
-  ];
+  it("requires a work mode, and neither a target role nor an employment type", () => {
+    const fields: JobPreferenceFields = { ...emptyJobPreferenceFields(), workModes: ["remote"] };
 
-  it.each(requiredCases)("rejects a missing required choice group", (override, message) => {
-    expect(
-      buildJobPreferenceRequest({
-        targetRoles: ["Engineer"],
-        locations: [],
-        workModes: ["remote"],
-        employmentTypes: ["full_time"],
-        salaryMinimum: "",
-        salaryCurrency: "",
-        legacySponsorshipPresent: false,
-        ...override,
-      }),
-    ).toEqual({ ok: false, message });
+    expect(buildJobPreferenceRequest(fields)).toEqual({
+      ok: true,
+      request: { targetRoles: [], locations: [], workModes: ["remote"], employmentTypes: [] },
+    });
+    expect(buildJobPreferenceRequest({ ...fields, workModes: [] })).toEqual({
+      ok: false,
+      message: "Select at least one work mode.",
+    });
   });
 
   it.each([

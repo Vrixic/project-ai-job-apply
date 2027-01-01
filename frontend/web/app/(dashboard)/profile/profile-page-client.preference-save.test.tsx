@@ -33,17 +33,6 @@ function requestPath(input: string | URL | Request): string {
 
 type FormControl = HTMLInputElement | HTMLTextAreaElement;
 
-function setControlValue(control: FormControl, value: string): void {
-  const prototype =
-    control instanceof HTMLTextAreaElement
-      ? HTMLTextAreaElement.prototype
-      : HTMLInputElement.prototype;
-  const setter = Object.getOwnPropertyDescriptor(prototype, "value")?.set;
-  if (!setter) throw new Error("The form control value setter is unavailable");
-  setter.call(control, value);
-  control.dispatchEvent(new Event("input", { bubbles: true }));
-}
-
 function labelledControl<T extends FormControl>(
   container: HTMLElement,
   labelText: string,
@@ -91,12 +80,14 @@ function putCalls(fetchMock: ReturnType<typeof vi.fn<typeof fetch>>) {
   return fetchMock.mock.calls.filter(([, init]) => init?.method === "PUT");
 }
 
-async function fillValidPreferences(container: HTMLElement, role = "Platform Engineer") {
-  await act(async () => {
-    setControlValue(labelledControl<HTMLInputElement>(container, "Target role 1", "input"), role);
-    labelledControl<HTMLInputElement>(container, "Remote", 'input[type="checkbox"]').click();
-    labelledControl<HTMLInputElement>(container, "Full-time", 'input[type="checkbox"]').click();
-  });
+async function toggleWorkMode(container: HTMLElement, name: string) {
+  await act(async () =>
+    labelledControl<HTMLInputElement>(container, name, 'input[type="checkbox"]').click(),
+  );
+}
+
+async function fillValidPreferences(container: HTMLElement) {
+  await toggleWorkMode(container, "Remote");
 }
 
 async function submitPreferences(container: HTMLElement) {
@@ -157,10 +148,10 @@ describe("preference save request lifecycle", () => {
     expect(requests[0]?.[1]).toMatchObject({
       method: "PUT",
       body: JSON.stringify({
-        targetRoles: ["Platform Engineer"],
+        targetRoles: [],
         locations: [],
         workModes: ["remote"],
-        employmentTypes: ["full_time"],
+        employmentTypes: [],
       }),
     });
     expect(new Headers(requests[0]?.[1]?.headers).get("content-type")).toBe("application/json");
@@ -176,6 +167,27 @@ describe("preference save request lifecycle", () => {
     expect(vi.getTimerCount()).toBe(0);
     await act(async () => vi.advanceTimersByTimeAsync(20_000));
     expect(saveSignal?.aborted).toBe(false);
+  });
+
+  it("does not ask for roles or employment types and keeps the saved ones on save", async () => {
+    const fetchMock = vi.fn<typeof fetch>(async (_input, init) =>
+      init?.method === "PUT"
+        ? saveResponse("Platform Engineer", "209", 2)
+        : jsonResponse(preferenceSet("Platform Engineer")),
+    );
+    vi.stubGlobal("fetch", fetchMock);
+
+    await act(async () => root.render(renderFoundation()));
+    expect(container.textContent).not.toContain("Target roles");
+    expect(container.textContent).not.toContain("Employment types");
+    await toggleWorkMode(container, "Hybrid");
+    await submitPreferences(container);
+    expect(JSON.parse(String(putCalls(fetchMock)[0]?.[1]?.body))).toEqual({
+      targetRoles: ["Platform Engineer"],
+      locations: [],
+      workModes: ["remote", "hybrid"],
+      employmentTypes: ["full_time"],
+    });
   });
 
   it("aborts at the exact deadline and reuses one ambiguous intent only on explicit retry", async () => {
@@ -246,12 +258,7 @@ describe("preference save request lifecycle", () => {
       new Headers(first?.headers).get("idempotency-key"),
     );
 
-    await act(async () =>
-      setControlValue(
-        labelledControl<HTMLInputElement>(container, "Target role 1", "input"),
-        "Principal Engineer",
-      ),
-    );
+    await toggleWorkMode(container, "Hybrid");
     await submitPreferences(container);
     const third = putCalls(fetchMock)[2]?.[1];
     expect(third?.body).not.toBe(first?.body);
@@ -294,18 +301,11 @@ describe("preference save request lifecycle", () => {
     expect(ambiguousKey).not.toBe(
       new Headers(requestsAfterSuccess[1]?.[1]?.headers).get("idempotency-key"),
     );
-    await act(async () =>
-      setControlValue(labelledControl<HTMLInputElement>(container, "Target role 1", "input"), ""),
-    );
+    await toggleWorkMode(container, "Remote");
     await submitPreferences(container);
     expect(putCalls(fetchMock)).toHaveLength(3);
-    expect(container.textContent).toContain("Add at least one target role.");
-    await act(async () =>
-      setControlValue(
-        labelledControl<HTMLInputElement>(container, "Target role 1", "input"),
-        "Platform Engineer",
-      ),
-    );
+    expect(container.textContent).toContain("Select at least one work mode.");
+    await toggleWorkMode(container, "Remote");
     await submitPreferences(container);
     expect(new Headers(putCalls(fetchMock)[3]?.[1]?.headers).get("idempotency-key")).not.toBe(
       ambiguousKey,
