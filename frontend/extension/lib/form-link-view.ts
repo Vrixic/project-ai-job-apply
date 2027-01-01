@@ -11,7 +11,7 @@ const SYSTEMS: Readonly<Record<TailoredProviderId, string>> = {
 const YOURSELF = "Nothing was opened or filled.";
 
 const REFUSED: Readonly<Record<string, string>> = {
-  "form-none": `There is no form on this page that ApplyDash can fill. Press the employer's own Apply button to open it, or copy your answers in yourself. ${YOURSELF}`,
+  "form-none": `There is no form on this page that ApplyDash can fill. If this is the job's listing, press the employer's own Apply button. Otherwise copy your answers in yourself. ${YOURSELF}`,
   "form-sign-in":
     "This page asks you to sign in or create an account, which only you can do. Do that on the page, then go to the application form. If this panel does not find it there, click the ApplyDash icon on that page and press Use this employer page. Nothing was filled.",
   "form-several": `This page leads to more than one application form, so ApplyDash cannot tell which one is this job's. Open the job's own page, or fill in the form yourself. ${YOURSELF}`,
