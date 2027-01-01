@@ -79,7 +79,7 @@ import {
   SHARED_JOB_NAMES_KEY,
   type SharedJobName,
 } from "../lib/shared-job-names";
-import { type IconClick, registerSidePanel, takeIconClick } from "../lib/side-panel";
+import { type IconClick, notifyReading, registerSidePanel, takeIconClick } from "../lib/side-panel";
 import {
   CONTRIBUTION_CAPABILITY_POLICY_CACHE_KEY,
   ExtensionContributionPolicyRuntime,
@@ -994,6 +994,8 @@ async function captureCurrentPage(
           : "ApplyDash cannot read a job on this page.";
     return { error, ok: false };
   }
+  // The panel only asked whether a page was clicked; now it can say that one is being read.
+  if (only) notifyReading();
   const [execution] = await chrome.scripting.executeScript({
     func: employerPage ? captureWebsiteJobPage : captureCurrentPublicJobPage,
     target: { tabId: tab.id },
@@ -1016,7 +1018,7 @@ async function captureCurrentPage(
         ? "This page says the job has closed, so it cannot be shared."
         : employerPage && capture
           ? "Sharing from this kind of website is switched off in this build."
-          : "No job was found on this page. Open one job posting (not a list of jobs or an application form) and inspect again.",
+          : "No job was found on this page. Open one job posting (not a list of jobs or an application form), then press Read this page again.",
       ok: false,
     };
   }

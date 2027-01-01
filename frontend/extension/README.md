@@ -39,7 +39,8 @@ for rationale and acceptance; retain automated underlying security/reliability t
   network actions keep proactive refresh and existing authorization. No background history polling.
 
 - Queue and shared-job section headers keep keyboard focus inside their clipped cards. Both are
-  under **More options**, after **Read this page** and the account buttons when there is no preview.
+  under **More options**, after the account buttons (always first in the panel) and **Read
+  this page** when there is no preview.
   Press Enter or Space on a section header to expand it; Tab then reaches its enabled controls.
   Shift+Tab moves backward. The signed-out history refresh remains disabled, as intended.
 

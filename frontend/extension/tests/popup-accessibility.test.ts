@@ -35,7 +35,7 @@ describe("popup and side-panel source assurance", () => {
     expect(html).not.toMatch(/<(?:div|span)[^>]+onclick=/iu);
     expect(html).not.toContain("user-scalable=no");
     expect(css).toContain(":focus-visible");
-    expect(css).toContain("button:active:not(:disabled)");
+    expect(css).toContain('button:active:not(:disabled, [aria-disabled="true"])');
     expect(css).toContain("@media (prefers-reduced-motion: reduce)");
     expect(css).toContain("min-width: 0");
     // Docked to the right at the window's full height; the browser decides the width.
@@ -107,6 +107,19 @@ describe("popup and side-panel source assurance", () => {
       expect(facts).toContain(fact);
     // What only an application does is shown in a build that has them.
     expect(facts.match(/<li data-application-fact hidden>/gu)).toHaveLength(4);
+  });
+
+  it("puts the sign-in row first, in the markup and so for the keyboard and a screen reader", async () => {
+    const [html, css] = await Promise.all([
+      readFile(new URL("popup.html", staticRoot), "utf8"),
+      readFile(new URL("popup.css", staticRoot), "utf8"),
+    ]);
+    const main = html.slice(html.indexOf('<main id="main-content"'));
+    expect(main).toMatch(/^<main[^>]*>\s*<section class="session-card"/u);
+    const ids = [...main.matchAll(/<(?:button|h1|h2|input|summary)\b[^>]*>/gu)].map(([tag]) => tag);
+    expect(ids[0]).toContain('id="login"');
+    // No style moves another part before it.
+    expect(css).not.toMatch(/(?:^|[\s;{])order:|(?:row|column|wrap)-reverse/u);
   });
 
   it("hides the sharing part while an application is open", async () => {

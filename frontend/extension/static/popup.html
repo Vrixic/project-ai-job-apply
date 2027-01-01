@@ -10,6 +10,18 @@
   <body>
     <a class="skip-link" href="#main-content">Skip to the main part</a>
     <main id="main-content" tabindex="-1" aria-busy="false">
+      <section class="session-card" aria-label="Account">
+        <div class="section-heading">
+          <span id="auth-status" class="status" aria-live="polite">Checking…</span>
+          <div class="actions compact">
+            <button id="login" type="button" hidden>Sign in</button>
+            <button id="refresh" class="quiet" type="button" hidden>Refresh session</button>
+            <button id="logout" class="quiet" type="button" hidden>Sign out</button>
+          </div>
+        </div>
+        <p id="detail" class="detail" aria-live="polite"></p>
+      </section>
+
       <header>
         <h1>Share this job</h1>
         <p class="lede">We check it, then add it to search.</p>
@@ -58,18 +70,6 @@
         <button id="contribute" class="primary-action" type="button" disabled>Share this job</button>
         <p class="supporting-copy">Only what is shown here is sent. <span id="review-step">We check the job with its provider before adding it to search.</span></p>
         <p id="contribute-outcome" class="contribute-outcome" tabindex="-1" hidden></p>
-      </section>
-
-      <section class="session-card" aria-label="Account">
-        <div class="section-heading">
-          <span id="auth-status" class="status" aria-live="polite">Checking…</span>
-          <div class="actions compact">
-            <button id="login" type="button" hidden>Sign in</button>
-            <button id="refresh" class="quiet" type="button" hidden>Refresh session</button>
-            <button id="logout" class="quiet" type="button" hidden>Sign out</button>
-          </div>
-        </div>
-        <p id="detail" class="detail" aria-live="polite"></p>
       </section>
 
       <!-- DEVELOPMENT_DIAGNOSTICS_START -->
@@ -142,6 +142,8 @@
         </details>
       </section>
     </main>
+    <!-- Outside main, which is marked busy meanwhile: a reader may hold back what is said in there. -->
+    <p id="reading-status" class="visually-hidden" role="status"></p>
     <script type="module" src="popup.js"></script>
   </body>
 </html>
