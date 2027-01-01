@@ -1,9 +1,11 @@
 import type { DocumentScanResultV1 } from "@ai-job-apply/event-contracts";
 import type { PostgresResumeProposalWriter } from "@ai-job-apply/profile-service";
 import type postgres from "postgres";
+import { v7 as uuidv7 } from "uuid";
 import type { DocumentParserResult, DocumentParserSuccess } from "./parser-lambda.js";
 import type { NormalizedResumeDocument } from "./parsing/normalize.js";
 import { extractResumeDrafts } from "./resume-drafts.js";
+import { RESUME_UPLOAD_SCOPE, resumeSlotLock } from "./resume-slot.js";
 
 export interface DocumentProcessingJob {
   userId: string;
@@ -69,6 +71,7 @@ function terminalFailure(result: DocumentScanResultV1["scanResult"]): {
 export interface ResumeProposalWriter {
   importDrafts: PostgresResumeProposalWriter["importDrafts"];
   holdDocumentProposals: PostgresResumeProposalWriter["holdDocumentProposals"];
+  retireDocumentProposals: PostgresResumeProposalWriter["retireDocumentProposals"];
 }
 
 export class PostgresDocumentProcessorStore {
@@ -285,6 +288,8 @@ export class PostgresDocumentProcessorStore {
     }
     const drafts = extractResumeDrafts(normalized);
     return this.client.begin(async (transaction) => {
+      // Taken before the row, as registration and deletion do: a replacement frees a slot and fills it in one step.
+      await transaction`SELECT pg_advisory_xact_lock(hashtext(${resumeSlotLock(job.userId)}))`;
       const rows = await transaction<Array<{ status: string; securityHold: boolean }>>`
         SELECT status, security_hold AS "securityHold"
         FROM documents.resume_documents
@@ -296,6 +301,7 @@ export class PostgresDocumentProcessorStore {
       if (current.securityHold) throw new Error("DocumentSecurityHold");
       if (current.status === "parsed") return drafts.length;
       if (current.status !== "parsing") throw new Error("DocumentParseStateConflict");
+      await this.deleteReplacedResume(transaction, job);
       const proposalCount = await this.proposalWriter.importDrafts(transaction, {
         userId: job.userId,
         documentId: job.documentId,
@@ -331,6 +337,49 @@ export class PostgresDocumentProcessorStore {
       `;
       return proposalCount;
     });
+  }
+
+  /**
+   * Deletes the resume this one was uploaded to replace, in the transaction that makes this one usable, so the
+   * candidate never has neither and never keeps both (ADR-033 amendment). The same tombstone as a deletion by hand: the
+   * bytes go in the purge sweep. Its unreviewed suggestions go first, which leaves room for the new ones. A resume the
+   * candidate deleted in the meantime is left as it is.
+   */
+  private async deleteReplacedResume(
+    transaction: postgres.TransactionSql,
+    job: DocumentProcessingJob,
+  ): Promise<void> {
+    const replaced = await transaction<Array<{ id: string }>>`
+      UPDATE documents.resume_documents
+      SET deleted_at = now(), updated_at = now()
+      WHERE user_id = ${job.userId}
+        AND deleted_at IS NULL
+        AND status = 'parsed'
+        AND id <> ${job.documentId}
+        AND id::text = (
+          SELECT response ->> 'replacesDocumentId'
+          FROM documents.idempotency_keys
+          WHERE user_id = ${job.userId}
+            AND scope = ${RESUME_UPLOAD_SCOPE}
+            AND response #>> '{document,id}' = ${job.documentId}
+        )
+      RETURNING id
+    `;
+    for (const { id } of replaced) {
+      await this.proposalWriter.retireDocumentProposals(transaction, {
+        userId: job.userId,
+        documentId: id,
+        traceId: job.traceId,
+      });
+      await transaction`
+        INSERT INTO documents.audit_events (
+          id, user_id, action, document_id, trace_id, metadata
+        ) VALUES (
+          ${uuidv7()}, ${job.userId}, 'resume.deleted', ${id}, ${job.traceId},
+          ${JSON.stringify({ version: 1, status: "parsed", replaced: true })}::text::jsonb
+        )
+      `;
+    }
   }
 
   async failStuckDocuments(): Promise<{ scanTimedOut: number; parseTimedOut: number }> {

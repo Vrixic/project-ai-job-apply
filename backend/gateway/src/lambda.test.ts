@@ -858,7 +858,7 @@ describe("API Gateway Lambda boundary", () => {
     expect(inject).toHaveBeenCalledTimes(3);
   });
 
-  it("allows only the exact resume delete route shape", async () => {
+  it("allows only the exact resume delete and file route shapes", async () => {
     const principalBridge = createInvocationPrincipalBridge();
     const inject = vi.fn().mockResolvedValue({
       statusCode: 204,
@@ -873,6 +873,7 @@ describe("API Gateway Lambda boundary", () => {
     });
     const resumePath = "/v1/resumes/018f92b0-4ad7-7b1d-8f44-b7ae694c85c1";
     expect((await invoke(handler, routedEvent("DELETE", resumePath))).statusCode).toBe(204);
+    expect((await invoke(handler, routedEvent("GET", `${resumePath}/file`))).statusCode).toBe(204);
     for (const [method, path] of [
       ["GET", resumePath],
       ["PUT", resumePath],
@@ -880,6 +881,9 @@ describe("API Gateway Lambda boundary", () => {
       ["DELETE", "/v1/resumes"],
       ["DELETE", `${resumePath}/`],
       ["DELETE", `${resumePath}/source`],
+      ["DELETE", `${resumePath}/file`],
+      ["GET", `${resumePath}/file/`],
+      ["GET", "/v1/resumes/not-a-uuid/file"],
       ["DELETE", "/v1/resumes/6f9619ff-8b86-4011-b42d-00c04fc964ff"],
       ["DELETE", "/v1/resumes/not-a-uuid"],
     ] as const) {
@@ -888,7 +892,7 @@ describe("API Gateway Lambda boundary", () => {
         `${method} ${path}`,
       ).toBe(404);
     }
-    expect(inject).toHaveBeenCalledTimes(1);
+    expect(inject).toHaveBeenCalledTimes(2);
   });
 
   it("allows only exact candidate-rights routes and preserves the private proof header", async () => {

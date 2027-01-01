@@ -197,6 +197,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/resumes/{documentId}/file": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** @description The original file of one of the caller's own parsed resumes, in its original format. Owner-scoped: a resume that is absent, deleted, not parsed or not the caller's is not found, so the answer never says whether someone else's resume exists. Files above 2 MiB are refused. The response is not cacheable and must not be persisted, logged or placed in a URL. */
+        get: operations["getResumeFile"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/profile/personal": {
         parameters: {
             query?: never;
@@ -1861,6 +1878,11 @@ export interface components {
             mediaType: components["schemas"]["ResumeMediaType"];
             sizeBytes: number;
             sha256: string;
+            /**
+             * Format: uuid
+             * @description One of the caller's own parsed resumes that this upload replaces. It keeps its place and stays in use until the new file is parsed; only then is it deleted, in the same step. If the new file is refused or fails, it stays. The pair counts as one resume against the plan limit.
+             */
+            replacesDocumentId?: string;
         };
         ResumeDocument: {
             /** Format: uuid */
@@ -3201,7 +3223,7 @@ export interface components {
             /** @enum {string} */
             format: "pdf" | "docx";
             mediaType: components["schemas"]["ResumeMediaType"];
-            /** @description SHA-256 of the original file bytes. Equals the current packet's resume hash. */
+            /** @description SHA-256 of the original file bytes. For an application's file it equals the current packet's resume hash. */
             sha256: string;
             sizeBytes: number;
             contentBase64: string;
@@ -4234,6 +4256,8 @@ export interface operations {
             /** @description Resume documents owned by the current candidate */
             200: {
                 headers: {
+                    /** @description What this server can do with a parsed resume beyond deleting it, as a comma-separated list: `replace` (an upload may name the resume it replaces) and `view` (the original file can be read). It is a header and not a body field so that a client built before it existed keeps accepting the response. Absent means neither. */
+                    "Resume-Actions"?: string;
                     [name: string]: unknown;
                 };
                 content: {
@@ -4300,6 +4324,34 @@ export interface operations {
             401: components["responses"]["Unauthorized"];
             403: components["responses"]["Forbidden"];
             409: components["responses"]["Conflict"];
+        };
+    };
+    getResumeFile: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                documentId: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Owner-scoped original resume file */
+            200: {
+                headers: {
+                    "Cache-Control": "no-store";
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApplicationUploadedResumeFile"];
+                };
+            };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            503: components["responses"]["ServiceUnavailable"];
         };
     };
     getProfilePersonal: {

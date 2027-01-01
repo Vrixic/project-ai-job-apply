@@ -192,6 +192,12 @@ const documents =
         resumeLimitsFromEntitlements(entitlements),
       )
     : new UnavailableDocumentStore();
+// Default off: reading the candidate's own original file is a separate release gate.
+const originalResumes =
+  process.env.DOCUMENT_TAILORING_FUNCTION_ARN &&
+  process.env.UPLOADED_RESUME_ATTACHMENT_ENABLED === "true"
+    ? new LambdaOriginalResumeClient(process.env.DOCUMENT_TAILORING_FUNCTION_ARN)
+    : undefined;
 const verifier = createOidcVerifier({
   issuer: config.OIDC_ISSUER,
   audience: config.OIDC_AUDIENCE,
@@ -322,14 +328,7 @@ const applications =
               tailoring: new LambdaResumeTailoringClient(
                 process.env.DOCUMENT_TAILORING_FUNCTION_ARN,
               ),
-              // Default off: attaching the candidate's own original file is a separate release gate.
-              ...(process.env.UPLOADED_RESUME_ATTACHMENT_ENABLED === "true"
-                ? {
-                    uploadedResumes: new LambdaOriginalResumeClient(
-                      process.env.DOCUMENT_TAILORING_FUNCTION_ARN,
-                    ),
-                  }
-                : {}),
+              ...(originalResumes ? { uploadedResumes: originalResumes } : {}),
             }
           : {}),
         catalog,
@@ -362,6 +361,7 @@ const app = await createGatewayApplication({
   ...(stripeBilling ? { stripeBilling } : {}),
   ...(notifications ? { notifications } : {}),
   documents,
+  ...(originalResumes ? { originalResumes } : {}),
   ...(candidateDataExportDownloads ? { candidateDataExportDownloads } : {}),
   verifier,
   ...(idTokenVerifier ? { idTokenVerifier } : {}),

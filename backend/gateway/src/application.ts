@@ -1,6 +1,7 @@
 import {
   type ApplicationsApi,
   ApplicationsUnavailableError,
+  type UploadedResumeSource,
 } from "@ai-job-apply/applications-service";
 import type { AccessTokenVerifier, IdTokenVerifier } from "@ai-job-apply/auth";
 import type { EntitlementReadService } from "@ai-job-apply/billing-service";
@@ -64,6 +65,8 @@ export interface GatewayApplicationOptions {
   stripeBilling?: StripeBillingGateway;
   notifications?: NotificationsApi;
   documents: DocumentStore;
+  /** Reads one original resume file for its owner. Without it, viewing is neither offered nor served. */
+  originalResumes?: Pick<UploadedResumeSource, "file">;
   trust?: TrustApplicationService;
   trustReviewerAssignments?: readonly TrustReviewerAssignment[];
   candidateDataExportDownloads?: CandidateDataExportDownloadSigner;
@@ -170,6 +173,7 @@ export async function createGatewayApplication(
       ...(options.stripeBilling ? { stripeBilling: options.stripeBilling } : {}),
       ...(options.notifications ? { notifications: options.notifications } : {}),
       documents: options.documents,
+      ...(options.originalResumes ? { originalResumes: options.originalResumes } : {}),
       trust: options.trust ?? new TrustApplicationService(),
       trustReviewerAuthority: new OidcTrustReviewerAuthority(
         options.trustReviewerAssignments ?? [],

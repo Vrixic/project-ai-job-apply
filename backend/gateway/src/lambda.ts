@@ -244,6 +244,7 @@ const D2_UUID_V7 = "[0-9a-f]{8}-[0-9a-f]{4}-7[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a
 const D2_UUID = "[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}";
 const PRIVATE_CAPTURE_PATH_PATTERN = new RegExp(`^/v1/saved-job-captures/${D2_UUID_V7}$`, "u");
 const RESUME_PATH_PATTERN = new RegExp(`^/v1/resumes/${D2_UUID_V7}$`, "u");
+const RESUME_FILE_PATH_PATTERN = new RegExp(`^/v1/resumes/${D2_UUID_V7}/file$`, "u");
 const CONTRIBUTION_PATH_PATTERN = new RegExp(`^/v1/jobs/contributions/${D2_UUID_V7}$`, "u");
 const CONTRIBUTION_CANCEL_PATH_PATTERN = new RegExp(
   `^/v1/jobs/contributions/${D2_UUID_V7}/cancel$`,
@@ -502,7 +503,10 @@ function allowedRoute(
   if (method === "DELETE" && SAVED_JOB_PATH_PATTERN.test(path)) {
     return { acceptsBody: false, protected: true };
   }
-  if (method === "DELETE" && RESUME_PATH_PATTERN.test(path)) {
+  if (
+    (method === "DELETE" && RESUME_PATH_PATTERN.test(path)) ||
+    (method === "GET" && RESUME_FILE_PATH_PATTERN.test(path))
+  ) {
     return { acceptsBody: false, protected: true };
   }
   if (
@@ -1325,6 +1329,12 @@ async function createConfiguredApplication(
           resumeLimitsFromEntitlements(entitlements),
         )
       : new UnavailableDocumentStore();
+  // Default off: reading the candidate's own original file is a separate release gate.
+  const originalResumes =
+    process.env.DOCUMENT_TAILORING_FUNCTION_ARN &&
+    process.env.UPLOADED_RESUME_ATTACHMENT_ENABLED === "true"
+      ? new LambdaOriginalResumeClient(process.env.DOCUMENT_TAILORING_FUNCTION_ARN)
+      : undefined;
   const candidateDataExportDownloads =
     candidateRightsPolicy && process.env.CANDIDATE_DATA_EXPORT_BUCKET
       ? new S3CandidateDataExportDownloadSigner(
@@ -1440,14 +1450,7 @@ async function createConfiguredApplication(
     ...(process.env.DOCUMENT_TAILORING_FUNCTION_ARN
       ? {
           tailoring: new LambdaResumeTailoringClient(process.env.DOCUMENT_TAILORING_FUNCTION_ARN),
-          // Default off: attaching the candidate's own original file is a separate release gate.
-          ...(process.env.UPLOADED_RESUME_ATTACHMENT_ENABLED === "true"
-            ? {
-                uploadedResumes: new LambdaOriginalResumeClient(
-                  process.env.DOCUMENT_TAILORING_FUNCTION_ARN,
-                ),
-              }
-            : {}),
+          ...(originalResumes ? { uploadedResumes: originalResumes } : {}),
         }
       : {}),
     catalog,
@@ -1480,6 +1483,7 @@ async function createConfiguredApplication(
     ...(stripeBilling ? { stripeBilling } : {}),
     ...(notifications ? { notifications } : {}),
     documents,
+    ...(originalResumes ? { originalResumes } : {}),
     ...(trust ? { trust: trust.service, trustReviewerAssignments: trust.reviewerAssignments } : {}),
     ...(candidateDataExportDownloads ? { candidateDataExportDownloads } : {}),
     verifier: principalBridge.verifier,
