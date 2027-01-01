@@ -119,7 +119,6 @@ const readinessCopy: Record<DeliveryReadinessReason, string> = {
 const busyCopy: Record<string, string> = {
   appeal: "Submitting the appeal…",
   capture: "Reading this page…",
-  capture_clicked: "Reading this page…",
   cancel_contribution: "Cancelling the contribution before verification…",
   clear_queue: "Removing queued items…",
   clear_stopped: "Removing stopped items…",
@@ -205,7 +204,9 @@ function renderContributeOutcome(text: string): void {
 function setBusy(nextBusy: boolean, action?: string): void {
   busy = nextBusy;
   main.setAttribute("aria-busy", String(nextBusy));
-  if (nextBusy && action) detail.textContent = busyCopy[action] ?? "Working…";
+  // The panel asks for a clicked page whenever it opens, and mostly there is none: nothing is said.
+  if (nextBusy && action && action !== "capture_clicked")
+    detail.textContent = busyCopy[action] ?? "Working…";
   updateControlState();
 }
 

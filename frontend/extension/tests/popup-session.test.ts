@@ -761,6 +761,26 @@ describe("popup retained-session lifecycle", () => {
     expect(sendMessage).not.toHaveBeenCalledWith(expect.objectContaining({ action: "enqueue" }));
   });
 
+  it("never says that it is reading when the icon was not clicked", async () => {
+    const status = { ...expiredSession, refreshAvailable: false };
+    const texts: string[] = [];
+    const sendMessage = vi.fn(async ({ action }: { action: string }) => {
+      texts.push(document.querySelector("#detail")?.textContent ?? "");
+      // What the worker answers when there was no click: nothing but ok.
+      return action === "capture_clicked" ? { ok: true } : { ok: true, status };
+    });
+    vi.stubGlobal("chrome", {
+      runtime: { id: "me", sendMessage, getManifest: () => ({ version: "0.2.0" }) },
+    });
+    await import("../entrypoints/popup");
+    await vi.waitFor(() => expect(sendMessage).toHaveBeenCalledWith({ action: "capture_clicked" }));
+    await idle();
+    texts.push(document.querySelector("#detail")?.textContent ?? "");
+    expect(texts.join(" ")).not.toContain("Reading this page");
+    expect(texts.at(-1)).toBe("Sign in to share a job.");
+    expect(button("inspect").disabled).toBe(false);
+  });
+
   it("does not read a clicked page while an application is open", async () => {
     const sendMessage = await popup({ ...expiredSession, authenticated: true });
     document.documentElement.setAttribute("data-application-open", "");
