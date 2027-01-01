@@ -155,7 +155,7 @@ describe("AppliedJobsPanel", () => {
     company: "Harbor Lane",
   });
 
-  it("splits what is in progress from what is submitted, with no request per row", async () => {
+  it("splits what is in progress from what is submitted, asking only whether an open posting still exists", async () => {
     const ready = numbered(1, { status: "approved", currentAction: "ready_to_submit" });
     const unsure = numbered(2, {
       status: "reconciliation_required",
@@ -172,7 +172,10 @@ describe("AppliedJobsPanel", () => {
         copyOf(done, "Data Analyst"),
       ],
     );
-    expect(fetchMock).toHaveBeenCalledTimes(1);
+    expect(fetchMock.mock.calls.map(([url]) => String(url))).toEqual([
+      "/api/platform/applications/search",
+      `/api/platform/jobs/${ready.canonicalJobId}`,
+    ]);
     expect(Array.from(container.querySelectorAll("h2"), (entry) => entry.textContent)).toEqual([
       "Applications",
       "In progress (2)",
@@ -270,6 +273,42 @@ describe("AppliedJobsPanel", () => {
     expect(container.querySelector(`a.button-link[href="/jobs?job=${JOB_1}"]`)?.textContent).toBe(
       "Answer",
     );
+  });
+
+  it("lists an unfinished application apart, with nothing to press, once its posting is gone", async () => {
+    const kept = numbered(1, { status: "review_required", currentAction: "review_and_approve" });
+    const lost = numbered(2, { status: "review_required", currentAction: "review_and_approve" });
+    const unknown = numbered(3, { status: "review_required", currentAction: "review_and_approve" });
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async (input: RequestInfo | URL) => {
+        const url = String(input);
+        if (url.endsWith("/search"))
+          return respond({
+            items: [lost, kept, unknown],
+            jobs: [
+              copyOf(lost, "Backend Engineer"),
+              copyOf(kept, "Data Analyst"),
+              copyOf(unknown, "Product Engineer"),
+            ],
+          });
+        if (url.endsWith(lost.canonicalJobId)) return respond({ code: "not_found" }, 404);
+        return url.endsWith(unknown.canonicalJobId)
+          ? respond({ code: "jobs_unavailable" }, 503)
+          : respond(jobDetail());
+      }),
+    );
+    act(() => root.render(<AppliedJobsPanel authenticated />));
+    await flush();
+    await flush();
+    const open = container.querySelector('ol[aria-label="In progress"]');
+    expect(open?.querySelectorAll("li")).toHaveLength(2);
+    expect(open?.textContent).not.toContain("Backend Engineer");
+    expect(open?.textContent).toContain("Product Engineer");
+    const closed = container.querySelector('ol[aria-label="Posting gone"]');
+    expect(closed?.textContent).toContain("Backend Engineer");
+    expect(closed?.querySelector("a")).toBeNull();
+    expect(container.textContent).toContain("Posting gone (1)");
   });
 
   it("names the job from the application's own copy when its posting is gone", async () => {

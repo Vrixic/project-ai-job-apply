@@ -11,6 +11,9 @@ import { JobRow, RowDate } from "./job-row";
 /** Minutes left on a tailored resume are shown, so the list follows the clock. */
 const CLOCK_MS = 15_000;
 
+/** The server answers few requests at once, and the rest of the page needs some of them. */
+const POSTING_CHECKS_AT_ONCE = 4;
+
 interface JobName {
   title: string;
   company?: string;
@@ -33,6 +36,9 @@ export function AppliedJobsPanel({
   /** Read from the posting, only for an application that carries no name. `null`: it is gone. */
   const [names, setNames] = useState<ReadonlyMap<string, JobName | null>>(new Map());
   const asked = useRef(new Set<string>());
+  /** Jobs whose posting is gone, so an application for them cannot be finished. */
+  const [gone, setGone] = useState<ReadonlySet<string>>(new Set());
+  const checked = useRef(new Set<string>());
   const [failed, setFailed] = useState(false);
   const [refreshVersion, setRefreshVersion] = useState(0);
   const [now, setNow] = useState(Date.now);
@@ -56,6 +62,8 @@ export function AppliedJobsPanel({
       setApplications(undefined);
       setNames(new Map());
       asked.current.clear();
+      setGone(new Set());
+      checked.current.clear();
       return;
     }
     const controller = new AbortController();
@@ -97,11 +105,50 @@ export function AppliedJobsPanel({
     }
   }, [applications, copies]);
 
+  // An application keeps its job's name after the posting is gone, so only asking can tell. The
+  // answers are shown together, so the list moves once. Without an answer the row stays as it is.
+  useEffect(() => {
+    const open = (applications ?? []).filter(
+      (application) =>
+        application.status !== "applied" &&
+        !mayHaveBeenSent(application) &&
+        copies.has(application.id) &&
+        !checked.current.has(application.canonicalJobId),
+    );
+    const waitingIds = [...new Set(open.map((application) => application.canonicalJobId))];
+    if (waitingIds.length === 0) return;
+    for (const jobId of waitingIds) checked.current.add(jobId);
+    const found: string[] = [];
+    const check = async () => {
+      for (let jobId = waitingIds.shift(); jobId; jobId = waitingIds.shift()) {
+        try {
+          const response = await fetch(`/api/platform/jobs/${encodeURIComponent(jobId)}`, {
+            cache: "no-store",
+          });
+          if (response.status === 404) found.push(jobId);
+          else if (!response.ok) checked.current.delete(jobId);
+        } catch {
+          // Asked again with the next read of the list.
+          checked.current.delete(jobId);
+        }
+      }
+    };
+    void Promise.all(Array.from({ length: POSTING_CHECKS_AT_ONCE }, check)).then(() => {
+      if (found.length > 0) setGone((current) => new Set([...current, ...found]));
+    });
+  }, [applications, copies]);
+
   if (!authenticated) return null;
 
   const nativeMaterials = process.env.NEXT_PUBLIC_NATIVE_MATERIAL_UI === "enabled";
-  const waiting = (applications ?? [])
-    .filter((application) => application.status !== "applied")
+  const isGone = (application: Application) =>
+    !mayHaveBeenSent(application) &&
+    (gone.has(application.canonicalJobId) ||
+      (!copies.has(application.id) && names.get(application.canonicalJobId) === null));
+  const unfinished = (applications ?? []).filter((application) => application.status !== "applied");
+  const closed = unfinished.filter(isGone);
+  const waiting = unfinished
+    .filter((application) => !isGone(application))
     .map((application) => ({
       application,
       waiting: applicationWaiting(application, nativeMaterials, now),
@@ -221,6 +268,21 @@ export function AppliedJobsPanel({
                     </li>
                   );
                 })}
+              </ol>
+            </>
+          ) : null}
+          {closed.length > 0 ? (
+            <>
+              <h2 className="applications-heading">Posting gone ({closed.length})</h2>
+              <p className="jobs-hint">
+                These jobs are no longer on ApplyDash, so these applications cannot be finished.
+              </p>
+              <ol className="job-results" aria-label="Posting gone">
+                {closed.map((application) => (
+                  <li key={application.id}>
+                    <JobRow {...named(application)} href={undefined} note={undefined} />
+                  </li>
+                ))}
               </ol>
             </>
           ) : null}
