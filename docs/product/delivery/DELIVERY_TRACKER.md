@@ -515,6 +515,8 @@ D3.1-003 is complete: the Profile section, answer and import-draft contracts are
 
 2027-01-01 (D1-005, D4-012): second round of simpler screens, from a numbered list the owner approved (ADR-076). People can choose which resume goes with an application, sort by date added, filter by way of working and remove applications, and the extension panel shows one thing to do at a time. Recording "I submitted it" after a job is gone or an approval has run out still needs a server change. The resume choice, the new sort and the new filter need a Gateway release. Checked with made-up data only; not released.
 
+2027-01-01 (D1-005): "I submitted it" can be recorded after a job is gone or an approval has run out (ADR-077), which the line above left open. It needs a Gateway release; until then the page says it was not recorded and changes nothing. Checked with made-up data only; not released.
+
 2026-10-17: development shutdown is verified (database, NAT, EIP, interface endpoints, routes, rules,
 mappings, tasks and queues all zero; Docker/WSL off; PC on). Final snapshot
 `ai-job-apply-development-shutdown-20261017204046` and its safety snapshot are available/encrypted with

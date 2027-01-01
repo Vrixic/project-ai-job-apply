@@ -69,6 +69,7 @@ import type {
   PutJobPreferencesRequest,
   PutJobPreferencesResponse,
   ReconcileApplicationAttemptRequest,
+  RecordApplicationSubmissionRequest,
   ResolveModerationCaseRequest,
   ResolveTrustAppealRequest,
   RestrictedAnswer,
@@ -1305,6 +1306,9 @@ const validateStartApplicationSubmission = compileComponentValidator(
 );
 const validateStartManualApplicationSubmission = compileComponentValidator(
   "StartManualApplicationSubmissionRequest",
+);
+const validateRecordApplicationSubmission = compileComponentValidator(
+  "RecordApplicationSubmissionRequest",
 );
 const validateApplicationSubmissionResult = compileComponentValidator(
   "ApplicationSubmissionResultRequest",
@@ -3794,6 +3798,29 @@ class ApplicationsController {
       applicationId,
       bearerToken(request.headers.authorization),
       () => this.applications.startManualSubmission(user.id, applicationId, body, commandKey),
+    );
+  }
+
+  @Post("/:applicationId/recorded-submissions")
+  @HttpCode(HttpStatus.OK)
+  @Header("cache-control", "no-store")
+  async recordSubmission(
+    @Req() request: AuthenticatedRequest,
+    @Param("applicationId") applicationId: string,
+    @Headers("idempotency-key") idempotencyKey: string | undefined,
+  ): Promise<Application> {
+    const user = await this.identity.resolve(request, "applications:write");
+    const commandKey = requireIdempotencyKey(idempotencyKey);
+    requireApplicationPath(applicationId);
+    const body = applicationsBody<RecordApplicationSubmissionRequest>(
+      request,
+      validateRecordApplicationSubmission,
+    );
+    return withNativeMaterialCredential(
+      user.id,
+      applicationId,
+      bearerToken(request.headers.authorization),
+      () => this.applications.recordSubmission(user.id, applicationId, body, commandKey),
     );
   }
 

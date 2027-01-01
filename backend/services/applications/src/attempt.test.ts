@@ -3,16 +3,19 @@ import {
   type AdapterSubmissionResult,
   type ApplicationAttempt,
   AttemptRefusedError,
+  type AttemptStartContext,
   type ConfirmationEvidence,
   classifySubmissionResult,
   markDispatched,
   planAttemptStart,
+  planSubmissionRecord,
   reconcileAttempt,
   recoverStaleAttempt,
   SUBMIT_RUN_HOLD_MS,
   submissionScopeKey,
   takeOverInFlightAttempt,
 } from "./attempt.js";
+import type { ApprovalInvalidReason } from "./packet.js";
 import { APPLICATION_ID, HASH_A, HASH_B, HASH_C, NOW, PACKET_ID, USER_ID } from "./test-support.js";
 
 const evidence: ConfirmationEvidence = {
@@ -110,6 +113,66 @@ describe("attempt start planning", () => {
     expect(scope).toBe(submissionScopeKey(USER_ID, APPLICATION_ID, HASH_B));
     expect(scope).not.toBe(submissionScopeKey(USER_ID, APPLICATION_ID, HASH_C));
     expect(scope).not.toBe(submissionScopeKey(APPLICATION_ID, USER_ID, HASH_B));
+  });
+});
+
+describe("recording a submission that already happened", () => {
+  const plan = (reasons: ApprovalInvalidReason[], overrides: Partial<AttemptStartContext> = {}) =>
+    planSubmissionRecord({
+      applicationStatus: "approved",
+      approval: reasons.length ? { valid: false, reasons } : valid,
+      attempts: [],
+      packetHash: HASH_B,
+      ...overrides,
+    });
+
+  it("is planned for a job that is gone or an approval that ran out, and says which", () => {
+    expect(plan(["job_changed", "form_changed"])).toEqual({ sequence: 1, lapse: "job_changed" });
+    expect(plan(["approval_expired"])).toEqual({ sequence: 1, lapse: "approval_expired" });
+  });
+
+  it("never turns a lapsed approval into one that can start an attempt", () => {
+    for (const reasons of [["approval_expired"], ["job_changed"]] as ApprovalInvalidReason[][]) {
+      expect(() =>
+        planAttemptStart({
+          applicationStatus: "approved",
+          approval: { valid: false, reasons },
+          attempts: [],
+          packetHash: HASH_B,
+        }),
+      ).toThrow(expect.objectContaining({ code: "APPROVAL_INVALID" }));
+    }
+  });
+
+  it("leaves a good approval, and a form that was not checked, to the ordinary path", () => {
+    for (const reasons of [[], ["form_changed"]] as ApprovalInvalidReason[][]) {
+      expect(() => plan(reasons)).toThrow(
+        expect.objectContaining({ code: "APPROVAL_STILL_VALID" }),
+      );
+    }
+  });
+
+  it("refuses what was not approved, and a packet that is not the approved one", () => {
+    for (const applicationStatus of ["review_required", "submitting", "applied"] as const) {
+      expect(() => plan(["approval_expired"], { applicationStatus })).toThrow(
+        expect.objectContaining({ code: "NOT_APPROVED" }),
+      );
+    }
+    expect(() => plan(["packet_hash_mismatch", "approval_expired"])).toThrow(
+      expect.objectContaining({ code: "APPROVAL_INVALID" }),
+    );
+  });
+
+  it("refuses while an attempt holds the same packet", () => {
+    for (const [status, code] of [
+      ["confirmed", "ALREADY_SUBMITTED"],
+      ["ambiguous", "AMBIGUOUS_UNRECONCILED"],
+      ["dispatched", "ATTEMPT_IN_FLIGHT"],
+    ] as const) {
+      expect(() =>
+        plan(["approval_expired"], { attempts: [{ packetHash: HASH_B, status, sequence: 1 }] }),
+      ).toThrow(expect.objectContaining({ code }));
+    }
   });
 });
 

@@ -96,6 +96,8 @@ class FakeBff {
   noticePeriod: string | undefined;
   /** The extension's report lands just before the candidate's own answer does. */
   recordedMeanwhile = false;
+  /** Whether the approval has lapsed for the server, which then logs what was already sent. */
+  record: "accept" | "refuse" | "down" | "old_server" = "refuse";
 
   private packet(
     resume: "generate" | "uploaded",
@@ -426,6 +428,13 @@ class FakeBff {
           acknowledgedFieldKeys: acknowledged,
         },
       });
+      return json(this.app);
+    }
+    if (rest === "/recorded-submissions" && method === "POST") {
+      if (this.record === "old_server") return json({ code: "not_found" }, 404);
+      if (this.record === "down") return json({ code: "applications_unavailable" }, 503);
+      if (this.record === "refuse") return json({ code: "application_attempt_refused" }, 409);
+      this.app = this.base("applied", {});
       return json(this.app);
     }
     if (rest === "/manual-submissions" && method === "POST") {
@@ -1286,7 +1295,7 @@ describe("ApplicationsWorkspace: Apply", () => {
     expect(container.textContent).not.toContain("Finish on the employer's page");
   });
 
-  describe("when Apply was pressed and how it ended can no longer be recorded", () => {
+  describe("when Apply was pressed and nothing can be sent from it any more", () => {
     const pressed = async (change: Record<string, unknown>) => {
       const bff = new FakeBff();
       await mount(bff);
@@ -1336,23 +1345,75 @@ describe("ApplicationsWorkspace: Apply", () => {
       if (gone) expect(container.querySelector('a[href="/jobs?view=applications"]')).not.toBeNull();
     });
 
-    // The platform would end the approval, and then the application could be removed or sent twice.
     it.each([
-      ["a gone job", true, {}, "this job is gone"],
-      ["an approval that ran out", false, { currentAction: "re_review" }, "too much time"],
-      ["answers that cannot be read", false, withheldNow, "right now"],
-    ])(
-      "with %s, 'I submitted it' says it cannot be recorded and changes nothing",
-      async (_name, gone, change, why) => {
-        const bff = await pressed(change);
-        await view(bff, gone);
+      ["a gone job", true, {}],
+      ["a gone job and an approval that ran out", true, { currentAction: "re_review" }],
+      ["an approval that ran out", false, { currentAction: "re_review" }],
+      ["answers that cannot be read", false, withheldNow],
+    ])("with %s, 'I submitted it' logs it in one call", async (_name, gone, change) => {
+      const bff = await pressed(change);
+      bff.record = "accept";
+      const revision = bff.app?.revision;
+      await view(bff, gone);
+      await click("I submitted it");
+      expect(sent(bff).map(({ url }) => url.split("/").at(-1))).toEqual(["recorded-submissions"]);
+      expect(sent(bff)[0]?.body).toEqual({
+        expectedRevision: revision,
+        observedAt: expect.any(String),
+        fingerprintSha256: expect.stringMatching(/^[a-f0-9]{64}$/u),
+      });
+      expect(bff.app?.status).toBe("applied");
+      expect(container.textContent).toContain("Submitted");
+      expect(container.textContent).not.toContain("Did you submit it?");
+    });
+
+    // Starting an attempt instead would end the approval, and it could then be sent twice.
+    it.each(["refuse", "down", "old_server"] as const)(
+      "changes nothing when it could not be logged (%s), and the same answer can be sent again",
+      async (record) => {
+        const bff = await pressed({});
+        bff.record = record;
+        await view(bff, true);
         await click("I submitted it");
-        expect(container.textContent).toContain(why);
+        expect(container.textContent).toContain("We could not record that.");
         expect(container.textContent).toContain("Do not apply again.");
-        expect(sent(bff)).toEqual([]);
+        expect(bff.app?.status).toBe("approved");
         expect(bff.app && canRemove(bff.app)).toBe(false);
+        bff.record = "accept";
+        await click("I submitted it");
+        const bodies = sent(bff).map(({ url, body }) => [url.split("/").at(-1), body]);
+        expect(bodies).toHaveLength(2);
+        expect(bodies[1]).toEqual(bodies[0]);
+        expect(bff.app?.status).toBe("applied");
       },
     );
+  });
+
+  it.each([
+    ["the job went while the page was open", "accept", ["recorded-submissions"]],
+    [
+      "the approval is still good",
+      "refuse",
+      ["recorded-submissions", "manual-submissions", "reconciliation"],
+    ],
+    [
+      "the server does not know the route yet",
+      "old_server",
+      ["recorded-submissions", "manual-submissions", "reconciliation"],
+    ],
+    ["the platform cannot be reached", "down", ["recorded-submissions"]],
+  ] as const)("logs 'I submitted it' when %s", async (_name, record, expected) => {
+    const bff = new FakeBff();
+    await mount(bff);
+    await click("Apply");
+    bff.record = record;
+    bff.calls.length = 0;
+    await click("I submitted it");
+    const posts = bff.calls.filter(
+      ({ method, url }) => method === "POST" && !url.endsWith("/search"),
+    );
+    expect(posts.map(({ url }) => url.split("/").at(-1))).toEqual(expected);
+    expect(bff.app?.status).toBe(record === "down" ? "approved" : "applied");
   });
 
   it("lets the candidate start over from an approved application", async () => {

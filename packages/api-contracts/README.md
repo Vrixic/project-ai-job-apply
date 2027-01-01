@@ -139,6 +139,11 @@ attestations, checked under application/vault locks with a 60-second lease, not 
 Deploy compatible Gateway/Applications readers before enabling client use; older strict readers
 reject the addition. No migration, provider activation, answer or raw question payload is added.
 
+`RecordApplicationSubmissionRequest` v1 and `POST /applications/{applicationId}/recorded-submissions`
+are additive ([ADR-077](../../docs/adr/077-record-a-submission-after-the-approval-lapsed.md)): a
+candidate attestation for an application already sent whose approval has lapsed. An older Gateway
+answers 404, which the website treats as not recorded.
+
 
 Application v1 optionally returns `packetAvailability: "withheld"` for positively established
 withdrawn selected-answer bindings. This metadata-only response forbids `currentPacket`, `approval`

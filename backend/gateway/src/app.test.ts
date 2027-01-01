@@ -3838,6 +3838,7 @@ describe("Applications routes", () => {
       attemptId,
       application,
     }),
+    recordSubmission: record("recordSubmission", application),
     dispatchAttempt: record("dispatchAttempt", {
       id: attemptId,
       sequence: 1,
@@ -4640,6 +4641,12 @@ describe("Applications routes", () => {
         write,
       ],
       [
+        `/v1/applications/${applicationId}/recorded-submissions`,
+        "POST",
+        { expectedRevision: 2, observedAt: now, fingerprintSha256: hash },
+        write,
+      ],
+      [
         `/v1/applications/${applicationId}/attempts/${attemptId}/dispatch`,
         "POST",
         undefined,
@@ -4719,6 +4726,33 @@ describe("Applications routes", () => {
         method: "startManualSubmission",
         args: [expect.any(String), applicationId, { expectedRevision: 2 }, key],
       },
+    ]);
+  });
+
+  it("records an already sent application with the exact owner-scoped command and a strict body", async () => {
+    const url = `/v1/applications/${applicationId}/recorded-submissions`;
+    const payload = { expectedRevision: 2, observedAt: now, fingerprintSha256: hash };
+    const send = async (scope: string, body: unknown) =>
+      app.inject({
+        method: "POST",
+        url,
+        headers: { authorization: `Bearer ${await token(scope)}`, "idempotency-key": key },
+        payload: body as object,
+      });
+    expect((await send("applications:read", payload)).statusCode).toBe(403);
+    for (const body of [
+      { expectedRevision: 2 },
+      { ...payload, fingerprintSha256: "nope" },
+      { ...payload, kind: "provider_confirmation" },
+    ]) {
+      expect((await send("applications:write", body)).statusCode).toBe(400);
+    }
+    expect(calls).toHaveLength(0);
+    const response = await send("applications:write", payload);
+    expect(response.statusCode).toBe(200);
+    expect(response.headers["cache-control"]).toBe("no-store");
+    expect(calls).toEqual([
+      { method: "recordSubmission", args: [expect.any(String), applicationId, payload, key] },
     ]);
   });
 

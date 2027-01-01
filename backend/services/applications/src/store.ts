@@ -19,6 +19,7 @@ import {
   classifySubmissionResult,
   markDispatched,
   planAttemptStart,
+  planSubmissionRecord,
   type ReconciliationEvidence,
   reconcileAttempt,
   recoverStaleAttempt,
@@ -41,6 +42,7 @@ import {
   type ApplicationPacket,
   type ApprovalInvalidReason,
   type ApprovalRequest,
+  type ApprovalValidity,
   type ArtifactHashes,
   approvePacket,
   assemblePacket,
@@ -1001,15 +1003,13 @@ export class PostgresApplicationStore {
         const attemptId = uuidv7();
         try {
           if (command.manual) {
-            await tx`
-              INSERT INTO applications.attempts
-                (id, application_id, owner_user_id, packet_id, packet_hash, approval_id, sequence,
-                 scope_key, status, adapter_id, adapter_version, started_at, resolved_at)
-              VALUES (${attemptId}, ${app.id}, ${app.owner_user_id}, ${packet.id}, ${packet.packetHash},
-                ${approval.id}, ${sequence},
-                ${submissionScopeKey(app.owner_user_id, app.id, packet.packetHash)}, 'taken_over',
-                ${command.adapterId}, ${command.adapterVersion}, ${now}, ${now})
-            `;
+            await this.insertManualAttempt(tx, app, packet, approval, {
+              id: attemptId,
+              sequence,
+              adapterId: command.adapterId,
+              adapterVersion: command.adapterVersion,
+              now,
+            });
           } else {
             await tx`
               INSERT INTO applications.attempts
@@ -1049,6 +1049,120 @@ export class PostgresApplicationStore {
     );
     if (!attempt) throw new ApplicationIntegrityError("attempt missing after start");
     return { kind: "started", attempt, ...commandResult };
+  }
+
+  /**
+   * ADR-077: records a submission that already happened when the approval can no longer start one.
+   * The attempt is opened and confirmed in this one transaction, bound to the approved packet and
+   * its approval, so a lapsed approval never leaves an attempt that could still be submitted. It is
+   * refused, with nothing changed, while the ordinary manual path still applies.
+   */
+  async recordSubmission(command: {
+    ownerUserId: string;
+    applicationId: string;
+    expectedRevision: number;
+    idempotencyKey: string;
+    /** Absent when the approval had already run out, so no other owner needs to be asked. */
+    current?: CurrentBindings;
+    evidence: ConfirmationEvidence;
+  }): Promise<CommandResult> {
+    const reconciliation: ReconciliationEvidence = {
+      kind: "user_attested_submitted",
+      evidence: command.evidence,
+    };
+    // The live bindings are left out: they may move between a lost response and its retry.
+    const requestHash = canonicalHash({
+      operation: "record_submission",
+      applicationId: command.applicationId,
+      expectedRevision: command.expectedRevision,
+      reconciliation: reconciliationFingerprint(reconciliation),
+    });
+    // Shares the manual start's receipt operation; the hash above keeps the two commands apart.
+    return this.commandResult(
+      command,
+      "start_manual_attempt",
+      requestHash,
+      async (tx, app, now) => {
+        if (app.status !== "approved") throw new AttemptRefusedError("NOT_APPROVED");
+        const packet = await this.loadCurrentPacket(tx, app);
+        const approval = await this.loadLiveApproval(tx, app.id);
+        if (!packet || !approval) {
+          throw new ApplicationIntegrityError("approved application without packet or approval");
+        }
+        const { sequence, lapse } = planSubmissionRecord({
+          applicationStatus: app.status,
+          approval: await this.recordValidity(tx, packet, approval, command.current),
+          attempts: await this.loadAttempts(tx, app.id),
+          packetHash: packet.packetHash,
+        });
+        const attemptId = uuidv7();
+        await this.insertManualAttempt(tx, app, packet, approval, {
+          id: attemptId,
+          sequence,
+          adapterId: "manual",
+          adapterVersion: "none",
+          now,
+        });
+        const options = { packetId: packet.id, attemptId };
+        const started = await this.change(tx, app, "attempt_started", now, {
+          ...options,
+          reasonCode: lapse,
+        });
+        const takenOver = await this.change(tx, started, "takeover_requested", now, options);
+        const row = await this.lockAttempt(tx, app.id, attemptId);
+        const resolved = reconcileAttempt(toAttempt(row), reconciliation, now);
+        return this.settleAttempt(
+          tx,
+          takenOver,
+          row,
+          resolved.status as SettledStatus,
+          command.evidence,
+          now,
+        );
+      },
+    );
+  }
+
+  /** An approval that ran out needs nothing else checked; any other lapse is found as at a start. */
+  private async recordValidity(
+    tx: Tx,
+    packet: ApplicationPacket,
+    approval: ApprovalRecord,
+    current: CurrentBindings | undefined,
+  ): Promise<ApprovalValidity> {
+    const now = this.clock();
+    if (approval.packetHash !== packet.packetHash || !verifyPacketHash(packet))
+      return { valid: false, reasons: ["packet_hash_mismatch"] };
+    if (now.getTime() >= approval.expiresAt.getTime())
+      return { valid: false, reasons: ["approval_expired"] };
+    if (!current) return { valid: true };
+    const vaultReferences = await this.lockVaultReferences(tx, packet);
+    return evaluateApproval(packet, approval, { ...current, vaultReferences }, now);
+  }
+
+  /** An attempt the candidate makes by hand: taken over from the start and never dispatched. */
+  private async insertManualAttempt(
+    tx: Tx,
+    app: ApplicationRow,
+    packet: ApplicationPacket,
+    approval: ApprovalRecord,
+    attempt: {
+      id: string;
+      sequence: number;
+      adapterId: string;
+      adapterVersion: string;
+      now: Date;
+    },
+  ): Promise<void> {
+    await tx`
+      INSERT INTO applications.attempts
+        (id, application_id, owner_user_id, packet_id, packet_hash, approval_id, sequence,
+         scope_key, status, adapter_id, adapter_version, started_at, resolved_at)
+      VALUES (${attempt.id}, ${app.id}, ${app.owner_user_id}, ${packet.id}, ${packet.packetHash},
+        ${approval.id}, ${attempt.sequence},
+        ${submissionScopeKey(app.owner_user_id, app.id, packet.packetHash)}, 'taken_over',
+        ${attempt.adapterId}, ${attempt.adapterVersion}, ${attempt.now}, ${attempt.now})
+    `;
   }
 
   /**

@@ -326,7 +326,7 @@ const APPLICATION_PREPARATION_PATH_PATTERN = new RegExp(
   "u",
 );
 const APPLICATION_COMMAND_PATH_PATTERN = new RegExp(
-  `^/v1/applications/${APPLICATION_ID}/(?:packets|approval|reopen|cancel|submissions|manual-submissions|narrative-answers|choice-answers)$`,
+  `^/v1/applications/${APPLICATION_ID}/(?:packets|approval|reopen|cancel|submissions|manual-submissions|recorded-submissions|narrative-answers|choice-answers)$`,
   "u",
 );
 const APPLICATION_DISPATCH_PATH_PATTERN = new RegExp(
@@ -334,7 +334,7 @@ const APPLICATION_DISPATCH_PATH_PATTERN = new RegExp(
   "u",
 );
 const APPLICATION_NATIVE_AVAILABILITY_PATH_PATTERN = new RegExp(
-  `^/v1/applications/${APPLICATION_ID}/(?:approval|submissions|manual-submissions)$`,
+  `^/v1/applications/${APPLICATION_ID}/(?:approval|submissions|manual-submissions|recorded-submissions)$`,
   "u",
 );
 const APPLICATION_ATTEMPT_COMMAND_PATH_PATTERN = new RegExp(

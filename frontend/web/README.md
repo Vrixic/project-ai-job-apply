@@ -246,7 +246,8 @@ again before it reaches the browser. Failures are projected to fixed, value-free
 `ApplicationsWorkspace` (`app/applications-workspace.tsx`) prepares an application from a job, shows the
 review-by-exception panel, and approves, reopens, cancels, or resolves an ambiguous result. For an
 unsupported site, the candidate can start a manual attempt after working on the employer's page and
-then attest submitted or not submitted through the existing reconciliation path. The web app never
+then attest submitted or not submitted through the existing reconciliation path. An application whose
+job is gone or whose approval ran out is logged in one step instead (ADR-077). The web app never
 submits: automated submission belongs to the browser extension, which is blocked on provider fixtures
 (D3-013) and live-effect approval (D3-012). Two deployment flags keep it off by default:
 

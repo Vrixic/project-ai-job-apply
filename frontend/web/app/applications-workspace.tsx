@@ -97,12 +97,7 @@ import {
   reviewGroups,
 } from "./application-review-state";
 import { ApplyBar } from "./apply-bar";
-import {
-  ApplyPanel,
-  type ExtensionHandoffState,
-  type OutcomeClosed,
-  safeApplyUrl,
-} from "./apply-panel";
+import { ApplyPanel, type ExtensionHandoffState, safeApplyUrl } from "./apply-panel";
 import { CoverLetterPreview, TailoredResume, useTicker } from "./generated-resume-panel";
 import type { ManualFormObservation } from "./manual-form-confirmation";
 import { OpenQuestions, type QuestionAnswers } from "./open-questions";
@@ -311,6 +306,7 @@ function JobApplicationWorkspace({
   const handoffPacket = useRef<string | undefined>(undefined);
   const prepareIntent = useRef<{ signature: string; key: string } | undefined>(undefined);
   const reconciliationIntent = useRef<{ signature: string; body: unknown } | undefined>(undefined);
+  const recordIntent = useRef<{ revision: number; body: unknown } | undefined>(undefined);
   const lifetime = useRef(new AbortController());
   const starting = useRef(false);
   const handoffAbort = useRef<AbortController | undefined>(undefined);
@@ -1292,6 +1288,36 @@ function JobApplicationWorkspace({
   }
 
   /**
+   * Asks the platform to log an application that was already sent although its approval can no
+   * longer start one: the job is gone, or the approval ran out. It refuses, and changes nothing,
+   * while the approval is still good. The same body is retried on a replay.
+   */
+  async function recordSent(current: Application): Promise<ApplicationsCallResult> {
+    if (recordIntent.current?.revision !== current.revision) {
+      const observedAt = new Date().toISOString();
+      recordIntent.current = {
+        revision: current.revision,
+        body: {
+          expectedRevision: current.revision,
+          observedAt,
+          fingerprintSha256: await sha256Hex(
+            `user-attested:${current.id}:${current.revision}:${observedAt}`,
+          ),
+        },
+      };
+    }
+    return applicationsCall(
+      "POST",
+      `/api/platform/applications/${current.id}/recorded-submissions`,
+      {
+        ...options,
+        body: recordIntent.current.body,
+        idempotencyKey: commandKey("record-submission", current.id, current.revision),
+      },
+    );
+  }
+
+  /**
    * Records the candidate's outcome. When the extension recorded the employer's confirmation at the
    * same moment the platform refuses the second answer; the application is then simply submitted.
    */
@@ -1317,11 +1343,27 @@ function JobApplicationWorkspace({
   ) {
     if (!application) return;
     let current = application;
-    if (outcomeClosed) {
-      // Only "I did not" gets here. No attempt can be opened any more, so the approval ends.
-      if (outcome === "not_submitted") await ensureEditable(current);
+    if (outcomeClosed && outcome === "not_submitted") {
+      // No attempt can be opened any more, so the approval ends.
+      await ensureEditable(current);
       window.dispatchEvent(new Event(APPLICATIONS_CHANGED_EVENT));
       return;
+    }
+    if (current.status === "approved" && outcome === "submitted") {
+      // Asked first even when the approval looks good here: the job may have gone, or the approval
+      // run out, since this page was read, and starting an attempt would then end the approval.
+      const sent = await recordSent(current);
+      if (sent.ok) {
+        await settle(sent);
+        return;
+      }
+      // `not_found` is a platform that does not have this command yet.
+      const useOrdinaryPath =
+        sent.code === "application_attempt_refused" || sent.code === "not_found";
+      if (outcomeClosed || !useOrdinaryPath) {
+        if (sent.code === "application_revision_conflict") await refresh(current.id);
+        throw new Error(sent.code);
+      }
     }
     if (current.status === "approved") {
       const result = await startManualApplicationSubmission(
@@ -1430,17 +1472,8 @@ function JobApplicationWorkspace({
   const approvalExpired =
     application?.status === "approved" && materialsExpired(packet?.temporaryMaterials);
   const choosing = !jobGone && !terminal && !inFlight && (!approvedReady || approvalExpired);
-  // Apply was pressed, and how it ended can no longer be recorded: only "I did not" can be.
-  const outcomeClosed: OutcomeClosed | undefined =
-    application?.status !== "approved"
-      ? undefined
-      : jobGone
-        ? "gone"
-        : withheld
-          ? "withheld"
-          : choosing
-            ? "lapsed"
-            : undefined;
+  // Apply was pressed, and nothing can be sent from it any more: only how it ended is still asked.
+  const outcomeClosed = application?.status === "approved" && (jobGone || withheld || choosing);
   // Profile answers saved after the approval. They are shown, and only a press covers them.
   const changedAnswers =
     approvedReady &&
@@ -1996,7 +2029,7 @@ function JobApplicationWorkspace({
           <ApplyPanel
             key={application.id}
             application={application}
-            closed={outcomeClosed}
+            closed
             onRecordSubmission={({ outcome }) => recordSubmission(outcome)}
           />
         ) : null}

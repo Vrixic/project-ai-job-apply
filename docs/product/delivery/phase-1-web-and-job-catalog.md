@@ -64,6 +64,7 @@ Historical checkpoints are retained in Git history and the linked evidence; this
 | 2026-12-31 | The website no longer compares a job with saved preferences (D1-005, [ADR-074](../../adr/074-no-preference-comparison-on-the-website.md)). The matching service and Gateway route stay. | Owner direction. |
 | 2027-01-01 | Simpler website and extension from a list the owner approved (D1-005). Replace and View for a stored resume came with #1113. | Owner direction. |
 | 2027-01-01 | Second round of simpler screens (D1-005, ADR-076): date added sort, way of working filter, resume choice, shorter job, Applications and Profile pages. The first three need a Gateway release. | Owner direction. |
+| 2027-01-01 | "I submitted it" is recorded after a job is gone or an approval ran out (D1-005, ADR-077). Needs a Gateway release. | Owner direction. |
 | 2026-12-31 | Website clean-up from a list the owner approved (D1-005). The API accepts preferences without target roles or employment types; the website no longer asks for them and keeps saved ones. | Owner direction. |
 | 2026-10-22 | Completed D1. Items that need AWS changes or production resources are carried to D6 (D6-012, D6-014, D6-021). | The owner directed completion with no AWS changes. |
 

@@ -1332,6 +1332,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/applications/{applicationId}/recorded-submissions": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** @description Records, on the candidate's own word, that they already submitted this application, when its approval can no longer start a submission: the job left the catalog, the approval ran out, or something it was bound to changed. The record is bound to the approved packet and its approval and moves the application straight to applied, so no open attempt is ever left. Refused with 409 application_attempt_refused, and nothing changed, while the approval is still good; the manual-submissions route then applies. */
+        post: operations["recordApplicationSubmission"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/applications/{applicationId}/attempts/{attemptId}/dispatch": {
         parameters: {
             query?: never;
@@ -3505,6 +3522,13 @@ export interface components {
             adapterId: string;
             adapterVersion: string;
             observedFormHash: string;
+        };
+        /** @description Candidate attestation that an approved application was already submitted. The revision names the exact approved packet the candidate was shown. This is not provider confirmation. */
+        RecordApplicationSubmissionRequest: {
+            expectedRevision: number;
+            /** Format: date-time */
+            observedAt: string;
+            fingerprintSha256: string;
         };
         /** @description Legacy manual starts carry no form and retain existing invalidation. A form-bound packet requires a fresh candidate-confirmed observed structure; the original 60-second capture lease is checked under admission locks. No raw question text or answer values are accepted. This is candidate attestation, not provider confirmation. */
         StartManualApplicationSubmissionRequest: {
@@ -7015,6 +7039,43 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["ApplicationSubmissionStart"];
+                };
+            };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            409: components["responses"]["Conflict"];
+            413: components["responses"]["PayloadTooLarge"];
+            415: components["responses"]["UnsupportedMediaType"];
+            503: components["responses"]["ServiceUnavailable"];
+        };
+    };
+    recordApplicationSubmission: {
+        parameters: {
+            query?: never;
+            header: {
+                "Idempotency-Key": string;
+            };
+            path: {
+                applicationId: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["RecordApplicationSubmissionRequest"];
+            };
+        };
+        responses: {
+            /** @description Owner-scoped application state */
+            200: {
+                headers: {
+                    "Cache-Control": "no-store";
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Application"];
                 };
             };
             400: components["responses"]["BadRequest"];
