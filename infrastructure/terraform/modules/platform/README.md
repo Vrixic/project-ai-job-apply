@@ -124,6 +124,9 @@ the D2 runtime release operator refuses a plan that changes them.
   department for published jobs whose employer named none. It sets `JOB_DEPARTMENT_CHOICE_ENABLED` and
   requires `ai_review_enabled`, whose key, network path and time limit it uses. Apply Jobs migration
   0034 first.
+- `job_skills_enabled` (default `false`, ADR-075) lets the same scheduled function read the skills that
+  published jobs name. It sets `JOB_SKILLS_ENABLED` and also requires `ai_review_enabled`. Apply Jobs
+  migration 0035 first.
 
 The gateway and reconciler are the only producers for the platform-CMK-encrypted outbox queue.
 The durable orchestrator is outside the VPC and invokes an exact activity version; database

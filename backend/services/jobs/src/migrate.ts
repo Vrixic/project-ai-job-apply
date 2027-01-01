@@ -43,6 +43,7 @@ const migrationVersions = [
   "0032_catalog_delisting",
   "0033_website_job_contributions",
   "0034_suggested_departments",
+  "0035_job_skills",
 ] as const;
 const migrations = await Promise.all(
   migrationVersions.map(async (version) => {
@@ -1279,6 +1280,16 @@ try {
   `;
   if (departments?.columns !== 4 || departments.constraints !== 2)
     throw new Error("Suggested department shape is invalid");
+  const [skills] = await client<Array<{ columns: number; constraints: number }>>`
+    SELECT (SELECT count(*)::int FROM information_schema.columns
+      WHERE table_schema = 'jobs' AND table_name = 'canonical_jobs' AND column_name IN (
+        'skills', 'skills_record', 'skills_due_at', 'skills_attempts')) AS columns,
+      (SELECT count(*)::int FROM pg_constraint
+        WHERE conrelid = 'jobs.canonical_jobs'::regclass AND convalidated AND conname IN (
+          'canonical_jobs_skills_ck', 'canonical_jobs_skills_attempts_ck')) AS constraints
+  `;
+  if (skills?.columns !== 4 || skills.constraints !== 2)
+    throw new Error("Job skills shape is invalid");
   const [refreshShape] = await client<
     Array<{
       columns: number;

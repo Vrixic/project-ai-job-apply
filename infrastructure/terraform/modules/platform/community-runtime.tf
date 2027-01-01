@@ -16,6 +16,10 @@ locals {
   d2_department_choice_enabled = (
     local.d2_ai_review_enabled && var.d2_community_runtime.department_choice_enabled
   )
+  # ADR-075: skills read from published jobs. Needs the same key and network path.
+  d2_job_skills_enabled = (
+    local.d2_ai_review_enabled && var.d2_community_runtime.job_skills_enabled
+  )
   d2_development_contributions_enabled = (
     local.d2_community_enabled &&
     var.environment == "development" &&
@@ -128,7 +132,8 @@ locals {
       OPENAI_API_KEY_SECRET_ID = aws_secretsmanager_secret.openai_api_key[0].arn
     } : {},
     local.d2_any_employer_enabled ? { D2_COMMUNITY_ANY_EMPLOYER_ENABLED = "true" } : {},
-    local.d2_department_choice_enabled ? { JOB_DEPARTMENT_CHOICE_ENABLED = "true" } : {}
+    local.d2_department_choice_enabled ? { JOB_DEPARTMENT_CHOICE_ENABLED = "true" } : {},
+    local.d2_job_skills_enabled ? { JOB_SKILLS_ENABLED = "true" } : {}
   ) : {}
   # Include JSON syntax and escaped nested JSON: key/value byte sums undercount
   # AWS's measured environment size. Base64 arithmetic preserves UTF-8 bytes.

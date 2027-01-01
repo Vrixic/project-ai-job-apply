@@ -65,6 +65,8 @@ function harness(
     sourceReview?: { run: ReturnType<typeof vi.fn> };
     providerRecovery?: { inspect: ReturnType<typeof vi.fn>; retry: ReturnType<typeof vi.fn> };
     departmentChoice?: { run: ReturnType<typeof vi.fn> };
+    jobSkills?: { run: ReturnType<typeof vi.fn> };
+    jobSkillsQueue?: { inspect: ReturnType<typeof vi.fn>; queueMissing: ReturnType<typeof vi.fn> };
     departmentQueue?: { inspect: ReturnType<typeof vi.fn>; queueMissing: ReturnType<typeof vi.fn> };
   } = {},
 ) {
@@ -106,6 +108,8 @@ function harness(
     ...(overrides.departmentChoice
       ? { departmentChoice: overrides.departmentChoice as never }
       : {}),
+    ...(overrides.jobSkills ? { jobSkills: overrides.jobSkills as never } : {}),
+    ...(overrides.jobSkillsQueue ? { jobSkillsQueue: overrides.jobSkillsQueue as never } : {}),
     ...(overrides.departmentQueue ? { departmentQueue: overrides.departmentQueue as never } : {}),
     now: () => new Date(now),
     logger,
@@ -174,6 +178,75 @@ describe("D2 community Lambda", () => {
       "d2_community_scheduled_batch",
     );
     expect(JSON.stringify(logger.info.mock.calls)).not.toContain("private detail");
+  });
+
+  it("reads skills after departments, and a failure there changes nothing else (ADR-075)", async () => {
+    const order: string[] = [];
+    const answers: boolean[] = [];
+    const run = vi.fn(async (mayContinue: () => boolean) => {
+      order.push("skills");
+      answers.push(mayContinue());
+      return { read: 2, none: 1, dropped: 3, retried: 0, gaveUp: 0 };
+    });
+    const departmentChoice = {
+      run: vi.fn(async () => {
+        order.push("departments");
+        return { chosen: 1, caughtAll: 0, retried: 0 };
+      }),
+    };
+    const { handlers, logger } = harness({ departmentChoice, jobSkills: { run } });
+    for (const remaining of [34_999, 35_000])
+      await handlers.scheduled(scheduledEvent(), { getRemainingTimeInMillis: () => remaining });
+    expect(answers).toEqual([false, true]);
+    expect(order.slice(0, 2)).toEqual(["departments", "skills"]);
+    expect(logger.info).toHaveBeenLastCalledWith(
+      expect.objectContaining({ JobSkillsRead: 2, JobSkillsDropped: 3, DepartmentsChosen: 1 }),
+      "d2_community_scheduled_batch",
+    );
+    run.mockRejectedValueOnce(new Error("private detail"));
+    await expect(handlers.scheduled(scheduledEvent())).resolves.toMatchObject({ enabled: true });
+    expect(logger.info).toHaveBeenLastCalledWith(
+      expect.objectContaining({ JobSkillsFailed: 1, ScheduledBatchSucceeded: 1 }),
+      "d2_community_scheduled_batch",
+    );
+    expect(JSON.stringify(logger.info.mock.calls)).not.toContain("private detail");
+  });
+
+  it("queues existing postings for skills only on their own exact command (ADR-075)", async () => {
+    const fingerprint = "a".repeat(64);
+    const queue = () => ({
+      inspect: vi.fn(async () => ({ schemaVersion: 1, missing: 3, fingerprint })),
+      queueMissing: vi.fn(async () => ({ queued: 3 })),
+    });
+    const jobSkillsQueue = queue();
+    const departmentQueue = queue();
+    const { handlers, runJobsBatch } = harness({ jobSkillsQueue, departmentQueue });
+    const command = {
+      action: "queue-job-skills",
+      expectedFingerprint: fingerprint,
+      confirmation: "QUEUE-INSPECTED-JOB-SKILLS",
+    };
+    for (const wrong of [
+      { action: "inspect-job-skills", confirmation: command.confirmation },
+      { ...command, confirmation: "QUEUE-INSPECTED-JOB-DEPARTMENTS" },
+      { ...command, expectedFingerprint: "invalid" },
+      { ...command, scheduleRuleArn: "wrong" },
+    ])
+      await expect(handlers.scheduled(scheduledEvent(wrong))).rejects.toThrow(
+        "D2CommunityJobSkillCommandRejected",
+      );
+    await expect(
+      handlers.scheduled(scheduledEvent({ action: "inspect-job-skills" })),
+    ).resolves.toMatchObject({ missing: 3 });
+    await expect(handlers.scheduled(scheduledEvent(command))).resolves.toEqual({ queued: 3 });
+    expect(jobSkillsQueue.queueMissing).toHaveBeenCalledWith(fingerprint, new Date(now));
+    jobSkillsQueue.queueMissing.mockRejectedValueOnce(new Error("private detail"));
+    await expect(handlers.scheduled(scheduledEvent(command))).rejects.toThrow(
+      "D2CommunityJobSkillsUnavailableOrSnapshotChanged",
+    );
+    expect(departmentQueue.inspect).not.toHaveBeenCalled();
+    expect(departmentQueue.queueMissing).not.toHaveBeenCalled();
+    expect(runJobsBatch).not.toHaveBeenCalled();
   });
 
   it("queues existing postings only on an exact, inspected command (ADR-072)", async () => {

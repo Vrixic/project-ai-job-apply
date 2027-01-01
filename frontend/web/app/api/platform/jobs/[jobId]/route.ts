@@ -11,16 +11,19 @@ export async function GET(
   const { jobId } = await context.params;
   const rejected = rejectJobDetailInput(request, jobId);
   if (rejected) return rejected;
-  // The query needs a Gateway from 7c4ebc41 or later (ADR-072). An older one refuses it, and then no
-  // job opens at all.
-  const response = await forwardPlatformRequest(
-    `/v1/jobs/${jobId}?include=suggestedDepartment`,
-    { method: "GET", signal: request.signal },
-    {
-      auth0: getLazyAuth0Session(),
-      baseUrl: process.env.PLATFORM_API_BASE_URL ?? "http://localhost:4000",
-      fetch,
-    },
-  );
+  const read = (include: string) =>
+    forwardPlatformRequest(
+      `/v1/jobs/${jobId}?include=${include}`,
+      { method: "GET", signal: request.signal },
+      {
+        auth0: getLazyAuth0Session(),
+        baseUrl: process.env.PLATFORM_API_BASE_URL ?? "http://localhost:4000",
+        fetch,
+      },
+    );
+  let response = await read("suggestedDepartment,skills");
+  // A Gateway from before skills (ADR-075) refuses that query. It still opens the job without them,
+  // so the website may be released before the Gateway. One from before 7c4ebc41 opens no job.
+  if (response.status === 400) response = await read("suggestedDepartment");
   return validateJobDetailResponse(response, request.signal);
 }

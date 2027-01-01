@@ -120,3 +120,32 @@ export class OpenAiDepartmentProvider extends OpenAiPostingProvider {
     });
   }
 }
+
+/** Compose it only through JobSkillsGateway (ADR-075). */
+export class OpenAiJobSkillsProvider extends OpenAiPostingProvider {
+  constructor(options: OpenAiPostingOptions) {
+    super(options, {
+      name: "job_skills_v1",
+      schema: {
+        type: "object",
+        additionalProperties: false,
+        required: ["skills"],
+        properties: {
+          skills: {
+            type: "array",
+            items: {
+              type: "object",
+              additionalProperties: false,
+              required: ["name", "level"],
+              properties: {
+                name: { type: "string" },
+                level: { type: "string", enum: ["asked", "preferred"] },
+              },
+            },
+          },
+        },
+      },
+      maxOutputTokens: 4_096,
+    });
+  }
+}

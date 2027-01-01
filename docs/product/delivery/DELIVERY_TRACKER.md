@@ -511,6 +511,8 @@ D3.1-003 is complete: the Profile section, answer and import-draft contracts are
 
 2026-12-31 (D1-005): the website clean-up the owner approved from a numbered list. Repeated text, controls nothing uses, the Profile Resume tab and internal wording are removed or shortened on every screen; opening an inbox item now marks it as seen. The API accepts preferences without target roles or employment types, and the website no longer asks for them; saved ones are kept. Goes live when it is merged.
 
+2027-01-01 (D7-013): the job page can show a Skills section with the skills a posting names, as the owner asked (ADR-075, design A). The AI reads them after a job is published, and code keeps only words that stand in the posting. Built and tested with made-up AI answers; off, not released, and never run on the real model. Release order in the [runbook](../../operations/job-skills.md): Jobs migration 0035 first.
+
 2026-10-17: development shutdown is verified (database, NAT, EIP, interface endpoints, routes, rules,
 mappings, tasks and queues all zero; Docker/WSL off; PC on). Final snapshot
 `ai-job-apply-development-shutdown-20261017204046` and its safety snapshot are available/encrypted with

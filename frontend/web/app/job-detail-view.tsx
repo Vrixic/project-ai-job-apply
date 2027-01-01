@@ -14,6 +14,7 @@ import { ApplicationsWorkspace } from "./applications-workspace";
 import { JobDescriptionView } from "./job-description-view";
 import { JobPostingSlot } from "./job-posting-slot";
 import { JobReportControl } from "./job-report-control";
+import { JobSkills } from "./job-skills";
 import { JobsListAddress } from "./jobs-list-address";
 
 // Applications is shown only when the deployment turns the surface on at build time; the platform
@@ -338,6 +339,7 @@ export function JobDetailView({
                     requireBasics
                   />
                 ) : null}
+                <JobSkills key={`skills-${result.detail.id}`} skills={result.detail.skills} />
                 <JobDescriptionView
                   key={result.detail.id}
                   description={result.detail.description}

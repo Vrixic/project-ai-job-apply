@@ -1961,7 +1961,7 @@ describe("candidate API", () => {
     expect(store.resolveUserCalls).toBe(identityWritesBeforeJobReads);
   });
 
-  it("keeps a chosen department out of the detail the extension checks (ADR-072)", async () => {
+  it("keeps what we added out of the detail the extension checks (ADR-072, ADR-075)", async () => {
     const token = await issuer.issue("candidate-department-reader", { scope: "jobs:read" });
     const read = async (query = "") => {
       const response = await app.inject({
@@ -1977,13 +1977,19 @@ describe("candidate API", () => {
       const { department: _department, ...unnamed } = catalog.job;
       active.mockResolvedValue(unnamed);
       const before = await read();
-      active.mockResolvedValue({ ...unnamed, suggestedDepartment: "Healthcare" });
+      const skills = [{ name: "SQL", level: "asked" as const }];
+      active.mockResolvedValue({ ...unnamed, suggestedDepartment: "Healthcare", skills });
       // Installed extensions refuse unknown fields and hash `department` into the job revision.
       expect(await read()).toEqual(before);
       expect(await read("?include=other")).toEqual(before);
       expect(await read("?include=suggestedDepartment")).toEqual({
         ...before,
         suggestedDepartment: "Healthcare",
+      });
+      expect(await read("?include=suggestedDepartment,skills")).toEqual({
+        ...before,
+        suggestedDepartment: "Healthcare",
+        skills,
       });
     } finally {
       active.mockRestore();

@@ -27,6 +27,7 @@ import type {
   JobStructuredLocation,
   JobWorkMode,
 } from "../domain/canonical-job.js";
+import type { JobSkill } from "../job-skills.js";
 import type {
   JobReportReason,
   ModerationOpenReason,
@@ -93,6 +94,11 @@ export const canonicalJobs = jobs.table(
     suggestedDepartmentRecord: jsonb("suggested_department_record"),
     departmentChoiceDueAt: timestamp("department_choice_due_at", { withTimezone: true }),
     departmentChoiceAttempts: smallint("department_choice_attempts").notNull().default(0),
+    /** Read from the posting by the AI (ADR-075). Null until read; empty when it names none. */
+    skills: jsonb("skills").$type<JobSkill[]>(),
+    skillsRecord: jsonb("skills_record"),
+    skillsDueAt: timestamp("skills_due_at", { withTimezone: true }),
+    skillsAttempts: smallint("skills_attempts").notNull().default(0),
     datePosted: timestamp("date_posted", { withTimezone: true }),
     applicationUrl: text("application_url"),
     structuredLocations: jsonb("structured_locations").$type<JobStructuredLocation[]>(),

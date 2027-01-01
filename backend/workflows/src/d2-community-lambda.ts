@@ -14,6 +14,8 @@ import {
   type ContributionTrustDecisionSignalConsumer,
   type DepartmentChoicePass,
   type DepartmentChoiceSnapshot,
+  type JobSkillsPass,
+  type JobSkillsSnapshot,
   runContributionProcessingRuntimeBatch,
 } from "@ai-job-apply/jobs-service";
 import type {
@@ -33,6 +35,8 @@ const MAXIMUM_NUDGE_BYTES = 4_096;
 const MINIMUM_REVIEW_MILLISECONDS = 40_000;
 /** One department choice times out after 15 seconds. */
 const MINIMUM_DEPARTMENT_MILLISECONDS = 25_000;
+/** One reading for skills times out after 25 seconds. */
+const MINIMUM_SKILLS_MILLISECONDS = 35_000;
 const UUID_PATTERN = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/u;
 const QUEUE_ARN_PATTERN =
   /^arn:(aws|aws-us-gov|aws-cn):sqs:([a-z0-9-]+):([0-9]{12}):[A-Za-z0-9_-]{1,80}$/u;
@@ -78,6 +82,15 @@ interface EnabledD2CommunityLambdaConfiguration {
   /** Operator commands that put postings already in the catalog in that queue. */
   departmentQueue?: {
     inspect(now: Date): Promise<DepartmentChoiceSnapshot>;
+    queueMissing(fingerprint: string, now: Date): Promise<{ queued: number }>;
+  };
+  /** Skills named in published postings (ADR-075). Absent unless switched on. */
+  jobSkills?: Readonly<{
+    run(mayContinue: () => boolean): Promise<JobSkillsPass>;
+  }>;
+  /** Operator commands that put postings already in the catalog in that queue. */
+  jobSkillsQueue?: {
+    inspect(now: Date): Promise<JobSkillsSnapshot>;
     queueMissing(fingerprint: string, now: Date): Promise<{ queued: number }>;
   };
   trustSignal: Pick<ContributionTrustDecisionSignalConsumer, "consume">;
@@ -146,6 +159,26 @@ async function runDepartmentChoice(
     });
   } catch {
     return Object.freeze({ DepartmentChoiceFailed: 1 });
+  }
+}
+
+/** Counts only. Like the department choice, a failure is counted and goes no further. */
+async function runJobSkills(
+  skills: NonNullable<EnabledD2CommunityLambdaConfiguration["jobSkills"]>,
+  mayContinue: () => boolean,
+): Promise<Readonly<Record<string, number>>> {
+  try {
+    const pass = await skills.run(mayContinue);
+    return Object.freeze({
+      JobSkillsRead: pass.read,
+      JobSkillsNone: pass.none,
+      JobSkillsDropped: pass.dropped,
+      JobSkillsRetried: pass.retried,
+      JobSkillsGaveUp: pass.gaveUp,
+      JobSkillsFailed: 0,
+    });
+  } catch {
+    return Object.freeze({ JobSkillsFailed: 1 });
   }
 }
 
@@ -342,6 +375,7 @@ export function createD2CommunityLambdaHandlers(
       typeof configuration.sourceReview.run !== "function") ||
     (configuration.departmentChoice !== undefined &&
       typeof configuration.departmentChoice.run !== "function") ||
+    (configuration.jobSkills !== undefined && typeof configuration.jobSkills.run !== "function") ||
     typeof configuration.trustSignal?.consume !== "function"
   ) {
     throw new TypeError("Every D2 community Lambda dependency must be injected");
@@ -355,6 +389,24 @@ export function createD2CommunityLambdaHandlers(
     logger: configuration.logger,
   });
 
+  // Operator commands for jobs already in the catalog: inspect, then queue exactly what was seen.
+  const departments = { name: "Department", store: configuration.departmentQueue };
+  const skills = { name: "JobSkill", store: configuration.jobSkillsQueue };
+  const catalogQueues = new Map<
+    string,
+    {
+      name: string;
+      store: typeof configuration.departmentQueue | typeof configuration.jobSkillsQueue;
+      /** Only a queue command has one. */
+      confirmation?: string;
+    }
+  >([
+    ["inspect-job-departments", departments],
+    ["queue-job-departments", { ...departments, confirmation: "QUEUE-INSPECTED-JOB-DEPARTMENTS" }],
+    ["inspect-job-skills", skills],
+    ["queue-job-skills", { ...skills, confirmation: "QUEUE-INSPECTED-JOB-SKILLS" }],
+  ]);
+
   return Object.freeze({
     scheduled: async (
       event: unknown,
@@ -363,42 +415,38 @@ export function createD2CommunityLambdaHandlers(
       | D2CommunityScheduledMetrics
       | ContributionRecoverySnapshot
       | DepartmentChoiceSnapshot
+      | JobSkillsSnapshot
       | { requeued: number }
       | { queued: number }
     > => {
-      if (
-        record(event) &&
-        (event.action === "inspect-job-departments" || event.action === "queue-job-departments")
-      ) {
-        const queue = event.action === "queue-job-departments";
+      const catalogQueue = record(event) ? catalogQueues.get(String(event.action)) : undefined;
+      if (record(event) && catalogQueue) {
+        const { name, store, confirmation } = catalogQueue;
         if (
           !exactKeys(event, [
             "schemaVersion",
             "action",
             "scheduleRuleArn",
-            ...(queue ? ["expectedFingerprint", "confirmation"] : []),
+            ...(confirmation ? ["expectedFingerprint", "confirmation"] : []),
           ]) ||
           event.schemaVersion !== 1 ||
           event.scheduleRuleArn !== configuration.boundary.scheduleRuleArn ||
-          !configuration.departmentQueue ||
-          (queue &&
+          !store ||
+          (confirmation &&
             (typeof event.expectedFingerprint !== "string" ||
               !/^[a-f0-9]{64}$/u.test(event.expectedFingerprint) ||
-              event.confirmation !== "QUEUE-INSPECTED-JOB-DEPARTMENTS"))
+              event.confirmation !== confirmation))
         ) {
-          throw new Error("D2CommunityDepartmentCommandRejected");
+          throw new Error(`D2Community${name}CommandRejected`);
         }
         const at = exactDate(configuration.now());
         try {
-          return queue
-            ? await configuration.departmentQueue.queueMissing(
-                event.expectedFingerprint as string,
-                at,
-              )
-            : await configuration.departmentQueue.inspect(at);
+          return confirmation
+            ? await store.queueMissing(event.expectedFingerprint as string, at)
+            : await store.inspect(at);
         } catch {
           // A driver error may retain bound identifiers: never propagate it to Lambda logs.
-          throw new Error("D2CommunityDepartmentsUnavailableOrSnapshotChanged");
+          throw new Error(`D2Community${name}sUnavailableOrSnapshotChanged`);
         }
       }
       if (
@@ -481,11 +529,20 @@ export function createD2CommunityLambdaHandlers(
               MINIMUM_DEPARTMENT_MILLISECONDS,
           )
         : {};
+      const skillsRead = configuration.jobSkills
+        ? await runJobSkills(
+            configuration.jobSkills,
+            () =>
+              (context?.getRemainingTimeInMillis() ?? Number.POSITIVE_INFINITY) >=
+              MINIMUM_SKILLS_MILLISECONDS,
+          )
+        : {};
       configuration.logger.info(
         d2CommunityEmf(
           {
             ...review,
             ...departments,
+            ...skillsRead,
             JobsClaimed: jobs.processing.claimed,
             JobsCompleted: jobs.processing.completed,
             JobsRetried: jobs.processing.retried,

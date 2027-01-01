@@ -42,6 +42,7 @@ import {
   ProbableDuplicateObservationError,
 } from "./catalog.js";
 import { queueDepartmentChoice } from "./department-choice.js";
+import { queueJobSkills } from "./job-skills.js";
 
 interface LoadedRow {
   contributionId: string;
@@ -1284,6 +1285,7 @@ export class PostgresContributionPublicationReconciler
           `;
         }
         await queueDepartmentChoice(transaction, recorded.job.id, now);
+        await queueJobSkills(transaction, recorded.job.id, now);
         await transaction`
           UPDATE jobs.job_contribution_reconciliations
           SET state = 'applied', job_id = ${recorded.job.id}, source_id = ${sourceId}, updated_at = ${now}

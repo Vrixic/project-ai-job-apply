@@ -578,7 +578,7 @@ describe("API Gateway Lambda boundary", () => {
     expect(trailing.statusCode).toBe(404);
   });
 
-  it("passes on the one query a job accepts, and refuses any other (ADR-072)", async () => {
+  it("passes on the two queries a job accepts, and refuses any other (ADR-072, ADR-075)", async () => {
     const inject = vi.fn().mockResolvedValue({
       statusCode: 200,
       body: "{}",
@@ -596,9 +596,11 @@ describe("API Gateway Lambda boundary", () => {
 
     expect(await status("")).toBe(200);
     expect(inject.mock.calls.at(-1)?.[0].url).toBe(path);
-    expect(await status("include=suggestedDepartment")).toBe(200);
-    expect(inject.mock.calls.at(-1)?.[0].url).toBe(`${path}?include=suggestedDepartment`);
-    for (const bad of ["include=other", "include=suggestedDepartment&x=1", "x=1"])
+    for (const query of ["include=suggestedDepartment", "include=suggestedDepartment,skills"]) {
+      expect(await status(query)).toBe(200);
+      expect(inject.mock.calls.at(-1)?.[0].url).toBe(`${path}?${query}`);
+    }
+    for (const bad of ["include=other", "include=skills", "include=suggestedDepartment&x=1", "x=1"])
       expect(await status(bad)).toBe(400);
   });
 

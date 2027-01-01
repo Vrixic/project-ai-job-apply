@@ -4,6 +4,7 @@ export * from "./gateway.js";
 export * from "./generation.js";
 export * from "./grounding.js";
 export * from "./jev.js";
+export * from "./job-skills.js";
 export * from "./openai.js";
 export * from "./openai-response-cleanup.js";
 export * from "./openai-source-vetting.js";

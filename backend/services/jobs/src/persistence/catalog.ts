@@ -22,6 +22,7 @@ import {
   suspectStaleFailureThreshold,
 } from "../domain/canonical-job.js";
 import type { JobDepartment } from "../job-departments.js";
+import { groundedJobSkills, type JobSkill } from "../job-skills.js";
 import { shownSuggestion } from "./department-choice.js";
 import {
   OFFERED_WORK_MODES,
@@ -79,6 +80,8 @@ export interface ActiveJobRecord {
   department?: string;
   /** From our list, present only when the employer named no department (ADR-072). */
   suggestedDepartment?: JobDepartment;
+  /** Named in the description. Absent when none were found or they were not read yet (ADR-075). */
+  skills?: JobSkill[];
   description: string;
   status: "active";
   firstObservedAt: Date;
@@ -298,6 +301,7 @@ interface ActiveJobRow {
   locations: string[];
   department: string | null;
   suggestedDepartment: string | null;
+  skills: unknown;
   description: string;
   status: "active";
   firstObservedAt: Date | string;
@@ -1597,6 +1601,7 @@ export class PostgresJobCatalog {
         job.locations,
         job.department,
         job.suggested_department AS "suggestedDepartment",
+        job.skills,
         job.description,
         job.status,
         job.first_observed_at AS "firstObservedAt",
@@ -1628,6 +1633,8 @@ export class PostgresJobCatalog {
     if (!row) {
       return null;
     }
+    // Checked again on every read, so a changed description never shows a skill it no longer names.
+    const skills = groundedJobSkills(row.skills, row.description);
     return {
       id: row.id,
       company: {
@@ -1639,6 +1646,7 @@ export class PostgresJobCatalog {
       locations: row.locations,
       ...(row.department ? { department: row.department } : {}),
       ...suggestion(row),
+      ...(skills.length > 0 ? { skills } : {}),
       description: row.description,
       status: "active",
       firstObservedAt: normalizeJobSearchTimestamp(row.firstObservedAt, "first-observed"),
