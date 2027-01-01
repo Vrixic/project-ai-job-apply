@@ -239,7 +239,7 @@ describe("JobSearchForm", () => {
     expect(fetchMock).toHaveBeenCalledWith("/api/platform/jobs/search", {
       method: "POST",
       headers: { "content-type": "application/json" },
-      body: JSON.stringify({ sort: "relevance", pageSize: 10 }),
+      body: JSON.stringify({ sort: "relevance", include: ["workModes"], pageSize: 10 }),
       signal: expect.any(AbortSignal),
     });
     expect(observedSignal?.aborted).toBe(false);

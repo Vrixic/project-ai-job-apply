@@ -311,6 +311,118 @@ describe("AppliedJobsPanel", () => {
     expect(container.textContent).toContain("Posting gone (1)");
   });
 
+  describe("removing an application", () => {
+    const open = (n: number, overrides: Partial<Application> = {}) =>
+      numbered(n, { status: "review_required", currentAction: "review_and_approve", ...overrides });
+    const press = (element: Element | null | undefined) =>
+      act(async () => {
+        (element as HTMLElement).click();
+        for (let index = 0; index < 30; index += 1) await Promise.resolve();
+      });
+    const button = (name: string) =>
+      Array.from(container.querySelectorAll("button")).find(
+        (entry) => entry.textContent === name || entry.getAttribute("aria-label") === name,
+      );
+    /** `gone`: every posting is gone. `refuse`: what the server says to a cancel, by application. */
+    const serve = (
+      entries: Application[],
+      { gone = false, refuse = {} }: { gone?: boolean; refuse?: Record<string, string> } = {},
+    ) => {
+      const cancelled = new Set<string>();
+      const cancels: { id: string; body: unknown; key: string | null }[] = [];
+      vi.stubGlobal(
+        "fetch",
+        vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+          const url = String(input);
+          if (url.endsWith("/search"))
+            return respond({
+              items: entries.filter(({ id }) => !cancelled.has(id)),
+              jobs: entries.map((entry, index) => copyOf(entry, `Role ${index + 1}`)),
+            });
+          if (!url.endsWith("/cancel"))
+            return gone ? respond({ code: "not_found" }, 404) : respond(jobDetail());
+          const id = url.split("/").at(-2) as string;
+          cancels.push({
+            id,
+            body: JSON.parse(String(init?.body)),
+            key: new Headers(init?.headers).get("idempotency-key"),
+          });
+          const code = refuse[id];
+          if (code) return respond({ code }, 409);
+          cancelled.add(id);
+          return respond({ ...entries.find((entry) => entry.id === id), status: "cancelled" });
+        }),
+      );
+      return cancels;
+    };
+    const show = async () => {
+      act(() => root.render(<AppliedJobsPanel authenticated />));
+      await flush();
+      await flush();
+    };
+
+    it("asks once, names the revision that was shown, and drops the row", async () => {
+      const entry = open(1, { revision: 7 });
+      const cancels = serve([entry]);
+      await show();
+      await press(button("Remove: Role 1"));
+      expect(cancels).toHaveLength(0);
+      expect(container.textContent).toContain("Remove your application for Role 1?");
+      expect(document.activeElement).toBe(button("Keep it"));
+      await press(button("Keep it"));
+      expect(document.activeElement).toBe(button("Remove: Role 1"));
+      await press(button("Remove: Role 1"));
+      await press(button("Yes, remove it"));
+      expect(cancels).toEqual([
+        { id: entry.id, body: { expectedRevision: 7 }, key: `web-cancel-7-${entry.id}` },
+      ]);
+      expect(container.textContent).toContain("Application removed.");
+      expect(container.querySelectorAll("li")).toHaveLength(0);
+      expect(document.activeElement?.textContent).toBe("Applications");
+    });
+
+    it("never offers it while an application may have been sent, or once it was submitted", async () => {
+      serve([
+        open(1, { status: "reconciliation_required" }),
+        open(2, { status: "takeover" }),
+        open(3, { status: "approved", currentAction: "ready_to_submit" }),
+        application(),
+      ]);
+      await show();
+      expect(container.querySelectorAll("li")).toHaveLength(4);
+      expect(container.querySelector("[data-remove]")).toBeNull();
+    });
+
+    it("keeps the row and says why in plain words when the server refuses", async () => {
+      const entry = open(1);
+      serve([entry], { refuse: { [entry.id]: "application_state_conflict" } });
+      await show();
+      await press(button("Remove: Role 1"));
+      await press(button("Yes, remove it"));
+      expect(container.querySelector('[role="alert"]')?.textContent).toContain(
+        "It may have been sent, so it stays.",
+      );
+      expect(container.querySelectorAll("li")).toHaveLength(1);
+    });
+
+    it("removes all whose job is gone, skipping one that may have been sent, and counts honestly", async () => {
+      const first = open(1);
+      const second = open(2);
+      const pressed = open(3, { status: "approved", currentAction: "ready_to_submit" });
+      const cancels = serve([first, second, pressed], {
+        gone: true,
+        refuse: { [second.id]: "application_revision_conflict" },
+      });
+      await show();
+      expect(container.textContent).toContain("Posting gone (3)");
+      await press(button("Remove all 2"));
+      await press(button("Yes, remove them"));
+      expect(cancels.map(({ id }) => id)).toEqual([first.id, second.id]);
+      expect(container.querySelector('[role="alert"]')?.textContent).toContain("1 of 2 removed.");
+      expect(container.textContent).toContain("Posting gone (2)");
+    });
+  });
+
   it("names the job from the application's own copy when its posting is gone", async () => {
     vi.stubGlobal(
       "fetch",

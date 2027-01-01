@@ -36,10 +36,14 @@ import {
   generationFailureCopy,
   generationView,
   liveCoverLetter,
+  ownResumeChoice,
   packetCarries,
+  packetHoldsResume,
+  packetResumeDocument,
   packetResumeSource,
   profileChanges,
   resumeToKeep,
+  resumeToName,
   unseenChanges,
 } from "../lib/apply-flow";
 import {
@@ -73,6 +77,7 @@ import {
 } from "../lib/pending-cover-letter";
 import { resumeFileName } from "../lib/resume-file-name";
 import { SALARY_FIELD_KEY } from "../lib/salary-expectation";
+import { shortDate } from "../lib/short-date";
 import { dropUploadedResume } from "../lib/uploaded-resume-cache";
 import { ApplicationBasicsDialog } from "./application-basics-gate";
 import {
@@ -101,7 +106,7 @@ import {
 } from "./saved-application-answers";
 import { useApplicationBasics } from "./use-application-basics";
 import { useMaterialExpiry } from "./use-material-expiry";
-import { useResumeFileName } from "./use-resume-file-name";
+import { useOwnResumes } from "./use-resume-file-name";
 
 type Entries = Readonly<Record<string, string | number | boolean>>;
 const coverLetterUiEnabled = process.env.NEXT_PUBLIC_COVER_LETTER_PREPARATION_UI === "enabled";
@@ -120,6 +125,13 @@ const TAILORED_TOO_OLD_COPY =
   "Your tailored resume is about to be deleted, so we stopped before changing anything. Make it again after that, or use your own resume.";
 const TAILORED_CHANGED_COPY =
   "Your resume or cover letter changed while we prepared this. Check them above, then press Apply.";
+
+const RESUME_GONE_COPY =
+  "The resume in this application is not on your Resume page any more. Check which one is chosen above, then press Apply.";
+const RESUME_DIFFERENT_COPY =
+  "We stopped because the application came back with a different resume. Check which one is chosen above, then press Apply.";
+const RESUME_REFUSED_COPY =
+  "We could not use the resume you chose, so nothing was sent. Try again, or choose another one.";
 
 const NONE_ACKNOWLEDGED: ReadonlySet<string> = new Set();
 
@@ -260,7 +272,9 @@ function JobApplicationWorkspace({
   const [unseen, setUnseen] = useState<readonly AnswerChange[]>([]);
   /** The packet and Profile answers of the last approval made here, or kept on purpose. */
   const [settledApproval, setSettledApproval] = useState<string>();
-  const ownFileName = useResumeFileName(true);
+  const { resumes: ownResumes, loading: resumesLoading, reload: reloadResumes } = useOwnResumes();
+  /** Which of several own resumes the candidate picked for this job. */
+  const [pickedResume, setPickedResume] = useState<string>();
   const [notice, setNotice] = useState<string>();
   /** Why the last cover letter could not be written, shown where the candidate asked for it. */
   const [coverLetterNotice, setCoverLetterNotice] = useState<string>();
@@ -688,6 +702,8 @@ function JobApplicationWorkspace({
       /** This is the one repeat for an application that had changed since the page read it. */
       repeated?: boolean;
       selected?: SavedApplicationAnswerSelection;
+      /** The own resume to use, only with `uploaded`. Left out when it is not known. */
+      ownResume?: string | undefined;
     },
   ): Promise<Application | undefined> {
     // A withheld packet grants no authority to send answers typed for it.
@@ -736,10 +752,13 @@ function JobApplicationWorkspace({
           },
         }
       : undefined;
+    const resumeDocumentId =
+      settings.resume === "uploaded" ? resumeToName(settings.ownResume, ownResumes) : undefined;
     const signature = JSON.stringify([
       current.id,
       current.revision,
       settings.resume,
+      resumeDocumentId,
       userEntries,
       coverLetter,
       form,
@@ -756,6 +775,7 @@ function JobApplicationWorkspace({
         ...(form ? { form } : {}),
         ...(selections.length ? { vaultSelections: selections } : {}),
         ...(settings.resume === "uploaded" ? { resume: "uploaded" as const } : {}),
+        ...(resumeDocumentId ? { resumeDocumentId } : {}),
       },
       prepareIntent.current.key,
       options,
@@ -795,7 +815,17 @@ function JobApplicationWorkspace({
           return prepare(await ensureEditable(latest.application), { ...settings, repeated: true });
       }
     }
-    return settle(result.ok ? { ok: true, application: result.application } : result, current.id);
+    if (result.ok) return settle({ ok: true, application: result.application }, current.id);
+    // The choice stays as it is: no other resume is sent in its place.
+    const refused =
+      resumeDocumentId !== undefined &&
+      result.status >= 400 &&
+      result.status < 500 &&
+      // A Gateway from before the choice (ADR-076) refuses it without a code of its own.
+      (result.code === "application_resume_unavailable" ||
+        result.code === "applications_unavailable");
+    if (refused) reloadResumes();
+    return settle(refused ? { ...result, message: RESUME_REFUSED_COPY } : result, current.id);
   }
 
   async function run(action: () => Promise<void>) {
@@ -817,6 +847,9 @@ function JobApplicationWorkspace({
   const liveResume = view.kind === "ready";
   /** The resume this card is about: the candidate's pick, or what the application already holds. */
   const choice = picked ?? (view.kind === "idle" ? "own" : "tailored");
+  const ownChoice = ownResumeChoice(ownResumes, pickedResume, packet);
+  const ownResumeMissing = choice === "own" && ownChoice.missing;
+  const severalResumes = (ownResumes?.length ?? 0) > 1;
   const lostLetter = letterDeadline !== undefined && liveLetter === undefined;
   const letterTicked = letterTick ?? lostLetter;
   const letterOffered =
@@ -909,6 +942,7 @@ function JobApplicationWorkspace({
     !href ||
     otherBlockers.length > 0 ||
     !resumeShown ||
+    ownResumeMissing ||
     (application?.status !== undefined &&
       !["preparing", "review_required", "approved"].includes(application.status)) ||
     withheld ||
@@ -971,6 +1005,7 @@ function JobApplicationWorkspace({
     const resume = choice === "own" ? "uploaded" : "generated";
     const displayed = packet;
     const displayedLetter = liveLetter;
+    const ownResume = ownChoice.id;
     const profile = { ...screening.current };
     onEmployerPage(async () => {
       stopLetter();
@@ -979,11 +1014,14 @@ function JobApplicationWorkspace({
       const atMs = Date.now();
       const ready = generationView(current, nativeMaterials, atMs).kind === "ready";
       if (resume === "generated" && !ready) stop(TAILORED_TOO_OLD_COPY);
+      const holdsOwnResume = (value: Application["currentPacket"]) =>
+        packetResumeSource(value) === "uploaded" &&
+        (ownResume === undefined || packetHoldsResume(value, ownResume, ownResumes));
       const needsNewPacket =
         answers !== undefined ||
         (resume === "generated"
           ? applyPlan(current, { kind: "ready" }, profile, atMs).needsNewPacket
-          : packetResumeSource(before) !== "uploaded" || !packetCarries(before, profile));
+          : !holdsOwnResume(before) || !packetCarries(before, profile));
       if (needsNewPacket) {
         // An update keeps the tailored resume as it is. It never makes another or swaps it.
         if (resume === "generated" && resumeToKeep(before, nativeMaterials, atMs) !== "generate")
@@ -992,6 +1030,7 @@ function JobApplicationWorkspace({
         const next = await prepare(current, {
           resume: resume === "generated" ? "generate" : "uploaded",
           profile,
+          ownResume,
           ...(answers ? { answers } : {}),
         });
         if (!next) throw new Error("Preparation started");
@@ -1004,6 +1043,12 @@ function JobApplicationWorkspace({
       // The approval covers the resume and letter the candidate was shown, and no other.
       if (resume === "generated" && !sameFiles(current, displayed, displayedLetter !== undefined))
         stop(TAILORED_CHANGED_COPY);
+      // The same for an own resume: what the server put in must be the one chosen on the card.
+      if (resume === "uploaded" && ownResume && !holdsOwnResume(current.currentPacket)) {
+        setPickedResume(ownResume);
+        reloadResumes();
+        stop(RESUME_DIFFERENT_COPY);
+      }
       current = await approveForApply(current);
       forgetWantedCoverLetter(current.id);
       setUnseen([]);
@@ -1039,14 +1084,31 @@ function JobApplicationWorkspace({
     const resume =
       packetResumeSource(opened.currentPacket) === "generated" ? "generate" : "uploaded";
     const hadLetter = liveLetter !== undefined;
+    // An update keeps the very resume that was approved, also when a newer one was uploaded since.
+    const ownResume = packetResumeDocument(opened.currentPacket);
+    const ownResumeGone =
+      ownResume !== undefined &&
+      ownResumes !== undefined &&
+      !ownResumes.some((item) => item.id === ownResume);
     onEmployerPage(async () => {
       if (
         resume === "generate" &&
         resumeToKeep(opened.currentPacket, nativeMaterials, Date.now()) !== "generate"
       )
         stop(TAILORED_TOO_OLD_COPY);
-      const next = await prepare(await ensureEditable(opened), { resume, profile });
+      const editable = await ensureEditable(opened);
+      if (ownResumeGone) stop(RESUME_GONE_COPY);
+      const next = await prepare(editable, { resume, profile, ownResume });
       if (!next) throw new Error("Preparation started");
+      if (
+        resume === "uploaded" &&
+        (packetResumeDocument(next.currentPacket) !== ownResume ||
+          next.currentPacket?.artifactHashes.resume !== opened.currentPacket?.artifactHashes.resume)
+      ) {
+        setPickedResume(ownResume);
+        reloadResumes();
+        stop(RESUME_DIFFERENT_COPY);
+      }
       if (resume === "generate" && !sameFiles(next, opened.currentPacket, hadLetter))
         stop(TAILORED_CHANGED_COPY);
       const others = unseenChanges(
@@ -1273,8 +1335,12 @@ function JobApplicationWorkspace({
   /** Prepares the packet again with what it has, keeping a tailored resume that is still good. */
   async function prepareAgain(current: Application, selected?: SavedApplicationAnswerSelection) {
     const editable = await ensureEditable(current);
+    const resume = resumeToKeep(editable.currentPacket, nativeMaterials, Date.now());
+    const own = ownResumeChoice(ownResumes, pickedResume, editable.currentPacket);
+    if (resume === "uploaded" && own.missing) stop(RESUME_GONE_COPY);
     await prepare(editable, {
-      resume: resumeToKeep(editable.currentPacket, nativeMaterials, Date.now()),
+      resume,
+      ownResume: own.id,
       profile: { ...screening.current },
       ...(selected ? { selected } : {}),
     });
@@ -1288,6 +1354,9 @@ function JobApplicationWorkspace({
     application.packetAvailability !== "withheld" &&
     !letterPending &&
     !busy &&
+    // It must keep the resume the packet carries, which takes knowing which ones there are.
+    !resumesLoading &&
+    !ownChoice.missing &&
     hasBlankProfileHistory(application)
       ? application.currentPacket?.packetHash
       : undefined;
@@ -1448,6 +1517,28 @@ function JobApplicationWorkspace({
     </>
   );
 
+  // Apply from the comparison: the same press as the card's own button, and only when that one is
+  // there to press. A cover letter is part of what is approved, so it must be read on the card first.
+  const comparisonApply =
+    (step !== "apply" && step !== "questions") || applyDisabled
+      ? undefined
+      : liveLetter
+        ? { note: "Your cover letter goes with this resume. Close this to read it, then apply." }
+        : step === "questions"
+          ? {
+              note: `The employer needs ${
+                openQuestions.length === 1 ? "an answer" : `${openQuestions.length} answers`
+              } from you first.`,
+              press: () => questionsHeading.current?.focus(),
+            }
+          : {
+              note: "Opens the employer's page. You confirm sensitive answers and the final submit there.",
+              press: () => {
+                mainButton.current?.focus();
+                pressApply();
+              },
+            };
+
   const chooseCard = (
     <>
       <h3 id={headingId} tabIndex={-1}>
@@ -1467,9 +1558,44 @@ function JobApplicationWorkspace({
           />
           <span>
             <strong>Use my resume</strong>
-            <span>{ownFileName ?? "The newest one on your Resume page."}</span>
+            {choice === "own" && (severalResumes || ownResumeMissing) ? null : (
+              <span>
+                {ownResumes?.find((item) => item.id === ownChoice.id)?.fileName ??
+                  (ownChoice.id
+                    ? "The one already in this application."
+                    : "The newest one on your Resume page.")}
+              </span>
+            )}
           </span>
         </label>
+        {choice === "own" && ownResumes?.length && (severalResumes || ownResumeMissing) ? (
+          <fieldset className="own-resumes">
+            <legend className="visually-hidden">Which of your resumes to send</legend>
+            {ownResumes.map((item) => (
+              <label key={item.id}>
+                <input
+                  type="radio"
+                  name={`${headingId}-own-resume`}
+                  checked={ownChoice.id === item.id}
+                  onChange={() => {
+                    setPicked("own");
+                    setPickedResume(item.id);
+                  }}
+                />
+                <span>
+                  {item.fileName}
+                  <span>Added {shortDate(item.createdAt)}</span>
+                </span>
+              </label>
+            ))}
+          </fieldset>
+        ) : null}
+        {ownResumeMissing ? (
+          <p role="status">
+            The resume you chose is not on your Resume page any more.{" "}
+            {ownResumes?.length ? "Choose which one to send." : <a href="/resume">Add a resume</a>}
+          </p>
+        ) : null}
         <label className="resume-option">
           <input
             type="radio"
@@ -1480,6 +1606,12 @@ function JobApplicationWorkspace({
           <span>
             <strong>Tailor it to this job</strong>
             <span>We never add a bullet, a number or a skill you did not list.</span>
+            {severalResumes &&
+            choice === "tailored" &&
+            view.kind !== "ready" &&
+            view.kind !== "preparing" ? (
+              <span>Starts from your newest resume, {ownResumes?.[0]?.fileName}.</span>
+            ) : null}
           </span>
         </label>
       </fieldset>
@@ -1508,6 +1640,7 @@ function JobApplicationWorkspace({
           fileName={resumeFileNameFor(application)}
           onPreviewShown={setShownResumeHash}
           onReload={() => refresh(application.id)}
+          {...(comparisonApply ? { apply: comparisonApply } : {})}
           {...(fetchImplementation ? { fetchImplementation } : {})}
         />
       ) : null}
@@ -1862,6 +1995,11 @@ function JobApplicationWorkspace({
             applyUrl={applyUrl}
             handoff={handoff}
             checkingOutcome={checkingOutcome}
+            resumeFileName={
+              severalResumes
+                ? ownResumes?.find((item) => item.id === packetResumeDocument(packet))?.fileName
+                : undefined
+            }
             {...(fetchImplementation ? { fetchImplementation } : {})}
             onRecordSubmission={({ outcome, observation }) =>
               recordSubmission(outcome, observation)

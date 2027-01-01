@@ -15,6 +15,28 @@ export interface ApplicationWaiting {
 export const mayHaveBeenSent = ({ status }: Application): boolean =>
   status === "submitting" || status === "takeover" || status === "reconciliation_required";
 
+const OUTSTANDING_ATTEMPTS: readonly string[] = [
+  "started",
+  "dispatched",
+  "ambiguous",
+  "taken_over",
+];
+
+/**
+ * Whether an application can be taken off the list. Never while it may have been sent: from Apply on
+ * the employer's page is open and "Did you submit it?" is asked, so an approval that still stands
+ * counts as unknown too. The server refuses any other status as well.
+ */
+export function canRemove(application: Application): boolean {
+  if (application.attempts.some((attempt) => OUTSTANDING_ATTEMPTS.includes(attempt.status)))
+    return false;
+  if (application.status === "approved")
+    return (
+      application.currentAction === "re_review" && application.packetAvailability !== "withheld"
+    );
+  return application.status === "preparing" || application.status === "review_required";
+}
+
 /** What an application that is not submitted is waiting for. */
 export function applicationWaiting(
   application: Application,

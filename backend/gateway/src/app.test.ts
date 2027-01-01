@@ -16,6 +16,7 @@ import {
   RestrictedPacketStoreUnavailableError,
   StalePacketError,
   type UploadedResumeFileBody,
+  UploadedResumeNotFoundError,
   UploadedResumeTooLargeError,
 } from "@ai-job-apply/applications-service";
 import type { PrivilegedModerationAuditWriter } from "@ai-job-apply/profile-service/privileged-moderation-audit";
@@ -416,6 +417,7 @@ class MemoryJobCatalog implements JobCatalogReader {
           firstObservedAt: this.job.firstObservedAt,
           lastVerifiedAt: this.job.lastVerifiedAt,
           expiresAt: this.job.expiresAt,
+          ...(input.include ? { workModes: ["remote" as const, "hybrid" as const] } : {}),
         },
       ],
       ...(input.cursor ? {} : { nextCursor: "opaque_cursor_v1.signature_v1" }),
@@ -2162,7 +2164,17 @@ describe("candidate API", () => {
       nextCursor: "opaque_cursor_v1.signature_v1",
     });
     expect(accepted.json().items[0]).not.toHaveProperty("description");
+    expect(accepted.json().items[0]).not.toHaveProperty("workModes");
     expect(catalog.lastSearchInput).toEqual(payload);
+    const modes = { sort: "added", include: ["workModes"], filters: { workModes: ["hybrid"] } };
+    const withModes = await app.inject({
+      method: "POST",
+      url: "/v1/jobs/search",
+      headers: { authorization: `Bearer ${jobToken}` },
+      payload: modes,
+    });
+    expect(withModes.json().items[0]).toMatchObject({ workModes: ["remote", "hybrid"] });
+    expect(catalog.lastSearchInput).toEqual(modes);
     expect(forbidden.statusCode).toBe(403);
     expect(unauthenticated.statusCode).toBe(401);
     expect(invalid.statusCode).toBe(400);
@@ -4447,6 +4459,47 @@ describe("Applications routes", () => {
     expect(tooLarge.statusCode).toBe(409);
     expect(tooLarge.json()).toMatchObject({ code: "application_resume_too_large" });
     expect(JSON.stringify(tooLarge.json().detail)).not.toMatch(/bytes|\d{6,}/u);
+  });
+
+  it("passes a chosen resume on only with the uploaded option, and never says why it is missing", async () => {
+    const chosen = "0192F7C2-0000-7000-8000-0000000000D2";
+    const send = async (payload: Record<string, unknown>) =>
+      app.inject({
+        method: "POST",
+        url: `/v1/applications/${applicationId}/packets`,
+        headers: {
+          authorization: `Bearer ${await token("applications:write")}`,
+          "idempotency-key": key,
+        },
+        payload: { expectedRevision: 2, ...payload },
+      });
+    for (const payload of [
+      { resumeDocumentId: chosen },
+      { resume: "generate", resumeDocumentId: chosen },
+      { resume: "uploaded", resumeDocumentId: "not-a-uuid" },
+      { resume: "uploaded", resumeDocumentId: `urn:uuid:${chosen}` },
+      { resume: "uploaded", resumeDocumentId: null },
+      {
+        resumeDocumentId: chosen,
+        coverLetter: {
+          disclosure: { noticeVersion: "bedrock-cover-letter.v1", acknowledged: true },
+        },
+      },
+    ]) {
+      expect((await send(payload)).statusCode, JSON.stringify(payload)).toBe(400);
+    }
+    expect(calls).toHaveLength(0);
+    expect((await send({ resume: "uploaded", resumeDocumentId: chosen })).statusCode).toBe(201);
+    expect(calls.at(-1)?.args[2]).toEqual({
+      expectedRevision: 2,
+      resume: "uploaded",
+      resumeDocumentId: chosen.toLowerCase(),
+    });
+    failure = new UploadedResumeNotFoundError();
+    const missing = await send({ resume: "uploaded", resumeDocumentId: chosen });
+    expect(missing.statusCode).toBe(409);
+    expect(missing.json()).toMatchObject({ code: "application_resume_unavailable" });
+    expect(missing.body.toLowerCase()).not.toContain(chosen.toLowerCase());
   });
 
   it("maps a foreign or missing preparation to the same non-reflecting owner failure", async () => {

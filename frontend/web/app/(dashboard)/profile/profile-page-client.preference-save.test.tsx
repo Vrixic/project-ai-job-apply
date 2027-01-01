@@ -304,7 +304,7 @@ describe("preference save request lifecycle", () => {
     await toggleWorkMode(container, "Remote");
     await submitPreferences(container);
     expect(putCalls(fetchMock)).toHaveLength(3);
-    expect(container.textContent).toContain("Select at least one work mode.");
+    expect(container.textContent).toContain("Tick at least one way you are willing to work.");
     await toggleWorkMode(container, "Remote");
     await submitPreferences(container);
     expect(new Headers(putCalls(fetchMock)[3]?.[1]?.headers).get("idempotency-key")).not.toBe(

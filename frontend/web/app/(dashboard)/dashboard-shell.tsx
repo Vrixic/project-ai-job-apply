@@ -3,7 +3,10 @@
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { type ReactNode, useRef } from "react";
+import { MaterialReadyBar } from "../material-ready-bar";
 import { useInboxUnread } from "../use-inbox-unread";
+
+const applicationsUiEnabled = process.env.NEXT_PUBLIC_APPLICATIONS_UI === "enabled";
 
 const navItems = [
   { href: "/jobs", label: "Jobs" },
@@ -96,6 +99,9 @@ export function DashboardShell({
         {heading ? <h1 className="visually-hidden">{heading}</h1> : null}
         {children}
       </main>
+      {applicationsUiEnabled ? (
+        <MaterialReadyBar onDismissed={() => content.current?.focus()} />
+      ) : null}
     </div>
   );
 }

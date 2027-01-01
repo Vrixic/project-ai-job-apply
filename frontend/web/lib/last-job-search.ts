@@ -13,6 +13,8 @@ export interface LastJobSearch {
   fields: JobSearchFields;
   items: CanonicalJobSummary[];
   cursor?: string;
+  /** Set when an older platform answered, which fits its cursor and what the list may say. */
+  olderPlatform?: boolean;
 }
 
 let held: LastJobSearch | undefined;
@@ -22,6 +24,7 @@ export function saveLastJobSearch(search: LastJobSearch): void {
     fields: { ...search.fields },
     items: [...search.items],
     ...(search.cursor ? { cursor: search.cursor } : {}),
+    ...(search.olderPlatform ? { olderPlatform: true } : {}),
   };
 }
 
@@ -31,6 +34,7 @@ export function readLastJobSearch(): LastJobSearch | undefined {
         fields: { ...held.fields },
         items: [...held.items],
         ...(held.cursor ? { cursor: held.cursor } : {}),
+        ...(held.olderPlatform ? { olderPlatform: true } : {}),
       }
     : undefined;
 }

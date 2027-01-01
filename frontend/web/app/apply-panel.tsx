@@ -62,6 +62,7 @@ export function ApplyPanel({
   applyUrl,
   handoff = { phase: "none" },
   checkingOutcome = false,
+  resumeFileName,
   onRecordSubmission,
   onStartOver,
   fetchImplementation,
@@ -71,6 +72,8 @@ export function ApplyPanel({
   handoff?: ExtensionHandoffState;
   /** True while it is still being asked whether the extension recorded the submission. */
   checkingOutcome?: boolean;
+  /** Names the own resume in the application, when the candidate has several. */
+  resumeFileName?: string | undefined;
   /** Records what the candidate says happened on the employer's page. */
   onRecordSubmission(input: {
     outcome: "submitted" | "not_submitted";
@@ -137,7 +140,12 @@ export function ApplyPanel({
   const withheld = application.packetAvailability === "withheld";
   if (withheld && starting) return null;
 
-  const resumeName = source === "generated" ? "tailored resume (PDF)" : "own resume";
+  const resumeName =
+    source === "generated"
+      ? "tailored resume (PDF)"
+      : resumeFileName
+        ? `own resume, ${resumeFileName}`
+        : "own resume";
   // With a page run still open, or a result that is not known, opening the page again is not the
   // next step: a second submission would be a duplicate.
   const openIsMain = starting || application.status === "takeover";
@@ -175,18 +183,40 @@ export function ApplyPanel({
           The extension did not answer. Fill in the form there and submit it, then tell us below.
         </p>
       ) : handoff.phase !== "none" && href && workdayPosting(href) ? (
-        <p role="status">
-          Sign in on the employer's page yourself, then open the ApplyDash extension and press the
-          fill button. It fills each step with your approved answers and attaches your {resumeName}.
-          You read each step, press Next, and submit at the end. If it cannot fill a step, finish
-          that step by hand.
-        </p>
+        <>
+          <ol className="apply-steps">
+            <li>
+              Sign in on the employer's page yourself, then click the ApplyDash icon if the panel is
+              not open.
+            </li>
+            <li>
+              Press <strong>Fill only, I will submit</strong>. It fills each step with your approved
+              answers.
+            </li>
+            <li>
+              Read each step, press Next, and submit at the end. Finish by hand any step it cannot
+              fill.
+            </li>
+          </ol>
+          <p role="status">It attaches your {resumeName}.</p>
+        </>
       ) : handoff.phase !== "none" ? (
-        <p role="status">
-          Answer any sensitive questions yourself there, then open the ApplyDash extension and press
-          "Fill and submit my application". It uses your {resumeName} and submits once. When the
-          employer confirms it, we record it here.
-        </p>
+        <>
+          <ol className="apply-steps">
+            <li>On the employer's page, click the ApplyDash icon if the panel is not open.</li>
+            <li>
+              Press <strong>Fill only, I will submit</strong> to check it and send it yourself, or{" "}
+              <strong>Fill and submit my application</strong> to have it sent once.
+            </li>
+            <li>
+              Answer anything it leaves for you, sensitive questions included, and check that the
+              form was sent.
+            </li>
+          </ol>
+          <p role="status">
+            It uses your {resumeName}. When the employer confirms it, we record it here.
+          </p>
+        </>
       ) : (
         <p>Check the form there and submit it. When the employer confirms it, we record it here.</p>
       )}

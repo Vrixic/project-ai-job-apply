@@ -32,11 +32,17 @@ export function useInboxUnread(authenticated: boolean): number | undefined {
       }
     };
     const changed = () => void read();
+    // A message may have come while the candidate was on the employer's page.
+    const returned = () => {
+      if (document.visibilityState === "visible") changed();
+    };
     changed();
     window.addEventListener(INBOX_CHANGED_EVENT, changed);
+    document.addEventListener("visibilitychange", returned);
     return () => {
       live = false;
       window.removeEventListener(INBOX_CHANGED_EVENT, changed);
+      document.removeEventListener("visibilitychange", returned);
     };
   }, [authenticated]);
   return unread;

@@ -42,10 +42,13 @@ function afterFirstPaint(callback: () => void): () => void {
 export function ResumeCompareSheet({
   title,
   onClose,
+  footer,
   children,
 }: {
   title: string;
   onClose(): void;
+  /** What can be done about what the panel shows. It stays at the bottom, with "Not now" after it. */
+  footer?: ReactNode;
   children: ReactNode;
 }) {
   const titleId = useId();
@@ -125,6 +128,14 @@ export function ResumeCompareSheet({
           </button>
         </header>
         <div className="resume-sheet-body">{children}</div>
+        {footer ? (
+          <footer className="resume-sheet-foot">
+            {footer}
+            <button type="button" className="secondary-button" onClick={requestClose}>
+              Not now
+            </button>
+          </footer>
+        ) : null}
       </div>
     </div>,
     document.body,

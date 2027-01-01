@@ -3105,6 +3105,7 @@ class CandidateController {
         lastVerifiedAt: job.lastVerifiedAt.toISOString(),
         expiresAt: job.expiresAt.toISOString(),
         ...(job.unconfirmedShare ? { unconfirmedShare: true as const } : {}),
+        ...(job.workModes?.length ? { workModes: job.workModes } : {}),
       })),
       ...(page.nextCursor ? { nextCursor: page.nextCursor } : {}),
     };
@@ -3629,6 +3630,12 @@ class ApplicationsController {
       request,
       validatePrepareApplicationPacket,
     );
+    // Only an uploaded resume can be chosen, and the identifier is a plain UUID, not a URN.
+    if (
+      body.resumeDocumentId !== undefined &&
+      (body.resume !== "uploaded" || !UUID_PATTERN.test(body.resumeDocumentId))
+    )
+      throw new HttpException("The Applications request is invalid", HttpStatus.BAD_REQUEST);
     if (body.coverLetter) {
       // A cover-letter operation always uses the one-off generated resume path.
       if (body.resume === "uploaded")
@@ -3651,6 +3658,7 @@ class ApplicationsController {
         ...(body.vaultSelections ? { vaultSelections: body.vaultSelections } : {}),
         ...(body.form ? { form: body.form } : {}),
         ...(body.resume ? { resume: body.resume } : {}),
+        ...(body.resumeDocumentId ? { resumeDocumentId: body.resumeDocumentId.toLowerCase() } : {}),
       },
       commandKey,
     );

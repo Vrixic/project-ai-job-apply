@@ -31,6 +31,23 @@ const workModeOptions: ReadonlyArray<{ value: WorkMode; label: string }> = [
   { value: "hybrid", label: "Hybrid" },
   { value: "on_site", label: "On-site" },
 ];
+const WORK_MODE_WORDS = { remote: "remote", hybrid: "hybrid", on_site: "on-site" } as const;
+
+/** What employers are told as the boxes are now: on-site also answers Yes to hybrid (ADR-060). */
+function workModeEffect(ticked: readonly WorkMode[]): string {
+  if (ticked.length === 0) return "Tick at least one. With none saved, this gives no answer.";
+  const yes = (mode: WorkMode) =>
+    ticked.includes(mode) || (mode === "hybrid" && ticked.includes("on_site"));
+  const words = (wanted: boolean) =>
+    (Object.keys(WORK_MODE_WORDS) as WorkMode[])
+      .filter((mode) => yes(mode) === wanted)
+      .map((mode) => WORK_MODE_WORDS[mode])
+      .join(" and ");
+  const no = words(false);
+  return no
+    ? `As ticked now, that is Yes to ${words(true)} work and No to ${no} work.`
+    : "As ticked now, that is Yes to all three.";
+}
 const workModeValues = workModeOptions.map((option) => option.value);
 type LegacyJobPreferenceSet = JobPreferenceSet & { requiresSponsorship?: boolean };
 
@@ -524,15 +541,18 @@ export function ProfilePageClient({
         </div>
         <div className="profile-part">
           <h3 id={partHeadingId("locations")} tabIndex={-1}>
-            Locations
+            Places you would work
           </h3>
           <fieldset className="repeatable-field" disabled={preferenceControlsDisabled}>
-            <legend className="visually-hidden">Locations</legend>
-            <span className="field-help">Optional, up to ten</span>
+            <legend className="visually-hidden">Places you would work</legend>
+            <span className="field-help">
+              Optional, up to ten. AI may use these to answer an employer's question about where you
+              would work. Left empty, AI is given no places. This does not change your job search.
+            </span>
             {locationRowIds.map((rowId, index) => (
               <div className="repeatable-row" key={rowId}>
                 <label>
-                  <span className="visually-hidden">Location {index + 1}</span>
+                  <span className="visually-hidden">Place {index + 1}</span>
                   <input
                     maxLength={120}
                     value={preferenceFields.locations[index] ?? ""}
@@ -542,7 +562,7 @@ export function ProfilePageClient({
                 </label>
                 <button
                   type="button"
-                  aria-label={`Remove location ${index + 1}`}
+                  aria-label={`Remove place ${index + 1}`}
                   onClick={() => removeLocation(index)}
                 >
                   Remove
@@ -554,12 +574,15 @@ export function ProfilePageClient({
               onClick={addLocation}
               disabled={preferenceFields.locations.length >= 10}
             >
-              Add location
+              Add a place
             </button>
           </fieldset>
           <fieldset disabled={preferenceControlsDisabled}>
-            <legend>Work modes</legend>
-            <span className="field-help">Select every mode you would accept, at least one</span>
+            <legend>Ways you are willing to work</legend>
+            <span className="field-help" aria-live="polite">
+              If a form asks, we answer Yes for the ones you tick and No for the rest.{" "}
+              {workModeEffect(preferenceFields.workModes)}
+            </span>
             <div className="choice-group">
               {workModeOptions.map((option) => (
                 <label className="choice-option" key={option.value}>

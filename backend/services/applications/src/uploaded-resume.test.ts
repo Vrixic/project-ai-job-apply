@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from "vitest";
 import type { FieldDefinition } from "./field-policy.js";
-import { type ApplicationPacket, assemblePacket } from "./packet.js";
+import { type ApplicationPacket, assemblePacket, PacketInvariantError } from "./packet.js";
 import { FactBackedPacketSource, jobRevisionHash } from "./packet-source.js";
 import {
   type ApplicationStorePort,
@@ -24,6 +24,7 @@ import {
   packetUsesUploadedResume,
   UPLOADED_RESUME_MAXIMUM_BYTES,
   type UploadedResumeFileBody,
+  UploadedResumeNotFoundError,
   type UploadedResumeSource,
   UploadedResumeTooLargeError,
 } from "./uploaded-resume.js";
@@ -75,6 +76,7 @@ const prepare = (
   built: ReturnType<typeof source>,
   resume?: "generate" | "uploaded",
   userEntries: Array<{ fieldKey: string; value: string }> = [],
+  resumeDocumentId?: string,
 ) =>
   built.source.prepare({
     ownerUserId: USER_ID,
@@ -82,6 +84,7 @@ const prepare = (
     userEntries,
     form: null,
     ...(resume ? { resume } : {}),
+    ...(resumeDocumentId ? { resumeDocumentId } : {}),
   });
 
 describe("packet preparation with the candidate's uploaded resume", () => {
@@ -135,6 +138,43 @@ describe("packet preparation with the candidate's uploaded resume", () => {
     const preparation = await prepare(built, "uploaded");
     expect(preparation.artifactHashes).toEqual({});
     expect(preparation.fields).toEqual([]);
+  });
+
+  describe("with a chosen resume", () => {
+    const CHOSEN = "0192f7c2-0000-7000-8000-0000000000d2";
+    const newest = { documentId: DOCUMENT_ID, sha256: HASH_A, sizeBytes: 1 };
+    const older = { documentId: CHOSEN, sha256: HASH_B, sizeBytes: 1 };
+
+    it("binds that exact file, and only asks for the newest when none is chosen", async () => {
+      const uploaded = vi.fn(async (_owner: string, id?: string) => (id ? older : newest));
+      const built = source({ uploaded });
+      const preparation = await prepare(built, "uploaded", [], CHOSEN);
+      expect(uploaded).toHaveBeenLastCalledWith(USER_ID, CHOSEN);
+      expect(preparation.artifactHashes).toEqual({ resume: HASH_B });
+      expect(preparation.fields).toMatchObject([{ value: HASH_B, sourceFactIds: [CHOSEN] }]);
+      await expect(prepare(built, "uploaded")).resolves.toMatchObject({
+        artifactHashes: { resume: HASH_A },
+      });
+      expect(uploaded).toHaveBeenLastCalledWith(USER_ID);
+    });
+
+    it("never falls back to another resume, or to none, when it is missing", async () => {
+      for (const found of [undefined, newest]) {
+        await expect(
+          prepare(source({ uploaded: async () => found }), "uploaded", [], CHOSEN),
+        ).rejects.toBeInstanceOf(UploadedResumeNotFoundError);
+      }
+    });
+
+    it("is refused without the uploaded option", async () => {
+      const uploaded = vi.fn(async () => older);
+      for (const resume of [undefined, "generate"] as const) {
+        await expect(prepare(source({ uploaded }), resume, [], CHOSEN)).rejects.toBeInstanceOf(
+          PacketInvariantError,
+        );
+      }
+      expect(uploaded).not.toHaveBeenCalled();
+    });
   });
 
   it("refuses a file above the automatic-attachment limit", async () => {

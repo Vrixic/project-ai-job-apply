@@ -28,6 +28,16 @@ vi.mock("./resume-pdf-viewer", async () => {
   };
 });
 
+vi.mock("./resume-diff-viewer", async () => {
+  const react = await import("react");
+  return {
+    ResumeDiffViewer: ({ onReady }: { onReady?(ready: boolean): void }) => {
+      react.useEffect(() => onReady?.(true), [onReady]);
+      return react.createElement("section", { "aria-label": "Comparison" });
+    },
+  };
+});
+
 const APP = "00000000-0000-7000-8000-000000000001";
 const JOB = "00000000-0000-7000-8000-000000000002";
 const DOC = "00000000-0000-7000-8000-000000000030";
@@ -40,6 +50,18 @@ const PDF_BYTES = Buffer.from("%PDF-1.4 synthetic resume");
 const PDF_BASE64 = PDF_BYTES.toString("base64");
 const PDF_SHA256 = createHash("sha256").update(PDF_BYTES).digest("hex");
 const UPLOADED_HASH = "d".repeat(64);
+const ownResume = (id: string, fileName: string, day: string, sha256: string) => ({
+  id,
+  fileName,
+  sha256,
+  status: "parsed",
+  createdAt: `${day}T12:00:00.000Z`,
+  updatedAt: `${day}T12:00:00.000Z`,
+});
+const OWN_RESUME = ownResume(DOC, "pat-resume.pdf", "2026-11-01", UPLOADED_HASH);
+const OLDER_DOC = "00000000-0000-7000-8000-000000000031";
+const OLDER_HASH = "9".repeat(64);
+const OLDER_RESUME = ownResume(OLDER_DOC, "pat-older.pdf", "2026-10-01", OLDER_HASH);
 const APPLY_URL = "https://boards.example.test/jobs/1";
 const EXTENSION_ID = "a".repeat(32);
 
@@ -64,6 +86,10 @@ class FakeBff {
   /** Holds every resume read until it settles, as a slow connection does. */
   resumeGate: Promise<void> | undefined;
   /** The one cover letter the server is writing or has finished. */
+  /** What a server that does not know the field, or no longer has the resume, answers. */
+  refuseChosenResume = false;
+  /** A server that puts its newest resume in whatever was asked. */
+  ignoreChosenResume = false;
   letter: { state: "queued" | "succeeded" | "failed"; result?: unknown } | undefined;
   /** Another answer the service fills differently the next time the packet is prepared. */
   noticePeriod: string | undefined;
@@ -73,7 +99,9 @@ class FakeBff {
   private packet(
     resume: "generate" | "uploaded",
     userEntries: ReadonlyArray<{ fieldKey: string; value: unknown }> = [],
+    documentId = DOC,
   ) {
+    const uploadedHash = documentId === OLDER_DOC ? OLDER_HASH : UPLOADED_HASH;
     this.packetCounter += 1;
     const hash = (this.packetCounter.toString(16).padStart(2, "0") + "e".repeat(62)).slice(0, 64);
     const fields: Record<string, unknown>[] = [
@@ -139,9 +167,9 @@ class FakeBff {
     if (resume === "uploaded")
       fields.push({
         fieldKey: "documents.resume",
-        value: UPLOADED_HASH,
+        value: uploadedHash,
         origin: "confirmed_fact",
-        sourceFactIds: [DOC],
+        sourceFactIds: [documentId],
         confidence: 1,
         disposition: "review",
         reasons: ["explicit_each_time"],
@@ -152,7 +180,7 @@ class FakeBff {
       version: this.packetCounter,
       packetHash: hash,
       jobRevision: hash,
-      artifactHashes: resume === "uploaded" ? { resume: UPLOADED_HASH } : {},
+      artifactHashes: resume === "uploaded" ? { resume: uploadedHash } : {},
       fields,
       createdAt: new Date().toISOString(),
     };
@@ -338,9 +366,12 @@ class FakeBff {
     if (rest === "/packets" && method === "POST") {
       if (this.app.status === "approved") return json({ code: "application_state_conflict" }, 409);
       const resume = body?.resume === "uploaded" ? "uploaded" : "generate";
+      if (body?.resumeDocumentId && this.refuseChosenResume)
+        return json({ code: "application_resume_unavailable" }, 409);
       const packet = this.packet(
         resume,
         (body?.userEntries ?? []) as Array<{ fieldKey: string; value: unknown }>,
+        this.ignoreChosenResume ? DOC : ((body?.resumeDocumentId as string | undefined) ?? DOC),
       );
       // A tailored resume that is still good is kept, as the service does; no new one is made.
       const kept = (this.app.currentPacket?.temporaryMaterials ?? []).filter(
@@ -481,7 +512,7 @@ const profile = (answers: Array<{ question: string; answer: string }>) =>
             address: { country: "US" },
           }
         : url.endsWith("/resumes")
-          ? { documents: [{ status: "parsed" }] }
+          ? { documents: [OWN_RESUME] }
           : url.includes("job-preferences")
             ? { relocation: false, availableStartDate: "2026-12-01" }
             : url.includes("work-experience-entries")
@@ -1280,6 +1311,216 @@ describe("ApplicationsWorkspace: Apply", () => {
     expectNoRemovedCopy();
   });
 
+  describe("with several own resumes", () => {
+    let documents: unknown[];
+    beforeEach(() => {
+      documents = [OLDER_RESUME, OWN_RESUME];
+      vi.stubGlobal(
+        "fetch",
+        vi.fn(async () => Response.json({ documents })),
+      );
+    });
+    const refocus = async () => {
+      await act(async () => window.dispatchEvent(new Event("focus")));
+      await settle();
+    };
+    const sentDocument = (bff: FakeBff) =>
+      bff.app?.currentPacket?.fields.find((field) => field.fieldKey === "documents.resume")
+        ?.sourceFactIds[0];
+
+    it("changes nothing with one resume", async () => {
+      documents = [OWN_RESUME];
+      await mount(new FakeBff());
+      expect(container.querySelector(".own-resumes")).toBeNull();
+      expect(container.querySelector(".resume-options")?.textContent).toContain("pat-resume.pdf");
+    });
+
+    it("lists them with the newest chosen, and does not name the newest to the server", async () => {
+      const bff = new FakeBff();
+      await mount(bff);
+      expect(
+        Array.from(container.querySelectorAll(".own-resumes label"), (row) => row.textContent),
+      ).toEqual([
+        expect.stringContaining("pat-resume.pdfAdded "),
+        expect.stringContaining("pat-older.pdfAdded "),
+      ]);
+      expect(isChecked("pat-resume.pdf")).toBe(true);
+      await click("Apply");
+      expect(bff.packetRequests()).toEqual([{ expectedRevision: 2, resume: "uploaded" }]);
+      expect(bff.app?.status).toBe("approved");
+    });
+
+    it("sends the one that was picked, keeps it when answers are added, and shows it again", async () => {
+      const bff = new FakeBff();
+      bff.needsInput = true;
+      await mount(bff);
+      await pick("pat-older.pdf");
+      await click("Apply");
+      expect(bff.packetRequests().at(-1)).toMatchObject({ resumeDocumentId: OLDER_DOC });
+      await reopen(bff);
+      expect(isChecked("pat-older.pdf")).toBe(true);
+      await write("li textarea", "The mission");
+      await click("Save and apply");
+      expect(bff.packetRequests().at(-1)).toMatchObject({
+        resume: "uploaded",
+        resumeDocumentId: OLDER_DOC,
+      });
+      expect(bff.app?.status).toBe("approved");
+      expect(sentDocument(bff)).toBe(OLDER_DOC);
+    });
+
+    it("makes a new packet when the other resume is picked for a packet already made", async () => {
+      const bff = new FakeBff();
+      await mount(bff);
+      await click("Apply");
+      await click("Start over");
+      await pick("pat-older.pdf");
+      await click("Apply");
+      expect(bff.packetRequests()).toHaveLength(2);
+      expect(bff.approvals().at(-1)?.packetHash).toBe(bff.app?.currentPacket?.packetHash);
+      expect(sentDocument(bff)).toBe(OLDER_DOC);
+    });
+
+    it("says so when the server refuses it, keeps the choice and approves nothing", async () => {
+      const bff = new FakeBff();
+      bff.refuseChosenResume = true;
+      await mount(bff);
+      await pick("pat-older.pdf");
+      await click("Apply");
+      expect(statusText()).toContain("We could not use the resume you chose");
+      expect(isChecked("pat-older.pdf")).toBe(true);
+      expect(bff.packetRequests()).toHaveLength(1);
+      expect(bff.approvals()).toEqual([]);
+      expect(openedTab.location.replace).not.toHaveBeenCalled();
+    });
+
+    it("never approves a packet that came back with another resume", async () => {
+      const bff = new FakeBff();
+      bff.ignoreChosenResume = true;
+      await mount(bff);
+      await pick("pat-older.pdf");
+      await click("Apply");
+      expect(statusText()).toContain("came back with a different resume");
+      expect(isChecked("pat-older.pdf")).toBe(true);
+      expect(bff.approvals()).toEqual([]);
+      expect(openedTab.location.replace).not.toHaveBeenCalled();
+    });
+
+    it("asks again, and sends nothing, when the picked resume was deleted", async () => {
+      const bff = new FakeBff();
+      await mount(bff);
+      await pick("pat-older.pdf");
+      documents = [OWN_RESUME];
+      await refocus();
+      expect(statusText()).toContain("is not on your Resume page any more");
+      expect(isChecked("pat-resume.pdf")).toBe(false);
+      expect(button("Apply")?.disabled).toBe(true);
+      await pick("pat-resume.pdf");
+      await click("Apply");
+      expect(sentDocument(bff)).toBe(DOC);
+      expect(bff.app?.status).toBe("approved");
+    });
+
+    it("makes a new packet when the chosen resume was replaced under the same id", async () => {
+      const bff = new FakeBff();
+      await mount(bff);
+      await click("Apply");
+      await click("Start over");
+      documents = [{ ...OWN_RESUME, sha256: "8".repeat(64) }, OLDER_RESUME];
+      await refocus();
+      await click("Apply");
+      // The stand-in still answers with the old file, which is not the one on the card.
+      expect(bff.packetRequests()).toHaveLength(2);
+      expect(bff.approvals()).toHaveLength(1);
+    });
+
+    it("says which resume is tailored", async () => {
+      await mount(new FakeBff());
+      await pick("pat-older.pdf");
+      await pick(TAILORED);
+      expect(container.querySelector(".own-resumes")).toBeNull();
+      expect(container.textContent).toContain("Starts from your newest resume, pat-resume.pdf.");
+    });
+  });
+
+  describe("from the comparison", () => {
+    const sheetButton = () =>
+      Array.from(document.querySelectorAll<HTMLButtonElement>(".resume-sheet button")).find(
+        (element) => element.textContent === "Apply with this resume",
+      );
+    async function compare(bff: FakeBff) {
+      vi.useFakeTimers({ shouldAdvanceTime: true });
+      const base = bff.fetch.getMockImplementation();
+      bff.fetch.mockImplementation(async (input, init) =>
+        String(input).includes("/resume/original")
+          ? Response.json({
+              documentId: DOC,
+              fileName: "pat-resume.pdf",
+              format: "pdf",
+              mediaType: "application/pdf",
+              sha256: PDF_SHA256,
+              sizeBytes: PDF_BYTES.byteLength,
+              contentBase64: PDF_BASE64,
+            })
+          : (base?.(input, init) as Promise<Response>),
+      );
+      await mount(bff);
+      await tailor();
+      await advance(6_500);
+      await advance(100);
+    }
+
+    it("applies with one press, exactly like the card's own button", async () => {
+      const bff = new FakeBff();
+      await compare(bff);
+      await act(async () => sheetButton()?.click());
+      await settle();
+      expect(document.querySelector(".resume-sheet")).toBeNull();
+      expect(window.open).toHaveBeenCalledWith("", "_blank");
+      expect(bff.packetRequests()).toHaveLength(1);
+      expect(bff.approvals()).toEqual([
+        expect.objectContaining({
+          packetHash: bff.app?.currentPacket?.packetHash,
+          acknowledgedFieldKeys: ["documents.resume"],
+        }),
+      ]);
+      expect(openedTab.location.replace).toHaveBeenCalledWith(APPLY_URL);
+    });
+
+    it("leads to the open questions first and approves nothing", async () => {
+      const bff = new FakeBff();
+      bff.needsInput = true;
+      await compare(bff);
+      expect(document.querySelector(".resume-sheet-foot")?.textContent).toContain(
+        "The employer needs an answer from you first.",
+      );
+      await act(async () => sheetButton()?.click());
+      await settle();
+      expect(document.activeElement?.textContent).toBe("1 question before you apply");
+      expect(window.open).not.toHaveBeenCalled();
+      expect(bff.approvals()).toEqual([]);
+    });
+
+    it("is not offered when the card cannot apply", async () => {
+      const bff = new FakeBff();
+      vi.useFakeTimers({ shouldAdvanceTime: true });
+      await compare(bff);
+      expect(sheetButton()).toBeDefined();
+      await act(async () =>
+        root.render(
+          <ApplicationsWorkspace
+            jobId={JOB}
+            applyUrl="javascript:alert(1)"
+            fetchImplementation={bff.fetch}
+            coverLetterPreparationEnabled={false}
+          />,
+        ),
+      );
+      expect(document.querySelector(".resume-sheet")).not.toBeNull();
+      expect(sheetButton()).toBeUndefined();
+    });
+  });
+
   it("applies with the tailored PDF once it is ready and shown, without a new packet", async () => {
     vi.useFakeTimers({ shouldAdvanceTime: true });
     const bff = new FakeBff();
@@ -1811,7 +2052,7 @@ describe("ApplicationsWorkspace: extension hand-off", () => {
     await tailor();
     await advance(6_500);
     await click("Apply");
-    expect(container.textContent).toContain("open the ApplyDash extension");
+    expect(container.textContent).toContain("click the ApplyDash icon");
     await advance(2_100);
     await advance(2_100);
     await advance(2_100);

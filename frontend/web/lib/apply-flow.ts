@@ -30,6 +30,64 @@ export function packetResumeSource(packet: Packet | undefined): "generated" | "u
   return packet.artifactHashes.resume ? "generated" : "none";
 }
 
+/** One of the candidate's own uploaded resumes that can be sent. */
+export interface OwnResume {
+  id: string;
+  fileName: string;
+  createdAt: string;
+  sha256: string;
+}
+
+/** The uploaded resume a packet carries, by its document. Nothing for a generated resume. */
+export function packetResumeDocument(packet: Packet | undefined): string | undefined {
+  if (packetResumeSource(packet) !== "uploaded") return undefined;
+  return packet?.fields.find((field) => field.fieldKey === "documents.resume")?.sourceFactIds[0];
+}
+
+/**
+ * Which of the candidate's own resumes this job's application uses: the one picked here, else the
+ * one its packet carries, else the newest. `resumes` is newest first, or left out while unknown.
+ * A resume that was chosen and is gone is `missing`: another one is never put in its place, except
+ * that the only resume left, which the card names, stands in for one that was not picked here.
+ */
+export function ownResumeChoice(
+  resumes: readonly OwnResume[] | undefined,
+  picked: string | undefined,
+  packet: Packet | undefined,
+): { id?: string; missing: boolean } {
+  const wanted = picked ?? packetResumeDocument(packet);
+  if (!resumes || wanted === undefined) {
+    const id = wanted ?? resumes?.[0]?.id;
+    return { ...(id === undefined ? {} : { id }), missing: false };
+  }
+  if (resumes.some((resume) => resume.id === wanted)) return { id: wanted, missing: false };
+  const [only, another] = resumes;
+  return picked === undefined && only && !another
+    ? { id: only.id, missing: false }
+    : { missing: true };
+}
+
+/** True when the packet holds exactly this uploaded resume, by document and, if known, content. */
+export function packetHoldsResume(
+  packet: Packet | undefined,
+  id: string,
+  resumes: readonly OwnResume[] | undefined,
+): boolean {
+  const content = resumes?.find((resume) => resume.id === id)?.sha256;
+  return (
+    packetResumeDocument(packet) === id &&
+    (content === undefined || packet?.artifactHashes.resume === content)
+  );
+}
+
+/** What to name to the server: nothing for the newest resume, which it uses by itself. */
+export function resumeToName(
+  id: string | undefined,
+  resumes: readonly OwnResume[] | undefined,
+): string | undefined {
+  return id === resumes?.[0]?.id ? undefined : id;
+}
+
 /** Margin before a generated resume's expiry under which a new packet no longer keeps it. */
 const KEEP_RESUME_MARGIN_MS = 2 * 60_000;
 

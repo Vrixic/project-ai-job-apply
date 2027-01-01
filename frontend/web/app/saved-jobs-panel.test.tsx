@@ -512,4 +512,43 @@ describe("SavedJobsPanel", () => {
     expect(container.textContent).toContain("Refreshed Engineer");
     expect(container.textContent).not.toContain("Synthetic Engineer");
   });
+
+  describe("what was done with a saved job", () => {
+    const serve = (applications: () => Response) =>
+      vi.stubGlobal(
+        "fetch",
+        vi.fn<typeof fetch>(async (input) =>
+          String(input).includes("/applications/")
+            ? applications()
+            : Response.json({ items: [savedJob] }),
+        ),
+      );
+    const show = async () => {
+      vi.stubEnv("NEXT_PUBLIC_APPLICATIONS_UI", "enabled");
+      await act(async () => root.render(<SavedJobsPanel authenticated />));
+      await act(async () => {});
+      return container.querySelector(".job-row-status")?.textContent;
+    };
+    const entry = (status: string) => ({
+      id: "00000000-0000-7000-8000-0000000000a1",
+      canonicalJobId: savedJob.requestedJobId,
+      status,
+      attempts: [],
+    });
+    afterEach(() => vi.unstubAllEnvs());
+
+    it("says Submitted only when that is confirmed", async () => {
+      serve(() => Response.json({ items: [entry("applied")] }));
+      expect(await show()).toBe("Submitted");
+    });
+    it("asks about one that may have been sent", async () => {
+      serve(() => Response.json({ items: [entry("reconciliation_required")] }));
+      expect(await show()).toBe("Did you submit it?");
+    });
+    it("says nothing, and still lists the jobs, when it cannot be read", async () => {
+      serve(() => Response.json({ code: "applications_unavailable" }, { status: 503 }));
+      expect(await show()).toBeUndefined();
+      expect(container.textContent).toContain("Synthetic Engineer");
+    });
+  });
 });

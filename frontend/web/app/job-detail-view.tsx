@@ -2,15 +2,19 @@
 
 import type { CanonicalJobDetail } from "@ai-job-apply/api-contracts";
 import { resolveProductBrand } from "@ai-job-apply/config/brand";
+import Link from "next/link";
 import { useContext, useEffect, useId, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { findLiveApplication } from "../lib/applications-client";
 import { parseJobDetail } from "../lib/job-detail";
+import { readLastJobSearch } from "../lib/last-job-search";
+import { fullDate } from "../lib/short-date";
 import { mayHaveBeenSent } from "./application-list-state";
 import { ApplicationsWorkspace } from "./applications-workspace";
 import { JobDescriptionView } from "./job-description-view";
 import { JobPostingSlot } from "./job-posting-slot";
 import { JobReportControl } from "./job-report-control";
+import { JobsListAddress } from "./jobs-list-address";
 
 // Applications is shown only when the deployment turns the surface on at build time; the platform
 // still refuses callers whose token lacks the Applications permissions.
@@ -24,6 +28,8 @@ const brandName = resolveProductBrand({
 const requestTimeoutMilliseconds = 20_000;
 const unavailableMessage = "Job details are temporarily unavailable. Try again.";
 const timeoutMessage = "Job details timed out. Try again.";
+
+const goneMessage = `This job is no longer on ${brandName}`;
 
 type DetailScope = { jobId: string; authenticated: boolean };
 type DetailResult =
@@ -52,7 +58,7 @@ function cancelRequest(request: DetailRequest | undefined) {
 function failureMessage(status: number): string {
   if (status === 401) return "Sign in again to view job details and sources.";
   if (status === 403) return "Your session is not allowed to view job details and sources.";
-  if (status === 404) return "This posting is no longer available.";
+  if (status === 404) return goneMessage;
   return unavailableMessage;
 }
 
@@ -74,6 +80,33 @@ function UnansweredApplication({ jobId }: { jobId: string }) {
   return applicationId ? (
     <ApplicationsWorkspace jobId={jobId} applicationId={applicationId} requireBasics />
   ) : null;
+}
+
+/** A job that is gone: said calmly, with somewhere to go. Why it is gone is not known. */
+function GoneJob({ jobId }: { jobId: string }) {
+  const listAddress = useContext(JobsListAddress);
+  // Only a job from the last search still has a name here; the page itself was given none.
+  const [title] = useState(
+    () => readLastJobSearch()?.items.find((item) => item.id === jobId)?.title,
+  );
+  return (
+    <>
+      <h3 data-job-gone="true">{goneMessage}</h3>
+      <p>It may have closed. You cannot apply to it here.</p>
+      <div className="button-row">
+        <Link
+          className="button-link"
+          href={title ? `/jobs?${new URLSearchParams({ query: title })}` : "/jobs"}
+        >
+          Find similar jobs
+        </Link>
+        <Link className="button-link secondary-button" href={listAddress}>
+          Back to my list
+        </Link>
+      </div>
+      {applicationsUiEnabled ? <UnansweredApplication jobId={jobId} /> : null}
+    </>
+  );
 }
 
 /**
@@ -268,23 +301,18 @@ export function JobDetailView({
               ? "Loading job details and sources…"
               : result.phase === "ready"
                 ? "Job details loaded."
-                : ""}
+                : result.gone
+                  ? goneMessage
+                  : ""}
           </p>
           <div aria-busy={loading}>
-            {result.phase === "error" && (
+            {result.phase === "error" && result.gone && <GoneJob jobId={jobId} />}
+            {result.phase === "error" && !result.gone && (
               <>
-                <p role="alert" data-job-gone={result.gone ? "true" : undefined}>
-                  {result.message}
-                </p>
-                {result.gone ? (
-                  applicationsUiEnabled ? (
-                    <UnansweredApplication jobId={jobId} />
-                  ) : null
-                ) : (
-                  <button className="secondary-button" type="button" onClick={() => void load()}>
-                    Try again
-                  </button>
-                )}
+                <p role="alert">{result.message}</p>
+                <button className="secondary-button" type="button" onClick={() => void load()}>
+                  Try again
+                </button>
               </>
             )}
             {result.phase === "ready" && (
@@ -299,6 +327,7 @@ export function JobDetailView({
                       ? result.detail.locations.join(" · ")
                       : "Location not provided"}
                   </p>
+                  <p>Last checked {fullDate(result.detail.lastVerifiedAt)}</p>
                 </div>
                 {applicationsUiEnabled && result.detail.status === "active" ? (
                   <ApplicationsWorkspace

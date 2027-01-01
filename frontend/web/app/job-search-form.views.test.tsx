@@ -1,11 +1,12 @@
 // @vitest-environment jsdom
 
-import React, { act } from "react";
+import React, { act, useContext } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { replaceSavedJobs } from "../lib/known-saved-jobs";
 import { clearLastJobSearch } from "../lib/last-job-search";
 import { JobSearchForm } from "./job-search-form";
+import { JobsListAddress } from "./jobs-list-address";
 
 vi.mock("next/link", async () => {
   const react = await import("react");
@@ -17,6 +18,10 @@ vi.mock("next/link", async () => {
 vi.mock("next/navigation", () => ({
   useSearchParams: () => new URLSearchParams(window.location.search),
 }));
+
+function OpenJob() {
+  return <p>Open job, back to {useContext(JobsListAddress)}</p>;
+}
 
 const JOB = "00000000-0000-7000-8000-000000000001";
 const SAVED = "00000000-0000-7000-8000-000000000009";
@@ -36,6 +41,8 @@ describe("the lists on the Jobs page", () => {
   let root: Root;
   let found: unknown[];
   let removeStatus: number;
+  let older: boolean;
+  let nextCursor: string | undefined;
   let requests: { url: string; method: string; body: Record<string, unknown> }[];
 
   beforeEach(() => {
@@ -44,6 +51,8 @@ describe("the lists on the Jobs page", () => {
     window.history.replaceState(null, "", "/jobs");
     found = [job];
     removeStatus = 204;
+    older = false;
+    nextCursor = undefined;
     requests = [];
     vi.stubGlobal(
       "fetch",
@@ -57,7 +66,10 @@ describe("the lists on the Jobs page", () => {
             : Response.json({ code: "unavailable" }, { status: removeStatus });
         if (url.endsWith("/saved-jobs"))
           return Response.json({ id: SAVED, requestedJobId: JOB }, { status: 201 });
-        return Response.json({ items: found });
+        return Response.json(
+          { items: found, ...(nextCursor ? { nextCursor } : {}) },
+          older ? { headers: { "job-search-platform": "older" } } : {},
+        );
       }),
     );
     container = document.createElement("div");
@@ -80,7 +92,7 @@ describe("the lists on the Jobs page", () => {
           authenticated
           savedPanel={<p>Saved list</p>}
           appliedPanel={<p>Applications list</p>}
-          {...(detail ? { detail: <p>Open job</p>, selectedJobId: JOB } : {})}
+          {...(detail ? { detail: <OpenJob />, selectedJobId: JOB } : {})}
         />,
       ),
     );
@@ -127,6 +139,7 @@ describe("the lists on the Jobs page", () => {
     expect(chosen()).toBe("Saved");
     const close = () => container.querySelector(".jobs-close")?.getAttribute("href");
     expect(close()).toBe("/jobs?view=saved");
+    expect(container.textContent).toContain("Open job, back to /jobs?view=saved");
     await act(async () => tab("Applications").click());
     expect(window.location.search).toBe(`?job=${JOB}`);
     expect(close()).toBe("/jobs?view=applications");
@@ -157,6 +170,33 @@ describe("the lists on the Jobs page", () => {
     expect(panel?.hidden).toBe(false);
   });
 
+  it("starts the search a link asks for once, before the one it was left with", async () => {
+    await render();
+    await act(async () => root.unmount());
+    root = createRoot(container);
+    const before = searches().length;
+    window.history.replaceState(null, "", `/jobs?query=${"a".repeat(250)}`);
+    await render();
+    expect(searches().slice(before)).toHaveLength(1);
+    expect(searches().at(-1)?.body.query).toBe("a".repeat(200));
+    expect(window.location.search).toBe("");
+    await render();
+    await act(async () => root.unmount());
+    root = createRoot(container);
+    await render();
+    expect(searches().slice(before)).toHaveLength(1);
+    expect(container.querySelector<HTMLInputElement>('input[type="search"]')?.value).toBe(
+      "a".repeat(200),
+    );
+  });
+
+  it("does not search for the words while a job is open", async () => {
+    await render();
+    window.history.replaceState(null, "", `/jobs?job=${JOB}&query=designer`);
+    await render(true);
+    expect(searches()).toHaveLength(1);
+  });
+
   it("repeats a search that found nothing and clears it", async () => {
     await render();
     expect(button("Clear")).toBeUndefined();
@@ -181,16 +221,20 @@ describe("the lists on the Jobs page", () => {
     await render();
     const select = container.querySelector("select") as HTMLSelectElement;
     await act(async () => {
-      select.value = "freshness";
+      select.value = "added";
       select.dispatchEvent(new Event("change", { bubbles: true }));
     });
     // The order applies at once.
     expect(searches()).toHaveLength(2);
-    expect(searches().at(-1)?.body.sort).toBe("freshness");
+    expect(searches().at(-1)?.body.sort).toBe("added");
     const company = container.querySelectorAll<HTMLInputElement>(".job-filter input")[1];
     await type(company as HTMLInputElement, "Harbor Lane");
     await act(async () => button("Clear")?.click());
-    expect(searches().at(-1)?.body).toEqual({ sort: "freshness", pageSize: 10 });
+    expect(searches().at(-1)?.body).toEqual({
+      sort: "added",
+      include: ["workModes"],
+      pageSize: 10,
+    });
   });
 
   it("saves a job and takes it off again with the same button", async () => {
@@ -216,5 +260,80 @@ describe("the lists on the Jobs page", () => {
     expect(toggle?.getAttribute("aria-pressed")).toBe("false");
     expect(toggle?.textContent).toBe("Save job");
     expect(container.textContent).toContain("Job removed from your Saved list.");
+  });
+
+  describe("what a row says", () => {
+    it("shows when the job was added, and every way of working it offers", async () => {
+      found = [
+        {
+          ...job,
+          firstObservedAt: new Date(Date.now() - 60_000).toISOString(),
+          workModes: ["on_site", "remote", "hybrid"],
+        },
+        { ...job, id: SAVED, title: "Older role", firstObservedAt: "2026-01-05T12:00:00.000Z" },
+      ];
+      await render();
+      const [first, second] = Array.from(container.querySelectorAll("article"));
+      expect(
+        Array.from(first?.querySelectorAll(".job-row-modes li") ?? [], (li) => li.textContent),
+      ).toEqual(["Remote", "Hybrid", "In person"]);
+      expect(first?.querySelector(".job-row-new")).not.toBeNull();
+      expect(first?.querySelector("time")?.textContent).toMatch(/^Added/);
+      expect(second?.querySelector(".job-row-tags")).toBeNull();
+      expect(container.textContent).not.toMatch(/Posted|Checked/);
+      expect(container.querySelector('option[value="added"]')?.textContent).toBe("Newest first");
+    });
+
+    it("says what an older platform can answer, and goes on with its list in its own words", async () => {
+      older = true;
+      nextCursor = "older.cursor";
+      await render();
+      const select = container.querySelector("select") as HTMLSelectElement;
+      await act(async () => {
+        select.value = "added";
+        select.dispatchEvent(new Event("change", { bubbles: true }));
+      });
+      expect(container.querySelector('option[value="added"]')?.textContent).toBe(
+        "Recently checked",
+      );
+      expect(container.querySelector("time")?.textContent).toMatch(/^Last checked/);
+      expect(container.querySelector(".job-row-new")).toBeNull();
+      expect(container.querySelector(".job-filter-modes")).toBeNull();
+      // The next page comes straight from the older platform, with no mark of its own.
+      older = false;
+      await act(async () => button("Load more jobs")?.click());
+      expect(searches().at(-1)?.body).toEqual({
+        sort: "freshness",
+        pageSize: 10,
+        cursor: "older.cursor",
+      });
+      expect(container.querySelector("time")?.textContent).toMatch(/^Last checked/);
+    });
+  });
+
+  it("filters by any way of working, folds the filters away and takes one off", async () => {
+    await render();
+    await act(async () => button("Filters")?.click());
+    const boxes = Array.from(
+      container.querySelectorAll<HTMLInputElement>('.job-filter-modes input[type="checkbox"]'),
+    );
+    await act(async () => boxes[0]?.click());
+    await act(async () => boxes[2]?.click());
+    await act(async () =>
+      container.querySelector<HTMLButtonElement>('button[type="submit"]')?.click(),
+    );
+    expect(searches().at(-1)?.body.filters).toEqual({ workModes: ["remote", "on_site"] });
+    const toggle = button("Filters (2)");
+    expect(toggle?.getAttribute("aria-expanded")).toBe("false");
+    expect(container.textContent).toContain("do not say their way of working are left out");
+    await act(async () =>
+      container
+        .querySelector<HTMLButtonElement>(
+          '[aria-label="Remote: remove this way of working filter"]',
+        )
+        ?.click(),
+    );
+    expect(searches().at(-1)?.body.filters).toEqual({ workModes: ["on_site"] });
+    expect(document.activeElement).toBe(button("Filters (1)"));
   });
 });

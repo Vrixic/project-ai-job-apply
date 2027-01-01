@@ -108,70 +108,68 @@ function toValues(
   };
 }
 
-/**
- * What the resume says, on top of what is already saved. Saving replaces the whole record, so
- * anything the resume does not mention keeps its saved value instead of being cleared.
- */
-function mergedValues(saved: PersonalValues, draft: PersonalValues): PersonalValues {
-  const moved = Boolean(
-    draft.address.city &&
-      saved.address.city &&
-      draft.address.city.trim().toLowerCase() !== saved.address.city.trim().toLowerCase(),
-  );
-  const address = {
-    ...saved.address,
-    country: draft.address.country || saved.address.country,
-  };
-  for (const { name } of ADDRESS_FIELDS) {
-    // An old street, region or postal code never joins a new city.
-    address[name] = draft.address[name] || (moved ? "" : saved.address[name]);
-  }
-  const links = { ...saved.links };
-  for (const { kind } of LINK_FIELDS) links[kind] = draft.links[kind] || saved.links[kind];
-  const spoken = new Set(saved.languages.map((entry) => entry.language.trim().toLowerCase()));
-  return {
-    fullName: draft.fullName || saved.fullName,
-    email: draft.email || saved.email,
-    phone: draft.phone || saved.phone,
-    address,
-    links,
-    pronouns: draft.pronouns || saved.pronouns,
-    languages: [
-      ...saved.languages,
-      ...draft.languages.filter((entry) => !spoken.has(entry.language.trim().toLowerCase())),
-    ],
-  };
+/** The boxes a resume can fill: reading one finds a name, an email, a phone number and links. */
+type BoxKey = "fullName" | "email" | "phone" | LinkKind;
+const BOXES: readonly BoxKey[] = ["fullName", "email", "phone", ...LINK_FIELDS.map((l) => l.kind)];
+const isText = (key: BoxKey): key is "fullName" | "email" | "phone" =>
+  key === "fullName" || key === "email" || key === "phone";
+const boxOf = (values: PersonalValues, key: BoxKey): string =>
+  isText(key) ? values[key] : values.links[key];
+const withBox = (values: PersonalValues, key: BoxKey, text: string): PersonalValues =>
+  isText(key) ? { ...values, [key]: text } : { ...values, links: { ...values.links, [key]: text } };
+
+/** Whether two entries say the same, however they are written. */
+function sameEntry(key: BoxKey, first: string, second: string): boolean {
+  const plain = (text: string) =>
+    key === "phone"
+      ? text.replace(/\D/gu, "")
+      : text
+          .trim()
+          .toLowerCase()
+          .replace(/\s+/gu, " ")
+          .replace(/^https?:\/\/(?:www\.)?/u, "")
+          .replace(/\/$/u, "");
+  return plain(first) === plain(second);
 }
 
-/** The same, but what the candidate typed and has not saved yet wins over what the resume says. */
-function withTyped(
-  merged: PersonalValues,
-  typed: PersonalValues,
+/** True when the resume says nothing for this box, or the same. */
+const agrees = (key: BoxKey, found: PersonalValues, values: PersonalValues): boolean =>
+  !boxOf(found, key) || sameEntry(key, boxOf(found, key), boxOf(values, key));
+
+/** What the boxes show, and which of them hold a suggestion nobody has touched. */
+interface Form {
+  values: PersonalValues;
+  filled: Partial<Record<BoxKey, string>>;
+  /** The suggestion the empty boxes were filled from. */
+  from?: string | undefined;
+}
+
+/** The boxes as the candidate left them, with no untouched suggestion in them. */
+function ownValues({ values, filled }: Form): PersonalValues {
+  let own = values;
+  for (const key of BOXES)
+    if (filled[key] && boxOf(values, key) === filled[key]) own = withBox(own, key, "");
+  return own;
+}
+
+/** Puts what a resume says into boxes that are empty and have nothing saved, and into no others. */
+function withSuggestions(
+  form: Form,
   saved: PersonalValues,
-): PersonalValues {
-  const keep = <T extends string>(
-    into: Record<T, string>,
-    now: Record<T, string>,
-    before: Record<T, string>,
-  ): Record<T, string> => {
-    const result = { ...into };
-    for (const key of Object.keys(now) as T[]) if (now[key] !== before[key]) result[key] = now[key];
-    return result;
-  };
-  const own = (key: "fullName" | "email" | "phone" | "pronouns") =>
-    typed[key] !== saved[key] ? typed[key] : merged[key];
-  return {
-    fullName: own("fullName"),
-    email: own("email"),
-    phone: own("phone"),
-    pronouns: own("pronouns"),
-    address: keep(merged.address, typed.address, saved.address),
-    links: keep(merged.links, typed.links, saved.links),
-    languages:
-      JSON.stringify(typed.languages) !== JSON.stringify(saved.languages)
-        ? typed.languages
-        : merged.languages,
-  };
+  draft: ProfileImportDraft | undefined,
+): Form {
+  let values = ownValues(form);
+  const filled: Form["filled"] = {};
+  if (draft) {
+    const found = toValues(draft.values as Source);
+    for (const key of BOXES) {
+      const text = boxOf(found, key);
+      if (!text || boxOf(values, key).trim() || boxOf(saved, key)) continue;
+      values = withBox(values, key, text);
+      filled[key] = text;
+    }
+  }
+  return { values, filled, from: draft?.id };
 }
 
 /** The whole record sent on save; fields left empty are cleared. */
@@ -252,8 +250,14 @@ export function PersonalSection({
   onDraftsChanged: () => void;
 }) {
   const [saved, setSaved] = useState<ProfilePersonal>();
-  const [values, setValues] = useState<PersonalValues>(() => toValues(undefined, { name, email }));
-  const [reviewingDraft, setReviewingDraft] = useState<ProfileImportDraft>();
+  const [form, setForm] = useState<Form>(() => ({
+    values: toValues(undefined, { name, email }),
+    filled: {},
+  }));
+  const { values } = form;
+  const setValues = (next: PersonalValues) => setForm((before) => ({ ...before, values: next }));
+  /** The suggestion that was just saved or discarded, until the list is read again. */
+  const [settled, setSettled] = useState<string>();
   const [loading, setLoading] = useState(authenticated);
   // A blank form after a failed read could be saved over the real details, so none is shown.
   const [loadedOnce, setLoadedOnce] = useState(false);
@@ -264,7 +268,7 @@ export function PersonalSection({
   const pronounsTyped =
     pronounsOther || (values.pronouns !== "" && !PRONOUN_CHOICES.includes(values.pronouns));
   const mounted = useRef(true);
-  const form = useRef<HTMLFormElement>(null);
+  const formElement = useRef<HTMLFormElement>(null);
   const idPrefix = useId();
 
   useEffect(() => {
@@ -274,19 +278,26 @@ export function PersonalSection({
     };
   }, []);
 
-  const refresh = useCallback(async () => {
-    try {
-      const loaded = await loadPersonal();
-      if (!mounted.current) return;
-      setSaved(loaded);
-      setLoadedOnce(true);
-      setValues(toValues(loaded as Source | undefined, { name, email }));
-    } catch (error) {
-      if (mounted.current) setMessage(errorText(error));
-    } finally {
-      if (mounted.current) setLoading(false);
-    }
-  }, [name, email]);
+  /** `done` is the suggestion a save has just settled, which goes with the values it was for. */
+  const refresh = useCallback(
+    async (done?: string) => {
+      try {
+        const loaded = await loadPersonal();
+        if (!mounted.current) return false;
+        setSaved(loaded);
+        if (done) setSettled(done);
+        setLoadedOnce(true);
+        setForm({ values: toValues(loaded as Source | undefined, { name, email }), filled: {} });
+        return true;
+      } catch (error) {
+        if (mounted.current) setMessage(errorText(error));
+        return false;
+      } finally {
+        if (mounted.current) setLoading(false);
+      }
+    },
+    [name, email],
+  );
 
   useEffect(() => {
     if (!authenticated) {
@@ -297,13 +308,20 @@ export function PersonalSection({
   }, [authenticated, refresh]);
 
   const savedValues = toValues(saved as Source | undefined, { name, email });
+  // The newest resume is asked about first.
+  const draft = drafts.filter((item) => item.id !== settled).at(-1);
+  if (loadedOnce && form.from !== draft?.id) setForm(withSuggestions(form, savedValues, draft));
+  const found = draft && toValues(draft.values as Source);
+  // A suggestion nobody touched is not a change: leaving does not ask about it, and only saving
+  // this form keeps it.
   const dirty =
-    loadedOnce && JSON.stringify(toFields(values)) !== JSON.stringify(toFields(savedValues));
+    loadedOnce &&
+    JSON.stringify(toFields(ownValues(form))) !== JSON.stringify(toFields(savedValues));
   useUnsaved("personal", "personal", dirty, save);
 
   async function save(): Promise<true | string> {
     // The browser cannot point at a field inside a closed part, so that part is opened first.
-    const wrong = Array.from(form.current?.elements ?? []).find(
+    const wrong = Array.from(formElement.current?.elements ?? []).find(
       (element): element is HTMLInputElement =>
         element instanceof HTMLInputElement && !element.validity.valid,
     );
@@ -324,19 +342,29 @@ export function PersonalSection({
     setMessage(undefined);
     try {
       const fields = toFields(values);
-      if (reviewingDraft) {
-        await saveDraft(reviewingDraft.id, {
-          values: fields,
-          expectedPersonalVersion: saved?.version ?? 0,
-        });
-        setReviewingDraft(undefined);
-        onDraftsChanged();
-      } else {
-        await savePersonal(saved?.version ?? 0, fields);
+      // A save that settles what the resume says takes the suggestion off the list with it.
+      const settles =
+        found &&
+        (Object.keys(form.filled).length > 0 ||
+          BOXES.every((key) => agrees(key, found, values)) ||
+          BOXES.some((key) => agrees(key, found, values) && !agrees(key, found, savedValues)));
+      if (!draft || !settles) await savePersonal(saved?.version ?? 0, fields);
+      else {
+        try {
+          await saveDraft(draft.id, {
+            values: fields,
+            expectedPersonalVersion: saved?.version ?? 0,
+          });
+        } catch (error) {
+          // The suggestion is gone, for example with its resume. What is in the form still counts.
+          if (!(error instanceof ProfileSectionRequestError && error.status === 404)) throw error;
+          await savePersonal(saved?.version ?? 0, fields);
+        }
       }
       if (!mounted.current) return true;
       setMessage("Saved your personal details.");
-      await refresh();
+      // After a failed read the boxes keep what was just saved, so the suggestion stays as well.
+      if ((await refresh(settles ? draft?.id : undefined)) && settles) onDraftsChanged();
       return true;
     } catch (error) {
       if (mounted.current) setMessage(errorText(error));
@@ -351,16 +379,14 @@ export function PersonalSection({
     void save();
   }
 
-  async function discard(draft: ProfileImportDraft) {
+  async function discard(id: string) {
     setBusy(true);
     try {
-      await discardDraft(draft.id);
-      if (reviewingDraft?.id === draft.id) {
-        setReviewingDraft(undefined);
-        setValues(savedValues);
-      }
+      await discardDraft(id);
+      setSettled(id);
       onDraftsChanged();
-      setMessage("Removed the imported suggestion.");
+      setMessage("Removed what your resume suggested.");
+      document.getElementById(partHeadingId("personal"))?.focus({ preventScroll: true });
     } catch (error) {
       if (mounted.current) setMessage(errorText(error));
     } finally {
@@ -379,8 +405,49 @@ export function PersonalSection({
         {words}
       </span>
     );
-  const neededBy = (key: string, missing: boolean) =>
-    missing ? `${field(key)}-needed` : undefined;
+  const describedBy = (key: BoxKey, missing = false) =>
+    [
+      missing && `${field(key)}-needed`,
+      found && !agrees(key, found, savedValues) && `${field(key)}-resume`,
+    ]
+      .filter(Boolean)
+      .join(" ") || undefined;
+  /** Says that a box holds what the resume says, or what the resume says instead. */
+  const fromResume = (key: BoxKey, label: string) => {
+    const text = found && boxOf(found, key);
+    if (!found || !text || agrees(key, found, savedValues)) return null;
+    if (agrees(key, found, values))
+      return (
+        <span className="field-help" id={`${field(key)}-resume`}>
+          From your resume. Save to use it.
+        </span>
+      );
+    return (
+      <span className="field-help resume-says" id={`${field(key)}-resume`}>
+        Your resume says {text}.{" "}
+        <button
+          type="button"
+          className="link-button"
+          aria-label={`Use it: ${label} from your resume`}
+          disabled={busy}
+          onClick={() => {
+            setValues(withBox(values, key, text));
+            document.getElementById(field(key))?.focus();
+          }}
+        >
+          Use it
+        </button>
+      </span>
+    );
+  };
+  const linksNew = LINK_FIELDS.filter(({ kind }) => found && !agrees(kind, found, savedValues));
+  const linksNote =
+    !found || linksNew.length === 0
+      ? ""
+      : linksNew.every(({ kind }) => agrees(kind, found, values))
+        ? ". From your resume"
+        : ". Your resume says something else";
+  const nothingNew = found && BOXES.every((key) => agrees(key, found, savedValues));
   const region =
     values.address.country === "CA"
       ? "Province or territory"
@@ -397,41 +464,6 @@ export function PersonalSection({
           Personal
         </h2>
       </div>
-
-      {(loadedOnce ? drafts : []).map((draft) => (
-        <section
-          className="profile-drafts"
-          aria-label="Personal details found in your resume"
-          key={draft.id}
-        >
-          <h3>Found in your resume</h3>
-          <p className="field-help">
-            Review these details in the form below, then save. Nothing changes until you do, and
-            anything your resume does not mention stays as it is.
-          </p>
-          <div className="profile-entry-actions">
-            <button
-              type="button"
-              onClick={() => {
-                setReviewingDraft(draft);
-                setValues(
-                  withTyped(
-                    mergedValues(savedValues, toValues(draft.values as Source)),
-                    values,
-                    savedValues,
-                  ),
-                );
-              }}
-              disabled={busy}
-            >
-              Review and use these details
-            </button>
-            <button type="button" onClick={() => void discard(draft)} disabled={busy}>
-              Discard
-            </button>
-          </div>
-        </section>
-      ))}
 
       {loading ? (
         <p>Loading your personal details…</p>
@@ -451,7 +483,7 @@ export function PersonalSection({
         </>
       ) : (
         <form
-          ref={form}
+          ref={formElement}
           className="profile-entry-form"
           aria-label="Personal details"
           noValidate
@@ -464,10 +496,11 @@ export function PersonalSection({
             {!saved?.fullName && !neededName && values.fullName === name && (
               <span className="field-help">From your sign-in. Save to use it.</span>
             )}
+            {fromResume("fullName", "full name")}
             <input
               id={field("fullName")}
               data-needs="name"
-              aria-describedby={neededBy("fullName", neededName)}
+              aria-describedby={describedBy("fullName", neededName)}
               value={values.fullName}
               maxLength={200}
               disabled={busy}
@@ -480,10 +513,11 @@ export function PersonalSection({
             {!saved?.email && values.email !== "" && values.email === email && (
               <span className="field-help">From your sign-in. Save to use it.</span>
             )}
+            {fromResume("email", "email")}
             <input
               id={field("email")}
               data-needs="email"
-              aria-describedby={neededBy("email", !values.email.trim())}
+              aria-describedby={describedBy("email", !values.email.trim())}
               type="email"
               value={values.email}
               maxLength={254}
@@ -494,10 +528,11 @@ export function PersonalSection({
           <div className="profile-entry-field">
             <label htmlFor={field("phone")}>Phone</label>
             {needed("phone", !values.phone.trim())}
+            {fromResume("phone", "phone")}
             <input
               id={field("phone")}
               data-needs="phone"
-              aria-describedby={neededBy("phone", !values.phone.trim())}
+              aria-describedby={describedBy("phone", !values.phone.trim())}
               type="tel"
               value={values.phone}
               maxLength={40}
@@ -511,7 +546,7 @@ export function PersonalSection({
             <select
               id={field("country")}
               data-needs="country"
-              aria-describedby={neededBy("country", !values.address.country)}
+              aria-describedby={values.address.country ? undefined : `${field("country")}-needed`}
               value={values.address.country}
               disabled={busy}
               onChange={(event) =>
@@ -574,17 +609,19 @@ export function PersonalSection({
           </Fold>
           <Fold
             title="Links"
-            detail={listed(
+            detail={`${listed(
               LINK_FIELDS.filter(({ kind }) => values.links[kind].trim()).map(({ short }) => short),
               "LinkedIn, GitHub, portfolio",
-            )}
+            )}${linksNote}`}
             disabled={busy}
           >
             {LINK_FIELDS.map((item) => (
               <div className="profile-entry-field" key={item.kind}>
                 <label htmlFor={field(item.kind)}>{item.label}</label>
+                {fromResume(item.kind, item.label)}
                 <input
                   id={field(item.kind)}
+                  aria-describedby={describedBy(item.kind)}
                   type="url"
                   inputMode="url"
                   placeholder="https://"
@@ -719,10 +756,16 @@ export function PersonalSection({
               )}
             </div>
           </Fold>
+          {nothingNew && <p className="field-help">Your resume adds nothing new here.</p>}
           <div className="profile-entry-actions">
             <button type="submit" className="secondary-button" disabled={busy}>
-              {busy ? "Saving…" : reviewingDraft ? "Save these details" : "Save personal details"}
+              {busy ? "Saving…" : "Save personal details"}
             </button>
+            {draft && (
+              <button type="button" disabled={busy} onClick={() => void discard(draft.id)}>
+                Discard resume details
+              </button>
+            )}
           </div>
         </form>
       )}

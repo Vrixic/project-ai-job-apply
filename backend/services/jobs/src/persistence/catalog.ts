@@ -23,6 +23,11 @@ import {
 } from "../domain/canonical-job.js";
 import type { JobDepartment } from "../job-departments.js";
 import { shownSuggestion } from "./department-choice.js";
+import {
+  OFFERED_WORK_MODES,
+  type OfferedWorkMode,
+  offeredWorkModes,
+} from "./offered-work-modes.js";
 
 export interface CatalogObservation extends JobObservation {
   rawSnapshot?: postgres.JSONValue;
@@ -83,19 +88,23 @@ export interface ActiveJobRecord {
   sources: ActiveJobSourceRecord[];
 }
 
-export type JobSearchSort = "relevance" | "freshness";
+export type JobSearchSort = "relevance" | "freshness" | "added";
 
 export interface ActiveJobSearchFilters {
   title?: string;
   company?: string;
   location?: string;
   verifiedWithinDays?: number;
+  /** Jobs whose posting offers any of these (ADR-076). */
+  workModes?: readonly OfferedWorkMode[];
 }
 
 export interface ActiveJobSearchInput {
   query?: string;
   filters?: ActiveJobSearchFilters;
   sort?: JobSearchSort;
+  /** Absent, a page holds only the fields older clients know. */
+  include?: readonly "workModes"[];
   pageSize?: number;
   cursor?: string;
 }
@@ -115,6 +124,8 @@ export interface ActiveJobSummaryRecord {
   expiresAt: Date;
   /** Every live source is a user's share that no employer system confirmed (ADR-066). */
   unconfirmedShare?: true;
+  /** Every way of working the posting offers, only when asked for and only when it says (ADR-076). */
+  workModes?: OfferedWorkMode[];
 }
 
 export interface ActiveJobSearchPage {
@@ -317,6 +328,8 @@ interface ActiveJobSearchRow {
   expiresAt: Date | string;
   /** Read by search only. */
   unconfirmedShare?: boolean;
+  /** Read by search only, when asked for. */
+  workModes?: OfferedWorkMode[];
   rankKey: string;
 }
 
@@ -335,6 +348,8 @@ interface NormalizedJobSearchInput {
   company: string | null;
   location: string | null;
   verifiedWithinDays: number | null;
+  workModes?: OfferedWorkMode[];
+  includeWorkModes?: true;
   sort: JobSearchSort;
   pageSize: number;
   cursor?: string;
@@ -346,7 +361,9 @@ interface JobSearchCursor {
   revision: string;
   sort: JobSearchSort;
   asOf: string;
-  lastVerifiedAt: string;
+  /** The sort's own time: `firstObservedAt` for `added`, `lastVerifiedAt` for the others. */
+  firstObservedAt?: string;
+  lastVerifiedAt?: string;
   id: string;
   rankKey?: string;
 }
@@ -406,7 +423,7 @@ function normalizeOptionalSearchText(
 
 function normalizeJobSearchInput(input: ActiveJobSearchInput): NormalizedJobSearchInput {
   const sort = input.sort ?? "relevance";
-  if (sort !== "relevance" && sort !== "freshness") {
+  if (sort !== "relevance" && sort !== "freshness" && sort !== "added") {
     throw new InvalidJobSearchError("Search sort is invalid");
   }
   const pageSize = input.pageSize ?? 20;
@@ -419,6 +436,24 @@ function normalizeJobSearchInput(input: ActiveJobSearchInput): NormalizedJobSear
     (!Number.isInteger(verifiedWithinDays) || verifiedWithinDays < 1 || verifiedWithinDays > 365)
   ) {
     throw new InvalidJobSearchError("Search freshness is invalid");
+  }
+  const workModes = input.filters?.workModes;
+  if (
+    workModes !== undefined &&
+    (!Array.isArray(workModes) ||
+      workModes.length === 0 ||
+      new Set(workModes).size !== workModes.length ||
+      workModes.some((mode) => !OFFERED_WORK_MODES.includes(mode)))
+  ) {
+    throw new InvalidJobSearchError("Way-of-working filter is invalid");
+  }
+  if (
+    input.include !== undefined &&
+    (!Array.isArray(input.include) ||
+      input.include.length !== 1 ||
+      input.include[0] !== "workModes")
+  ) {
+    throw new InvalidJobSearchError("Search include is invalid");
   }
   if (
     input.cursor !== undefined &&
@@ -434,6 +469,11 @@ function normalizeJobSearchInput(input: ActiveJobSearchInput): NormalizedJobSear
     company: normalizeOptionalSearchText(input.filters?.company, 200, "Company filter"),
     location: normalizeOptionalSearchText(input.filters?.location, 240, "Location filter"),
     verifiedWithinDays,
+    // One order, so a client may send the same choices in any order with a cursor.
+    ...(workModes
+      ? { workModes: OFFERED_WORK_MODES.filter((mode) => workModes.includes(mode)) }
+      : {}),
+    ...(input.include ? { includeWorkModes: true as const } : {}),
     sort,
     pageSize,
     ...(input.cursor ? { cursor: input.cursor } : {}),
@@ -449,6 +489,9 @@ function canonicalJobSearchRequest(input: NormalizedJobSearchInput): string {
     verifiedWithinDays: input.verifiedWithinDays,
     sort: input.sort,
     pageSize: input.pageSize,
+    // Absent unless asked for, so a cursor signed before these existed still verifies.
+    ...(input.workModes ? { workModes: input.workModes } : {}),
+    ...(input.includeWorkModes ? { include: ["workModes"] } : {}),
   });
 }
 
@@ -520,10 +563,18 @@ function decodeJobSearchCursor(
   if (cursor.version !== 1) {
     throw new InvalidJobSearchError("Search cursor version is unsupported");
   }
-  const expectedKeys =
-    sort === "relevance"
-      ? ["asOf", "id", "keyId", "lastVerifiedAt", "rankKey", "revision", "sort", "version"]
-      : ["asOf", "id", "keyId", "lastVerifiedAt", "revision", "sort", "version"];
+  const timeKey = sort === "added" ? "firstObservedAt" : "lastVerifiedAt";
+  const expectedKeys = [
+    "asOf",
+    "id",
+    "keyId",
+    "revision",
+    "sort",
+    "version",
+    timeKey,
+    ...(sort === "relevance" ? ["rankKey"] : []),
+  ];
+  const sortTime = cursor[timeKey];
   const asOf = typeof cursor.asOf === "string" ? new Date(cursor.asOf) : undefined;
   if (
     Object.keys(cursor).sort().join("|") !== expectedKeys.sort().join("|") ||
@@ -537,9 +588,9 @@ function decodeJobSearchCursor(
     asOf.toISOString() !== cursor.asOf ||
     asOf.getTime() > now.getTime() ||
     now.getTime() - asOf.getTime() > JOB_SEARCH_CURSOR_MAXIMUM_AGE_MILLISECONDS ||
-    typeof cursor.lastVerifiedAt !== "string" ||
-    Number.isNaN(new Date(cursor.lastVerifiedAt).getTime()) ||
-    new Date(cursor.lastVerifiedAt).toISOString() !== cursor.lastVerifiedAt ||
+    typeof sortTime !== "string" ||
+    Number.isNaN(new Date(sortTime).getTime()) ||
+    new Date(sortTime).toISOString() !== sortTime ||
     typeof cursor.id !== "string" ||
     !JOB_SEARCH_ID_PATTERN.test(cursor.id) ||
     (sort === "relevance" &&
@@ -1705,6 +1756,7 @@ export class PostgresJobCatalog {
     );
     const activeAt = cursor?.asOf ?? now.toISOString();
     const cursorVerifiedAt = cursor?.lastVerifiedAt ?? null;
+    const cursorFirstObservedAt = cursor?.firstObservedAt ?? null;
     const cursorId = cursor?.id ?? null;
     const cursorRank = cursor?.rankKey ?? null;
     return this.client.begin("read only isolation level repeatable read", async (transaction) => {
@@ -1779,6 +1831,11 @@ export class PostgresJobCatalog {
               ${activeAt}::timestamptz - (${normalized.verifiedWithinDays} * interval '1 day')
             )
           )
+          ${
+            normalized.workModes
+              ? transaction`AND ${offeredWorkModes(transaction)} && ${transaction.array([...normalized.workModes])}::text[]`
+              : transaction``
+          }
       )
       SELECT
         id,
@@ -1793,6 +1850,15 @@ export class PostgresJobCatalog {
         "lastVerifiedAt",
         "expiresAt",
         jobs.job_is_unconfirmed_share(id) AS "unconfirmedShare",
+        ${
+          normalized.includeWorkModes
+            ? transaction`(
+                SELECT ${offeredWorkModes(transaction)}
+                FROM jobs.canonical_jobs AS job
+                WHERE job.id = ranked_jobs.id
+              ) AS "workModes",`
+            : transaction``
+        }
         rank_key::text AS "rankKey"
       FROM ranked_jobs
       WHERE ${cursorId}::uuid IS NULL
@@ -1818,9 +1884,20 @@ export class PostgresJobCatalog {
             )
           )
         )
+        OR (
+          ${normalized.sort}::text = 'added'
+          AND (
+            "firstObservedAt" < ${cursorFirstObservedAt}::timestamptz
+            OR (
+              "firstObservedAt" = ${cursorFirstObservedAt}::timestamptz
+              AND id > ${cursorId}::uuid
+            )
+          )
+        )
       ORDER BY
         CASE WHEN ${normalized.sort}::text = 'relevance' THEN rank_key END DESC,
-        "lastVerifiedAt" DESC,
+        CASE WHEN ${normalized.sort}::text = 'added' THEN "firstObservedAt" END DESC,
+        CASE WHEN ${normalized.sort}::text <> 'added' THEN "lastVerifiedAt" END DESC,
         id ASC
       LIMIT ${normalized.pageSize + 1}
     `;
@@ -1847,6 +1924,9 @@ export class PostgresJobCatalog {
           lastVerifiedAt: row.lastVerifiedAt,
           expiresAt: row.expiresAt,
           ...(row.unconfirmedShare ? { unconfirmedShare: true as const } : {}),
+          ...(normalized.includeWorkModes && row.workModes?.length
+            ? { workModes: row.workModes }
+            : {}),
         }),
       );
       const last = rows.length > normalized.pageSize ? pageRows.at(-1) : undefined;
@@ -1860,7 +1940,9 @@ export class PostgresJobCatalog {
           revision: state.revision,
           sort: normalized.sort,
           asOf: activeAt,
-          lastVerifiedAt: last.lastVerifiedAt.toISOString(),
+          ...(normalized.sort === "added"
+            ? { firstObservedAt: last.firstObservedAt.toISOString() }
+            : { lastVerifiedAt: last.lastVerifiedAt.toISOString() }),
           id: last.id,
           ...(normalized.sort === "relevance" ? { rankKey: last.rankKey } : {}),
         },

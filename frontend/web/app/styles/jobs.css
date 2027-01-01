@@ -131,6 +131,71 @@
   outline-offset: -1px;
 }
 
+/* Way of working: a field like the others, whose choices open under it. */
+
+.job-filter-modes {
+  position: relative;
+  flex: 0 0 148px;
+  min-width: 0;
+  border-left: 1px solid var(--line);
+}
+
+.job-filter-modes summary {
+  position: relative;
+  display: grid;
+  padding: 2px 30px 2px 14px;
+  cursor: pointer;
+  list-style: none;
+}
+
+.job-filter-modes summary::-webkit-details-marker {
+  display: none;
+}
+
+.job-filter-modes summary::after {
+  position: absolute;
+  right: 14px;
+  bottom: 12px;
+  border: 5px solid transparent;
+  border-top-color: var(--text-muted);
+  border-bottom-width: 0;
+  content: "";
+}
+
+.job-filter-modes summary > span {
+  color: var(--text-muted);
+  font-size: 0.8125rem;
+  line-height: 1.3;
+}
+
+.job-filter-modes summary > strong {
+  overflow: hidden;
+  font-weight: 500;
+  line-height: 28px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.job-filter-modes summary:focus-visible {
+  border-radius: 10px;
+  outline-offset: -1px;
+}
+
+.job-filter-modes fieldset {
+  position: absolute;
+  top: calc(100% + 12px);
+  left: 0;
+  z-index: 30;
+  width: 220px;
+  margin: 0;
+  padding: 10px 16px;
+  border-radius: var(--radius-card);
+  background: var(--surface);
+  box-shadow: var(--shadow-float);
+}
+
+/* The filters that are on. A wide screen shows them in their fields. */
+.job-filters-on,
 .job-filters-toggle {
   display: none;
 }
@@ -316,6 +381,64 @@
   border-top: 0;
 }
 
+/* New, and every way of working the posting offers. */
+
+.job-row-tags,
+.job-row-modes {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.job-results .job-row-modes li {
+  border-top: 0;
+}
+
+.job-tag {
+  padding: 1px 10px;
+  border-radius: var(--radius-pill);
+  background: var(--tint);
+  color: var(--accent);
+  font-size: 0.8125rem;
+  font-weight: 500;
+  white-space: nowrap;
+}
+
+/* The line above the jobs for someone who cannot apply yet. */
+
+.setup-line {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px 16px;
+  margin: 4px 0 10px;
+  padding: 12px 14px;
+  border-radius: var(--radius-card);
+  background: var(--tint);
+}
+
+.setup-line p {
+  display: grid;
+  min-width: 0;
+  margin: 0;
+}
+
+.setup-line span {
+  color: var(--text-muted);
+  font-size: 0.875rem;
+}
+
+.setup-line .button-link {
+  flex: none;
+}
+
+.jobs[data-job] .setup-line {
+  display: none;
+}
+
 .job-row-note {
   color: var(--text-muted);
   font-size: 0.875rem;
@@ -393,9 +516,47 @@
     grid-row: 1;
   }
 
+  /* Under the location and the date they belong to; the rest of the row stays in the middle. */
+  .jobs:not([data-job]) .job-row-tags {
+    display: contents;
+  }
+
+  .jobs:not([data-job]) .job-row-modes {
+    grid-row: 2;
+    grid-column: 4;
+  }
+
+  .jobs:not([data-job]) .job-row-new {
+    grid-row: 2;
+    grid-column: 5;
+    justify-self: start;
+  }
+
+  .jobs:not([data-job])
+    .job-row:has(.job-row-tags)
+    :is(h3, .job-row-company, .job-row-department, .job-row-action),
+  .jobs:not([data-job]) .job-row:has(.job-row-tags):not(:has(.job-row-new)) .job-row-date,
+  .jobs:not([data-job]) .job-row:has(.job-row-tags):not(:has(.job-row-modes)) .job-row-location {
+    grid-row: 1 / span 2;
+  }
+
+  .jobs:not([data-job]) .job-row:has(.job-row-new) .job-row-date,
+  .jobs:not([data-job]) .job-row:has(.job-row-modes) .job-row-location {
+    align-self: end;
+  }
+
+  .jobs:not([data-job]) :is(.job-row-new, .job-row-modes) {
+    align-self: start;
+  }
+
+  .job-row-status {
+    grid-row: 2;
+    grid-column: 1 / -1;
+  }
+
   .job-row-note {
     grid-column: 1 / -1;
-    grid-row: 2;
+    grid-row: 3;
   }
 
   /* The table's column head says it. */
@@ -499,8 +660,7 @@
   grid-column: 2;
 }
 
-.jobs[data-job] .job-row-meta,
-.jobs[data-job] .job-row-note {
+.jobs[data-job] :is(.job-row-meta, .job-row-tags, .job-row-status, .job-row-note) {
   grid-column: 1 / -1;
 }
 
@@ -550,9 +710,42 @@
 }
 
 .jobs:not([data-job]) .applications .job-row-action {
+  display: grid;
   grid-row: 1 / span 3;
   grid-column: 2;
+  justify-items: center;
   margin: 0;
+}
+
+.applications .job-row-action .link-button {
+  min-height: 44px;
+  padding: 0 8px;
+}
+
+.jobs[data-job] .applications-ask,
+.jobs[data-job] .applications-remove-all {
+  display: none;
+}
+
+.applications-remove-all {
+  margin: 4px 8px 14px;
+}
+
+/* Asked in place, before an application is removed. */
+.applications-ask {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px;
+  margin: 6px 0 14px;
+  padding: 14px 16px;
+  border-radius: var(--radius-card);
+  background: var(--tint);
+}
+
+.applications-ask p {
+  flex: 1 0 100%;
+  margin: 0;
+  overflow-wrap: anywhere;
 }
 
 /* The open job */
@@ -887,10 +1080,76 @@
     outline-offset: 0;
   }
 
-  .job-filter > span {
+  .job-filter > span,
+  .job-filter-modes summary > span {
     padding-left: 18px;
     color: var(--text-on-page);
     font-size: 0.875rem;
+  }
+
+  .job-filter-modes {
+    grid-column: 1 / -1;
+    border: 0;
+  }
+
+  .job-filter-modes summary {
+    gap: 4px;
+    padding: 0;
+  }
+
+  .job-filter-modes summary > strong {
+    padding: 0 38px 0 18px;
+    border-radius: var(--radius-pill);
+    background: var(--surface);
+    line-height: 48px;
+  }
+
+  .job-filter-modes summary::after {
+    right: 18px;
+    bottom: 21px;
+  }
+
+  .job-filter-modes fieldset {
+    position: static;
+    width: auto;
+    margin-top: 8px;
+    box-shadow: none;
+  }
+
+  .job-filters-on {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 8px;
+    margin: 0;
+    padding: 0;
+    list-style: none;
+  }
+
+  .job-filters-on li {
+    max-width: 100%;
+  }
+
+  .job-filters-on button {
+    max-width: 100%;
+    padding: 6px 12px 6px 16px;
+    font-weight: 500;
+  }
+
+  .job-filters-on span {
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+
+  .job-filters-on svg {
+    flex: none;
+    width: 18px;
+    height: 18px;
+    fill: none;
+    stroke: var(--accent);
+    stroke-width: 1.8;
+    stroke-linecap: round;
   }
 
   .job-filter input,
@@ -932,6 +1191,7 @@
   }
 
   .jobs-toolbar[data-filters="closed"] .job-filter:not(.job-filter-keywords),
+  .jobs-toolbar[data-filters="closed"] .job-filter-modes,
   .jobs-toolbar[data-filters="closed"] .job-filters-clear,
   .jobs-toolbar[data-filters="closed"][data-search="done"] .job-filter-secondary {
     display: none;
@@ -944,7 +1204,7 @@
   .jobs-list,
   .jobs-message[data-rows="none"][data-about="search"],
   .jobs-detail {
-    padding: 10px 20px calc(100px + env(safe-area-inset-bottom));
+    padding: 10px 20px calc(100px + var(--bar-room, 0px) + env(safe-area-inset-bottom));
     border-radius: 24px 24px 0 0;
   }
 
@@ -972,6 +1232,10 @@
 
   .applications-heading {
     padding-inline: 0;
+  }
+
+  .applications-remove-all {
+    margin-inline: 0;
   }
 
   .jobs:not([data-job]) .applications .job-row {
@@ -1018,6 +1282,12 @@
     color: var(--text-muted);
   }
 
+  .job-row-tags,
+  .job-row-status {
+    grid-column: 1 / -1;
+    margin-top: 4px;
+  }
+
   .job-row-meta p {
     display: inline;
   }
@@ -1062,7 +1332,7 @@
   }
 
   .jobs-detail {
-    padding: 0 20px calc(100px + env(safe-area-inset-bottom));
+    padding: 0 20px calc(100px + var(--bar-room, 0px) + env(safe-area-inset-bottom));
     border-radius: 0;
   }
 

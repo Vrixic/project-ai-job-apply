@@ -22,6 +22,7 @@ import {
   PreparationNotFoundError,
   RestrictedPacketStoreUnavailableError,
   StalePacketError,
+  UploadedResumeNotFoundError,
   UploadedResumeTooLargeError,
   VaultBindingsUnavailableError,
 } from "@ai-job-apply/applications-service";
@@ -147,6 +148,13 @@ export function projectApplicationsFailure(exception: unknown): ApplicationsFail
       "application_limit_reached",
       "Application limit reached",
       "The application limit has been reached",
+    );
+  }
+  if (exception instanceof UploadedResumeNotFoundError) {
+    return conflict(
+      "application_resume_unavailable",
+      "Resume is not available",
+      "The chosen resume is not available; choose another resume",
     );
   }
   if (exception instanceof UploadedResumeTooLargeError) {

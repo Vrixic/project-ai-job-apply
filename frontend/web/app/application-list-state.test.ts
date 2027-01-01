@@ -1,6 +1,6 @@
 import type { Application } from "@ai-job-apply/api-contracts";
 import { describe, expect, it } from "vitest";
-import { applicationWaiting } from "./application-list-state";
+import { applicationWaiting, canRemove } from "./application-list-state";
 
 const NOW = Date.parse("2027-01-01T12:00:00.000Z");
 const MINUTE = 60_000;
@@ -28,6 +28,38 @@ function waiting(
     NOW,
   );
 }
+
+describe("which application can be removed", () => {
+  const entry = (overrides: Record<string, unknown>) =>
+    canRemove({ attempts: [], currentAction: "none", ...overrides } as unknown as Application);
+
+  it.each(["submitting", "takeover", "reconciliation_required", "applied", "cancelled"])(
+    "never one that is %s",
+    (status) => {
+      expect(entry({ status })).toBe(false);
+    },
+  );
+  it.each(["started", "dispatched", "ambiguous", "taken_over"])(
+    "never one with an attempt that is %s, whatever its status says",
+    (status) => {
+      expect(entry({ status: "review_required", attempts: [{ status }] })).toBe(false);
+    },
+  );
+  it("not while it was approved and may have been sent by hand", () => {
+    expect(entry({ status: "approved", currentAction: "ready_to_submit" })).toBe(false);
+    expect(
+      entry({ status: "approved", currentAction: "re_review", packetAvailability: "withheld" }),
+    ).toBe(false);
+  });
+  it("one that is unfinished, also after the candidate said it was not sent", () => {
+    expect(entry({ status: "preparing" })).toBe(true);
+    expect(entry({ status: "review_required" })).toBe(true);
+    expect(
+      entry({ status: "review_required", attempts: [{ status: "reconciled_not_submitted" }] }),
+    ).toBe(true);
+    expect(entry({ status: "approved", currentAction: "re_review" })).toBe(true);
+  });
+});
 
 describe("what an application is waiting for", () => {
   it.each([
