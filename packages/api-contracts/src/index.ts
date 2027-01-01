@@ -210,6 +210,8 @@ export type ChoiceAnswer = components["schemas"]["ChoiceAnswer"];
 export type ApplicationRevisionRequest = components["schemas"]["ApplicationRevisionRequest"];
 export type StartApplicationSubmissionRequest =
   components["schemas"]["StartApplicationSubmissionRequest"];
+export type RecordApplicationSubmissionRequest =
+  components["schemas"]["RecordApplicationSubmissionRequest"];
 export type StartManualApplicationSubmissionRequest =
   components["schemas"]["StartManualApplicationSubmissionRequest"];
 export type ApplicationSubmissionStart = components["schemas"]["ApplicationSubmissionStart"];

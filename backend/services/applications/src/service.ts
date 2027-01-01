@@ -19,6 +19,7 @@ import type {
   GenerateNarrativeAnswerRequest,
   NarrativeAnswer,
   ReconcileApplicationAttemptRequest,
+  RecordApplicationSubmissionRequest,
   StartManualApplicationSubmissionRequest,
 } from "@ai-job-apply/api-contracts";
 import { compileComponentValidator } from "@ai-job-apply/api-contracts";
@@ -94,6 +95,7 @@ export type ApplicationStorePort = Pick<
   | "reopenForEdit"
   | "cancel"
   | "startAttempt"
+  | "recordSubmission"
   | "dispatchAttempt"
   | "recordResult"
   | "reconcile"
@@ -344,6 +346,16 @@ export interface ApplicationsApi {
     request: StartManualApplicationSubmissionRequest,
     idempotencyKey: string,
   ): Promise<ApplicationSubmissionStart>;
+  /**
+   * ADR-077: the candidate says they already submitted an application whose approval can no longer
+   * start one. It goes straight to submitted; no attempt is ever left open.
+   */
+  recordSubmission(
+    ownerUserId: string,
+    applicationId: string,
+    request: RecordApplicationSubmissionRequest,
+    idempotencyKey: string,
+  ): Promise<Application>;
   dispatchAttempt(
     ownerUserId: string,
     applicationId: string,
@@ -1171,6 +1183,42 @@ export class ApplicationsService implements ApplicationsApi {
           >,
           application: await this.present(ownerUserId, result.view),
         };
+  }
+
+  async recordSubmission(
+    ownerUserId: string,
+    applicationId: string,
+    request: RecordApplicationSubmissionRequest,
+    idempotencyKey: string,
+  ): Promise<Application> {
+    const { application, approval } = await this.dependencies.store.getApplication(
+      ownerUserId,
+      applicationId,
+    );
+    // A replay, or an approval that ran out, needs no other owner to answer. The transaction
+    // decides either way.
+    const current =
+      application.status === "approved" &&
+      approval &&
+      this.clock().getTime() < approval.expiresAt.getTime()
+        ? await this.dependencies.bindings.resolve({ ownerUserId, application, formHash: null })
+        : undefined;
+    const settled = await this.dependencies.store.recordSubmission({
+      ownerUserId,
+      applicationId,
+      expectedRevision: request.expectedRevision,
+      idempotencyKey,
+      ...(current ? { current } : {}),
+      evidence: {
+        kind: "user_attested",
+        observedAt: new Date(request.observedAt),
+        fingerprintSha256: request.fingerprintSha256,
+      },
+    });
+    const attempt = settled.view.attempts.find((candidate) => candidate.status === "confirmed");
+    if (!settled.replayed && attempt) this.attemptSettled(settled.view, attempt.id);
+    await this.discardTerminalMaterials(settled.view);
+    return this.present(ownerUserId, settled.view);
   }
 
   async dispatchAttempt(

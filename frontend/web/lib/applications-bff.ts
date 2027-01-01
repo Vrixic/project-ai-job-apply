@@ -40,6 +40,7 @@ export type ApplicationsOperation =
   | "cancel"
   | "startSubmission"
   | "startManualSubmission"
+  | "recordSubmission"
   | "dispatch"
   | "recordResult"
   | "reconcile";
@@ -244,6 +245,17 @@ const OPERATIONS: Readonly<Record<ApplicationsOperation, OperationSpec>> = {
     needsApplication: true,
     needsAttempt: false,
     echoesNestedApplicationId: true,
+  },
+  recordSubmission: {
+    method: "POST",
+    path: (id) => `/v1/applications/${id}/recorded-submissions`,
+    request: "RecordApplicationSubmissionRequest",
+    response: "Application",
+    success: 200,
+    idempotent: true,
+    needsApplication: true,
+    needsAttempt: false,
+    echoesApplicationId: true,
   },
   dispatch: {
     method: "POST",

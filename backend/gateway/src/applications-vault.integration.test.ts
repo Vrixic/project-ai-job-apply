@@ -92,6 +92,7 @@ suite("Applications selected vault owner composition", () => {
       return null;
     },
     async resolveActiveJobSummaries() {
+      if (state.jobGone) return { catalogRevision: "synthetic", items: [] } as never;
       return {
         catalogRevision: "synthetic",
         items: [
@@ -113,7 +114,7 @@ suite("Applications selected vault owner composition", () => {
   };
   const realProfile = new PostgresProfileStore(profileDb);
   const realSections = createProfileSectionStore(profileDb.client);
-  const state = { at: new Date() };
+  const state = { at: new Date(), jobGone: false };
   function runtime(enabled = true, afterMetadata?: () => void, admissionEnabled = true) {
     return createApplicationsRuntime({
       client: appDb,
@@ -164,6 +165,7 @@ suite("Applications selected vault owner composition", () => {
 
   async function fixture(expiry?: Date) {
     state.at = new Date();
+    state.jobGone = false;
     const owner = uuidv7();
     await profileDb.client`INSERT INTO identity.users (id) VALUES (${owner}::uuid)`;
     const command = {
@@ -457,6 +459,49 @@ suite("Applications selected vault owner composition", () => {
       expect((await f.api.history(f.owner, f.app.id, {})).entries.at(-1)?.kind).toBe(
         "submission_confirmed",
       );
+    },
+  );
+  it.each(["job_changed", "approval_expired", "vault_answer_changed"] as const)(
+    "records an already sent application after the approval lapsed: %s",
+    async (lapse) => {
+      const f = await fixture();
+      const approved = await approve(f);
+      const request = {
+        expectedRevision: approved.revision,
+        observedAt: state.at.toISOString(),
+        fingerprintSha256: "e".repeat(64),
+      };
+      // Good so far, so nothing is recorded and the approval stays.
+      await expect(f.api.recordSubmission(f.owner, f.app.id, request, key())).rejects.toMatchObject(
+        {
+          code: "APPROVAL_STILL_VALID",
+        },
+      );
+      expect((await f.api.get(f.owner, f.app.id)).revision).toBe(approved.revision);
+      if (lapse === "job_changed") state.jobGone = true;
+      if (lapse === "approval_expired")
+        state.at = new Date(Date.parse(approved.approval?.expiresAt ?? "") + 1);
+      if (lapse === "vault_answer_changed")
+        await vault.remove({
+          userId: f.owner,
+          id: f.selection.id,
+          expectedVersion: 1,
+          traceId: key(),
+        });
+      const receipt = key();
+      const result = await f.api.recordSubmission(f.owner, f.app.id, request, receipt);
+      expect(result).toMatchObject({ status: "applied", attempts: [{ status: "confirmed" }] });
+      const replay = await f.api.recordSubmission(f.owner, f.app.id, request, receipt);
+      expect(replay.revision).toBe(result.revision);
+      expect(
+        (await f.api.history(f.owner, f.app.id, {})).entries.find(
+          ({ kind }) => kind === "attempt_started",
+        )?.reasonCode,
+      ).toBe(lapse);
+      state.jobGone = false;
+      await expect(f.api.create(f.owner, jobId, key())).rejects.toMatchObject({
+        name: "ApplicationAlreadyExistsError",
+      });
     },
   );
   it.each(["submitted", "not_submitted"] as const)(

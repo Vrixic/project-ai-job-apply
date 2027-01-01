@@ -1699,4 +1699,168 @@ describeWithDatabase("PostgresApplicationStore", () => {
       expect(replay.view.attempts).toHaveLength(1);
     });
   });
+
+  describe("recording a submission that already happened (ADR-077)", () => {
+    const attested: ConfirmationEvidence = {
+      kind: "user_attested",
+      observedAt: new Date("2026-09-18T12:00:05.000Z"),
+      fingerprintSha256: HASH_A,
+    };
+    const goneJob = { ...bindings, jobRevision: "f".repeat(64), formHash: null };
+
+    function recordOf(context: Awaited<ReturnType<typeof approved>>) {
+      return {
+        ownerUserId: context.ownerUserId,
+        applicationId: context.applicationId,
+        expectedRevision: context.approvedView.application.revision,
+        idempotencyKey: key("record"),
+        evidence: attested,
+      };
+    }
+
+    async function expectUntouched(context: Awaited<ReturnType<typeof approved>>) {
+      const view = await store.getApplication(context.ownerUserId, context.applicationId);
+      expect(view.application).toEqual(context.approvedView.application);
+      expect(view.approval).toEqual(context.approvedView.approval);
+      expect(view.attempts).toHaveLength(0);
+    }
+
+    it("goes straight to applied for a gone job, bound to the approved packet and approval", async () => {
+      const context = await approved();
+      const { view, replayed } = await store.recordSubmission({
+        ...recordOf(context),
+        current: goneJob,
+      });
+      expect(replayed).toBe(false);
+      expect(view.application.status).toBe("applied");
+      expect(view.attempts).toHaveLength(1);
+      expect(view.attempts[0]).toMatchObject({
+        status: "confirmed",
+        adapterId: "manual",
+        packetHash: context.approvedView.currentPacket?.packetHash,
+        approvalId: context.approvedView.approval?.id,
+        evidence: { kind: "user_attested", fingerprintSha256: HASH_A },
+      });
+      expect(view.attempts[0]?.dispatchedAt).toBeUndefined();
+      const history = await store.getHistory(context.ownerUserId, context.applicationId, {
+        limit: 50,
+      });
+      expect(
+        history.entries.slice(-3).map(({ kind, reasonCode }) => [kind, reasonCode ?? null]),
+      ).toEqual([
+        ["attempt_started", "job_changed"],
+        ["takeover_requested", null],
+        ["submission_confirmed", null],
+      ]);
+      const events = await client<{ event_type: string }[]>`
+        SELECT event_type FROM applications.outbox
+        WHERE application_id = ${context.applicationId} AND event_type = 'application.applied.v1'`;
+      expect(events).toHaveLength(1);
+    });
+
+    it("records an expired approval without other bindings, and never lets it start one", async () => {
+      const context = await approved();
+      const other = await approved();
+      const before = now;
+      now = new Date(now.getTime() + MAX_APPROVAL_AGE_MS + 1);
+      try {
+        const { view } = await store.recordSubmission(recordOf(context));
+        expect(view.application.status).toBe("applied");
+        expect(view.attempts).toMatchObject([{ status: "confirmed" }]);
+        const start = await store.startAttempt({
+          ownerUserId: other.ownerUserId,
+          applicationId: other.applicationId,
+          expectedRevision: other.approvedView.application.revision,
+          idempotencyKey: key("expired-start"),
+          current: bindings,
+          adapterId: "greenhouse",
+          adapterVersion: "1.0.0",
+        });
+        expect(start.kind).toBe("approval_invalidated");
+        expect(start.view.attempts).toHaveLength(0);
+      } finally {
+        now = before;
+      }
+    });
+
+    it("refuses and changes nothing while the approval is good or only the form was not checked", async () => {
+      const context = await approved();
+      for (const current of [bindings, { ...bindings, formHash: null }, undefined]) {
+        await expect(
+          store.recordSubmission({ ...recordOf(context), ...(current ? { current } : {}) }),
+        ).rejects.toMatchObject({ code: "APPROVAL_STILL_VALID" });
+      }
+      await expectUntouched(context);
+    });
+
+    it("replays a repeated answer, and refuses a different or later one", async () => {
+      const context = await approved();
+      const command = { ...recordOf(context), current: goneJob };
+      const first = await store.recordSubmission(command);
+      // The live bindings may have moved before the retry; they are not part of the request.
+      const { current: _current, ...withoutBindings } = command;
+      const same = await store.recordSubmission(withoutBindings);
+      expect(same.replayed).toBe(true);
+      expect(same.view).toEqual(first.view);
+      await expect(
+        store.recordSubmission({
+          ...command,
+          evidence: { ...attested, fingerprintSha256: HASH_B },
+        }),
+      ).rejects.toMatchObject({ name: "ApplicationIdempotencyConflictError" });
+      await expect(store.recordSubmission(recordOf(context))).rejects.toMatchObject({
+        name: "ApplicationRevisionConflictError",
+      });
+      await expect(
+        store.recordSubmission({
+          ...command,
+          expectedRevision: first.view.application.revision,
+          idempotencyKey: key("record-again"),
+        }),
+      ).rejects.toMatchObject({ code: "NOT_APPROVED" });
+      const view = await store.getApplication(context.ownerUserId, context.applicationId);
+      expect(view.attempts).toHaveLength(1);
+    });
+
+    it("keeps one record when two answers race, and blocks another application for the job", async () => {
+      const context = await approved();
+      const results = await Promise.allSettled(
+        [0, 1, 2, 3].map(() => store.recordSubmission({ ...recordOf(context), current: goneJob })),
+      );
+      expect(results.filter(({ status }) => status === "fulfilled")).toHaveLength(1);
+      const view = await store.getApplication(context.ownerUserId, context.applicationId);
+      expect(view.attempts).toHaveLength(1);
+      await expect(
+        store.createApplication({
+          ownerUserId: context.ownerUserId,
+          canonicalJobId: view.application.canonicalJobId,
+          idempotencyKey: key("duplicate"),
+        }),
+      ).rejects.toMatchObject({ name: "ApplicationAlreadyExistsError" });
+    });
+
+    it("refuses an application that is being sent, and another person's", async () => {
+      const context = await approved();
+      await expect(
+        store.recordSubmission({ ...recordOf(context), ownerUserId: uuidv7(), current: goneJob }),
+      ).rejects.toMatchObject({ name: "ApplicationNotFoundError" });
+      await expectUntouched(context);
+      const started = await store.startAttempt({
+        ownerUserId: context.ownerUserId,
+        applicationId: context.applicationId,
+        expectedRevision: context.approvedView.application.revision,
+        idempotencyKey: key("live-run"),
+        current: bindings,
+        adapterId: "greenhouse",
+        adapterVersion: "1.0.0",
+      });
+      await expect(
+        store.recordSubmission({
+          ...recordOf(context),
+          expectedRevision: started.view.application.revision,
+          current: goneJob,
+        }),
+      ).rejects.toMatchObject({ code: "NOT_APPROVED" });
+    });
+  });
 });

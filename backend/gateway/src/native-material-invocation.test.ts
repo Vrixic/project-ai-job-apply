@@ -65,77 +65,80 @@ function fixture() {
   return { read, observed };
 }
 
-it.each(["approval", "submissions", "manual-submissions", `attempts/${other}/dispatch`])(
-  "forwards the original caller only to native HEAD through Lambda %s",
-  async (command) => {
-    const f = fixture();
-    const bridge = createInvocationPrincipalBridge();
-    const path = `/v1/applications/${app}/${command}`;
-    const token = "synthetic.original.jwt";
-    const server = Fastify();
-    server.post(path, async (incoming) => {
-      const internal = incoming.headers.authorization?.slice(7) ?? "";
-      expect(incoming.headers.authorization).not.toBe(`Bearer ${token}`);
-      expect((await bridge.verifier.verify(internal)).subject).toBe("synthetic|owner");
-      await withNativeMaterialCredential(owner, app, internal, f.read);
-      return {};
-    });
-    await server.ready();
-    const handler = createApiGatewayHandler({
-      issuer,
-      audience,
-      principalBridge: bridge,
-      app: Promise.resolve({
-        inject: ({ headers, url, payload }) =>
-          server.inject({
-            method: "POST",
-            headers,
-            url,
-            ...(payload === undefined ? {} : { payload }),
-          }),
-      }),
-    });
-    const result = await handler({
-      version: "2.0",
-      routeKey: `POST ${path}`,
-      rawPath: path,
-      rawQueryString: "",
-      headers: {
-        authorization: `Bearer ${token}`,
-        ...(command.startsWith("attempts/") ? {} : { "content-type": "application/json" }),
-      },
-      ...(command.startsWith("attempts/") ? {} : { body: "{}" }),
-      isBase64Encoded: false,
-      requestContext: {
-        accountId: "123456789012",
-        apiId: "synthetic-api",
-        domainName: "api.example.test",
-        domainPrefix: "api",
-        stage: "$default",
-        time: "12/Oct/2026:17:00:00 +0000",
-        timeEpoch: 1791824400000,
-        routeKey: `POST ${path}`,
-        requestId: "synthetic-request",
-        http: {
+it.each([
+  "approval",
+  "submissions",
+  "manual-submissions",
+  "recorded-submissions",
+  `attempts/${other}/dispatch`,
+])("forwards the original caller only to native HEAD through Lambda %s", async (command) => {
+  const f = fixture();
+  const bridge = createInvocationPrincipalBridge();
+  const path = `/v1/applications/${app}/${command}`;
+  const token = "synthetic.original.jwt";
+  const server = Fastify();
+  server.post(path, async (incoming) => {
+    const internal = incoming.headers.authorization?.slice(7) ?? "";
+    expect(incoming.headers.authorization).not.toBe(`Bearer ${token}`);
+    expect((await bridge.verifier.verify(internal)).subject).toBe("synthetic|owner");
+    await withNativeMaterialCredential(owner, app, internal, f.read);
+    return {};
+  });
+  await server.ready();
+  const handler = createApiGatewayHandler({
+    issuer,
+    audience,
+    principalBridge: bridge,
+    app: Promise.resolve({
+      inject: ({ headers, url, payload }) =>
+        server.inject({
           method: "POST",
-          path,
-          protocol: "HTTP/1.1",
-          sourceIp: "203.0.113.1",
-          userAgent: "synthetic-test",
-        },
-        authorizer: {
-          jwt: {
-            claims: { iss: issuer, sub: "synthetic|owner", aud: audience },
-            scopes: ["applications:read", "applications:write"],
-          },
+          headers,
+          url,
+          ...(payload === undefined ? {} : { payload }),
+        }),
+    }),
+  });
+  const result = await handler({
+    version: "2.0",
+    routeKey: `POST ${path}`,
+    rawPath: path,
+    rawQueryString: "",
+    headers: {
+      authorization: `Bearer ${token}`,
+      ...(command.startsWith("attempts/") ? {} : { "content-type": "application/json" }),
+    },
+    ...(command.startsWith("attempts/") ? {} : { body: "{}" }),
+    isBase64Encoded: false,
+    requestContext: {
+      accountId: "123456789012",
+      apiId: "synthetic-api",
+      domainName: "api.example.test",
+      domainPrefix: "api",
+      stage: "$default",
+      time: "12/Oct/2026:17:00:00 +0000",
+      timeEpoch: 1791824400000,
+      routeKey: `POST ${path}`,
+      requestId: "synthetic-request",
+      http: {
+        method: "POST",
+        path,
+        protocol: "HTTP/1.1",
+        sourceIp: "203.0.113.1",
+        userAgent: "synthetic-test",
+      },
+      authorizer: {
+        jwt: {
+          claims: { iss: issuer, sub: "synthetic|owner", aud: audience },
+          scopes: ["applications:read", "applications:write"],
         },
       },
-    } as AuthorizedHttpApiEvent);
-    expect(result.statusCode).toBe(200);
-    expect(f.observed).toEqual([`Bearer ${token}`]);
-    await server.close();
-  },
-);
+    },
+  } as AuthorizedHttpApiEvent);
+  expect(result.statusCode).toBe(200);
+  expect(f.observed).toEqual([`Bearer ${token}`]);
+  await server.close();
+});
 
 it("isolates concurrent credentials and refuses foreign capability/application and detached reuse", async () => {
   const f = fixture();

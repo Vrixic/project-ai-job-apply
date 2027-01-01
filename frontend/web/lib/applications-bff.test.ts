@@ -419,6 +419,48 @@ describe("Applications browser boundary", () => {
     expect(refusedOwner.status).toBe(503);
   });
 
+  it("forwards a record of an application that was already sent, for the addressed one only", async () => {
+    const body = {
+      expectedRevision: 3,
+      observedAt: "2027-01-01T12:00:00.000Z",
+      fingerprintSha256: "a".repeat(64),
+    };
+    const applied = application({ status: "applied", currentAction: "none" });
+    const { fetch, deps } = harness(() => json(applied));
+    const params = { applicationId: APP };
+    const response = await applicationsRoute("recordSubmission", post("/x", body), params, deps);
+    expect(response.status).toBe(200);
+    const [url, init] = fetch.mock.calls[0] as unknown as [URL, RequestInit];
+    expect(String(url)).toBe(`http://localhost:4000/v1/applications/${APP}/recorded-submissions`);
+    expect(init.body).toBe(JSON.stringify(body));
+
+    const invalid = harness(() => json(applied));
+    const refused = await applicationsRoute(
+      "recordSubmission",
+      post("/x", { expectedRevision: 3 }),
+      params,
+      invalid.deps,
+    );
+    expect(refused.status).toBe(400);
+    expect(invalid.fetch).not.toHaveBeenCalled();
+
+    // A platform without this route: the page tells it apart and uses the ordinary path.
+    const older = harness(() => problem(404, "not_found"));
+    const unknown = await applicationsRoute(
+      "recordSubmission",
+      post("/x", body),
+      params,
+      older.deps,
+    );
+    expect(unknown.status).toBe(404);
+    expect(await unknown.json()).toMatchObject({ code: "not_found" });
+
+    const foreign = harness(() => json(application({ id: JOB, status: "applied" })));
+    expect(
+      (await applicationsRoute("recordSubmission", post("/x", body), params, foreign.deps)).status,
+    ).toBe(503);
+  });
+
   it("projects declared upstream problems to fixed value-free bodies", async () => {
     const { deps } = harness(() => problem(409, "application_packet_stale"));
     const response = await applicationsRoute(

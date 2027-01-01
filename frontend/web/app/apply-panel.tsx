@@ -48,20 +48,15 @@ export type ExtensionHandoffState =
   /** There is no extension to hand anything to: the candidate fills in the form. */
   | { phase: "by_hand" };
 
-/**
- * Why the platform can no longer record an approved application as submitted: its job is gone, its
- * answers cannot be read, or the approval or a file in it ran out. Asked to, it would end the
- * approval instead, as if nothing had been sent.
- */
-export type OutcomeClosed = "gone" | "withheld" | "lapsed";
+const UNRECORDED_CODES: ReadonlySet<string> = new Set([
+  "application_attempt_refused",
+  "not_found",
+  "applications_unavailable",
+]);
 
-const NOT_RECORDABLE: Record<OutcomeClosed, string> = {
-  gone: "We cannot record that any more, because this job is gone. Nothing was changed, and the application stays in your list. Do not apply again.",
-  withheld:
-    "We cannot open this application right now, so we cannot record that yet. Nothing was changed. Do not apply again. Try again later.",
-  lapsed:
-    "We cannot record that any more, because too much time has passed since you pressed Apply. Nothing was changed, and the application stays in your list. Do not apply again.",
-};
+/** Shown when a closed application could not be logged. Nothing was changed by asking. */
+const NOT_RECORDED =
+  "We could not record that. Nothing was changed, and the application stays in your list. Do not apply again. Try again later.";
 
 /**
  * Shown once the candidate pressed Apply. The employer page is open and, when the extension is
@@ -72,8 +67,9 @@ const NOT_RECORDABLE: Record<OutcomeClosed, string> = {
  * anywhere else the candidate submits by hand. Whether it was submitted is asked right here, and
  * saying it was not takes a second step that warns about sending a duplicate.
  *
- * With `closed` only that question is left. "I did not" ends the approval; "I submitted it" cannot
- * be recorded, so it says so and changes nothing.
+ * With `closed` only that question is left, because nothing can be sent from the approval any more:
+ * the job is gone, the answers cannot be read, or the approval or a file in it ran out. "I did not"
+ * ends the approval; "I submitted it" logs what was already sent.
  */
 export function ApplyPanel({
   application,
@@ -81,7 +77,7 @@ export function ApplyPanel({
   handoff = { phase: "none" },
   checkingOutcome = false,
   resumeFileName,
-  closed,
+  closed = false,
   onRecordSubmission,
   onStartOver,
   fetchImplementation,
@@ -94,7 +90,7 @@ export function ApplyPanel({
   /** Names the own resume in the application, when the candidate has several. */
   resumeFileName?: string | undefined;
   /** Set when only the question can still be asked. */
-  closed?: OutcomeClosed | undefined;
+  closed?: boolean;
   /** Records what the candidate says happened on the employer's page. */
   onRecordSubmission(input: {
     outcome: "submitted" | "not_submitted";
@@ -140,10 +136,6 @@ export function ApplyPanel({
 
   async function recordSubmission(outcome: "submitted" | "not_submitted") {
     if ((expired && !closed) || formUnconfirmed) return;
-    if (closed && outcome === "submitted") {
-      setMessage(NOT_RECORDABLE[closed]);
-      return;
-    }
     setRecording(true);
     setMessage(undefined);
     try {
@@ -153,9 +145,11 @@ export function ApplyPanel({
       // A known failure code carries its own fixed copy; anything else keeps the general text.
       const code = error instanceof Error ? error.message : "";
       setMessage(
-        applicationsProblemCode(code) === code
-          ? applicationsProblemCopy(code)
-          : "That did not go through. Check the application state and try again.",
+        closed && outcome === "submitted" && UNRECORDED_CODES.has(code)
+          ? NOT_RECORDED
+          : applicationsProblemCode(code) === code
+            ? applicationsProblemCopy(code)
+            : "That did not go through. Check the application state and try again.",
       );
     } finally {
       setRecording(false);

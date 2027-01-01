@@ -1,5 +1,5 @@
 import { sha256Hex } from "./canonical.js";
-import type { ApprovalValidity } from "./packet.js";
+import type { ApprovalInvalidReason, ApprovalValidity } from "./packet.js";
 import type { ApplicationStatus } from "./state-machine.js";
 
 /**
@@ -64,6 +64,7 @@ export class AttemptRefusedError extends Error {
   readonly code:
     | "NOT_APPROVED"
     | "APPROVAL_INVALID"
+    | "APPROVAL_STILL_VALID"
     | "ATTEMPT_IN_FLIGHT"
     | "AMBIGUOUS_UNRECONCILED"
     | "ALREADY_SUBMITTED"
@@ -100,6 +101,32 @@ export interface AttemptStartContext {
 export function planAttemptStart(context: AttemptStartContext): number {
   if (context.applicationStatus !== "approved") throw new AttemptRefusedError("NOT_APPROVED");
   if (!context.approval.valid) throw new AttemptRefusedError("APPROVAL_INVALID");
+  return nextAttemptSequence(context);
+}
+
+/**
+ * The candidate says they already submitted an application whose approval can no longer start one:
+ * its job left the catalog, the approval ran out, or something it was bound to changed (ADR-077).
+ * Nothing is started, so the lapse does not matter; what was approved still has to be intact, and
+ * an attempt that holds the packet still refuses. While the approval is good the ordinary manual
+ * path applies. A missing or different form is not a lapse: that path asks for the form check.
+ */
+export function planSubmissionRecord(context: AttemptStartContext): {
+  sequence: number;
+  lapse: ApprovalInvalidReason;
+} {
+  if (context.applicationStatus !== "approved") throw new AttemptRefusedError("NOT_APPROVED");
+  const reasons = context.approval.valid ? [] : context.approval.reasons;
+  if (reasons.includes("packet_hash_mismatch")) throw new AttemptRefusedError("APPROVAL_INVALID");
+  const lapse = reasons.find((reason) => reason !== "form_changed");
+  if (!lapse) throw new AttemptRefusedError("APPROVAL_STILL_VALID");
+  return { sequence: nextAttemptSequence(context), lapse };
+}
+
+/** Refuses while an attempt holds this exact packet; otherwise numbers the next one. */
+function nextAttemptSequence(
+  context: Pick<AttemptStartContext, "attempts" | "packetHash">,
+): number {
   for (const attempt of context.attempts) {
     if (attempt.packetHash !== context.packetHash) continue;
     if (attempt.status === "confirmed") throw new AttemptRefusedError("ALREADY_SUBMITTED");

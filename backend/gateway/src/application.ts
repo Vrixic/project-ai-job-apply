@@ -101,6 +101,7 @@ function unavailableApplications(): ApplicationsApi {
     cancel: fail,
     startSubmission: fail,
     startManualSubmission: fail,
+    recordSubmission: fail,
     dispatchAttempt: fail,
     recordResult: fail,
     reconcile: fail,
