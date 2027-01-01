@@ -15,6 +15,18 @@ describe("groundedJobSkills", () => {
     ).toEqual(["Python", "sql", "Data modeling", "dbt", "Driver's license"]);
   });
 
+  it("starts a tag with a capital unless its small letters may be the real name", () => {
+    const given = ["root cause analysis", "node.js", "art direction", "low-code tools"];
+    const same = ["dbt", "dbt Cloud", "iOS", "macOS", "gRPC", "AWS"];
+    expect(names([...given, ...same].join(", "), ...given, ...same)).toEqual([
+      "Root cause analysis",
+      "Node.js",
+      "Art direction",
+      "Low-code tools",
+      ...same,
+    ]);
+  });
+
   it("does not find a short name inside a longer one", () => {
     expect(names("JavaScript, C++, C# and R&D. Google Docs.", "Java", "C", "R", "D", "Go")).toEqual(
       [],

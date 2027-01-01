@@ -16,7 +16,7 @@ describe("JobSkillsGateway", () => {
     await expect(gateway(says(good)).read(posting)).resolves.toEqual({
       skills: [{ name: "Conduit bending", level: "asked" }],
       model,
-      promptVersion: "job-skills-v1",
+      promptVersion: "job-skills-v2",
     });
     await expect(gateway(says('{"skills":[]}')).read(posting)).resolves.toMatchObject({
       skills: [],

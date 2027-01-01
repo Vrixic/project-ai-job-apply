@@ -26,7 +26,7 @@ describeWithDatabase("skills read from postings", () => {
   const catalog = new PostgresJobCatalog(client, {
     searchCursorKeys: { active: { id: "test-v1", key: Buffer.alloc(32, 1) } },
   });
-  const store = new PostgresJobSkillsStore(client);
+  const store = new PostgresJobSkillsStore(client, "job-skills-v1");
 
   afterAll(async () => {
     await client`UPDATE jobs.canonical_jobs SET delisted_at = now() WHERE expires_at > ${now.toISOString()}`;
@@ -170,5 +170,13 @@ describeWithDatabase("skills read from postings", () => {
       read: inspected.missing,
     });
     expect((await store.inspect(now)).missing).toBe(0);
+
+    // A new question may be asked about jobs read with the old one; until then they keep their skills.
+    const next = new PostgresJobSkillsStore(client, "job-skills-v2");
+    const old = await next.inspect(now);
+    expect(old.missing).toBeGreaterThanOrEqual(inspected.missing);
+    await next.queueMissing(old.fingerprint, now);
+    expect(await read(id)).toMatchObject({ skills: answer("SQL").skills, due: expect.any(String) });
+    await client`UPDATE jobs.canonical_jobs SET skills_due_at = NULL WHERE expires_at > ${now.toISOString()}`;
   });
 });

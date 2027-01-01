@@ -44,7 +44,7 @@ export interface JobSkillsPass {
 
 export interface JobSkillsSnapshot {
   schemaVersion: 1;
-  /** Postings people can find whose current text has not been read for skills. */
+  /** Postings people can find whose current text has not been read for skills with the current question. */
   missing: number;
   /** Names exactly those postings. Queue refuses any other set. */
   fingerprint: string;
@@ -71,7 +71,11 @@ export async function queueJobSkills(
 }
 
 export class PostgresJobSkillsStore {
-  constructor(private readonly client: postgres.Sql) {}
+  /** `promptVersion` is the question asked today: a posting read with another one can be read again. */
+  constructor(
+    private readonly client: postgres.Sql,
+    private readonly promptVersion: string,
+  ) {}
 
   /** Counts the attempt before the model is asked, so a crash cannot make attempts unlimited. */
   async claim(now: Date): Promise<ClaimedPosting | null> {
@@ -134,17 +138,17 @@ export class PostgresJobSkillsStore {
 
   /** Operator only. Counts what a queue command would do, without changing anything. */
   async inspect(now: Date): Promise<JobSkillsSnapshot> {
-    return snapshot(await missing(this.client, now));
+    return snapshot(await missing(this.client, this.promptVersion, now));
   }
 
   /**
    * Operator only. Queues exactly the inspected postings, at most 200 at a time. Safe to repeat: a
-   * posting whose current text was read, or that waits in the queue, is never picked.
+   * posting whose current text was read with the current question, or that waits in the queue, is never picked.
    */
   async queueMissing(expectedFingerprint: string, now: Date): Promise<{ queued: number }> {
     if (!/^[a-f0-9]{64}$/u.test(expectedFingerprint)) throw new Error("JobSkillsQueueRejected");
     return this.client.begin(async (transaction) => {
-      const ids = await missing(transaction, now);
+      const ids = await missing(transaction, this.promptVersion, now);
       if (snapshot(ids).fingerprint !== expectedFingerprint)
         throw new Error("JobSkillsQueueSnapshotChanged");
       if (ids.length === 0) return { queued: 0 };
@@ -160,12 +164,14 @@ export class PostgresJobSkillsStore {
 
 async function missing(
   client: postgres.Sql | postgres.TransactionSql,
+  promptVersion: string,
   now: Date,
 ): Promise<string[]> {
   const rows = await client<{ id: string }[]>`
     SELECT id FROM jobs.canonical_jobs
     WHERE skills_due_at IS NULL
-      AND (skills IS NULL OR skills_record ->> 'descriptionHash' IS DISTINCT FROM description_hash)
+      AND (skills IS NULL OR skills_record ->> 'descriptionHash' IS DISTINCT FROM description_hash
+        OR skills_record ->> 'promptVersion' IS DISTINCT FROM ${promptVersion})
       AND status = 'active' AND delisted_at IS NULL
       AND expires_at > ${now.toISOString()}::timestamptz AND btrim(description) <> ''
     ORDER BY id LIMIT ${MAXIMUM_QUEUED_PER_COMMAND}

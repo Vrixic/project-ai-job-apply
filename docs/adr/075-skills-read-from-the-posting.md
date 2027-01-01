@@ -2,7 +2,8 @@
 
 Status: Accepted by owner direction, 2026-12-31 ("add a new section to the jobs we have in our catalog
 called Skills, these will come from the job posting and the AI"). The owner chose design A, tags, from
-three mock-ups. Off by default. Not released.
+three mock-ups. Released to development on
+2027-01-01 and switched on there; amended the same day, below.
 
 Adds a third use of the OpenAI model that [ADR-066](066-ai-review-decides-shared-jobs.md) uses, built
 like [ADR-072](072-ai-chosen-department.md). It changes nothing about how the review decides.
@@ -41,6 +42,20 @@ What a job asks for is spread through a long description. A short list lets a ca
 10. **Existing jobs only by command.** An operator inspects, then queues exactly what was inspected.
     [Runbook](../operations/job-skills.md).
 11. **Its own switch**, `job_skills_enabled`, off by default. It needs `ai_review_enabled`.
+
+## Amendment, 2027-01-01: better picks
+
+The owner asked to improve the picks before existing jobs are filled. The first real reading listed
+duty phrases such as "automation tools" ahead of Docker and Python.
+
+1. **Question 2** (`job-skills-v2`): only names a person would put in the skills list of a resume, no
+   duties or general words, the named tools, languages, licenses and certificates first, and at most 20.
+   The limit of 30 in code stays.
+2. **Tags start with a capital letter.** Code does this, and the model may change only capital letters.
+   Short names that are written small, such as dbt and iOS, stay. The words must still stand in the
+   posting.
+3. **A job read with an older question can be read again**, by the same operator command as existing
+   jobs, never by itself. It keeps its skills until the new answer is stored.
 
 ## Consequences
 

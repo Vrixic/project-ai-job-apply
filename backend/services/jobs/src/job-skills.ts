@@ -41,6 +41,16 @@ function namedIn(text: string, name: string): boolean {
   return false;
 }
 
+/**
+ * "root cause analysis" becomes "Root cause analysis". A short word alone, such as dbt, or with a
+ * capital close behind, such as iOS or dbt Cloud, stays: its small letters may be the real name.
+ */
+function capitalized(name: string): string {
+  return /^(?:\p{Ll}{4}|\p{Ll}+[ -]\p{Ll})/u.test(name)
+    ? name.charAt(0).toUpperCase() + name.slice(1)
+    : name;
+}
+
 /** The given skills that the description really names, each once. Anything else is dropped. */
 export function groundedJobSkills(skills: unknown, description: string): JobSkill[] {
   if (!Array.isArray(skills)) return [];
@@ -63,7 +73,7 @@ export function groundedJobSkills(skills: unknown, description: string): JobSkil
       !namedIn(text, words)
     )
       continue;
-    kept.set(words, { name, level });
+    kept.set(words, { name: capitalized(name), level });
   }
   return [...kept.values()];
 }
