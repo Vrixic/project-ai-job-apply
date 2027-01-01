@@ -256,6 +256,22 @@ describe("AppliedJobsPanel", () => {
     expect(container.textContent).toContain("This job can no longer be viewed.");
   });
 
+  it("still leads to the question whether it was submitted when the posting is gone", async () => {
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async (input: RequestInfo | URL) =>
+        String(input).endsWith("/api/platform/applications/search")
+          ? respond({ items: [application({ status: "reconciliation_required" })] })
+          : respond({ code: "not_found" }, 404),
+      ),
+    );
+    act(() => root.render(<AppliedJobsPanel authenticated />));
+    await flush();
+    expect(container.querySelector(`a.button-link[href="/jobs?job=${JOB_1}"]`)?.textContent).toBe(
+      "Answer",
+    );
+  });
+
   it("names the job from the application's own copy when its posting is gone", async () => {
     vi.stubGlobal(
       "fetch",

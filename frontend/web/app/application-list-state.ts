@@ -11,6 +11,10 @@ export interface ApplicationWaiting {
   outcomeNeeded?: boolean;
 }
 
+/** It may have been sent: only the candidate can still say, even when its posting is gone. */
+export const mayHaveBeenSent = ({ status }: Application): boolean =>
+  status === "submitting" || status === "takeover" || status === "reconciliation_required";
+
 /** What an application that is not submitted is waiting for. */
 export function applicationWaiting(
   application: Application,

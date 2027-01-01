@@ -4,7 +4,9 @@ import type { CanonicalJobDetail } from "@ai-job-apply/api-contracts";
 import { resolveProductBrand } from "@ai-job-apply/config/brand";
 import { useContext, useEffect, useId, useRef, useState } from "react";
 import { createPortal } from "react-dom";
+import { findLiveApplication } from "../lib/applications-client";
 import { parseJobDetail } from "../lib/job-detail";
+import { mayHaveBeenSent } from "./application-list-state";
 import { ApplicationsWorkspace } from "./applications-workspace";
 import { JobDescriptionView } from "./job-description-view";
 import { JobPostingSlot } from "./job-posting-slot";
@@ -52,6 +54,26 @@ function failureMessage(status: number): string {
   if (status === 403) return "Your session is not allowed to view job details and sources.";
   if (status === 404) return "This posting is no longer available.";
   return unavailableMessage;
+}
+
+/**
+ * The apply step for a job whose posting is gone, only while an earlier application still
+ * waits for the candidate to say whether they submitted it. Nothing new can be started from here.
+ */
+function UnansweredApplication({ jobId }: { jobId: string }) {
+  const [applicationId, setApplicationId] = useState<string>();
+  useEffect(() => {
+    const controller = new AbortController();
+    setApplicationId(undefined);
+    void findLiveApplication(jobId, { signal: controller.signal }).then((found) => {
+      if (controller.signal.aborted || !found.ok || !found.application) return;
+      if (mayHaveBeenSent(found.application)) setApplicationId(found.application.id);
+    });
+    return () => controller.abort();
+  }, [jobId]);
+  return applicationId ? (
+    <ApplicationsWorkspace jobId={jobId} applicationId={applicationId} requireBasics />
+  ) : null;
 }
 
 /**
@@ -254,7 +276,11 @@ export function JobDetailView({
                 <p role="alert" data-job-gone={result.gone ? "true" : undefined}>
                   {result.message}
                 </p>
-                {result.gone ? null : (
+                {result.gone ? (
+                  applicationsUiEnabled ? (
+                    <UnansweredApplication jobId={jobId} />
+                  ) : null
+                ) : (
                   <button className="secondary-button" type="button" onClick={() => void load()}>
                     Try again
                   </button>

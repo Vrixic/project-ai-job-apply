@@ -3,7 +3,6 @@
 import { afterEach, describe, expect, it } from "vitest";
 import { missingBasics } from "./application-basics";
 import {
-  extensionInstallUrl,
   rememberReturn,
   SETUP_SETTLED_COOKIE,
   settleSetup,
@@ -52,16 +51,6 @@ describe("setupSteps", () => {
   });
   it("leaves the extension out where the website offers none", () => {
     expect(setupSteps([], undefined).map((step) => step.key)).not.toContain("extension");
-  });
-});
-
-describe("extensionInstallUrl", () => {
-  it("uses a public https page and nothing else", () => {
-    expect(extensionInstallUrl("https://store.example.test/applydash")).toBe(
-      "https://store.example.test/applydash",
-    );
-    for (const value of [undefined, "", "http://store.example.test", "javascript:alert(1)"])
-      expect(extensionInstallUrl(value)).toBe("/extension-support");
   });
 });
 

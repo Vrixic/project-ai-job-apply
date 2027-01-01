@@ -29,10 +29,10 @@ export default function ExtensionSupportPage() {
         </p>
         <ol>
           <li>
-            In {productBrand.name}, open a job and press Apply. Check what will be sent and approve
-            it.
+            In {productBrand.name}, open a job, pick the resume to send and press Apply. The
+            employer&apos;s page opens in a new tab.
           </li>
-          <li>Open the employer&apos;s form and keep the {productBrand.name} tab open.</li>
+          <li>Go to the employer&apos;s form and keep the {productBrand.name} tab open.</li>
           <li>
             On the employer&apos;s page, press the {productBrand.name} icon in Chrome&apos;s toolbar
             to open the extension.

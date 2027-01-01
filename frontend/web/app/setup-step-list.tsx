@@ -1,7 +1,9 @@
 "use client";
 
+import Link from "next/link";
+import { extensionInstallUrl } from "../lib/extension-install";
 import { nativeExtensionId, nativeExtensionMessenger } from "../lib/native-extension-transfer";
-import { extensionInstallUrl, type SetupStep } from "../lib/setup-steps";
+import type { SetupStep } from "../lib/setup-steps";
 import { profileHrefFor, type SetupOrigin } from "./profile-href";
 
 /** Whether the extension answers this page; undefined where the website offers none. */
@@ -12,7 +14,8 @@ export function extensionPresence(): "installed" | "missing" | undefined {
 
 /**
  * The steps before a first application. Only the first unfinished one has a button, so there is one
- * thing to do next; the title of a later one is a link, for whoever wants another order.
+ * thing to do next; the title of a later one is a link, for whoever wants another order. The pages
+ * open inside the app, so answers typed for an application are still there on the way back.
  */
 export function SetupStepList({
   steps,
@@ -48,22 +51,22 @@ export function SetupStepList({
                   {step.done || step === next ? (
                     step.title
                   ) : (
-                    <a href={href} onClick={onOpen}>
+                    <Link href={href} {...(onOpen ? { onClick: onOpen } : {})}>
                       {step.title}
-                    </a>
+                    </Link>
                   )}
                 </strong>
                 <span>{step.done ? "Done" : step.detail}</span>
               </div>
               {step === next && (
-                <a
+                <Link
                   className={quiet ? "button-link setup-quiet" : "button-link"}
                   href={href}
                   aria-label={`${step.action}: ${step.title}`}
-                  onClick={onOpen}
+                  {...(onOpen ? { onClick: onOpen } : {})}
                 >
                   {step.action}
-                </a>
+                </Link>
               )}
             </li>
           );

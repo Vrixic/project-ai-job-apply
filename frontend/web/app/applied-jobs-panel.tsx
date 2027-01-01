@@ -5,7 +5,7 @@ import Link from "next/link";
 import { useEffect, useRef, useState } from "react";
 import { APPLICATIONS_CHANGED_EVENT, listApplications } from "../lib/applications-client";
 import { parseJobDetail } from "../lib/job-detail";
-import { applicationWaiting, confirmedAt } from "./application-list-state";
+import { applicationWaiting, confirmedAt, mayHaveBeenSent } from "./application-list-state";
 import { JobRow, RowDate } from "./job-row";
 
 /** Minutes left on a tailored resume are shown, so the list follows the clock. */
@@ -15,6 +15,9 @@ interface JobName {
   title: string;
   company?: string;
 }
+
+const jobHref = (application: Application) =>
+  `/jobs?job=${encodeURIComponent(application.canonicalJobId)}`;
 
 /** The candidate's applications: the ones still waiting for something, then the submitted ones. */
 export function AppliedJobsPanel({
@@ -113,8 +116,7 @@ export function AppliedJobsPanel({
       title: name?.title ?? (name === null ? "Posting no longer available" : "Loading job…"),
       company: name?.company,
       // Known to be gone only when its posting had to be read for its name.
-      href:
-        name === null ? undefined : `/jobs?job=${encodeURIComponent(application.canonicalJobId)}`,
+      href: name === null ? undefined : jobHref(application),
       note: name === null ? "This job can no longer be viewed." : undefined,
       linkId: application.canonicalJobId,
       selected: application.canonicalJobId === selectedJobId,
@@ -165,7 +167,11 @@ export function AppliedJobsPanel({
               <h2 className="applications-heading">In progress ({waiting.length})</h2>
               <ol className="job-results" aria-label="In progress">
                 {waiting.map(({ application, waiting: { text, outcomeNeeded } }) => {
-                  const job = named(application);
+                  const row = named(application);
+                  // Whether it was submitted can be answered even when the posting is gone.
+                  const job = mayHaveBeenSent(application)
+                    ? { ...row, href: jobHref(application), note: undefined }
+                    : row;
                   const action = outcomeNeeded ? "Answer" : "Continue";
                   return (
                     <li key={application.id}>

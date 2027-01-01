@@ -109,16 +109,6 @@ export function setupSteps(
   return steps;
 }
 
-/** Where the extension is offered. Until a public page is set, the help page explains it. */
-export function extensionInstallUrl(value = process.env.NEXT_PUBLIC_EXTENSION_INSTALL_URL): string {
-  try {
-    const url = new URL(value ?? "");
-    return url.protocol === "https:" ? url.href : "/extension-support";
-  } catch {
-    return "/extension-support";
-  }
-}
-
 /**
  * Says that this account chose to look at jobs first, or has everything it needs, so that opening
  * the site goes straight to the jobs. It holds a one-way key of the account and nothing about it.
