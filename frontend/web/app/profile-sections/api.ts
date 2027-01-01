@@ -157,11 +157,10 @@ const aligning = new Map<string, Promise<ProfileEntryRecord[]>>();
 /**
  * Stores work and education newest first. Applications and generated documents read the stored
  * order, and use its first education entry and first open job, so what an employer receives matches
- * what the Profile shows. Returns the entries as they are stored afterwards: when the change is
- * refused or fails they are returned untouched, and the next read tries again. It changes no entry,
- * so it does not announce a changed profile.
+ * what the Profile shows. Returns the entries as they are stored afterwards, and throws when the
+ * order could not be stored. It changes no entry, so it does not announce a changed profile.
  */
-export async function alignStoredOrder(
+async function storeDateOrder(
   section: ProfileSectionConfig,
   records: ProfileEntryRecord[],
 ): Promise<ProfileEntryRecord[]> {
@@ -184,15 +183,37 @@ export async function alignStoredOrder(
           response,
           validators[section.key],
         );
-        return value[section.collectionKey] ?? records;
-      } catch {
-        return records;
+        return value[section.collectionKey] ?? [];
       } finally {
         aligning.delete(key);
       }
     })();
   aligning.set(key, running);
   return running;
+}
+
+/** For showing the Profile: a failure is left for the next read, which tries again. */
+export async function alignStoredOrder(
+  section: ProfileSectionConfig,
+  records: ProfileEntryRecord[],
+): Promise<void> {
+  await storeDateOrder(section, records).catch(() => undefined);
+}
+
+/**
+ * For applying: the entries, certain to be stored newest first. The server refuses an order when an
+ * entry was added or removed meanwhile, so a failure is tried once more with fresh entries. Throws
+ * after that, because an application must not start from an older order than the Profile shows.
+ */
+export async function loadEntriesInStoredOrder(
+  section: ProfileSectionConfig,
+): Promise<ProfileEntryRecord[]> {
+  const records = await loadEntries(section);
+  try {
+    return await storeDateOrder(section, records);
+  } catch {
+    return storeDateOrder(section, await loadEntries(section));
+  }
 }
 
 export async function loadDrafts(): Promise<ProfileImportDraft[]> {

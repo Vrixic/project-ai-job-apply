@@ -344,3 +344,10 @@ html:has(.unsaved-bar:not([hidden])) {
     display: none;
   }
 }
+
+/* The page's own heading, at the size of the headings on the other signed-in pages. */
+.get-ready > h1 {
+  font-size: 1.375rem;
+  line-height: 1.25;
+  letter-spacing: -0.01em;
+}

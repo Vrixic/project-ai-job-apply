@@ -15,8 +15,8 @@ import {
 import { savedSalary } from "../lib/salary-expectation";
 import { type ScreeningAnswers, screeningAnswers } from "../lib/screening-questions";
 import {
-  alignStoredOrder,
   loadEntries,
+  loadEntriesInStoredOrder,
   loadPersonal,
   PROFILE_CHANGED_EVENT,
 } from "./profile-sections/api";
@@ -56,19 +56,15 @@ export interface ApplicationBasics {
   retry(): void;
 }
 
-/** Loads a dated section and keeps it stored newest first, which is what an application reads. */
-const loadInOrder = async (section: (typeof PROFILE_SECTIONS)[keyof typeof PROFILE_SECTIONS]) =>
-  alignStoredOrder(section, await loadEntries(section));
-
 /** Reads once what an application needs from the saved Profile. Throws when any part is unread. */
 export async function readApplicationBasics(): Promise<
   Omit<ApplicationBasics, "status" | "retry">
 > {
   const [personal, entries, saved, work, preferences, hasResume] = await Promise.all([
     loadPersonal(),
-    loadInOrder(PROFILE_SECTIONS.education),
+    loadEntriesInStoredOrder(PROFILE_SECTIONS.education),
     loadEntries(PROFILE_SECTIONS.applicationAnswer),
-    loadInOrder(PROFILE_SECTIONS.workExperience),
+    loadEntriesInStoredOrder(PROFILE_SECTIONS.workExperience),
     loadPreferences(),
     loadHasResume(),
   ]);

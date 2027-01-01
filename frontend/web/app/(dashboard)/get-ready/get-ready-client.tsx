@@ -16,8 +16,8 @@ export function GetReadyClient({ accountKey }: { accountKey: string }) {
   }, [ready, accountKey]);
 
   return (
-    <section aria-labelledby="get-ready-heading">
-      <h2 id="get-ready-heading">Get ready to apply</h2>
+    <section className="get-ready" aria-labelledby="get-ready-heading">
+      <h1 id="get-ready-heading">Get ready to apply</h1>
       {basics.status === "loading" ? (
         <p role="status">Checking what you have already…</p>
       ) : basics.status === "unavailable" ? (
