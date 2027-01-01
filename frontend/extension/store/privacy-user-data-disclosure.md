@@ -10,11 +10,12 @@ No telemetry or advertising SDK is configured.
 
 ## Data the enabled design would process
 
-Only after the user chooses **Inspect current tab**, the bundled reader derives an allowlisted
+Only after the user clicks the toolbar icon on a page or presses **Read this page**, the bundled
+reader derives an allowlisted
 public-job capture: canonical HTTPS URL, provider/variant and adapter version, capture time, title,
 company, location, work type, description, and public external job identifier when present. The
 user sees the contribution preview and explicitly commands delivery of all available public fields
-by pressing **Add job to shared database**. No second approval checkbox is required.
+by pressing **Share this job**. No second approval checkbox is required.
 
 The extension must not collect or transmit raw DOM/HTML, browsing history, cookies, request
 headers, third-party form values, authentication material from the page, private notes, unrelated

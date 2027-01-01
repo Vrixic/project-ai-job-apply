@@ -57,6 +57,11 @@ html[data-application-state="preparing"] #application-handoff > :not([data-hando
   display: none;
 }
 
+/* While an application is open, sharing a job is out of the way. */
+html[data-application-open] main > :is(header, .inspection-action, #preview, #developer-options) {
+  display: none;
+}
+
 html[data-application-state="preparing"] #application-handoff > [data-handoff-status] {
   margin: 0;
 }
@@ -168,13 +173,6 @@ header {
   padding: 4px 2px 2px;
 }
 
-.eyebrow {
-  color: var(--muted-on-canvas);
-  font-size: 12px;
-  font-weight: 500;
-  margin: 0 0 4px;
-}
-
 h1 {
   font-size: 26px;
   font-weight: 600;
@@ -227,7 +225,30 @@ h3 {
 }
 
 .detail {
-  margin: 10px 0 0;
+  margin: 8px 0 0;
+}
+
+/* Kept in the page while empty, so that a message put in it is announced. */
+.detail:empty {
+  margin: 0;
+}
+
+.session-card {
+  padding: 0 2px;
+}
+
+.session-card .actions.compact {
+  display: flex;
+  flex-wrap: wrap;
+  margin: 0;
+}
+
+.session-card .status {
+  background: var(--surface);
+}
+
+.session-card .detail {
+  color: var(--ink);
 }
 
 .card,
@@ -372,45 +393,180 @@ textarea {
   width: 100%;
 }
 
-/* The handoff card: one full-width action per row, with the submitting one standing out. */
-#application-handoff > p {
+/* The application card: the job, how it stands, then one full-width action per row. */
+#application-handoff-heading,
+#preview-heading {
+  font-size: 18px;
+  font-weight: 600;
+  letter-spacing: -0.01em;
+  overflow-wrap: anywhere;
+}
+
+#application-handoff p {
   color: var(--muted);
   font-size: 13px;
   line-height: 1.48;
   margin: 8px 0;
 }
 
-/* What to do next comes first, and stands out from the explanations below it. */
+#application-handoff > p.company {
+  font-size: 14px;
+  margin: 2px 0 0;
+  overflow-wrap: anywhere;
+}
+
+/* What to do next stands out from the explanations below it. */
 #application-handoff > [data-handoff-status] {
   color: var(--ink);
   font-weight: 500;
+  margin: 12px 0;
+  overflow-wrap: anywhere;
+}
+
+#application-handoff > [data-handoff-status] > strong {
+  display: block;
+  font-size: 15px;
+  margin-bottom: 2px;
 }
 
 #application-handoff > p:empty {
   display: none;
 }
 
-#application-handoff > label {
-  display: block;
-  font-size: 13px;
-  font-weight: 600;
-  margin: 12px 0 4px;
+.handoff-actions {
+  display: grid;
+  gap: 8px;
 }
 
-#application-handoff > button {
-  margin-top: 8px;
+.handoff-actions:not(:has(> :not([hidden]))) {
+  display: none;
+}
+
+#application-handoff > button,
+.handoff-actions > button {
   width: 100%;
 }
 
-#application-handoff > button:not([data-native-apply]) {
-  background: var(--surface);
-  border-color: var(--field-border);
-  color: var(--ink);
+.handoff-actions > [data-native-apply] {
+  min-height: 46px;
 }
 
-#application-handoff > button:not([data-native-apply]):hover:not(:disabled) {
-  background: var(--tint);
-  border-color: var(--accent);
+/* A link to the website that is the next thing to do. */
+a.link-button {
+  align-items: center;
+  background: var(--accent);
+  border: 1px solid var(--accent);
+  border-radius: 99px;
+  color: #ffffff;
+  display: flex;
+  font-size: 13px;
+  font-weight: 700;
+  justify-content: center;
+  margin-bottom: 8px;
+  min-height: 46px;
+  padding: 9px 18px;
+  text-align: center;
+  text-decoration: none;
+}
+
+a.link-button:hover {
+  background: var(--accent-strong);
+  border-color: var(--accent-strong);
+}
+
+a:focus-visible,
+#preview-heading:focus-visible {
+  outline: 3px solid var(--ink);
+  outline-offset: 2px;
+}
+
+[data-handoff-content] a {
+  color: var(--accent);
+  font-size: 13px;
+}
+
+/* What the run left to the candidate, and what to check. */
+.run-result {
+  border-top: 1px solid var(--line);
+  padding: 12px 0;
+}
+
+.run-result h3 {
+  font-size: 14px;
+}
+
+.run-result ul {
+  display: grid;
+  gap: 8px;
+  list-style: none;
+  margin: 8px 0 0;
+  padding: 0;
+}
+
+.run-result li:not(:has(> button)) {
+  font-size: 13px;
+  line-height: 1.45;
+  overflow-wrap: anywhere;
+  padding-left: 16px;
+  position: relative;
+}
+
+.run-result li:not(:has(> button))::before {
+  background: var(--accent);
+  border-radius: 50%;
+  content: "";
+  height: 6px;
+  left: 2px;
+  position: absolute;
+  top: 7px;
+  width: 6px;
+}
+
+.run-result[data-result-list="left"] li:not(:has(> button))::before {
+  background: var(--warning);
+}
+
+#application-handoff .run-result > p:empty {
+  display: none;
+}
+
+/* A folded part: one line, and the rest a press away. */
+.more-options {
+  border-top: 1px solid var(--line);
+  margin-top: 12px;
+}
+
+.more-options > summary {
+  cursor: pointer;
+  font-size: 13px;
+  font-weight: 600;
+  line-height: 20px;
+  padding: 12px 2px;
+}
+
+.more-options > summary::marker {
+  color: var(--accent);
+}
+
+.more-options > summary:hover {
+  color: var(--accent);
+}
+
+.more-options[open] {
+  padding-bottom: 4px;
+}
+
+.fill-progress-fold > .fill-progress {
+  margin-top: 0;
+}
+
+#developer-options {
+  border-top: 0;
+  margin-top: 0;
+}
+
+#developer-options > .disclosure {
+  margin-top: 8px;
 }
 
 [hidden] {
@@ -547,7 +703,7 @@ textarea {
 
 .source-details {
   border-top: 1px solid var(--line);
-  padding-top: 10px;
+  padding-top: 8px;
 }
 
 .source-details > summary {
@@ -555,32 +711,32 @@ textarea {
   cursor: pointer;
   font-size: 13px;
   font-weight: 700;
-  line-height: 1.4;
-  padding: 6px 2px;
+  line-height: 20px;
+  padding: 12px 2px 4px;
 }
 
-.source-details > summary {
-  align-items: baseline;
-  display: grid;
-  gap: 8px;
-  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+.source-details > summary::marker {
+  color: var(--accent);
+}
+
+.source-details .summary-status {
+  font-weight: 400;
+  margin-left: 8px;
 }
 
 .source-fields {
   padding-top: 4px;
 }
 
-.delivery-actions {
-  background: var(--tint);
-  border-radius: 10px;
-  padding: 12px;
-}
-
 .delivery-readiness {
   color: var(--muted);
   font-size: 12px;
   line-height: 1.45;
-  margin: 5px 0 0;
+  margin: 0 0 8px;
+}
+
+.delivery-readiness:empty {
+  display: none;
 }
 
 .contribute-outcome {
@@ -591,11 +747,7 @@ textarea {
 }
 
 .supporting-copy {
-  margin: 4px 0 10px;
-}
-
-.delivery-actions > button {
-  width: 100%;
+  margin: 8px 0 0;
 }
 
 .disclosure {
@@ -707,9 +859,25 @@ textarea {
 }
 
 .privacy {
+  padding: 0 2px;
+}
+
+.privacy p,
+.privacy ul {
   font-size: 12px;
   margin: 0;
-  padding-top: 12px;
+}
+
+.privacy ul {
+  display: grid;
+  gap: 6px;
+  padding-left: 18px;
+}
+
+.privacy .more-options {
+  border-top: 0;
+  color: var(--ink);
+  margin-top: 0;
 }
 
 @media (max-width: 350px) {
@@ -722,7 +890,7 @@ textarea {
     padding: 12px;
   }
 
-  .section-heading {
+  .disclosure .section-heading {
     align-items: flex-start;
     flex-direction: column;
   }

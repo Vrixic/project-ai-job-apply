@@ -147,10 +147,15 @@ describe("the working view", () => {
     expect(working()).toBe(true);
     await answer("application_native_apply", FILLED);
     expect(working()).toBe(false);
-    expect(line()).toContain("Filled for your review");
+    expect(line()).toContain("Filled. Not submitted yet.");
     expect(tone()).toBeUndefined();
     // The result comes before the list of what was filled.
-    expect(find("[data-handoff-status]").nextElementSibling).toBe(find("[data-fill-progress]"));
+    const fold = find<HTMLDetailsElement>("details[data-fill-fold]");
+    expect(find("[data-handoff-status]").compareDocumentPosition(fold)).toBe(
+      Node.DOCUMENT_POSITION_FOLLOWING,
+    );
+    expect(fold.open).toBe(false);
+    expect(fold.contains(find("[data-fill-progress]"))).toBe(true);
     expect(find<HTMLButtonElement>("[data-native-fill]").disabled).toBe(false);
   });
 
@@ -278,7 +283,7 @@ describe("the working view", () => {
     await answer("application_native_draft", { ok: true, drafted: 1 });
     await answer("application_native_apply", FILLED);
     expect(working()).toBe(false);
-    expect(line()).toContain("Filled for your review");
+    expect(line()).toContain("Filled. Not submitted yet.");
   });
 
   it("waits for an answer being written before Cancel ends the press", async () => {
@@ -308,9 +313,10 @@ describe("the working view", () => {
     expect(line()).toContain("still finishing the last step");
     expect(count("application_native_apply")).toBe(1);
     await answer("application_native_apply", { ok: false, outcome: "unknown" });
-    expect(line()).toContain("do not submit again");
+    expect(line()).toContain("Do not submit it again");
+    // It may have gone out, so there is no second submit here.
     await press("[data-native-apply]");
-    expect(count("application_native_apply")).toBe(2);
+    expect(count("application_native_apply")).toBe(1);
   });
 
   it("does not reconnect or fill after Clear", async () => {
@@ -351,7 +357,7 @@ describe("the working view", () => {
     expect(working()).toBe(true);
     await answer("application_native_apply", FILLED);
     expect(working()).toBe(false);
-    expect(line()).toContain("Filled for your review");
+    expect(line()).toContain("Filled. Not submitted yet.");
   });
 
   it("says so when hiding the panel ended a step that was not a run", async () => {
@@ -372,7 +378,7 @@ describe("the working view", () => {
     await vi.advanceTimersByTimeAsync(12 * 60_000);
     expect(working()).toBe(false);
     expect(tone()).toBe("error");
-    expect(line()).toContain("It is not known whether the application was submitted");
+    expect(line()).toContain("It is not known whether your application was submitted");
     // Whatever may still run is told to stop.
     expect(count("application_native_cancel")).toBe(1);
   });
@@ -393,7 +399,7 @@ describe("the working view", () => {
     expect(line()).toContain("Checking the employer page");
     await answer("application_native_select", { ok: true, resume: "uploaded" });
     expect(working()).toBe(false);
-    expect(line()).toContain("Employer tab selected");
+    expect(line()).toContain("The employer page is ready.");
   });
 
   it("stops waiting for a form page that never comes", async () => {

@@ -249,7 +249,7 @@ describe("what a Workday share needs", () => {
     const { company: _company, location: _location, ...rest } = capture;
     expect(shareBlockedText(capture)).toBeUndefined();
     expect(shareBlockedText(rest)).toBe(
-      "We could not read the job's company or location on this page. Refresh the page, then inspect it again. If it is still missing, this job cannot be shared.",
+      "We could not read the job's company or location on this page. Refresh the page, then press Read this page again. If it is still missing, this job cannot be shared.",
     );
     expect(shareBlockedText({ ...rest, provider: "greenhouse" })).toBeUndefined();
   });
@@ -446,7 +446,9 @@ describe("Workday delivery", () => {
     for (const provider of ["workday", "other"] as const) {
       expect(reviewStepText(provider)).toBe("We review the job before adding it to search.");
     }
-    expect(reviewStepText("lever")).toBe("Provider verification happens before publication.");
+    expect(reviewStepText("lever")).toBe(
+      "We check the job with its provider before adding it to search.",
+    );
     expect(sharedJobStatusText({ state: "independently_verified" })).toBe("Being reviewed.");
   });
 

@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { approvedHandoff } from "../lib/application-handoff";
-import { handoffFixture, LINK, WEB } from "./application-handoff-fixture";
+import { handoffFixture, LINK, panelMarkup, WEB } from "./application-handoff-fixture";
 
 vi.mock("../lib/config", () => ({
   extensionConfiguration: {
@@ -29,7 +29,7 @@ const domListeners: {
   type: string;
   listener: EventListenerOrEventListenerObject;
 }[] = [];
-beforeEach(() => {
+beforeEach(async () => {
   vi.useFakeTimers();
   runtimeListeners = [];
   snapshot = {
@@ -68,8 +68,7 @@ beforeEach(() => {
     value: { writeText: clipboard },
   });
   clipboard.mockClear();
-  document.body.innerHTML =
-    '<button id="logout">Logout</button><section id="application-handoff" hidden><input><button data-handoff-load>Load</button><button data-handoff-form>Copy structure</button><button data-handoff-clear>Clear</button><button data-native-fill hidden>Fill</button><button data-native-apply hidden>Apply</button><button data-native-clear hidden>Clear files</button><div data-handoff-content></div><div data-handoff-status></div></section>';
+  document.body.innerHTML = await panelMarkup();
   for (const target of [window, document]) {
     const original = target.addEventListener.bind(target);
     vi.spyOn(target, "addEventListener").mockImplementation(((
@@ -106,6 +105,16 @@ function confirm() {
   checkbox.checked = true;
   checkbox.dispatchEvent(new Event("change"));
 }
+/** The result lists below the status line. */
+const listed = (kind: "left" | "check") =>
+  document.querySelector(`[data-result-list="${kind}"]`)?.textContent ?? "";
+/** Where it stopped is for support: only under More options, never beside the result. */
+const support = () => {
+  const line = control<HTMLElement>("[data-handoff-more] [data-handoff-support]");
+  const shown = control("[data-handoff-status]").textContent ?? "";
+  expect(`${shown}${listed("left")}${listed("check")}`).not.toMatch(/stopped at|page run/u);
+  return line.hidden ? "" : (line.textContent ?? "");
+};
 function copyButton() {
   const button = [...document.querySelectorAll("button")].find(
     (item) => item.textContent === "Copy authorization.us_authorized",
@@ -184,7 +193,7 @@ describe("manual handoff UI", () => {
       reviewLink: LINK,
       fillOnly: true,
     });
-    expect(control("[data-handoff-status]").textContent).toContain("Filled for your review");
+    expect(control("[data-handoff-status]").textContent).toContain("Filled. Not submitted yet.");
   });
 
   it.each([
@@ -196,20 +205,20 @@ describe("manual handoff UI", () => {
         result: "unrecognized_response",
         pageStage: "fill:salary Error",
       },
-      "Not submitted by the extension, or not confirmed.",
-      " (page run: unrecognized_response, at fill:salary Error)",
+      "It is not known whether your application was submitted.",
+      "page run: unrecognized_response, at fill:salary Error",
     ],
     [
       "a page that was not ready before anything was filled",
       { ok: true, outcome: "review_required", result: "precondition_failed", pageStage: "root" },
       "Nothing was submitted: the employer page was not ready.",
-      " (page run: precondition_failed, at root)",
+      "page run: precondition_failed, at root",
     ],
     [
       "a run the extension could not record",
       { ok: false, outcome: "unknown", stage: "attempt-recheck" },
-      "The submission outcome is uncertain.",
-      " (stopped at: attempt-recheck)",
+      "It is not known whether your application was submitted.",
+      "stopped at: attempt-recheck",
     ],
   ])("tells the candidate where an Apply stopped: %s", async (_name, response, lead, detail) => {
     send.mockImplementation(async (message) =>
@@ -220,7 +229,7 @@ describe("manual handoff UI", () => {
     await flush();
     const text = control("[data-handoff-status]").textContent ?? "";
     expect(text).toContain(lead);
-    expect(text).toContain(detail);
+    expect(support()).toContain(detail);
   });
 
   it.each([
@@ -344,7 +353,7 @@ describe("manual handoff UI", () => {
         { action: "application_native_draft", reviewLink: LINK },
         { action: "application_native_apply", reviewLink: LINK },
       ]);
-      expect(text()).toContain("The employer confirmed submission.");
+      expect(text()).toContain("Submitted. The employer confirmed your application.");
       expect(choice()).toBeNull();
     });
 
@@ -367,8 +376,8 @@ describe("manual handoff UI", () => {
           skipDraftOffer: true,
         },
       ]);
-      expect(text()).toContain("Filled for your review. Nothing was submitted.");
-      expect(text()).toContain("1 required question still needs you.");
+      expect(text()).toContain("Filled. Not submitted yet.");
+      expect(listed("left")).toContain("1 required question still needs you.");
     });
 
     it("does not submit when the engine can write only some of the questions, and says so", async () => {
@@ -390,7 +399,9 @@ describe("manual handoff UI", () => {
         fillOnly: true,
         skipDraftOffer: true,
       });
-      expect(text()).toContain("Answers were written for 1 question: read it before you submit.");
+      expect(listed("check")).toContain(
+        "Answers were written for 1 question: read it before you submit.",
+      );
     });
 
     it.each([
@@ -398,9 +409,15 @@ describe("manual handoff UI", () => {
         "the engine declined every question",
         { ok: true, drafted: 0, declined: 1, failed: 0 },
         "No answer could be written",
+        "",
       ],
-      ["the drafting step failed", { ok: false, stage: "draft-page" }, "(stopped at: draft-page)"],
-    ])("falls back to a fill for review when %s", async (_name, drafted, sentence) => {
+      [
+        "the drafting step failed",
+        { ok: false, stage: "draft-page" },
+        "The answers could not be written.",
+        "stopped at: draft-page",
+      ],
+    ])("falls back to a fill for review when %s", async (_name, drafted, sentence, code) => {
       script(refusal(), drafted, {
         ok: true,
         outcome: "review_required",
@@ -410,8 +427,9 @@ describe("manual handoff UI", () => {
       control<HTMLButtonElement>("[data-draft-yes]").click();
       await settle();
       expect(actions().at(-1)).toMatchObject({ fillOnly: true });
-      expect(text()).toContain(sentence);
-      expect(text()).toContain("Nothing was submitted.");
+      expect(listed("left")).toContain(sentence);
+      expect(support()).toContain(code);
+      expect(text()).toContain("Not submitted yet.");
     });
 
     it("withdraws the question on Clear: nothing is filled, drafted or submitted, and the transfer is cleared", async () => {
@@ -459,8 +477,10 @@ describe("manual handoff UI", () => {
           { action: "application_native_draft", reviewLink: LINK },
           { ...review, skipDraftOffer: true },
         ]);
-        expect(text()).toContain("Filled for your review. Nothing was submitted.");
-        expect(text()).toContain("Answers were written for 1 question: read it before you submit.");
+        expect(text()).toContain("Filled. Not submitted yet.");
+        expect(listed("check")).toContain(
+          "Answers were written for 1 question: read it before you submit.",
+        );
       });
 
       it("fills the rest without asking the engine when they say no", async () => {
@@ -469,7 +489,7 @@ describe("manual handoff UI", () => {
         control<HTMLButtonElement>("[data-draft-no]").click();
         await settle();
         expect(actions()).toEqual([review, { ...review, skipDraftOffer: true }]);
-        expect(text()).toContain("Filled for your review. Nothing was submitted.");
+        expect(text()).toContain("Filled. Not submitted yet.");
       });
     });
 
@@ -531,8 +551,8 @@ describe("manual handoff UI", () => {
       send.mock.calls.filter(([message]) => message.action === "application_native_apply");
 
     it.each([
-      ["fill", "[data-native-fill]", true, "Filled for your review"],
-      ["apply", "[data-native-apply]", false, "employer confirmed submission"],
+      ["fill", "[data-native-fill]", true, "Filled. Not submitted yet."],
+      ["apply", "[data-native-apply]", false, "Submitted. The employer confirmed"],
     ])(
       "selects the same page again once and carries on with the %s",
       async (_name, selector, fillOnly, text) => {
@@ -602,9 +622,7 @@ describe("manual handoff UI", () => {
         expect.objectContaining({ action: "application_native_select" }),
       );
       expect(applyCalls()).toHaveLength(1);
-      expect(control("[data-handoff-status]").textContent).toContain(
-        "(stopped at: selection-or-resume:consumed)",
-      );
+      expect(support()).toContain("stopped at: selection-or-resume:consumed");
     });
 
     it("never repeats a second loss: one reconnect per press", async () => {
@@ -618,9 +636,7 @@ describe("manual handoff UI", () => {
       expect(
         send.mock.calls.filter(([message]) => message.action === "application_native_select"),
       ).toHaveLength(1);
-      expect(control("[data-handoff-status]").textContent).toContain(
-        "(stopped at: reconnected>selection-or-resume:none)",
-      );
+      expect(support()).toContain("stopped at: reconnected>selection-or-resume:none");
     });
   });
 
@@ -646,7 +662,7 @@ describe("manual handoff UI", () => {
     expect(control("[data-handoff-status]").textContent).toContain("Filling in your application");
     finish({ ok: true, outcome: "review_required", result: "challenge_required" });
     await flush();
-    expect(control("[data-handoff-status]").textContent).toContain("Filled for your review");
+    expect(control("[data-handoff-status]").textContent).toContain("Filled. Not submitted yet.");
   });
 
   it("says what the fill left to the candidate", async () => {
@@ -670,15 +686,18 @@ describe("manual handoff UI", () => {
     control<HTMLInputElement>("input").value = LINK;
     control<HTMLButtonElement>("[data-native-fill]").click();
     await flush();
-    const text = control("[data-handoff-status]").textContent ?? "";
-    expect(text).toContain("School was not in the board's list, so Other was chosen: check it.");
-    expect(text).toContain("Degree has no saved value: add it in your ApplyDash profile.");
-    expect(text).toContain(
+    expect(listed("check")).toContain(
+      "School was not in the board's list, so Other was chosen: check it.",
+    );
+    expect(listed("left")).toContain(
+      "Degree has no saved value: add it in your ApplyDash profile.",
+    );
+    expect(listed("check")).toContain(
       "Salary: none of the ranges held your salary, so the closest one was chosen: check it.",
     );
-    expect(text).toContain("3 required questions still need you.");
-    expect(text).not.toContain("unknown.key");
-    expect(text).not.toContain("needs:x");
+    expect(listed("left")).toContain("3 required questions still need you.");
+    expect(document.body.textContent).not.toContain("unknown.key");
+    expect(document.body.textContent).not.toContain("needs:x");
   });
 
   it("lists what AI answered during the run, and sends a restricted answer only on the candidate's press", async () => {
@@ -722,8 +741,8 @@ describe("manual handoff UI", () => {
     ]);
     finish({ ok: true, result: "challenge_required", notes: ["steps:4", "review"] });
     await flush();
-    expect(control("[data-handoff-status]").textContent).toContain("AI chose 1 answer");
-    expect(control("[data-handoff-status]").textContent).toContain("1 answer you confirmed");
+    expect(listed("check")).toContain("AI chose 1 answer");
+    expect(listed("check")).toContain("1 answer you confirmed");
   });
 
   it("allows Clear during a pending Apply and blocks duplicate Apply", async () => {
@@ -747,11 +766,13 @@ describe("manual handoff UI", () => {
     control<HTMLButtonElement>("[data-native-clear]").click();
     await flush();
     expect(send).toHaveBeenCalledWith({ action: "application_native_clear" });
-    expect(control("[data-handoff-status]").textContent).toContain("If Apply had started");
+    expect(control("[data-handoff-status]").textContent).toContain(
+      "If ApplyDash had started to submit",
+    );
     finish({ ok: false, outcome: "unknown" });
     await flush();
-    expect(control("[data-handoff-status]").textContent).toContain("do not submit again");
-    expect(apply.disabled).toBe(false);
+    expect(control("[data-handoff-status]").textContent).toContain("Do not submit it again");
+    expect(apply.hidden).toBe(true);
   });
 
   it.each([true, false])(
@@ -761,9 +782,7 @@ describe("manual handoff UI", () => {
       control<HTMLInputElement>("input").value = LINK;
       control<HTMLButtonElement>("[data-native-apply]").click();
       await flush();
-      expect(
-        control("[data-handoff-status]").textContent?.includes("employer confirmed submission"),
-      ).toBe(ok);
+      expect(control("[data-handoff-status]").textContent?.includes("Submitted.")).toBe(ok);
     },
   );
   it("does not select, fill or submit until Apply has set the review link", async () => {

@@ -36,20 +36,45 @@ export function openSidePanel(windowId: number, api: SidePanelApi = chrome): Pro
 }
 
 /** Tells an open panel to look at the page and the pending application again. */
-export function notifyPanel(api: Pick<SidePanelApi, "runtime"> = chrome): void {
+export function notifyPanel(api: Pick<SidePanelApi, "runtime"> = chrome, icon = false): void {
   // Nobody is listening when the panel is not open; it looks when it loads.
   try {
-    void Promise.resolve(api.runtime.sendMessage({ panel: PANEL_NOTICE })).catch(() => undefined);
+    void Promise.resolve(
+      api.runtime.sendMessage(icon ? { panel: PANEL_NOTICE, icon: true } : { panel: PANEL_NOTICE }),
+    ).catch(() => undefined);
   } catch {
     // Same: there is no panel to tell.
   }
 }
 
+/** The page the candidate clicked the icon on. */
+export interface IconClick {
+  tabId: number;
+  url: string;
+}
+/** How long a click may wait for the panel to open and ask. */
+const ICON_CLICK_MS = 15_000;
+let iconClick: (IconClick & { until: number }) | undefined;
+
+/**
+ * The page the icon was just clicked on, once. Only such a click lets the panel read a page without
+ * a press of its own: changing tabs, loading a page or another notice never sets it.
+ */
+export function takeIconClick(now = Date.now()): IconClick | undefined {
+  const click = iconClick;
+  iconClick = undefined;
+  return click && now < click.until ? { tabId: click.tabId, url: click.url } : undefined;
+}
+
 export function registerSidePanel(api: SidePanelApi = chrome): void {
   api.action?.onClicked?.addListener((tab) => {
+    iconClick =
+      tab.id !== undefined && !tab.incognito && tab.url && /^https?:\/\//u.test(tab.url)
+        ? { tabId: tab.id, url: tab.url, until: Date.now() + ICON_CLICK_MS }
+        : undefined;
     if (typeof tab.windowId === "number" && tab.windowId >= 0)
       void openSidePanel(tab.windowId, api);
-    notifyPanel(api);
+    notifyPanel(api, true);
   });
 }
 
@@ -67,6 +92,14 @@ export function isPanelNotice(
     (message as { panel?: unknown }).panel === PANEL_NOTICE
   );
 }
+
+/** True when that notice is about a click on the toolbar icon, and about nothing else. */
+export const isIconNotice = (
+  message: unknown,
+  sender: { id?: string; tab?: unknown },
+  extensionId: string,
+): boolean =>
+  isPanelNotice(message, sender, extensionId) && (message as { icon?: unknown }).icon === true;
 
 /** The website's request is exactly its schema and nothing else. */
 export function isOpenPanelRequest(message: unknown): boolean {

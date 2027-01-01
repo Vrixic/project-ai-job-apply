@@ -3,18 +3,18 @@ import { safeActionErrorMessage } from "../lib/action-error";
 
 describe("extension privacy-safe action errors", () => {
   it.each([
-    ["authorization_cancelled", "login", "Authentication action cancelled."],
-    ["access_denied", "login", "Authentication action cancelled."],
+    ["authorization_cancelled", "login", "Sign-in was cancelled."],
+    ["access_denied", "login", "Sign-in was cancelled."],
     ["configuration_required", "login", "Public Auth0 configuration is required."],
     [
       "contribution_request_too_large",
       "enqueue",
-      "Job details exceed the 64 KiB delivery limit. This job cannot be added. No shortened text was shared.",
+      "The job details are too large to send. This job cannot be shared. No shortened text was shared.",
     ],
     [
       "development_contribution_disabled",
       "enqueue",
-      "This unpacked development build accepts only explicitly selected and detector-enabled provider pages for extension version 0.2.0.",
+      "Jobs from this site cannot be shared with this build yet.",
     ],
     [
       "token_request_failed",

@@ -29,7 +29,7 @@ describe("popup and side-panel source assurance", () => {
     expect(html).toContain('autocomplete="off"');
     expect(html).toContain('maxlength="2000"');
     expect(html).toContain('data-extension-surface="side-panel"');
-    expect(html).toContain(">Add job to shared database</button>");
+    expect(html).toContain(">Share this job</button>");
     expect(html).not.toContain('id="save-private"');
     expect(html).not.toContain('id="contribution-consent"');
     expect(html).not.toMatch(/<(?:div|span)[^>]+onclick=/iu);
@@ -70,26 +70,54 @@ describe("popup and side-panel source assurance", () => {
 
   it("renders complete grounded field states with reversible expansion and dynamic selection", async () => {
     const source = await readFile(entrypoint, "utf8");
-    expect(source).toContain('jobHeading.textContent = "Job details"');
+    expect(source).toContain("previewHeading.textContent = capture.title");
     expect(source).toContain('sourceDetails.id = "source-details"');
     expect(source).toContain(
-      'body.textContent = value ?? options.unavailableMessage ?? "Not available for sharing"',
+      'body.textContent = value ?? options.unavailableMessage ?? "Not found on this page"',
     );
     expect(source).toContain('expandButton.setAttribute("aria-controls", valueId)');
     expect(source).toContain('expandButton.setAttribute("aria-expanded", "false")');
     expect(source).toContain("function updateSelectionSummary(): void");
-    expect(source).toContain("All available public job fields included");
-    expect(source).toContain('"Next action: Add job to shared database"');
     expect(source).toMatch(/appendField\(\s*jobGroup,\s*"Work type"/u);
   });
 
   it("fails the single public-add action closed and confirms destructive clearing", async () => {
     const source = await readFile(entrypoint, "utf8");
     expect(source).toContain("currentDelivery?.contribution.ready !== true");
-    expect(source).toContain("Adding this job is unavailable");
+    expect(source).toContain("This job cannot be shared yet.");
     expect(source).toContain('approvedFields: selectedFields(), intent: "contribute"');
     expect(source).not.toContain('intent: "private_save"');
     expect(source).not.toContain("consent.checked");
     expect(source).toContain("window.confirm(");
+  });
+
+  it("says in one line what is read, with every fact one press away", async () => {
+    const html = await readFile(new URL("popup.html", staticRoot), "utf8");
+    const privacy = html.slice(html.indexOf('<section class="privacy"'));
+    const [line = "", facts = ""] = privacy.split("<details");
+    expect(line).toContain("Reading a job or a form's questions never includes what you typed.");
+    for (const fact of [
+      "only after you click its icon there or press Read this page",
+      "No raw page, browsing history, cookies, form values, tokens, or private notes are collected.",
+      "whether the employer confirms that you submitted",
+      "held in the extension's memory only",
+      "can be sent to ApplyDash so that AI can suggest an answer; what you typed is not",
+      "saved to your Profile only when you press Save",
+    ])
+      expect(facts).toContain(fact);
+    // What only an application does is shown in a build that has them.
+    expect(facts.match(/<li data-application-fact hidden>/gu)).toHaveLength(4);
+  });
+
+  it("hides the sharing part while an application is open", async () => {
+    const css = await readFile(new URL("popup.css", staticRoot), "utf8");
+    expect(css).toMatch(
+      /html\[data-application-open\] main > :is\(header, \.inspection-action, #preview, #developer-options\) \{\s*display: none;/u,
+    );
+  });
+
+  it("writes no em dash in the panel", async () => {
+    const html = await readFile(new URL("popup.html", staticRoot), "utf8");
+    expect(html).not.toContain("\u2014");
   });
 });

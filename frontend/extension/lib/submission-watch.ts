@@ -64,6 +64,8 @@ const unavailable = () => Error("ApplicationSubmissionWatchUnavailable");
 export function installSubmissionWatch(options: {
   apiOrigin: string;
   identity(signal: AbortSignal): Promise<{ accessToken: string; identityFence: string }>;
+  /** ApplyDash has recorded that the employer confirmed this application. */
+  onConfirmed?(applicationId: string): void;
 }) {
   // One at a time: two page signals must never read and write the same list at once.
   let tail: Promise<unknown> = Promise.resolve();
@@ -186,6 +188,7 @@ export function installSubmissionWatch(options: {
             `${watch.commandId}-r`,
           );
       if (recorded.id !== watch.applicationId || recorded.status !== "applied") throw unavailable();
+      options.onConfirmed?.(watch.applicationId);
       notifyPanel();
       return "done";
     } catch {

@@ -28,7 +28,7 @@ export function isRejectionReason(value: unknown): value is RejectionReason {
 export function reviewStepText(provider: AtsProvider | undefined): string {
   return provider === "workday" || provider === "other"
     ? "We review the job before adding it to search."
-    : "Provider verification happens before publication.";
+    : "We check the job with its provider before adding it to search.";
 }
 
 /**
@@ -47,7 +47,7 @@ export function shareBlockedText(capture: SanitizedJobCapture): string | undefin
   if (capture.descriptionUnavailableReason)
     return "This job cannot be shared because its description is too long.";
   // The page may well show it, in a form the reader does not know.
-  return `We could not read the job's ${missing.join(" or ")} on this page. Refresh the page, then inspect it again. If it is still missing, this job cannot be shared.`;
+  return `We could not read the job's ${missing.join(" or ")} on this page. Refresh the page, then press Read this page again. If it is still missing, this job cannot be shared.`;
 }
 
 type SharedJobReceipt = Pick<ContributionReceipt, "rejectionReason" | "state"> & {

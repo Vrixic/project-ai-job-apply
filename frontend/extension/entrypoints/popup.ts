@@ -5,6 +5,7 @@ import { appealEvidenceDigest } from "../lib/contribution-owner-api";
 import { CAPTURE_FIELDS, type CaptureField, type SanitizedJobCapture } from "../lib/job-capture";
 import { reviewStepText, shareBlockedText, sharedJobStatusText } from "../lib/review-wording";
 import type { NamedContributionReceipt } from "../lib/shared-job-names";
+import { isIconNotice } from "../lib/side-panel";
 
 interface AuthStatus {
   apiConfigured: boolean;
@@ -100,36 +101,36 @@ const appealEvidence = document.querySelector<HTMLTextAreaElement>("#appeal-evid
 const cancelAppeal = document.querySelector<HTMLButtonElement>("#cancel-appeal");
 
 const readinessCopy: Record<DeliveryReadinessReason, string> = {
-  development_capture_disabled:
-    "This development build accepts only explicitly selected and detector-enabled provider pages for extension version 0.2.0.",
-  api_configuration_required: "Configure the API origin to deliver selected fields.",
-  identity_configuration_required: "Add public Auth0 settings, then sign in.",
+  development_capture_disabled: "Jobs from this site cannot be shared with this build yet.",
+  api_configuration_required: "Sharing is not set up in this build.",
+  identity_configuration_required: "Sign-in is not set up in this build.",
   policy_configuration_required: extensionConfiguration.developmentContributions
     ? "Configure the public-add preview authorization version before delivery."
-    : "Configure the public contribution policy before sharing.",
-  preview_required: "Inspect a supported public job first.",
-  ready: "Ready.",
-  retention_configuration_required: "Configure pending-item retention before delivery.",
-  sign_in_required: "Sign in to continue.",
-  signed_policy_disabled: "The signed policy currently disables public contribution.",
+    : "Sharing is not set up in this build.",
+  preview_required: "Read a job page first.",
+  ready: "",
+  retention_configuration_required: "Sharing is not set up in this build.",
+  sign_in_required: "Sign in to share this job.",
+  signed_policy_disabled: "Sharing jobs is switched off right now.",
   signed_policy_unavailable:
-    "The signed contribution policy is unavailable or expired. Wait 15 seconds, then inspect the current tab again to recheck.",
+    "Sharing jobs is not available right now. Wait 15 seconds, then press Read this page again.",
 };
 
 const busyCopy: Record<string, string> = {
   appeal: "Submitting the appeal…",
-  capture: "Inspecting the current tab…",
+  capture: "Reading this page…",
+  capture_clicked: "Reading this page…",
   cancel_contribution: "Cancelling the contribution before verification…",
   clear_queue: "Removing queued items…",
   clear_stopped: "Removing stopped items…",
   contribution_refresh: "Refreshing contribution status…",
-  contribute: "Adding the job to the shared review queue…",
+  contribute: "Sharing the job…",
   login: "Opening sign in…",
   logout: "Signing out…",
   refresh: "Refreshing the session…",
   retry: "Retrying queued delivery…",
   retry_stopped: "Retrying stopped delivery…",
-  status: "Checking extension readiness…",
+  status: "Checking…",
   shared_jobs_refresh: "Loading your latest shared jobs…",
   trust_refresh: "Refreshing Trust status…",
   withdraw: "Withdrawing the contribution…",
@@ -147,6 +148,19 @@ let authenticated = false;
 let fieldSequence = 0;
 let currentTabKey = "";
 let previewTabKey = "";
+
+/** With a job on screen, sharing it is the next thing to do; reading again is not. */
+function showPreview(shown: boolean): void {
+  preview.hidden = !shown;
+  inspectButton.classList.toggle("secondary", shown);
+}
+
+/** Opens a folded part, and the part it is in. */
+function unfold(part: HTMLDetailsElement): void {
+  part.open = true;
+  const outer = part.parentElement?.closest("details");
+  if (outer) outer.open = true;
+}
 
 function controls(): HTMLButtonElement[] {
   return [
@@ -197,16 +211,15 @@ function setBusy(nextBusy: boolean, action?: string): void {
 
 function renderDeliveryReadiness(): void {
   if (!currentDelivery) {
-    deliveryReadiness.textContent =
-      "Adding this job is unavailable until delivery readiness is confirmed.";
+    deliveryReadiness.textContent = "Checking whether this job can be shared…";
     return;
   }
   if (currentCapture && shareBlockedText(currentCapture)) {
-    deliveryReadiness.textContent = "This job cannot be added yet.";
+    deliveryReadiness.textContent = "This job cannot be shared yet.";
     return;
   }
   deliveryReadiness.textContent = currentDelivery.contribution.ready
-    ? "Ready to add all available public job fields."
+    ? ""
     : readinessCopy[currentDelivery.contribution.reason];
 }
 
@@ -220,22 +233,22 @@ function renderSessionStatus(status: AuthStatus): void {
       : status.refreshAvailable
         ? "Session expired"
         : "Signed out"
-    : "Identity configuration required";
+    : "Sign-in is not set up";
   loginButton.hidden = status.authenticated || !status.configured;
   refreshButton.hidden = !status.configured || !status.refreshAvailable;
   logoutButton.hidden = !status.configured || (!status.authenticated && !status.refreshAvailable);
 
-  if (!status.configured) {
-    detail.textContent = "Inspection is ready. Add public Auth0 settings to enable shared jobs.";
-  } else if (!status.authenticated) {
-    detail.textContent = status.refreshAvailable
-      ? "Refresh your session or sign in again before adding a shared job. Sign out to clear the retained session."
-      : "Inspection is ready. Sign in before adding a shared job.";
-  } else if (!status.apiConfigured) {
-    detail.textContent = "Inspection is ready. Configure the API origin to enable shared jobs.";
-  } else {
-    detail.textContent = "Inspection is ready. You are signed in to add shared jobs.";
-  }
+  // Signing in is the next step only when a job waits to be shared.
+  loginButton.classList.toggle("quiet", currentCapture === undefined);
+  detail.textContent = !status.configured
+    ? "Sign-in is not set up in this build, so jobs cannot be shared."
+    : status.authenticated
+      ? status.apiConfigured
+        ? ""
+        : "Sharing is not set up in this build."
+      : status.refreshAvailable
+        ? "Your session ended. Refresh it or sign in again to share a job. Sign out removes the session from this device."
+        : "Sign in to share a job.";
 }
 
 function renderStatus(response: ExtensionResponse): void {
@@ -282,7 +295,7 @@ function renderStatus(response: ExtensionResponse): void {
     clearStoppedButton.hidden = response.queue.stopped + response.queue.blocked === 0;
     clearQueueButton.hidden =
       response.queue.pending + response.queue.stopped + response.queue.blocked === 0;
-    if (response.queue.stopped + response.queue.blocked > 0) queuePanel.open = true;
+    if (response.queue.stopped + response.queue.blocked > 0) unfold(queuePanel);
   }
   if (response.receipts) renderReceipts(response.receipts, response.sharedJobsState);
   if (response.ownerAction && ownerActionStatus && contributionsPanel) {
@@ -296,7 +309,7 @@ function renderStatus(response: ExtensionResponse): void {
     ownerActionStatus.textContent = appealOutcome
       ? `${appealOutcome} ${latestOutcome}`
       : latestOutcome;
-    contributionsPanel.open = true;
+    unfold(contributionsPanel);
     ownerActionStatus.focus();
   }
   if (response.error) detail.textContent = response.error;
@@ -420,7 +433,7 @@ function appendField(
   label: string,
   value: string | undefined,
   options: {
-    expandable?: "description" | "source-url";
+    expandable?: "source-url";
     field?: CaptureField;
     kind: "required" | "system" | "display";
     translateNo?: boolean;
@@ -441,50 +454,31 @@ function appendField(
   const heading = document.createElement("span");
   heading.className = "field-label";
   heading.textContent = label;
-  const requirement = document.createElement("span");
-  requirement.className = "field-requirement";
-  requirement.textContent = options.field
-    ? missing
-      ? "Unavailable"
-      : "Included"
-    : "Always included";
   labelLine.append(heading);
-  if (options.kind !== "display") labelLine.append(requirement);
   const body = document.createElement("span");
   body.className = `field-value${missing ? " not-detected" : ""}`;
   body.id = valueId;
-  body.textContent = value ?? options.unavailableMessage ?? "Not available for sharing";
+  body.textContent = value ?? options.unavailableMessage ?? "Not found on this page";
   if (options.translateNo) body.translate = false;
   content.append(labelLine, body);
 
   row.append(content);
 
-  const expandable =
-    !missing &&
-    options.expandable &&
-    ((options.expandable === "description" && (value?.length ?? 0) > 240) ||
-      (options.expandable === "source-url" && (value?.length ?? 0) > 76));
+  const expandable = !missing && options.expandable === "source-url" && (value?.length ?? 0) > 76;
   if (expandable) {
     body.classList.add("is-collapsed");
     const expandButton = document.createElement("button");
     expandButton.type = "button";
     expandButton.className = "expand-field";
-    expandButton.dataset.expandField = options.expandable;
+    expandButton.dataset.expandField = "source-url";
     expandButton.setAttribute("aria-controls", valueId);
     expandButton.setAttribute("aria-expanded", "false");
-    expandButton.textContent =
-      options.expandable === "source-url" ? "Show full URL" : "Show full description";
+    expandButton.textContent = "Show the full address";
     expandButton.addEventListener("click", () => {
       const expanded = expandButton.getAttribute("aria-expanded") === "true";
       expandButton.setAttribute("aria-expanded", String(!expanded));
       body.classList.toggle("is-collapsed", expanded);
-      expandButton.textContent = expanded
-        ? options.expandable === "source-url"
-          ? "Show full URL"
-          : "Show full description"
-        : options.expandable === "source-url"
-          ? "Hide full URL"
-          : "Hide full description";
+      expandButton.textContent = expanded ? "Show the full address" : "Hide the full address";
     });
     row.append(expandButton);
   }
@@ -512,37 +506,32 @@ function updateSelectionSummary(): void {
     selectionSummary.textContent = "";
     return;
   }
-  const includedFields = selectedFields().length;
-  const assumedWorkMode = !displayWorkMode(currentCapture.workMode);
-  const missing =
-    CAPTURE_FIELDS.length -
-    includedFields -
-    1 -
-    Number(assumedWorkMode) -
-    // A website posting is known by its address and never shares an identifier.
-    Number(currentCapture.provider === "other");
-  const nextAction = shareBlockedText(currentCapture)
-    ? "Cannot be added yet: see the message below"
-    : currentDelivery?.contribution.ready
-      ? "Next action: Add job to shared database"
-      : "Delivery unavailable: review readiness below";
-  selectionSummary.textContent = `All available public job fields included · ${nextAction}${
-    missing > 0 ? ` · ${missing} unavailable for sharing` : ""
-  }`;
+  const missing = CAPTURE_FIELDS.filter(
+    (field) =>
+      field !== "title" &&
+      // Shown as in person when the page does not say it.
+      field !== "workMode" &&
+      // A website posting is known by its address and never shares an identifier.
+      !(field === "externalJobId" && currentCapture?.provider === "other") &&
+      !currentCapture?.[field],
+  ).length;
+  selectionSummary.textContent = shareBlockedText(currentCapture)
+    ? "This job cannot be shared yet: see the message below."
+    : missing > 0
+      ? `${missing} ${missing === 1 ? "detail was" : "details were"} not found on this page.`
+      : "";
 
   const sourceSummary = fieldList.querySelector<HTMLElement>("#source-summary");
   if (sourceSummary) {
     sourceSummary.textContent =
-      currentCapture.provider === "other"
-        ? "Source details included"
-        : !currentCapture.externalJobId
-          ? "4 always included · External job ID unavailable for sharing"
-          : "Source details and external job ID included";
+      currentCapture.provider !== "other" && !currentCapture.externalJobId
+        ? "No job number found"
+        : "";
   }
   updateControlState();
 }
 
-function renderCapture(capture: SanitizedJobCapture): void {
+function renderCapture(capture: SanitizedJobCapture, pressed: boolean): void {
   currentCapture = capture;
   contributeButton.textContent = CONTRIBUTE_LABEL;
   renderContributeOutcome(shareBlockedText(capture) ?? "");
@@ -551,89 +540,94 @@ function renderCapture(capture: SanitizedJobCapture): void {
   fieldSequence = 0;
   fieldList.replaceChildren();
 
+  previewHeading.textContent = capture.title;
   const jobGroup = document.createElement("section");
   jobGroup.className = "field-group";
-  jobGroup.setAttribute("aria-labelledby", "job-details-heading");
-  const jobHeading = document.createElement("h3");
-  jobHeading.id = "job-details-heading";
-  jobHeading.className = "field-group-heading";
-  jobHeading.textContent = "Job details";
-  jobGroup.append(jobHeading);
-  appendField(jobGroup, "Title", capture.title, { kind: "required" });
+  jobGroup.setAttribute("aria-label", "Job details");
   appendField(jobGroup, "Company", capture.company, { field: "company", kind: "system" });
   appendField(jobGroup, "Location", capture.location, { field: "location", kind: "system" });
   const workMode = displayWorkMode(capture.workMode);
   appendField(
     jobGroup,
     "Work type",
-    workMode ?? "In person",
+    workMode ?? "In person (the page does not say)",
     workMode ? { field: "workMode", kind: "system" } : { kind: "display" },
   );
-  appendField(jobGroup, "Description", capture.description, {
-    expandable: "description",
+  const about = {
     field: "description",
     kind: "system",
     ...(capture.descriptionUnavailableReason === "too_long"
       ? {
           unavailableMessage:
-            "Description exceeds the 50,000-character limit. No shortened description will be shared.",
+            "The description is longer than 50,000 characters. No shortened description is shared.",
         }
       : capture.descriptionUnavailableReason === "source_too_large"
         ? {
             unavailableMessage:
-              "Description source exceeds the safe capture limit. No shortened description will be shared.",
+              "The description is too large to read safely. No shortened description is shared.",
           }
         : {}),
-  });
+  } as const;
+  let description: HTMLElement | undefined;
+  if (capture.description) {
+    // One press shows every word that is sent.
+    const fold = document.createElement("details");
+    fold.id = "description-details";
+    fold.className = "source-details";
+    const line = document.createElement("summary");
+    line.textContent = "Description found";
+    fold.append(line);
+    appendField(fold, "Description", capture.description, about);
+    description = fold;
+  } else appendField(jobGroup, "Description", undefined, about);
 
   const sourceDetails = document.createElement("details");
   sourceDetails.id = "source-details";
   sourceDetails.className = "source-details";
   const sourceHeading = document.createElement("summary");
   const sourceTitle = document.createElement("span");
-  sourceTitle.textContent = "Source details";
+  sourceTitle.textContent = "Where it was found";
   const sourceSummary = document.createElement("span");
   sourceSummary.id = "source-summary";
   sourceSummary.className = "summary-status";
   sourceHeading.append(sourceTitle, sourceSummary);
   const sourceFields = document.createElement("div");
   sourceFields.className = "source-fields";
-  appendField(
-    sourceFields,
-    "Provider",
-    capture.provider === "other" ? "Website" : capture.provider,
-    { kind: "system", translateNo: true },
-  );
-  appendField(sourceFields, "Page variant", capture.pageVariant, {
+  appendField(sourceFields, "Site", capture.provider === "other" ? "Website" : capture.provider, {
+    kind: "system",
+    translateNo: true,
+  });
+  appendField(sourceFields, "Kind of page", capture.pageVariant, {
     kind: "system",
     translateNo: true,
   });
   appendField(
     sourceFields,
-    "Submitting client",
+    "Sent by",
     `Browser extension ${chrome.runtime.getManifest().version}`,
     { kind: "system", translateNo: true },
   );
-  appendField(sourceFields, "Public URL", capture.sourceUrl, {
+  appendField(sourceFields, "Address", capture.sourceUrl, {
     expandable: "source-url",
     kind: "system",
     translateNo: true,
   });
   if (capture.provider !== "other")
-    appendField(sourceFields, "External job ID", capture.externalJobId, {
+    appendField(sourceFields, "Job number", capture.externalJobId, {
       field: "externalJobId",
       kind: "system",
       translateNo: true,
     });
   sourceDetails.append(sourceHeading, sourceFields);
-  fieldList.append(jobGroup, sourceDetails);
+  fieldList.append(jobGroup, ...(description ? [description] : []), sourceDetails);
 
-  preview.hidden = false;
-  detail.textContent =
-    "Preview ready. Review the detected fields before choosing a delivery action.";
+  showPreview(true);
+  detail.textContent = authenticated ? "" : "Sign in to share this job.";
+  loginButton.classList.remove("quiet");
   updateSelectionSummary();
   renderDeliveryReadiness();
-  previewHeading.focus();
+  // A page read for a click on the toolbar icon leaves the keyboard where it is.
+  if (pressed) previewHeading.focus();
 }
 
 function successMessage(action: string, response: ExtensionResponse): string | undefined {
@@ -643,16 +637,17 @@ function successMessage(action: string, response: ExtensionResponse): string | u
       case "acknowledged":
         return `Job received for review. ${reviewStepText(currentCapture?.provider)}`;
       case "pending":
-        return "Job saved on this device, but delivery is not confirmed. ApplyDash will retry automatically; do not add it again.";
+        return "Job saved on this device, but delivery is not confirmed. ApplyDash will retry automatically; do not share it again.";
       case "stopped":
-        return "Job delivery stopped and has not been confirmed. Contact support before adding it again.";
+        return "Job delivery stopped and has not been confirmed. Contact support before sharing it again.";
       case "blocked":
-        return "Job delivery is held for the original signed-in account. Sign in with that account; do not add it again.";
+        return "Job delivery is held for the original signed-in account. Sign in with that account; do not share it again.";
       default:
-        return "Job delivery could not be confirmed. Do not add it again until its status is resolved.";
+        return "Job delivery could not be confirmed. Do not share it again until its status is resolved.";
     }
   }
-  if (action === "retry") return "Queued delivery was retried. Review the queue counts below.";
+  if (action === "retry")
+    return "Queued delivery was retried. See the counts under Delivery queue.";
   if (action === "retry_stopped") {
     return "Stopped delivery was restarted with its original idempotency key.";
   }
@@ -681,7 +676,7 @@ function renderTabAccess(key: string): void {
   if (!inspectHint) return;
   inspectHint.textContent =
     key !== "" && key.endsWith("|")
-      ? "ApplyDash cannot see this tab yet. Click the ApplyDash icon in the browser toolbar to share this tab, then inspect it."
+      ? "ApplyDash cannot see this tab yet. Click the ApplyDash icon in the browser toolbar, and it reads the job on this page."
       : INSPECT_HINT;
 }
 
@@ -690,7 +685,7 @@ async function invoke(message: Record<string, unknown>): Promise<ExtensionRespon
   const busyAction = action === "enqueue" ? String(message.intent ?? action) : action;
   setBusy(true, busyAction);
   try {
-    const inspected = action === "capture" ? await activeTabKey() : undefined;
+    const inspected = action.startsWith("capture") ? await activeTabKey() : undefined;
     const response = (await chrome.runtime.sendMessage(message)) as ExtensionResponse;
     if (inspected !== undefined && response.capture) {
       previewTabKey = inspected;
@@ -703,14 +698,14 @@ async function invoke(message: Record<string, unknown>): Promise<ExtensionRespon
       contributionsPanel &&
       sharedJobsStatus
     ) {
-      contributionsPanel.open = true;
+      unfold(contributionsPanel);
       sharedJobsStatus.focus();
     }
     if (response.capture) {
-      renderCapture(response.capture);
+      renderCapture(response.capture, action === "capture");
     } else if (action === "capture" && !response.ok) {
       currentCapture = undefined;
-      preview.hidden = true;
+      showPreview(false);
       updateControlState();
     }
     const confirmation = successMessage(action, response);
@@ -729,7 +724,7 @@ async function invoke(message: Record<string, unknown>): Promise<ExtensionRespon
 }
 
 async function contribute(capture: SanitizedJobCapture): Promise<void> {
-  contributeButton.textContent = "Adding…";
+  contributeButton.textContent = "Sharing…";
   renderContributeOutcome("");
   const message = { action: "enqueue", approvedFields: selectedFields(), intent: "contribute" };
   const response = await invoke(message);
@@ -737,12 +732,12 @@ async function contribute(capture: SanitizedJobCapture): Promise<void> {
   if (currentCapture !== capture) return;
   if (response.ok) addedCapture = capture;
   const received = response.ok && response.deliveryOutcome === "acknowledged";
-  contributeButton.textContent = received ? "Job added" : CONTRIBUTE_LABEL;
+  contributeButton.textContent = received ? "Job shared" : CONTRIBUTE_LABEL;
   const outcome =
-    successMessage("enqueue", response) ?? response.error ?? "The job was not added. Try again.";
+    successMessage("enqueue", response) ?? response.error ?? "The job was not shared. Try again.";
   renderContributeOutcome(
     received && contributionsPanel
-      ? `${outcome} Check the decision under Your shared jobs in about 10 minutes.`
+      ? `${outcome} Check the decision under More options, Your shared jobs, in about 10 minutes.`
       : outcome,
   );
   updateControlState();
@@ -756,7 +751,7 @@ logoutButton.addEventListener("click", () => {
   if (ownerActionStatus) ownerActionStatus.textContent = "";
   currentCapture = undefined;
   currentDelivery = undefined;
-  preview.hidden = true;
+  showPreview(false);
   authenticated = false;
   renderReceipts([], "sign_in_required");
   void invoke({ action: "logout" });
@@ -850,9 +845,24 @@ appealForm?.addEventListener("submit", async (event) => {
   }
 });
 
+/**
+ * A click on the toolbar icon is the one thing besides Read this page that has a page read. The
+ * worker knows which page was clicked and reads that one only; without a click it reads nothing.
+ */
+async function readClickedPage(): Promise<void> {
+  if (busy || document.documentElement.hasAttribute("data-application-open")) return;
+  if (currentCapture && (await activeTabKey()) === previewTabKey) return;
+  if (!busy) await invoke({ action: "capture_clicked" });
+}
+
 renderDeliveryReadiness();
 mountApplicationHandoff();
-void invoke({ action: "status" });
+let ready = invoke({ action: "status" }).then(readClickedPage);
+chrome.runtime.onMessage?.addListener((message: unknown, sender) => {
+  if (isIconNotice(message, sender, chrome.runtime.id))
+    ready = ready.then(readClickedPage, readClickedPage);
+  return false;
+});
 
 // The side panel stays open while the candidate changes tabs, so it follows the page in front of
 // them: a preview belongs to the page it was made from, and readiness is read again on a new page.
@@ -867,7 +877,7 @@ followActiveTab(async () => {
   currentTabKey = key;
   if (currentCapture && key !== previewTabKey) {
     currentCapture = undefined;
-    preview.hidden = true;
+    showPreview(false);
     updateControlState();
   }
   if (!busy) void invoke({ action: "status" });
