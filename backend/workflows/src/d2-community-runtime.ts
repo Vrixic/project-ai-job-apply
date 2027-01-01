@@ -1,4 +1,5 @@
 import { createHash, randomBytes } from "node:crypto";
+import { jobSkillsPromptVersion } from "@ai-job-apply/ai-sdk";
 import { loadD2LambdaGatewayConfig } from "@ai-job-apply/config";
 import type { OutboxNudgeV1 } from "@ai-job-apply/event-contracts";
 import {
@@ -546,7 +547,7 @@ export async function createConfiguredD2CommunityLambdaConfiguration(
       })
     : undefined;
   const departmentStore = new PostgresDepartmentChoiceStore(client);
-  const jobSkillsStore = new PostgresJobSkillsStore(client);
+  const jobSkillsStore = new PostgresJobSkillsStore(client, jobSkillsPromptVersion);
   const trustDecision = new AuthoritativeContributionTrustDecisionAdapter(
     trustService,
     signalStore,

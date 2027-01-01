@@ -1,7 +1,9 @@
 # Releasing and using skills read from postings
 
-Covers [ADR-075](../adr/075-skills-read-from-the-posting.md) (D7-013), development only. Status: built,
-off, not released, and never run on the real model. Every step below needs the owner's own yes at the time.
+Covers [ADR-075](../adr/075-skills-read-from-the-posting.md) (D7-013), development only. Status:
+released and switched on in development on 2027-01-01. Existing jobs are not filled. The second version
+of the question is built, not released, and not yet tried on the real model. Every step below needs the
+owner's own yes at the time.
 
 ## Release order
 
@@ -44,10 +46,14 @@ Then queue exactly those jobs, at most 200 in one command:
 ```
 
 If the set of jobs changed in between, nothing is queued; inspect again. Repeating is safe: a job whose
-current description was read, or that has a place in the queue, is never picked. A job whose three
+current description was read with the current question, or that has a place in the queue, is never picked. A job whose three
 attempts all failed is picked again.
 
 The scheduled runs then take up to ten jobs each, fewer when time runs short. Inspect again at the end.
+
+After a release that changes the question (`jobSkillsPromptVersion`), the same two commands pick every job
+read with the older one. They keep their skills until the new answer is stored. The command
+always takes all of them, up to 200, so first share one new posting and compare its skills with its words.
 
 ## What to watch
 
