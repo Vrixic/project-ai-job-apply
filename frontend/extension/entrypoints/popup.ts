@@ -5,7 +5,7 @@ import { appealEvidenceDigest } from "../lib/contribution-owner-api";
 import { CAPTURE_FIELDS, type CaptureField, type SanitizedJobCapture } from "../lib/job-capture";
 import { reviewStepText, shareBlockedText, sharedJobStatusText } from "../lib/review-wording";
 import type { NamedContributionReceipt } from "../lib/shared-job-names";
-import { isIconNotice } from "../lib/side-panel";
+import { isIconNotice, isReadingNotice } from "../lib/side-panel";
 
 interface AuthStatus {
   apiConfigured: boolean;
@@ -82,6 +82,8 @@ const logoutButton = node<HTMLButtonElement>("#logout");
 const inspectButton = node<HTMLButtonElement>("#inspect");
 const contributeButton = node<HTMLButtonElement>("#contribute");
 const contributeOutcome = node<HTMLElement>("#contribute-outcome");
+const INSPECT_LABEL = inspectButton.textContent ?? "";
+const readingStatus = node<HTMLElement>("#reading-status");
 const CONTRIBUTE_LABEL = contributeButton.textContent ?? "";
 const retryButton = document.querySelector<HTMLButtonElement>("#retry");
 const retryStoppedButton = document.querySelector<HTMLButtonElement>("#retry-stopped");
@@ -118,7 +120,6 @@ const readinessCopy: Record<DeliveryReadinessReason, string> = {
 
 const busyCopy: Record<string, string> = {
   appeal: "Submitting the appeal…",
-  capture: "Reading this page…",
   cancel_contribution: "Cancelling the contribution before verification…",
   clear_queue: "Removing queued items…",
   clear_stopped: "Removing stopped items…",
@@ -148,6 +149,26 @@ let fieldSequence = 0;
 let currentTabKey = "";
 let previewTabKey = "";
 
+/** A page being read for the panel, or a question whether one was clicked. */
+interface PageRead {
+  /** The page it is about. */
+  key?: string;
+  /** Ends the wait: the candidate went to another page, and whatever comes of it is not shown. */
+  leave(): void;
+  left: boolean;
+}
+let pageRead: PageRead | undefined;
+
+/**
+ * Said on the button itself, and only while a page really is being read. The button keeps the
+ * keyboard focus, so it is never disabled; the change is announced apart from it.
+ */
+function showReading(reading: boolean): void {
+  inspectButton.toggleAttribute("data-reading", reading);
+  inspectButton.textContent = reading ? "Reading this page…" : INSPECT_LABEL;
+  readingStatus.textContent = reading ? "Reading this page…" : "";
+}
+
 /** With a job on screen, sharing it is the next thing to do; reading again is not. */
 function showPreview(shown: boolean): void {
   preview.hidden = !shown;
@@ -166,7 +187,6 @@ function controls(): HTMLButtonElement[] {
     loginButton,
     refreshButton,
     logoutButton,
-    inspectButton,
     contributeButton,
     retryButton,
     retryStoppedButton,
@@ -181,9 +201,10 @@ function controls(): HTMLButtonElement[] {
 
 function updateControlState(): void {
   for (const button of controls()) button.disabled = busy;
+  // Not disabled, which would take the keyboard focus from it: a press meanwhile does nothing.
+  inspectButton.setAttribute("aria-disabled", String(busy));
   if (busy) return;
 
-  inspectButton.disabled = false;
   contributeButton.disabled =
     !currentCapture ||
     currentCapture === addedCapture ||
@@ -204,8 +225,10 @@ function renderContributeOutcome(text: string): void {
 function setBusy(nextBusy: boolean, action?: string): void {
   busy = nextBusy;
   main.setAttribute("aria-busy", String(nextBusy));
-  // The panel asks for a clicked page whenever it opens, and mostly there is none: nothing is said.
-  if (nextBusy && action && action !== "capture_clicked")
+  // Reading is said on the button. The panel also asks for a clicked page whenever it opens, and
+  // mostly there is none: nothing is said then.
+  if (nextBusy && action === "capture") detail.textContent = "";
+  else if (nextBusy && action && action !== "capture_clicked")
     detail.textContent = busyCopy[action] ?? "Working…";
   updateControlState();
 }
@@ -685,9 +708,27 @@ async function invoke(message: Record<string, unknown>): Promise<ExtensionRespon
   const action = String(message.action ?? "status");
   const busyAction = action === "enqueue" ? String(message.intent ?? action) : action;
   setBusy(true, busyAction);
+  let read: PageRead | undefined;
+  let gone: Promise<ExtensionResponse> | undefined;
+  if (action.startsWith("capture")) {
+    gone = new Promise((resolve) => {
+      read = {
+        left: false,
+        leave() {
+          this.left = true;
+          resolve({ ok: false });
+        },
+      };
+    });
+    pageRead = read;
+    if (action === "capture") showReading(true);
+  }
   try {
-    const inspected = action.startsWith("capture") ? await activeTabKey() : undefined;
-    const response = (await chrome.runtime.sendMessage(message)) as ExtensionResponse;
+    const inspected = read ? await activeTabKey() : undefined;
+    if (read && inspected !== undefined) read.key = inspected;
+    const answer = chrome.runtime.sendMessage(message) as Promise<ExtensionResponse>;
+    const response = await (gone ? Promise.race([answer, gone]) : answer);
+    if (read?.left) return response;
     if (inspected !== undefined && response.capture) {
       previewTabKey = inspected;
       currentTabKey = inspected;
@@ -720,8 +761,24 @@ async function invoke(message: Record<string, unknown>): Promise<ExtensionRespon
     renderStatus(response);
     return response;
   } finally {
-    setBusy(false);
+    // One that was left has already made way for what came after it.
+    if (!read?.left) {
+      if (read) endRead();
+      setBusy(false);
+    }
   }
+}
+
+function endRead(): void {
+  pageRead = undefined;
+  showReading(false);
+}
+
+/** The candidate is on another page: the panel is free again at once. */
+function leaveRead(): void {
+  pageRead?.leave();
+  endRead();
+  setBusy(false);
 }
 
 async function contribute(capture: SanitizedJobCapture): Promise<void> {
@@ -761,7 +818,9 @@ sharedJobsRefreshButton?.addEventListener(
   "click",
   () => void invoke({ action: "shared_jobs_refresh" }),
 );
-inspectButton.addEventListener("click", () => void invoke({ action: "capture" }));
+inspectButton.addEventListener("click", () => {
+  if (!busy) void invoke({ action: "capture" });
+});
 retryButton?.addEventListener("click", () => void invoke({ action: "retry" }));
 retryStoppedButton?.addEventListener("click", () => {
   if (
@@ -862,6 +921,7 @@ let ready = invoke({ action: "status" }).then(readClickedPage);
 chrome.runtime.onMessage?.addListener((message: unknown, sender) => {
   if (isIconNotice(message, sender, chrome.runtime.id))
     ready = ready.then(readClickedPage, readClickedPage);
+  if (pageRead && isReadingNotice(message, sender, chrome.runtime.id)) showReading(true);
   return false;
 });
 
@@ -874,6 +934,7 @@ void activeTabKey().then((key) => {
 followActiveTab(async () => {
   const key = await activeTabKey();
   renderTabAccess(key);
+  if (pageRead?.key !== undefined && pageRead.key !== key) leaveRead();
   if (key === currentTabKey) return;
   currentTabKey = key;
   if (currentCapture && key !== previewTabKey) {

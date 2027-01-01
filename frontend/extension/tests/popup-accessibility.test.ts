@@ -35,7 +35,7 @@ describe("popup and side-panel source assurance", () => {
     expect(html).not.toMatch(/<(?:div|span)[^>]+onclick=/iu);
     expect(html).not.toContain("user-scalable=no");
     expect(css).toContain(":focus-visible");
-    expect(css).toContain("button:active:not(:disabled)");
+    expect(css).toContain('button:active:not(:disabled, [aria-disabled="true"])');
     expect(css).toContain("@media (prefers-reduced-motion: reduce)");
     expect(css).toContain("min-width: 0");
     // Docked to the right at the window's full height; the browser decides the width.

@@ -328,12 +328,12 @@ button {
     transform 120ms ease;
 }
 
-button:hover:not(:disabled) {
+button:hover:not(:disabled, [aria-disabled="true"]) {
   background: var(--accent-strong);
   border-color: var(--accent-strong);
 }
 
-button:active:not(:disabled) {
+button:active:not(:disabled, [aria-disabled="true"]) {
   transform: translateY(1px);
 }
 
@@ -352,7 +352,7 @@ button.secondary {
   width: 100%;
 }
 
-button.secondary:hover:not(:disabled) {
+button.secondary:hover:not(:disabled, [aria-disabled="true"]) {
   background: var(--tint);
   border-color: var(--accent);
 }
@@ -368,9 +368,16 @@ button.quiet:hover:not(:disabled) {
   border-color: var(--accent);
 }
 
-button:disabled {
+button:disabled,
+button[aria-disabled="true"] {
   cursor: not-allowed;
   opacity: 0.5;
+}
+
+/* It says what is happening, so it stays easy to read. */
+button[data-reading] {
+  cursor: progress;
+  opacity: 1;
 }
 
 .inspection-action > p {

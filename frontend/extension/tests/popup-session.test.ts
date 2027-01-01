@@ -92,7 +92,7 @@ describe("popup retained-session lifecycle", () => {
       expect(button("refresh").hidden).toBe(refreshHidden);
       expect(button("logout").hidden).toBe(logoutHidden);
       expect(button("contribute").disabled).toBe(true);
-      expect(button("inspect").disabled).toBe(false);
+      expect(button("inspect").getAttribute("aria-disabled")).toBe("false");
       if (!authenticated && refreshAvailable) {
         expect(document.querySelector("#auth-status")?.textContent).toBe("Session expired");
       }
@@ -104,7 +104,7 @@ describe("popup retained-session lifecycle", () => {
     expect(button("login").hidden).toBe(true);
     expect(button("refresh").hidden).toBe(true);
     expect(button("logout").hidden).toBe(true);
-    expect(button("inspect").disabled).toBe(false);
+    expect(button("inspect").getAttribute("aria-disabled")).toBe("false");
   });
 
   it.each([
@@ -372,7 +372,7 @@ describe("popup retained-session lifecycle", () => {
     );
     expect(button("refresh").hidden).toBe(true);
     expect(button("logout").hidden).toBe(true);
-    expect(button("inspect").disabled).toBe(false);
+    expect(button("inspect").getAttribute("aria-disabled")).toBe("false");
   });
 
   it("keeps retained-session clearing accessible after a failed refresh response", async () => {
@@ -778,7 +778,7 @@ describe("popup retained-session lifecycle", () => {
     texts.push(document.querySelector("#detail")?.textContent ?? "");
     expect(texts.join(" ")).not.toContain("Reading this page");
     expect(texts.at(-1)).toBe("Sign in to share a job.");
-    expect(button("inspect").disabled).toBe(false);
+    expect(button("inspect").getAttribute("aria-disabled")).toBe("false");
   });
 
   it("does not read a clicked page while an application is open", async () => {
@@ -792,5 +792,166 @@ describe("popup retained-session lifecycle", () => {
     } finally {
       document.documentElement.removeAttribute("data-application-open");
     }
+  });
+
+  describe("while a page is being read", () => {
+    const READING = "Reading this page…";
+    const status = { ...expiredSession, authenticated: true };
+    const ready = { contribution: { ready: true, reason: "ready" } };
+    const capture = sanitizeSnapshot(
+      { canonicalUrl: "https://jobs.lever.co/example/123", title: "Engineer" },
+      "lever",
+      "lever-posting-v1",
+    );
+    /** Everything the panel says about reading, apart from what only a screen reader hears. */
+    const said = () => {
+      const copy = document.body.cloneNode(true) as HTMLElement;
+      copy.querySelector("#reading-status")?.remove();
+      return [...copy.querySelectorAll("button, p, span")]
+        .filter((element) => element.textContent?.includes(READING))
+        .map((element) => element.id);
+    };
+    const spoken = () => document.querySelector("#reading-status")?.textContent;
+    const settle = () => new Promise((resolve) => setTimeout(resolve, 10));
+    const backToNormal = () => {
+      expect(said()).toEqual([]);
+      expect(spoken()).toBe("");
+      expect(button("inspect").textContent).toBe("Read this page");
+      expect(button("inspect").getAttribute("aria-disabled")).toBe("false");
+      expect(button("logout").disabled).toBe(false);
+    };
+    /** The worker's answer to the read is given by the test. */
+    async function held(action: "capture" | "capture_clicked" = "capture") {
+      const sendMessage = await popup(status);
+      let answer: (response: object) => void = () => undefined;
+      let fail: (error: Error) => void = () => undefined;
+      sendMessage.mockImplementation((message) =>
+        (message as { action: string }).action === action
+          ? new Promise((resolve, reject) => {
+              answer = resolve as typeof answer;
+              fail = reject;
+            })
+          : Promise.resolve({ ok: true, status }),
+      );
+      const reads = () =>
+        sendMessage.mock.calls.filter(([message]) =>
+          (message as { action: string }).action.startsWith("capture"),
+        ).length;
+      const notice = async (message: object, sender: object = { id: "me" }) => {
+        for (const [listener] of vi.mocked(chrome.runtime.onMessage.addListener).mock.calls)
+          listener(message, sender, () => undefined);
+        await settle();
+      };
+      return {
+        answer: async (response: object) => {
+          answer(response);
+          await settle();
+        },
+        fail: async () => {
+          fail(new Error("worker gone"));
+          await settle();
+        },
+        notice,
+        reads,
+      };
+    }
+    const press = async () => {
+      button("inspect").focus();
+      button("inspect").click();
+      await settle();
+    };
+
+    it("says nothing about reading when it cannot see the tab", async () => {
+      // The worker answers a panel that opened without a click with ok alone.
+      const sendMessage = vi.fn(async ({ action }: { action: string }) =>
+        action === "status" ? { ok: true, status } : { ok: true },
+      );
+      vi.stubGlobal("chrome", {
+        runtime: { id: "me", sendMessage, getManifest: () => ({ version: "0.2.0" }) },
+        tabs: { query: vi.fn(async () => [{ id: 7 }]) },
+      });
+      await import("../entrypoints/popup");
+      await vi.waitFor(() =>
+        expect(sendMessage).toHaveBeenCalledWith({ action: "capture_clicked" }),
+      );
+      await idle();
+      expect(document.querySelector("#inspect-hint")?.textContent).toContain(
+        "ApplyDash cannot see this tab yet.",
+      );
+      backToNormal();
+    });
+
+    it("says so on the button alone, keeps the focus there and takes no second press", async () => {
+      const worker = await held();
+      await press();
+      expect(said()).toEqual(["inspect"]);
+      expect(button("inspect").textContent).toBe(READING);
+      expect(button("inspect").getAttribute("aria-disabled")).toBe("true");
+      expect(document.activeElement).toBe(button("inspect"));
+      // Announced once, from outside the part that is marked busy.
+      expect(spoken()).toBe(READING);
+      expect(document.querySelector("#reading-status")?.getAttribute("role")).toBe("status");
+      expect(document.querySelector("main #reading-status")).toBeNull();
+      button("inspect").click();
+      await settle();
+      expect(worker.reads()).toBe(1);
+      await worker.answer({ ok: true, status, capture, delivery: ready });
+      backToNormal();
+      expect(document.querySelector("#preview-heading")?.textContent).toBe("Engineer");
+    });
+
+    it.each([
+      ["was refused", { ok: false, status, error: "No job was found on this page." }],
+      ["was refused without a status", { ok: false, error: "No job was found on this page." }],
+    ])("clears when the read %s, and says why", async (_name, response) => {
+      const worker = await held();
+      await press();
+      await worker.answer(response);
+      backToNormal();
+      expect(document.activeElement).toBe(button("inspect"));
+      expect(document.querySelector("#detail")?.textContent).toBe("No job was found on this page.");
+      await press();
+      expect(worker.reads()).toBe(2);
+    });
+
+    it("clears when the worker never answers because it is gone", async () => {
+      const worker = await held();
+      await press();
+      await worker.fail();
+      backToNormal();
+      expect(document.querySelector("#detail")?.textContent).toContain("did not respond");
+    });
+
+    it("clears when the candidate goes to another tab, and never shows that job there", async () => {
+      const worker = await held();
+      await press();
+      vi.mocked(chrome.tabs.query).mockResolvedValue([{ id: 8 }] as never);
+      for (const [listener] of vi.mocked(chrome.tabs.onActivated.addListener).mock.calls)
+        (listener as () => void)();
+      await vi.waitFor(() => expect(button("inspect").textContent).toBe("Read this page"));
+      await idle();
+      backToNormal();
+      await worker.answer({ ok: true, status, capture, delivery: ready });
+      backToNormal();
+      expect(document.querySelector<HTMLElement>("#preview")?.hidden).toBe(true);
+      // The next page can be read.
+      await press();
+      expect(worker.reads()).toBe(2);
+    });
+
+    it("says so for a clicked icon only once the worker reads, and clears without a job", async () => {
+      const worker = await held("capture_clicked");
+      await worker.notice({ panel: "panel_reading" });
+      expect(said()).toEqual([]);
+      await worker.notice({ panel: "panel_notice", icon: true });
+      expect(worker.reads()).toBe(1);
+      expect(said()).toEqual([]);
+      await worker.notice({ panel: "panel_reading" }, { id: "another-extension" });
+      expect(said()).toEqual([]);
+      await worker.notice({ panel: "panel_reading" });
+      expect(said()).toEqual(["inspect"]);
+      await worker.answer({ ok: true });
+      backToNormal();
+    });
   });
 });

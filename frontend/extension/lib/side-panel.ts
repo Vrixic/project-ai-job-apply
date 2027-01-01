@@ -47,6 +47,17 @@ export function notifyPanel(api: Pick<SidePanelApi, "runtime"> = chrome, icon = 
   }
 }
 
+/** The worker's word to the panel that the page whose icon was clicked is being read now. */
+export const READING_NOTICE = "panel_reading";
+
+export function notifyReading(api: Pick<SidePanelApi, "runtime"> = chrome): void {
+  try {
+    void Promise.resolve(api.runtime.sendMessage({ panel: READING_NOTICE })).catch(() => undefined);
+  } catch {
+    // There is no panel to tell.
+  }
+}
+
 /** The page the candidate clicked the icon on. */
 export interface IconClick {
   tabId: number;
@@ -78,8 +89,8 @@ export function registerSidePanel(api: SidePanelApi = chrome): void {
   });
 }
 
-/** True for the background's own notice that the panel should look at the page again. */
-export function isPanelNotice(
+function isNotice(
+  kind: string,
   message: unknown,
   sender: { id?: string; tab?: unknown },
   extensionId: string,
@@ -89,9 +100,23 @@ export function isPanelNotice(
     sender.tab === undefined &&
     typeof message === "object" &&
     message !== null &&
-    (message as { panel?: unknown }).panel === PANEL_NOTICE
+    (message as { panel?: unknown }).panel === kind
   );
 }
+
+/** True for the background's own notice that the panel should look at the page again. */
+export const isPanelNotice = (
+  message: unknown,
+  sender: { id?: string; tab?: unknown },
+  extensionId: string,
+): boolean => isNotice(PANEL_NOTICE, message, sender, extensionId);
+
+/** True for the background's own notice that it is reading the clicked page now. */
+export const isReadingNotice = (
+  message: unknown,
+  sender: { id?: string; tab?: unknown },
+  extensionId: string,
+): boolean => isNotice(READING_NOTICE, message, sender, extensionId);
 
 /** True when that notice is about a click on the toolbar icon, and about nothing else. */
 export const isIconNotice = (

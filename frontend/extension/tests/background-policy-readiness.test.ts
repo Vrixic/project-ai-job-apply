@@ -352,10 +352,17 @@ describe("warm background worker signed-policy readiness", () => {
     const reads = worker.browser.scripting.executeScript;
     const ask = () => worker.send({ action: "capture_clicked" });
     // The panel asks whenever it opens; without a click nothing is read.
+    const told = () =>
+      (worker.browser.runtime.sendMessage.mock.calls as unknown[][]).filter(
+        ([message]) => (message as { panel?: string }).panel === "panel_reading",
+      ).length;
     expect(await ask()).not.toHaveProperty("capture");
     expect(reads).not.toHaveBeenCalled();
+    // Only a page that is being read is called that.
+    expect(told()).toBe(0);
     worker.clickIcon();
     expect(await ask()).toMatchObject({ ok: true, capture: { title: capture.title } });
+    expect(told()).toBe(1);
     expect(reads).toHaveBeenCalledTimes(1);
     expect(await ask()).not.toHaveProperty("capture");
     expect(reads).toHaveBeenCalledTimes(1);
