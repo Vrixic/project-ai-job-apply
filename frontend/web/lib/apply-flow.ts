@@ -93,34 +93,99 @@ export interface ApplyPlan {
 /** What the candidate saved in their Profile that an application carries: field key to value. */
 export type ProfileEntries = Readonly<Record<string, boolean | number | string>>;
 
+type PacketValue = Packet["fields"][number]["value"];
+
+/** One answer that differs: what it is now and, when the packet had one, what it was. */
+export interface AnswerChange {
+  fieldKey: string;
+  value: PacketValue;
+  previous?: PacketValue;
+}
+
 /**
- * True when the packet holds every one of these Profile answers, with the value saved now, as the
- * candidate's own entry. A packet prepared before an answer was saved (or before it changed) does
- * not, and the employer form would then be filled without it.
+ * The Profile answers the packet does not hold, as saved now, as the candidate's own entry. A packet
+ * prepared before an answer was saved (or before it changed) lacks it, and the employer form would
+ * then be filled without it. An answer the candidate chose from their vault for this one application
+ * stands instead of the Profile's.
  */
+export function profileChanges(
+  packet: Packet | undefined,
+  entries: ProfileEntries,
+): AnswerChange[] {
+  return Object.entries(entries).flatMap(([fieldKey, value]) => {
+    const field = packet?.fields.find((item) => item.fieldKey === fieldKey);
+    if (field?.origin === "answer_vault") return [];
+    if (field?.origin === "user_entered" && field.value === value) return [];
+    return [
+      {
+        fieldKey,
+        value,
+        ...(field && field.value !== null && field.value !== value
+          ? { previous: field.value }
+          : {}),
+      },
+    ];
+  });
+}
+
+/** True when the packet holds every one of these Profile answers, with the value saved now. */
 export function packetCarries(packet: Packet | undefined, entries: ProfileEntries): boolean {
-  return Object.entries(entries).every(([fieldKey, value]) =>
-    packet?.fields.some(
-      (field) =>
-        field.fieldKey === fieldKey && field.origin === "user_entered" && field.value === value,
-    ),
+  return profileChanges(packet, entries).length === 0;
+}
+
+/**
+ * Every answer that differs between two packets, other than the files and the ones already shown.
+ * An approval may only cover answers the candidate was shown, so these must be shown first.
+ */
+export function unseenChanges(
+  before: Packet | undefined,
+  after: Packet | undefined,
+  shown: ReadonlySet<string>,
+): AnswerChange[] {
+  const values = (packet: Packet | undefined) =>
+    new Map((packet?.fields ?? []).map((field) => [field.fieldKey, field.value] as const));
+  const old = values(before);
+  const now = values(after);
+  return [...new Set([...now.keys(), ...old.keys()])].flatMap((fieldKey) => {
+    if (fieldKey.startsWith("documents.") || shown.has(fieldKey)) return [];
+    const previous = old.get(fieldKey) ?? null;
+    const value = now.get(fieldKey) ?? null;
+    if (JSON.stringify(previous) === JSON.stringify(value)) return [];
+    return [{ fieldKey, value, ...(previous === null ? {} : { previous }) }];
+  });
+}
+
+/** The cover letter the packet carries, if its fixed expiry has not passed. */
+export function liveCoverLetter(
+  application: Application | undefined,
+  nowMs: number,
+): ApplicationTemporaryMaterial | undefined {
+  const letter = application?.currentPacket?.temporaryMaterials?.find(
+    (item) => item.kind === "cover_letter",
   );
+  return letter && nowMs < materialDeadline(letter) ? letter : undefined;
 }
 
 /**
  * Generated when a valid generated resume exists; otherwise the candidate's own uploaded resume.
- * A reused uploaded-resume packet is prepared again when it lacks the Profile's saved answers.
+ * A packet is prepared again when it lacks the Profile's saved answers, or carries a cover letter
+ * that has expired, which the server would refuse.
  */
 export function applyPlan(
   application: Application | undefined,
   view: GenerationView,
   profile: ProfileEntries = {},
+  nowMs: number = Date.now(),
 ): ApplyPlan {
-  const source = packetResumeSource(application?.currentPacket);
-  if (view.kind === "ready") return { resume: "generated", needsNewPacket: false };
+  const packet = application?.currentPacket;
+  const outdated =
+    !packetCarries(packet, profile) ||
+    (packet?.temporaryMaterials?.some((item) => item.kind === "cover_letter") === true &&
+      !liveCoverLetter(application, nowMs));
+  if (view.kind === "ready") return { resume: "generated", needsNewPacket: outdated };
   return {
     resume: "uploaded",
-    needsNewPacket: source !== "uploaded" || !packetCarries(application?.currentPacket, profile),
+    needsNewPacket: packetResumeSource(packet) !== "uploaded" || outdated,
   };
 }
 
@@ -144,10 +209,10 @@ export function generationFailureCopy(
   code: "no_resume" | "cover_letter_active" | "generation_failed" | "generation_timed_out",
 ) {
   if (code === "no_resume")
-    return "We could not find an uploaded resume to tailor. Add one on the Resume page, then try again.";
+    return "We could not find a resume to tailor. Add one on the Resume page, then try again.";
   if (code === "cover_letter_active")
-    return "This application's cover letter is still open, so a resume cannot be generated yet. Try again after the cover letter expires, or generate the resume before the cover letter next time.";
+    return "Your cover letter for this job is still open, so we cannot tailor your resume yet. Try again after the letter is deleted, or use your own resume.";
   if (code === "generation_timed_out")
-    return "Your resume was not ready within 3 minutes, so this attempt failed. Nothing was changed; you can try again now.";
-  return "We could not generate your resume this time. Nothing was changed; try again.";
+    return "Your tailored resume was not ready within 3 minutes. Try again, or use your own resume.";
+  return "We could not tailor your resume this time. Try again, or use your own resume.";
 }

@@ -45,11 +45,25 @@ async function popup(status: SessionStatus) {
     }),
   );
   vi.stubGlobal("chrome", {
-    runtime: { sendMessage, getManifest: () => ({ version: "0.2.0" }) },
+    runtime: {
+      id: "me",
+      sendMessage,
+      getManifest: () => ({ version: "0.2.0" }),
+      onMessage: { addListener: vi.fn() },
+    },
+    tabs: {
+      query: vi.fn(async () => [{ id: 7 }]),
+      onActivated: { addListener: vi.fn() },
+      onUpdated: { addListener: vi.fn() },
+    },
   });
   await import("../entrypoints/popup");
   await idle();
   expect(sendMessage).toHaveBeenCalledWith({ action: "status" });
+  // It asked once whether the toolbar icon was clicked on the page in front; here it was not.
+  await vi.waitFor(() => expect(sendMessage).toHaveBeenCalledWith({ action: "capture_clicked" }));
+  await idle();
+  sendMessage.mockClear();
   return sendMessage;
 }
 
@@ -226,7 +240,7 @@ describe("popup retained-session lifecycle", () => {
       "Use Refresh status",
     );
     expect(document.activeElement?.id).toBe("shared-jobs-status");
-    expect(sendMessage).toHaveBeenCalledTimes(3);
+    expect(sendMessage).toHaveBeenCalledTimes(2);
   });
 
   it("does not show a signed-out account as having no shared jobs", async () => {
@@ -302,7 +316,7 @@ describe("popup retained-session lifecycle", () => {
           : "Your latest shared jobs were loaded",
       );
     }
-    expect(sendMessage).toHaveBeenCalledTimes(4);
+    expect(sendMessage).toHaveBeenCalledTimes(3);
     expect(fetch).not.toHaveBeenCalled();
   });
 
@@ -410,7 +424,7 @@ describe("popup retained-session lifecycle", () => {
       expect(row?.textContent).not.toContain("Unavailable");
       expect(row?.getAttribute("data-field-kind")).toBe(assumed ? "display" : "included");
       expect(row?.querySelector("input")).toBeNull();
-      if (assumed) expect(row?.textContent).toBe("Work typeIn person");
+      if (assumed) expect(row?.textContent).toBe("Work typeIn person (the page does not say)");
       expect(document.querySelector("#selection-summary")?.textContent).not.toContain("assumed");
       button("contribute").click();
       await idle();
@@ -488,10 +502,10 @@ describe("popup retained-session lifecycle", () => {
     const row = document.querySelector('[data-field="description"]');
     expect(row?.querySelector("input")).toBeNull();
     expect(row?.getAttribute("data-field-kind")).toBe("unavailable");
-    expect(row?.textContent).toContain("Not available for sharing");
+    expect(row?.textContent).toContain("Not found on this page");
     expect(document.body.textContent).not.toContain("Synthetic threshold");
     expect(document.querySelector("#selection-summary")?.textContent).toContain(
-      "unavailable for sharing",
+      "not found on this page",
     );
     expect(button("contribute").disabled).toBe(false);
     button("contribute").click();
@@ -527,9 +541,9 @@ describe("popup retained-session lifecycle", () => {
     expect(button("contribute").disabled).toBe(true);
     const answer = document.querySelector<HTMLElement>("#contribute-outcome");
     expect(answer?.hidden).toBe(false);
-    expect(answer?.textContent).toContain("Refresh the page, then inspect it again.");
+    expect(answer?.textContent).toContain("Refresh the page, then press Read this page again.");
     expect(document.querySelector("#selection-summary")?.textContent).toContain(
-      "Cannot be added yet",
+      "cannot be shared yet",
     );
   });
 
@@ -567,7 +581,7 @@ describe("popup retained-session lifecycle", () => {
   });
 
   it.each([18_185, 50_000])(
-    "keeps the complete %i-character value through expand, collapse and enqueue",
+    "keeps the complete %i-character value one press away and through enqueue",
     async (length) => {
       const status = { ...expiredSession, authenticated: true };
       const sendMessage = await popup(status);
@@ -592,19 +606,13 @@ describe("popup retained-session lifecycle", () => {
       await idle();
       const row = document.querySelector('[data-field="description"]');
       const value = row?.querySelector<HTMLElement>(".field-value");
-      const toggle = row?.querySelector<HTMLButtonElement>(
-        'button[data-expand-field="description"]',
-      );
+      const fold = row?.closest("details");
       expect(row?.querySelector("input")).toBeNull();
       expect(value?.textContent).toBe(publicDescription);
-      expect(value?.classList.contains("is-collapsed")).toBe(true);
-      toggle?.click();
-      expect(toggle?.getAttribute("aria-expanded")).toBe("true");
-      expect(value?.textContent).toBe(publicDescription);
+      // Folded, and nothing cut off or behind a second press once it is opened.
+      expect(fold?.open).toBe(false);
+      expect(fold?.querySelector("summary")?.textContent).toBe("Description found");
       expect(value?.classList.contains("is-collapsed")).toBe(false);
-      toggle?.click();
-      expect(toggle?.getAttribute("aria-expanded")).toBe("false");
-      expect(value?.textContent).toBe(publicDescription);
       button("contribute").click();
       await idle();
       expect(sendMessage).toHaveBeenLastCalledWith({
@@ -645,7 +653,7 @@ describe("popup retained-session lifecycle", () => {
     button("inspect").click();
     await idle();
     const error =
-      "Job details exceed the 64 KiB delivery limit. This job cannot be added. No shortened text was shared.";
+      "The job details are too large to send. This job cannot be shared. No shortened text was shared.";
     sendMessage.mockResolvedValueOnce({ ok: false, status, error });
     button("contribute").click();
     await idle();
@@ -664,8 +672,8 @@ describe("popup retained-session lifecycle", () => {
   });
 
   it.each([
-    ["too_long", "Description exceeds the 50,000-character limit."],
-    ["source_too_large", "Description source exceeds the safe capture limit."],
+    ["too_long", "The description is longer than 50,000 characters."],
+    ["source_too_large", "The description is too large to read safely."],
   ] as const)(
     "explains %s without exposing or enqueueing a shortened description",
     async (reason, message) => {
@@ -690,7 +698,7 @@ describe("popup retained-session lifecycle", () => {
       const row = document.querySelector('[data-field="description"]');
       expect(row?.querySelector("input")).toBeNull();
       expect(row?.textContent).toContain(message);
-      expect(row?.textContent).toContain("No shortened description will be shared.");
+      expect(row?.textContent).toContain("No shortened description is shared.");
       button("contribute").click();
       await idle();
       expect(sendMessage).toHaveBeenLastCalledWith({
@@ -700,4 +708,69 @@ describe("popup retained-session lifecycle", () => {
       });
     },
   );
+
+  it("reads the page for a click on the icon, and never for a tab change or another notice", async () => {
+    const status = { ...expiredSession, authenticated: true };
+    const sendMessage = await popup(status);
+    const heard = vi.mocked(chrome.runtime.onMessage.addListener).mock.calls.map(([one]) => one);
+    const notice = async (message: object) => {
+      for (const listener of heard) listener(message, { id: "me" }, () => undefined);
+      await new Promise((resolve) => setTimeout(resolve, 0));
+      await idle();
+    };
+    const reads = () =>
+      sendMessage.mock.calls.filter(([message]) =>
+        String((message as { action: string }).action).startsWith("capture"),
+      );
+    // An application was armed, or the page in front changed.
+    await notice({ panel: "panel_notice" });
+    vi.mocked(chrome.tabs.query).mockResolvedValue([{ id: 8 }] as never);
+    for (const [listener] of vi.mocked(chrome.tabs.onActivated.addListener).mock.calls)
+      (listener as () => void)();
+    await vi.waitFor(() => expect(sendMessage).toHaveBeenCalledWith({ action: "status" }));
+    await idle();
+    expect(reads()).toEqual([]);
+    const capture = sanitizeSnapshot(
+      {
+        canonicalUrl: "https://jobs.lever.co/example/123",
+        title: "Engineer",
+        company: "Harbor Lane",
+        description: "Every word of it.",
+      },
+      "lever",
+      "lever-posting-v1",
+    );
+    sendMessage.mockResolvedValueOnce({
+      ok: true,
+      status,
+      ...{ capture, delivery: { contribution: { ready: true, reason: "ready" } } },
+    });
+    await notice({ panel: "panel_notice", icon: true });
+    expect(reads()).toEqual([[{ action: "capture_clicked" }]]);
+    // Everything that would be sent is there, and nothing is sent before Share this job.
+    const shown = document.querySelector("#preview")?.textContent;
+    for (const words of [
+      "Engineer",
+      "Harbor Lane",
+      "Every word of it.",
+      "https://jobs.lever.co/example/123",
+      "Only what is shown here is sent.",
+    ])
+      expect(shown).toContain(words);
+    expect(button("contribute").textContent).toBe("Share this job");
+    expect(sendMessage).not.toHaveBeenCalledWith(expect.objectContaining({ action: "enqueue" }));
+  });
+
+  it("does not read a clicked page while an application is open", async () => {
+    const sendMessage = await popup({ ...expiredSession, authenticated: true });
+    document.documentElement.setAttribute("data-application-open", "");
+    try {
+      for (const [listener] of vi.mocked(chrome.runtime.onMessage.addListener).mock.calls)
+        listener({ panel: "panel_notice", icon: true }, { id: "me" }, () => undefined);
+      await new Promise((resolve) => setTimeout(resolve, 20));
+      expect(sendMessage).not.toHaveBeenCalled();
+    } finally {
+      document.documentElement.removeAttribute("data-application-open");
+    }
+  });
 });

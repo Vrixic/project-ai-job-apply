@@ -4,6 +4,11 @@ import { parseExtensionMessage } from "../lib/messages";
 describe("extension message boundary", () => {
   it("accepts only exact known requests", () => {
     expect(parseExtensionMessage({ action: "status" })).toEqual({ action: "status" });
+    expect(parseExtensionMessage({ action: "capture_clicked" })).toEqual({
+      action: "capture_clicked",
+    });
+    // The panel cannot name a page: only the worker knows which one was clicked.
+    expect(parseExtensionMessage({ action: "capture_clicked", tabId: 7 })).toBeUndefined();
     expect(parseExtensionMessage({ action: "shared_jobs_refresh" })).toEqual({
       action: "shared_jobs_refresh",
     });

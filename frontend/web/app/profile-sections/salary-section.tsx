@@ -10,6 +10,8 @@ import {
 } from "../../lib/salary-expectation";
 import { createEntry, loadEntries, updateEntry } from "./api";
 import { PROFILE_SECTIONS } from "./sections";
+import { partHeadingId } from "./tabs";
+import { useUnsaved } from "./unsaved";
 
 const section = PROFILE_SECTIONS.applicationAnswer;
 
@@ -60,11 +62,18 @@ export function SalarySection({
     void load();
   }, [load]);
 
-  async function save() {
+  const stored = savedSalary(records);
+  const typed = parseSalaryInput(text);
+  // "$120,000" is the saved 120000 written another way, not a change.
+  const dirty =
+    loaded && (typed.ok ? typed.amount !== stored : text.trim() !== (stored ?? "").toString());
+  useUnsaved("salary", "jobAnswers", dirty, save);
+
+  async function save(): Promise<true | string> {
     const parsed = parseSalaryInput(text);
     if (!parsed.ok) {
       setMessage(parsed.message);
-      return;
+      return parsed.message;
     }
     setBusy(true);
     setMessage(undefined);
@@ -79,17 +88,25 @@ export function SalarySection({
         setMessage("Saved.");
       }
       onSaved?.();
+      return true;
     } catch {
       if (mounted.current) setMessage("That did not save. Try again.");
+      return "Your salary did not save. Try again.";
     } finally {
       if (mounted.current) setBusy(false);
     }
   }
 
   return (
-    <section aria-labelledby={`${id}-heading`}>
+    <section
+      className="profile-part"
+      aria-labelledby={partHeadingId("salary")}
+      data-loading={(authenticated && !loaded && !loadFailed) || undefined}
+    >
       <div className="section-heading">
-        <h2 id={`${id}-heading`}>Salary</h2>
+        <h3 id={partHeadingId("salary")} tabIndex={-1}>
+          Salary
+        </h3>
       </div>
       <p className="field-help">
         Used to answer salary questions. Hourly pay and other currencies are left to you.
@@ -98,6 +115,7 @@ export function SalarySection({
         <label htmlFor={`${id}-salary`}>Desired annual salary (US dollars)</label>
         <input
           id={`${id}-salary`}
+          data-needs="salary"
           inputMode="numeric"
           autoComplete="off"
           placeholder="120000"
@@ -130,10 +148,11 @@ export function SalarySection({
       <div className="button-row" hidden={!loaded && loadFailed}>
         <button
           type="button"
+          className="secondary-button"
           disabled={busy || !authenticated || !loaded}
           onClick={() => void save()}
         >
-          {busy ? "Saving..." : "Save salary"}
+          {busy ? "Saving…" : "Save salary"}
         </button>
       </div>
     </section>

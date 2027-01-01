@@ -6,7 +6,6 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { minutesToTime, NotificationSettings, timeToMinutes } from "./notification-settings";
 
-const ITEM = "019d04cf-1f80-7000-8000-00000000a111";
 const preferences = (overrides: Record<string, unknown> = {}) => ({
   version: 1,
   inAppEnabled: true,
@@ -147,39 +146,134 @@ describe("NotificationSettings", () => {
     expect(checkbox(/email me at/i)).toBeFalsy();
   });
 
-  it("saves the email and quiet hours choices with the current version", async () => {
-    state.delivery = delivery({
-      email: { address: "person@example.com", state: "verified" },
-    });
-    stubFetch((method, path) =>
-      method === "PUT" && path === "/preferences" ? Response.json(preferences()) : undefined,
-    );
+  const verified = { email: { address: "person@example.com", state: "verified" } };
+  const puts = () => calls.filter((call) => call.method === "PUT" && call.path === "/preferences");
+  /** A server that keeps what it is sent, like the real one. */
+  const keeping = (method: string, path: string, body: unknown) => {
+    if (method !== "PUT" || path !== "/preferences") return undefined;
+    const held = state.preferences as ReturnType<typeof preferences>;
+    const sent = body as { emailEnabled: boolean; quietHours: typeof held.quietHours };
+    state.preferences = { ...held, ...preferences({ ...sent, version: held.version + 1 }) };
+    return Response.json(state.preferences);
+  };
+  async function leave(input: Element | undefined) {
+    await act(async () => input?.dispatchEvent(new FocusEvent("focusout", { bubbles: true })));
+    await act(async () => {});
+  }
+  async function toggle(label: RegExp) {
+    await act(async () => checkbox(label)?.click());
+    await act(async () => {});
+  }
+
+  it("saves each switch by itself, each from the version before it", async () => {
+    state.delivery = verified;
+    stubFetch(keeping);
     await render();
-    expect(button(/save notification settings/i)?.disabled).toBe(true);
-    await act(async () => checkbox(/email me at/i)?.click());
-    await act(async () => checkbox(/hold email/i)?.click());
-    const times = container.querySelectorAll('input[type="time"]');
-    await type(times[0] as HTMLInputElement, "21:30");
-    await type(times[1] as HTMLInputElement, "06:15");
-    await click(/save notification settings/i);
-    const save = calls.find((call) => call.method === "PUT" && call.path === "/preferences");
-    expect(save?.body).toMatchObject({
-      expectedVersion: 1,
-      emailEnabled: true,
-      quietHours: { enabled: true, startMinute: 1290, endMinute: 375 },
+    expect(button(/^save/i)).toBeUndefined();
+    await act(async () => {
+      checkbox(/email me at/i)?.click();
+      checkbox(/hold email/i)?.click();
     });
-    expect(container.querySelector('[role="status"]')?.textContent).toBe("Saved.");
+    await act(async () => {});
+    await vi.waitFor(() => expect(puts()).toHaveLength(2));
+    await act(async () => {});
+    expect(puts().map(({ body }) => body)).toMatchObject([
+      { expectedVersion: 1, emailEnabled: true, quietHours: { enabled: false } },
+      {
+        expectedVersion: 2,
+        emailEnabled: true,
+        quietHours: { enabled: true, startMinute: 1320, endMinute: 420 },
+      },
+    ]);
+    expect(container.querySelector(".notification-note")?.textContent).toBe("Saved.");
   });
 
-  it("refuses identical quiet hours and never saves email on without a confirmed address", async () => {
-    stubFetch();
+  it.each([
+    ["the server refuses", () => Response.json({}, { status: 503 })],
+    [
+      "the connection fails",
+      () => {
+        throw new TypeError("offline");
+      },
+    ],
+  ])("puts the switch back and says so when %s", async (_name, answer) => {
+    state.delivery = verified;
+    stubFetch((method, path) =>
+      method === "PUT" && path === "/preferences" ? answer() : undefined,
+    );
     await render();
-    await act(async () => checkbox(/hold email/i)?.click());
-    const times = container.querySelectorAll('input[type="time"]');
-    await type(times[0] as HTMLInputElement, "08:00");
-    await type(times[1] as HTMLInputElement, "08:00");
+    for (const label of [/email me at/i, /hold email/i]) {
+      await toggle(label);
+      expect(checkbox(label)?.checked).toBe(false);
+      expect(container.querySelector('[role="alert"]')?.textContent).toContain(
+        "Could not save, so nothing changed.",
+      );
+    }
+  });
+
+  it("shows how the settings are now when they were changed somewhere else", async () => {
+    state.delivery = verified;
+    stubFetch((method, path) => {
+      if (method !== "PUT" || path !== "/preferences") return undefined;
+      state.preferences = preferences({
+        version: 5,
+        quietHours: { enabled: true, startMinute: 60, endMinute: 120, timeZone: "UTC" },
+      });
+      return Response.json({}, { status: 409 });
+    });
+    await render();
+    await toggle(/email me at/i);
+    expect(checkbox(/email me at/i)?.checked).toBe(false);
+    expect(checkbox(/hold email/i)?.checked).toBe(true);
+    expect(container.querySelector('[role="alert"]')?.textContent).toContain("somewhere else");
+  });
+
+  it("saves the times only as a valid pair, when a field is left", async () => {
+    state.delivery = verified;
+    state.preferences = preferences({
+      quietHours: { enabled: true, startMinute: 1320, endMinute: 420, timeZone: "UTC" },
+    });
+    stubFetch(keeping);
+    await render();
+    const times = Array.from(container.querySelectorAll<HTMLInputElement>('input[type="time"]'));
+    await leave(times[0]);
+    await type(times[0] ?? null, "07:00");
+    await leave(times[0]);
     expect(container.textContent).toContain("Choose two different times");
-    expect(button(/save notification settings/i)?.disabled).toBe(true);
+    expect(puts()).toHaveLength(0);
+    await type(times[0] ?? null, "21:30");
+    expect(puts()).toHaveLength(0);
+    await leave(times[0]);
+    expect(puts().map(({ body }) => body)).toMatchObject([
+      { quietHours: { enabled: true, startMinute: 1290, endMinute: 420 } },
+    ]);
+  });
+
+  it("keeps typed times and offers to send them again when saving fails", async () => {
+    state.preferences = preferences({
+      quietHours: { enabled: true, startMinute: 1320, endMinute: 420, timeZone: "UTC" },
+    });
+    let failing = true;
+    stubFetch((method, path, body) => {
+      if (method !== "PUT" || path !== "/preferences") return undefined;
+      return failing ? Response.json({}, { status: 503 }) : keeping(method, path, body);
+    });
+    await render();
+    const first = container.querySelector<HTMLInputElement>('input[type="time"]');
+    await type(first, "21:30");
+    await leave(first ?? undefined);
+    expect(first?.value).toBe("21:30");
+    expect(container.textContent).toContain("Could not save the times.");
+    failing = false;
+    await click(/try again/i);
+    expect(container.textContent).toContain("Saved.");
+  });
+
+  it("never saves email on without a confirmed address", async () => {
+    stubFetch(keeping);
+    await render();
+    await toggle(/hold email/i);
+    expect(puts()[0]?.body).toMatchObject({ emailEnabled: false });
   });
 });
 

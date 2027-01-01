@@ -1,6 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { followActiveTab } from "../lib/active-tab-follow";
 import {
+  isIconNotice,
   isOpenPanelRequest,
   isPanelNotice,
   notifyPanel,
@@ -8,6 +9,7 @@ import {
   openSidePanel,
   PANEL_NOTICE,
   registerSidePanel,
+  takeIconClick,
 } from "../lib/side-panel";
 
 describe("the toolbar icon opens the side panel", () => {
@@ -41,7 +43,7 @@ describe("the toolbar icon opens the side panel", () => {
   it("tells an open panel that the extension may now use the page", () => {
     const { click, sendMessage } = install();
     click({ id: 5, windowId: 9 });
-    expect(sendMessage).toHaveBeenCalledWith({ panel: PANEL_NOTICE });
+    expect(sendMessage).toHaveBeenCalledWith({ panel: PANEL_NOTICE, icon: true });
   });
 
   it("does not open a panel for a window it cannot name", () => {
@@ -69,7 +71,7 @@ describe("the toolbar icon opens the side panel", () => {
   });
 
   it("accepts the access notice only from the extension's own background", () => {
-    const notice = { panel: PANEL_NOTICE };
+    const notice = { panel: PANEL_NOTICE, icon: true };
     expect(isPanelNotice(notice, { id: "me" }, "me")).toBe(true);
     expect(isPanelNotice(notice, { id: "other" }, "me")).toBe(false);
     expect(isPanelNotice(notice, { id: "me", tab: { id: 1 } }, "me")).toBe(false);
@@ -202,11 +204,11 @@ describe("the panel follows the page in front of the candidate", () => {
     const onChange = vi.fn();
     followActiveTab(onChange, api());
     fire("message", { panel: "something_else" }, { id: "me" });
-    fire("message", { panel: PANEL_NOTICE }, { id: "another-extension" });
-    fire("message", { panel: PANEL_NOTICE }, { id: "me", tab: { id: 1 } });
+    fire("message", { panel: PANEL_NOTICE, icon: true }, { id: "another-extension" });
+    fire("message", { panel: PANEL_NOTICE, icon: true }, { id: "me", tab: { id: 1 } });
     vi.advanceTimersByTime(300);
     expect(onChange).not.toHaveBeenCalled();
-    fire("message", { panel: PANEL_NOTICE }, { id: "me" });
+    fire("message", { panel: PANEL_NOTICE, icon: true }, { id: "me" });
     vi.advanceTimersByTime(300);
     expect(onChange).toHaveBeenCalledTimes(1);
   });
@@ -222,5 +224,54 @@ describe("the panel follows the page in front of the candidate", () => {
 
   it("runs where the tab APIs are missing", () => {
     expect(() => followActiveTab(vi.fn(), { runtime: { id: "me" } })).not.toThrow();
+  });
+});
+
+describe("the page an icon click gives", () => {
+  let click: (tab: chrome.tabs.Tab) => void = () => undefined;
+  const on = (tab: object) => click({ windowId: 9, ...tab } as chrome.tabs.Tab);
+  const JOB = "https://job-boards.greenhouse.io/example/jobs/1";
+  beforeEach(() => {
+    takeIconClick();
+    registerSidePanel({
+      action: {
+        onClicked: {
+          addListener: (listener) => {
+            click = listener;
+          },
+        },
+      },
+      runtime: { sendMessage: vi.fn(async () => undefined) },
+      sidePanel: { open: vi.fn(async () => undefined) },
+    });
+  });
+
+  it("is the clicked one, given once, and only for a moment", () => {
+    on({ id: 5, url: JOB });
+    expect(takeIconClick()).toEqual({ tabId: 5, url: JOB });
+    expect(takeIconClick()).toBeUndefined();
+    on({ id: 5, url: JOB });
+    expect(takeIconClick(Date.now() + 60_000)).toBeUndefined();
+  });
+
+  it("is none for a private window, a browser page or a page the extension cannot see", () => {
+    for (const tab of [
+      { id: 5, url: JOB, incognito: true },
+      { id: 5, url: "chrome://settings" },
+      { id: 5 },
+    ]) {
+      // An older click does not stand in for it.
+      on({ id: 4, url: JOB });
+      on(tab);
+      expect(takeIconClick()).toBeUndefined();
+    }
+  });
+
+  it("is told apart from every other notice, and only from the extension itself", () => {
+    const me = { id: "me" };
+    expect(isIconNotice({ panel: PANEL_NOTICE, icon: true }, me, "me")).toBe(true);
+    expect(isIconNotice({ panel: PANEL_NOTICE }, me, "me")).toBe(false);
+    expect(isIconNotice({ panel: PANEL_NOTICE, icon: true }, { id: "other" }, "me")).toBe(false);
+    expect(isIconNotice({ panel: PANEL_NOTICE, icon: true }, { ...me, tab: {} }, "me")).toBe(false);
   });
 });

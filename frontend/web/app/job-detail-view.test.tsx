@@ -260,6 +260,57 @@ describe("JobDetailView", () => {
   );
 
   it.each([
+    ["reconciliation_required", true],
+    ["takeover", true],
+    ["approved", false],
+    ["review_required", false],
+  ])(
+    "for an earlier application that is %s on a posting that is gone, asks whether it was submitted: %s",
+    async (status, asked) => {
+      vi.stubEnv("NEXT_PUBLIC_APPLICATIONS_UI", "enabled");
+      vi.resetModules();
+      const { JobDetailView: Fresh } = await import("./job-detail-view");
+      const earlier = {
+        id: "00000000-0000-7000-8000-000000000041",
+        canonicalJobId: JOB_ID,
+        status,
+        revision: 3,
+        currentAction: "none",
+        attempts: [
+          {
+            id: "00000000-0000-7000-8000-000000000042",
+            sequence: 1,
+            status: "ambiguous",
+            adapterId: "manual",
+            adapterVersion: "none",
+            startedAt: "2026-09-18T12:00:00.000Z",
+          },
+        ],
+        createdAt: "2026-09-18T12:00:00.000Z",
+        updatedAt: "2026-09-18T12:00:00.000Z",
+      };
+      vi.stubGlobal(
+        "fetch",
+        vi.fn(async (input: RequestInfo | URL) => {
+          const url = String(input);
+          if (url.endsWith("/applications/search")) return Response.json({ items: [earlier] });
+          if (url.includes("/platform/applications/")) return Response.json(earlier);
+          return Response.json({}, { status: 404 });
+        }),
+      );
+      await act(async () => root.render(<Fresh jobId={JOB_ID} authenticated />));
+      await act(async () => {
+        for (let index = 0; index < 20; index += 1) await Promise.resolve();
+      });
+      const text = container.textContent ?? "";
+      expect(text.includes("Did you submit it?")).toBe(asked);
+      expect(text).not.toContain("Apply to this job");
+      expect(text).not.toContain("Open the employer's page");
+      vi.unstubAllEnvs();
+    },
+  );
+
+  it.each([
     "javascript:alert(1)",
     "http://jobs.synthetic.example/one",
     "https://user:secret@jobs.synthetic.example/one",

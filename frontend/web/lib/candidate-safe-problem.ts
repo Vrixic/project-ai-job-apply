@@ -60,6 +60,10 @@ const resumeCodeCopy: ReadonlyMap<string, string> = new Map([
     "This resume is still being processed. You can delete it when processing finishes.",
   ],
   [
+    "resume_not_replaceable",
+    "This resume can no longer be replaced. Refresh the page and try again.",
+  ],
+  [
     "entitlement_unavailable",
     "Your plan details are temporarily unavailable. Try uploading again shortly.",
   ],
@@ -69,7 +73,7 @@ const resumeCodeCopy: ReadonlyMap<string, string> = new Map([
 const profileSectionCodeCopy: ReadonlyMap<string, string> = new Map([
   [
     "restricted_question",
-    "This question is about work authorization, demographics or a legal disclosure. Answer it in the Screening or Equal employment tab instead.",
+    "This question is about work authorization, demographics or a legal disclosure. Answer it under Job answers or Equal employment instead.",
   ],
   ["profile_section_limit", "This section is full. Remove an entry before adding another."],
   ["profile_record_duplicate", "You already saved this. Edit the existing entry instead."],

@@ -53,7 +53,9 @@ async function setup() {
   const sendMessage = vi.fn(async (_message: unknown): Promise<object> => baseline);
   vi.stubGlobal("chrome", { runtime: { sendMessage, getManifest: () => ({ version: "0.2.0" }) } });
   await import("../entrypoints/popup");
+  await vi.waitFor(() => expect(sendMessage).toHaveBeenCalledWith({ action: "capture_clicked" }));
   await idle();
+  sendMessage.mockClear();
   click("Appeal");
   evidence().value = "Disposable lifecycle test appeal";
   return sendMessage;
@@ -132,7 +134,7 @@ describe("appeal submission feedback", () => {
     digest.mockRejectedValue(new Error("synthetic digest failure"));
     submit();
     await idle();
-    expect(send).toHaveBeenCalledTimes(1);
+    expect(send).not.toHaveBeenCalled();
     expect(document.querySelector("[data-appeal-error]")?.textContent).toContain(
       "Nothing was submitted",
     );
@@ -160,12 +162,12 @@ describe("appeal submission feedback", () => {
     expect(digest).toHaveBeenCalledTimes(1);
     expect(form().querySelector<HTMLButtonElement>('button[type="submit"]')?.disabled).toBe(true);
     hash("a".repeat(64));
-    await vi.waitFor(() => expect(send).toHaveBeenCalledTimes(2));
+    await vi.waitFor(() => expect(send).toHaveBeenCalledTimes(1));
     submit();
     expect(digest).toHaveBeenCalledTimes(1);
     respond({ ...baseline, ok: false, ownerAction: "rejected" });
     await idle();
-    expect(send).toHaveBeenCalledTimes(2);
+    expect(send).toHaveBeenCalledTimes(1);
   });
 
   it("clears retained appeal feedback when signing out", async () => {

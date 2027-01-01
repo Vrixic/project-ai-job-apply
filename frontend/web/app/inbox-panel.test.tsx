@@ -77,7 +77,10 @@ describe("InboxPanel (ADR-055)", () => {
     );
     await act(async () => button(/try again/i)?.click());
     await act(async () => {});
-    expect(container.textContent).toContain("Nothing needs your attention.");
+    expect(container.textContent).toContain("Nothing here yet");
+    expect(container.querySelector<HTMLAnchorElement>('a[href="/jobs"]')?.textContent).toBe(
+      "Find jobs",
+    );
   });
 
   it("refuses a response that is not a valid inbox page", async () => {
@@ -135,7 +138,9 @@ describe("InboxPanel (ADR-055)", () => {
     await act(async () => dismissals[1]?.click());
     await act(async () => {});
     expect(container.querySelectorAll("li")).toHaveLength(1);
-    const posts = fetchMock.mock.calls.filter(([, init]) => init?.method === "POST");
+    const posts = fetchMock.mock.calls.filter(
+      ([url, init]) => init?.method === "POST" && !String(url).endsWith("/search"),
+    );
     expect(posts.map(([url]) => String(url))).toEqual([
       `/api/platform/notifications/${first.id}/acknowledgement`,
       `/api/platform/notifications/${second.id}/dismissal`,
@@ -144,19 +149,103 @@ describe("InboxPanel (ADR-055)", () => {
     expect(posts.every(([, init]) => init?.body === undefined)).toBe(true);
   });
 
+  const other = "019d04cf-1f80-7000-8000-00000000b002";
+  const listed = [
+    item("1"),
+    item("2", { kind: "application_outcome_needed", urgency: "high", applicationId: other }),
+    item("3", {
+      kind: "application_confirmed",
+      applicationId: "019d04cf-1f80-7000-8000-00000000b003",
+    }),
+  ];
+
+  it("names the job and the action, and keeps the general wording for a job it cannot read", async () => {
+    let answerSearch: (value: Response) => void = () => undefined;
+    vi.stubGlobal(
+      "fetch",
+      vi.fn<typeof fetch>(async (input) =>
+        String(input).endsWith("/search")
+          ? new Promise<Response>((resolve) => {
+              answerSearch = resolve;
+            })
+          : Response.json({ items: listed, unreadCount: 3 }),
+      ),
+    );
+    await render();
+    // The list does not wait for the jobs.
+    expect(container.querySelectorAll("li")).toHaveLength(3);
+    expect(container.textContent).toContain("Review your application");
+    await act(async () =>
+      answerSearch(
+        Response.json({
+          items: [],
+          jobs: [
+            {
+              applicationId: listed[0]?.applicationId,
+              title: "Product Engineer",
+              company: "Harbor Lane",
+            },
+            { applicationId: other, title: "Support Developer", company: "Northwind Atlas" },
+          ],
+        }),
+      ),
+    );
+    await act(async () => {});
+    const rows = Array.from(container.querySelectorAll("li"), (row) => ({
+      title: row.querySelector("h3")?.textContent,
+      detail: row.querySelector("p")?.textContent,
+      buttons: Array.from(row.querySelectorAll("button"), (entry) => entry.textContent),
+    }));
+    expect(rows).toEqual([
+      {
+        title: "Product Engineer, Harbor Lane",
+        detail: "Ready for you to check and apply.",
+        buttons: ["Check and apply", "Dismiss"],
+      },
+      {
+        title: "Support Developer, Northwind Atlas Needs attention",
+        detail: "Did you submit this one?",
+        buttons: ["Answer", "Dismiss"],
+      },
+      {
+        title: "Application submitted",
+        detail: "This application is recorded as submitted.",
+        buttons: ["Open application", "Dismiss"],
+      },
+    ]);
+  });
+
+  it("keeps the whole list in its general wording when no job can be read", async () => {
+    vi.stubGlobal(
+      "fetch",
+      vi.fn<typeof fetch>(async (input) =>
+        String(input).endsWith("/search")
+          ? Response.json({}, { status: 503 })
+          : Response.json({ items: listed, unreadCount: 3 }),
+      ),
+    );
+    await render();
+    await act(async () => {});
+    expect(container.textContent).toContain("Review your application");
+    expect(container.querySelector('[role="alert"]')).toBeNull();
+  });
+
   it("loads the next page with the cursor and appends it", async () => {
-    const fetchMock = vi
-      .fn<typeof fetch>()
-      .mockResolvedValueOnce(
-        Response.json({ items: [item("1")], unreadCount: 2, nextCursor: "abc_1" }),
-      )
-      .mockResolvedValueOnce(Response.json({ items: [item("2")], unreadCount: 2 }));
+    const pages: string[] = [];
+    const fetchMock = vi.fn<typeof fetch>(async (input) => {
+      const url = String(input);
+      if (url.endsWith("/search")) return Response.json({ items: [] });
+      pages.push(url);
+      return pages.length === 1
+        ? Response.json({ items: [item("1")], unreadCount: 2, nextCursor: "abc_1" })
+        : Response.json({ items: [item("2")], unreadCount: 2 });
+    });
     vi.stubGlobal("fetch", fetchMock);
     await render();
     await act(async () => button(/show more/i)?.click());
     await act(async () => {});
     expect(container.querySelectorAll("li")).toHaveLength(2);
-    expect(String(fetchMock.mock.calls[1]?.[0])).toContain("cursor=abc_1");
+    expect(pages[1]).toContain("cursor=abc_1");
     expect(button(/show more/i)).toBeUndefined();
   });
 });

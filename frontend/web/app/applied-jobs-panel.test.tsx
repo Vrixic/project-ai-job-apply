@@ -41,15 +41,23 @@ function application(overrides: Partial<Application> = {}): Application {
 function jobDetail(overrides: Partial<CanonicalJobDetail> = {}): CanonicalJobDetail {
   return {
     id: JOB_1,
-    company: { name: "Atticus" },
+    company: { id: "00000000-0000-7000-8000-000000000031", name: "Atticus" },
     title: "Fullstack Engineer",
     locations: ["Remote"],
-    description: "",
+    description: "Build the tools.",
     status: "active",
     firstObservedAt: AT,
     lastVerifiedAt: AT,
     expiresAt: AT,
-    sources: [],
+    sources: [
+      {
+        provider: "greenhouse",
+        provenance: "authorized_fixture",
+        canonicalUrl: "https://boards.example.test/jobs/1",
+        firstObservedAt: AT,
+        lastVerifiedAt: AT,
+      },
+    ],
     ...overrides,
   } as unknown as CanonicalJobDetail;
 }
@@ -96,7 +104,7 @@ describe("AppliedJobsPanel", () => {
     );
     act(() => root.render(<AppliedJobsPanel authenticated />));
     await flush();
-    expect(container.textContent).toContain("No applications submitted yet");
+    expect(container.textContent).toContain("No applications yet");
     confirmed = true;
     act(() => window.dispatchEvent(new Event(APPLICATIONS_CHANGED_EVENT)));
     await flush();
@@ -109,50 +117,126 @@ describe("AppliedJobsPanel", () => {
     );
     act(() => root.render(<AppliedJobsPanel authenticated />));
     await flush();
-    expect(container.textContent).toContain("Applied jobs are temporarily unavailable");
-    expect(container.textContent).not.toContain("No applications submitted yet");
+    expect(container.textContent).toContain("Your applications could not be loaded");
+    expect(container.textContent).not.toContain("No applications yet");
   });
   it("renders nothing when unauthenticated", () => {
     act(() => root.render(<AppliedJobsPanel authenticated={false} />));
     expect(container.textContent).toBe("");
   });
 
-  it("shows empty copy when there are no confirmed applications", async () => {
+  it("shows how an empty list fills up", async () => {
     vi.stubGlobal(
       "fetch",
       vi.fn(async () => respond({ items: [] })),
     );
     act(() => root.render(<AppliedJobsPanel authenticated />));
     await flush();
-    expect(container.textContent).toContain("No applications submitted yet.");
+    expect(container.textContent).toContain("No applications yet");
   });
 
-  it("excludes non-applied statuses and renders job details for applied ones", async () => {
-    const fetchMock = vi.fn(async (input: RequestInfo | URL) => {
-      const url = String(input);
-      if (url.endsWith("/api/platform/applications/search")) {
-        return respond({
-          items: [
-            application({ id: APP_1, canonicalJobId: JOB_1, status: "applied" }),
-            application({ id: APP_2, canonicalJobId: JOB_2, status: "preparing" }),
-          ],
-        });
-      }
-      if (url.endsWith(`/api/platform/jobs/${JOB_1}`)) {
-        return respond(jobDetail());
-      }
-      throw new Error(`Unexpected request: ${url}`);
-    });
+  const renderList = async (items: Application[], jobs: unknown[] = []) => {
+    const fetchMock = vi.fn(async (_input: RequestInfo | URL) => respond({ items, jobs }));
     vi.stubGlobal("fetch", fetchMock);
-
     act(() => root.render(<AppliedJobsPanel authenticated />));
     await flush();
+    return fetchMock;
+  };
+  const numbered = (n: number, overrides: Partial<Application>) =>
+    application({
+      id: `00000000-0000-7000-8000-0000000001${n}0`,
+      canonicalJobId: `00000000-0000-7000-8000-0000000002${n}0`,
+      attempts: [],
+      ...overrides,
+    });
+  const copyOf = (entry: Application, title: string) => ({
+    applicationId: entry.id,
+    title,
+    company: "Harbor Lane",
+  });
 
+  it("splits what is in progress from what is submitted, with no request per row", async () => {
+    const ready = numbered(1, { status: "approved", currentAction: "ready_to_submit" });
+    const unsure = numbered(2, {
+      status: "reconciliation_required",
+      currentAction: "confirm_submission_status",
+    });
+    const cancelled = numbered(3, { status: "cancelled" });
+    const done = application();
+    const fetchMock = await renderList(
+      [ready, cancelled, unsure, done],
+      [
+        copyOf(ready, "Design Systems Lead"),
+        copyOf(unsure, "Product Engineer"),
+        copyOf(cancelled, "Cancelled Role"),
+        copyOf(done, "Data Analyst"),
+      ],
+    );
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+    expect(Array.from(container.querySelectorAll("h2"), (entry) => entry.textContent)).toEqual([
+      "Applications",
+      "In progress (2)",
+      "Submitted (1)",
+    ]);
+    // What only the candidate can settle comes first; a cancelled application is not listed.
+    expect(Array.from(container.querySelectorAll("h3"), (entry) => entry.textContent)).toEqual([
+      "Product Engineer",
+      "Design Systems Lead",
+      "Data Analyst",
+    ]);
+    const [first, , last] = Array.from(container.querySelectorAll("li"));
+    expect(first?.textContent).toContain("Did you submit it?");
+    const answer = first?.querySelector(".job-row-action a");
+    expect(answer?.textContent).toBe("Answer");
+    expect(answer?.getAttribute("href")).toBe(`/jobs?job=${unsure.canonicalJobId}`);
+    expect(last?.textContent).toContain("Submitted Sep 20");
+    expect(last?.querySelector(".job-row-action")).toBeNull();
+  });
+
+  it("reads the posting only for an application that carries no name", async () => {
+    const fetchMock = vi.fn(async (input: RequestInfo | URL) =>
+      String(input).endsWith("/search")
+        ? respond({
+            items: [application(), application({ id: APP_2, canonicalJobId: JOB_2 })],
+            jobs: [{ applicationId: APP_2, title: "Data Analyst", company: "Maple Transit" }],
+          })
+        : respond(jobDetail()),
+    );
+    vi.stubGlobal("fetch", fetchMock);
+    act(() => root.render(<AppliedJobsPanel authenticated />));
+    await flush();
     expect(container.textContent).toContain("Fullstack Engineer");
-    expect(container.textContent).toContain("Atticus");
-    expect(container.textContent).toContain("Remote");
-    expect(container.querySelectorAll("li")).toHaveLength(1);
-    expect(fetchMock).not.toHaveBeenCalledWith(expect.stringContaining(JOB_2), expect.anything());
+    expect(container.textContent).toContain("Data Analyst");
+    expect(fetchMock.mock.calls.map(([url]) => String(url))).toEqual([
+      "/api/platform/applications/search",
+      `/api/platform/jobs/${JOB_1}`,
+    ]);
+  });
+
+  it("keeps the list when a later read fails, and offers to try again", async () => {
+    let fail = false;
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async () =>
+        fail
+          ? respond({ code: "applications_unavailable" }, 503)
+          : respond({
+              items: [application()],
+              jobs: [{ applicationId: APP_1, title: "Data Analyst", company: "Maple Transit" }],
+            }),
+      ),
+    );
+    act(() => root.render(<AppliedJobsPanel authenticated />));
+    await flush();
+    fail = true;
+    act(() => window.dispatchEvent(new Event(APPLICATIONS_CHANGED_EVENT)));
+    await flush();
+    expect(container.querySelector('[role="alert"]')?.textContent).toContain("could not be loaded");
+    expect(container.textContent).toContain("Data Analyst");
+    fail = false;
+    await act(async () => container.querySelector("button")?.click());
+    await flush();
+    expect(container.querySelector('[role="alert"]')).toBeNull();
   });
 
   it("shows a fixed message when the applied job's posting can no longer be read", async () => {
@@ -172,6 +256,22 @@ describe("AppliedJobsPanel", () => {
     expect(container.textContent).toContain("This job can no longer be viewed.");
   });
 
+  it("still leads to the question whether it was submitted when the posting is gone", async () => {
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async (input: RequestInfo | URL) =>
+        String(input).endsWith("/api/platform/applications/search")
+          ? respond({ items: [application({ status: "reconciliation_required" })] })
+          : respond({ code: "not_found" }, 404),
+      ),
+    );
+    act(() => root.render(<AppliedJobsPanel authenticated />));
+    await flush();
+    expect(container.querySelector(`a.button-link[href="/jobs?job=${JOB_1}"]`)?.textContent).toBe(
+      "Answer",
+    );
+  });
+
   it("names the job from the application's own copy when its posting is gone", async () => {
     vi.stubGlobal(
       "fetch",
@@ -189,9 +289,9 @@ describe("AppliedJobsPanel", () => {
     const [named, unnamed] = Array.from(container.querySelectorAll("li"), (row) => row.textContent);
     expect(named).toContain("Platform Engineer");
     expect(named).toContain("Meridian");
-    expect(named).toContain("This job can no longer be viewed.");
     expect(unnamed).toContain("Posting no longer available");
-    expect(container.querySelector("a")).toBeNull();
+    expect(unnamed).toContain("This job can no longer be viewed.");
+    expect(container.querySelectorAll("a")).toHaveLength(1);
   });
 
   it("follows nextCursor to collect every confirmed application", async () => {

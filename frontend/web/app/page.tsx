@@ -3,11 +3,14 @@ import { cookies } from "next/headers";
 import { redirect } from "next/navigation";
 import { getAuth0Client, isAuth0Configured } from "../lib/auth0";
 import { SESSION_EXPIRED_NOTICE, SESSION_NOTICE_COOKIE } from "../lib/session-expiry";
+import { setupAccountKey } from "../lib/setup-account-key";
+import { SETUP_SETTLED_COOKIE } from "../lib/setup-steps";
 import { CandidateRightsPanel } from "./candidate-rights-panel";
 import { EntitlementStatus } from "./entitlement-status";
 import { JobSearchForm } from "./job-search-form";
 import { LandingPage } from "./landing-page";
 import { SavedJobsPanel } from "./saved-jobs-panel";
+import { SetupEntry } from "./setup-entry";
 
 export const dynamic = "force-dynamic";
 
@@ -33,7 +36,9 @@ export default async function FoundationPage({
   }
 
   if (session) {
-    redirect("/jobs");
+    const accountKey = setupAccountKey(session.user.sub);
+    if ((await cookies()).get(SETUP_SETTLED_COOKIE)?.value === accountKey) redirect("/jobs");
+    return <SetupEntry accountKey={accountKey} />;
   }
 
   // Only reachable when Auth0 is not configured (local/test): a minimal, unauthenticated fallback.

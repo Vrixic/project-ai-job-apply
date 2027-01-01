@@ -489,6 +489,8 @@ D3.1-003 is complete: the Profile section, answer and import-draft contracts are
 
 2026-12-31 (D7-013): suggested departments are released and on in AWS development. The real model chose one for each of the 9 existing jobs that had none. The Gateway was released from `7c4ebc41`, so the website asks for the suggested department again, for the job page and Applied. This replaces the "not released" lines above.
 
+2027-01-01 (D1-005, D4-012): the website and the extension are simpler to use, from a numbered list the owner approved (all but Log out). One Apply card, a Get ready to apply page, applications in progress in the list, questions answered in the card, shorter Profile, Resume, Inbox and Settings pages, and one button to share a job. The extension no longer offers to submit again when it cannot tell whether an application went out. Replace and View for a stored resume need the Gateway and document processor of #1113. Checked with made-up data only.
+
 2026-12-31 (D7-013): the AI review refused a real Databricks opening because its general description did not match its specific title (one concern, 0.82 confidence). Prompt version 4 raises that concern only for clearly different work. On the live review's model that posting went from 0 of 20 accepted to 19 of 20, and all 14 bad postings tried were still refused every time. Not released.
 
 2026-12-31 (D7-013): the extension reads every place of a posting on any website and shares them one by one (ADR-069 amendment). Before, a list over 160 characters under the title was reported as missing, and page data gave only its first place. The website shows the first two of a long list in a row and all of them on the job page. No server release is needed. Not installed.

@@ -34,6 +34,25 @@ export function buildJobSearchRequest(fields: JobSearchFields, cursor?: string):
   };
 }
 
+/** Whether anything narrows the search. The order does not. */
+export function hasJobFilters(fields: JobSearchFields): boolean {
+  return Boolean(fields.query.trim() || fields.company.trim() || fields.location.trim());
+}
+
+/** Says back what was searched when nothing was found. */
+export function noJobsMatch(fields: JobSearchFields): string {
+  if (!hasJobFilters(fields)) return "There are no jobs to show right now.";
+  const query = optionalText(fields.query);
+  const company = optionalText(fields.company);
+  const location = optionalText(fields.location);
+  return [
+    "No jobs",
+    ...(query ? [`match “${query}”`] : []),
+    ...(company ? [`at “${company}”`] : []),
+    ...(location ? [`in “${location}”`] : []),
+  ].join(" ");
+}
+
 export function appendJobSearchPage(
   current: readonly CanonicalJobSummary[],
   page: JobSearchPage,

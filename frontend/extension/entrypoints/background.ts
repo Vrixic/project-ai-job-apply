@@ -79,7 +79,7 @@ import {
   SHARED_JOB_NAMES_KEY,
   type SharedJobName,
 } from "../lib/shared-job-names";
-import { registerSidePanel } from "../lib/side-panel";
+import { type IconClick, registerSidePanel, takeIconClick } from "../lib/side-panel";
 import {
   CONTRIBUTION_CAPABILITY_POLICY_CACHE_KEY,
   ExtensionContributionPolicyRuntime,
@@ -315,9 +315,10 @@ const submissionWatch =
     ? installSubmissionWatch({
         apiOrigin: extensionConfiguration.apiOrigin,
         identity: applicationIdentity,
+        onConfirmed: (applicationId) => nativeTransfer?.confirmed(applicationId),
       })
     : undefined;
-const nativeTransfer =
+const nativeTransfer: ReturnType<typeof installNativeTransferBackground> | undefined =
   extensionConfiguration.applicationExecutionEnabled &&
   extensionConfiguration.applicationHandoffWebOrigin &&
   extensionConfiguration.apiOrigin
@@ -953,23 +954,27 @@ async function refreshSharedJob(contributionId: string, generation: number) {
 
 async function captureCurrentPage(
   generation: number,
+  /** Read only if this is still the page in front. */
+  only?: IconClick,
 ): Promise<{ capture: SanitizedJobCapture; ok: true } | { error: string; ok: false }> {
   const tab = await activeBrowserTab();
   if (!tab?.id || !tab.url) {
     // The browser shares a tab with the extension only when its toolbar icon is clicked there.
     return {
       error:
-        "ApplyDash cannot see this tab yet. Click the ApplyDash icon in the browser toolbar while this tab is open, then inspect again.",
+        "ApplyDash cannot see this tab yet. Click the ApplyDash icon in the browser toolbar while this tab is open, then press Read this page.",
       ok: false,
     };
   }
+  if (only && (tab.id !== only.tabId || tab.url !== only.url))
+    return { error: "The page changed while it was being read. Try again.", ok: false };
   const capability = (url: string) =>
     capabilityForPage(url, chrome.runtime.getManifest().version, extensionDetectorActivationPolicy);
   const employerPage = isEmployerPage(tab.url);
   if (employerPage && !isShareableWebsite(new URL(tab.url).hostname)) {
     return {
       error:
-        "Jobs cannot be shared from this site. Open the job on the employer's own website and inspect that page.",
+        "Jobs cannot be shared from this site. Open the job on the employer's own website and read that page.",
       ok: false,
     };
   }
@@ -983,10 +988,10 @@ async function captureCurrentPage(
   if (!decision.allowed) {
     const error =
       decision.reason === "configuration_missing"
-        ? `Current-page inspection is disabled in ${DEFAULT_DARK_DETECTOR_POLICY_REVISION}.`
+        ? "Reading job pages is switched off in this version of the extension."
         : decision.reason === "provider_disabled"
-          ? "This provider remains disabled pending representative fixture acceptance."
-          : "This page is unsupported or disabled.";
+          ? "Jobs from this site cannot be shared yet."
+          : "ApplyDash cannot read a job on this page.";
     return { error, ok: false };
   }
   const [execution] = await chrome.scripting.executeScript({
@@ -995,7 +1000,7 @@ async function captureCurrentPage(
   });
   const currentTab = await chrome.tabs.get(tab.id);
   if (currentTab.url !== tab.url) {
-    return { error: "The page changed during inspection. Try again.", ok: false };
+    return { error: "The page changed while it was being read. Try again.", ok: false };
   }
   const capture = execution?.result ? detectPublicJob(execution.result) : undefined;
   // What was found decides which switch applies.
@@ -1243,6 +1248,25 @@ chrome.runtime.onMessage.addListener((rawMessage, sender, sendResponse) => {
         return {
           ...result,
           delivery: await deliveryReadiness(result.ok ? result.capture : undefined),
+          status: await authenticationStatus(),
+        };
+      } else if (message.action === "capture_clicked") {
+        // The icon is also clicked to let an application use the page; nothing is shared then.
+        const click = takeIconClick();
+        const waiting = await nativeTransfer?.pendingIntent();
+        const unasked = { ok: true };
+        if (
+          !click ||
+          (waiting &&
+            ("reviewLink" in waiting || "preparingUntilMs" in waiting || "filesHeld" in waiting))
+        )
+          return unasked;
+        const result = await captureCurrentPage(generation, click);
+        // Nothing was asked for in words, so a page with no job on it is not an error.
+        if (!result.ok) return unasked;
+        return {
+          ...result,
+          delivery: await deliveryReadiness(result.capture),
           status: await authenticationStatus(),
         };
       } else if (message.action === "enqueue") {

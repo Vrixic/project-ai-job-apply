@@ -53,7 +53,7 @@ function stepAction(step: FillProgressStep): string {
       return `${one ? "1 question needs" : step.open > 1 ? `${step.open} questions need` : "Some answers need"} you. Answer ${
         one ? "it" : "them"
       }, ${go}`;
-    return `Check the page, ${go}${step.detail ? ` (Autofill stopped part-way, at ${step.detail}.)` : ""}`;
+    return `Check the page, ${go}${step.detail ? " (Autofill stopped part-way.)" : ""}`;
   }
   return "Filling.";
 }
@@ -68,8 +68,8 @@ export interface FillProgressView {
   /** The candidate pressed Cancel: the view says so until the run ends. */
   cancelling(): void;
   readonly state: FillProgressState;
-  /** Once the run is over its result comes first, and this list below it. */
-  below(): void;
+  /** Once the run is over its result comes first, and this list folds to one line below it. */
+  below(after?: HTMLElement): void;
   dispose(): void;
 }
 
@@ -169,6 +169,7 @@ export function showFillProgress(
   before.before(box);
 
   let state: FillProgressState = INITIAL_FILL_PROGRESS;
+  let fold: HTMLDetailsElement | undefined;
   let cancelRequested = false;
   let announced = "";
 
@@ -232,7 +233,7 @@ export function showFillProgress(
   function renderYours() {
     const step = state.step?.state === "waiting" ? state.step : undefined;
     const names = step?.names ?? [];
-    yours.wrap.hidden = names.length === 0;
+    yours.wrap.hidden = names.length === 0 || fold !== undefined;
     // Drawn again only when the list changes, so a question keeps the keyboard focus.
     const key = JSON.stringify([names, step?.open]);
     if (key === listed) return names;
@@ -313,10 +314,23 @@ export function showFillProgress(
     get state() {
       return state;
     },
-    below() {
-      before.after(box);
+    below(after = before) {
+      const { filled, total } = summarizeFillProgress(state);
+      // The result above names what is left, so it is not listed twice.
+      yours.wrap.hidden = true;
+      if (!fold) {
+        fold = doc.createElement("details");
+        fold.className = "more-options fill-progress-fold";
+        fold.dataset.fillFold = "";
+        fold.append(doc.createElement("summary"), box);
+      }
+      const line = fold.querySelector("summary");
+      if (line)
+        line.textContent = total ? `${filled} of ${total} fields filled` : "What was filled";
+      after.after(fold);
     },
     dispose() {
+      fold?.remove();
       box.remove();
     },
   };

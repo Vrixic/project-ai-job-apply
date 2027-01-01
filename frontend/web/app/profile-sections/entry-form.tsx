@@ -2,6 +2,8 @@
 
 import { type FormEvent, useEffect, useId, useRef, useState } from "react";
 import { type FormValues, type ProfileSectionConfig, validateValues } from "./sections";
+import { TAB_OF } from "./tabs";
+import { useUnsaved } from "./unsaved";
 
 /** One add or edit form for a Profile entry; the caller decides what saving means. */
 export function EntryForm({
@@ -12,14 +14,18 @@ export function EntryForm({
   error,
   onSubmit,
   onCancel,
+  onDelete,
 }: {
   section: ProfileSectionConfig;
   initialValues: FormValues;
   submitLabel: string;
   busy: boolean;
   error?: string | undefined;
-  onSubmit: (values: FormValues) => void;
+  /** Saves the values; resolves to true, or to why they were not saved. */
+  onSubmit: (values: FormValues) => Promise<true | string>;
   onCancel: () => void;
+  /** Given for a saved entry, with the words that name it. */
+  onDelete?: { name: string; run: () => void } | undefined;
 }) {
   const [values, setValues] = useState<FormValues>(initialValues);
   const [localError, setLocalError] = useState<string>();
@@ -31,12 +37,31 @@ export function EntryForm({
     form.current?.querySelector<HTMLElement>("input, select, textarea")?.focus();
   }, []);
 
-  function submit(event: FormEvent<HTMLFormElement>) {
-    event.preventDefault();
+  const [confirmingDelete, setConfirmingDelete] = useState(false);
+  const deleteButton = useRef<HTMLButtonElement>(null);
+  const keepButton = useRef<HTMLButtonElement>(null);
+  const asked = useRef(false);
+  const dirty = section.fields.some(
+    (field) => (values[field.name] ?? "") !== (initialValues[field.name] ?? ""),
+  );
+
+  async function save(): Promise<true | string> {
     const problem = validateValues(section, values);
     setLocalError(problem);
-    if (problem) return;
-    onSubmit(values);
+    return problem ?? onSubmit(values);
+  }
+  useUnsaved(`entry-${section.key}`, TAB_OF[section.key], dirty, save);
+
+  // The question takes the place of the button that asked it, so focus moves with it.
+  useEffect(() => {
+    if (confirmingDelete) keepButton.current?.focus();
+    else if (asked.current) deleteButton.current?.focus();
+    asked.current = confirmingDelete;
+  }, [confirmingDelete]);
+
+  function submit(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    void save();
   }
 
   return (
@@ -105,7 +130,40 @@ export function EntryForm({
         <button type="button" onClick={onCancel} disabled={busy}>
           Cancel
         </button>
+        {onDelete && !confirmingDelete && (
+          <button
+            type="button"
+            ref={deleteButton}
+            aria-label={`Delete ${onDelete.name}`}
+            onClick={() => setConfirmingDelete(true)}
+            disabled={busy}
+          >
+            Delete
+          </button>
+        )}
       </div>
+      {onDelete && confirmingDelete && (
+        <fieldset
+          className="profile-entry-delete"
+          aria-label={`Confirm deleting ${onDelete.name}`}
+          disabled={busy}
+        >
+          <p>Delete {onDelete.name}? This cannot be undone.</p>
+          <div className="profile-entry-actions">
+            <button
+              type="button"
+              className="danger-button"
+              aria-label={`Confirm delete ${onDelete.name}`}
+              onClick={onDelete.run}
+            >
+              Confirm delete
+            </button>
+            <button type="button" ref={keepButton} onClick={() => setConfirmingDelete(false)}>
+              Keep it
+            </button>
+          </div>
+        </fieldset>
+      )}
     </form>
   );
 }

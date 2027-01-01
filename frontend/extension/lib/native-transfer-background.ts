@@ -40,6 +40,7 @@ import {
   withSavedAnswers,
 } from "./open-question-suggestions";
 import { applicationProviders, fillProviderForUrl, providerForUrl } from "./providers";
+import { outcomeUnknown } from "./run-result";
 import { type AnswerToSave, createSavedAnswers } from "./saved-answers";
 import { isTokenRenewal } from "./session-change";
 import {
@@ -73,6 +74,9 @@ const CHOICE_STEP_BUDGET_MS = 90_000;
 /** A restricted proposal waits this long for the candidate to confirm it. */
 const PROPOSAL_MS = 30 * 60_000;
 
+/** How long the panel still says how an application ended. */
+const OUTCOME_MS = 60 * 60_000;
+
 /** How long a form found behind the employer's page may wait for the candidate to open it. */
 const FORM_LINK_MS = 10 * 60_000;
 
@@ -80,6 +84,12 @@ const FORM_LINK_MS = 10 * 60_000;
 const PREPARING_MS = 90_000;
 /** How often a run in progress touches the extension API so Chrome keeps its worker. */
 const RUN_HEARTBEAT_MS = 20_000;
+
+/** The job's name, for the panel. */
+export interface JobName {
+  title: string;
+  company: string;
+}
 
 /** Composition is installed only in the separate execution build. No provider or token transport. */
 export function installNativeTransferBackground(options: {
@@ -121,6 +131,8 @@ export function installNativeTransferBackground(options: {
   let stage = "";
   // The candidate's Cancel for the run in progress, if any. In memory only.
   let running: AbortController | undefined;
+  /** The application a run in progress may submit. */
+  let submitting: string | undefined;
   // Identifiers only, in memory only. The packet itself is always re-read with the extension's own
   // session; this just lets the popup find the application without a pasted link.
   let intent:
@@ -136,6 +148,62 @@ export function installNativeTransferBackground(options: {
     | undefined;
   // The popup-facing part (link and deadline only) also lives in session storage so a restarted
   // service worker does not forget a pending Apply. It is cleared with the in-memory copy.
+  /**
+   * How the last run left its application, so a panel that is opened again never offers to send one
+   * that went out or may have. `open`: it did not go out, and the candidate may still submit it.
+   * Identifiers and the job's name only, also in session storage for a restarted worker.
+   */
+  interface Outcome {
+    reviewLink: string;
+    state: "open" | "unknown" | "submitted";
+    deadline: number;
+    job?: JobName;
+  }
+  let outcome: Outcome | undefined;
+  /** Changes when everything is cleared, so a run that ends later remembers nothing. */
+  let cleared = 0;
+  /** The name of the job the candidate approved, as ApplyDash itself gave it. */
+  let jobName: ({ reviewLink: string } & JobName) | undefined;
+  const outcomeStorageKey = "applicationOutcome";
+  const named = (reviewLink: string): { job?: JobName } =>
+    jobName?.reviewLink === reviewLink
+      ? { job: { title: jobName.title, company: jobName.company } }
+      : {};
+  function rememberOutcome(reviewLink: string, state: Outcome["state"]): Outcome {
+    const next = { reviewLink, state, deadline: Date.now() + OUTCOME_MS, ...named(reviewLink) };
+    outcome = next;
+    try {
+      void chrome.storage.session?.set({ [outcomeStorageKey]: next })?.catch(() => undefined);
+    } catch {
+      // The in-memory copy is enough while the worker lives.
+    }
+    return next;
+  }
+  function clearOutcome() {
+    outcome = undefined;
+    try {
+      void chrome.storage.session?.remove(outcomeStorageKey)?.catch(() => undefined);
+    } catch {
+      // See above.
+    }
+  }
+  async function currentOutcome(): Promise<Outcome | undefined> {
+    if (!outcome)
+      try {
+        const stored = (await chrome.storage.session?.get(outcomeStorageKey))?.[
+          outcomeStorageKey
+        ] as Outcome | undefined;
+        if (
+          typeof stored?.reviewLink === "string" &&
+          typeof stored.deadline === "number" &&
+          ["open", "unknown", "submitted"].includes(stored.state)
+        )
+          outcome ??= stored;
+      } catch {
+        // See above.
+      }
+    return outcome && Date.now() < outcome.deadline ? outcome : undefined;
+  }
   const intentStorageKey = "applicationApplyIntent";
   function clearIntent() {
     if (intent) clearTimeout(intent.timer);
@@ -357,6 +425,9 @@ export function installNativeTransferBackground(options: {
   }
   function clear() {
     preparingUntil = 0;
+    jobName = undefined;
+    cleared++;
+    clearOutcome();
     clearIntent();
     clearFormLink();
     clearAutomatic();
@@ -577,6 +648,7 @@ export function installNativeTransferBackground(options: {
         ? { documentId: uploadedDocumentId, sha256: packet.artifactHashes.resume }
         : undefined;
     if (!materials.length && !uploadedResume) throw unavailable();
+    jobName = { reviewLink: link.href, title: snapshot.title, company: snapshot.company };
     return {
       applicationId: application.id,
       packetId: packet.id,
@@ -936,6 +1008,8 @@ export function installNativeTransferBackground(options: {
           !Number.isSafeInteger(sender.tab?.id)
         )
           throw unavailable();
+        // A new Apply starts anew, unless a run of this very application is still on the page.
+        if (!submitting || submitting !== link.href) clearOutcome();
         clearIntent();
         clearFormLink();
         clearAutomatic();
@@ -1004,7 +1078,7 @@ export function installNativeTransferBackground(options: {
       const kept = link && openTab !== undefined ? transfer.holds(link.href, openTab) : undefined;
       if (kept) {
         void answers.arm(kept.page);
-        return { ok: true, resume: kept.resume };
+        return { ok: true, resume: kept.resume, ...named(link?.href ?? "") };
       }
       clearSelection();
       stage = "";
@@ -1083,7 +1157,11 @@ export function installNativeTransferBackground(options: {
               throw error;
             }
           }
-          return { ok: true, resume: selected.uploadedResume ? "uploaded" : "generated" };
+          return {
+            ok: true,
+            resume: selected.uploadedResume ? "uploaded" : "generated",
+            ...named(selected.reviewLink),
+          };
         };
         return await Promise.race([work(), stopped]);
       } catch {
@@ -1377,8 +1455,25 @@ export function installNativeTransferBackground(options: {
           : await restoredIntent();
       // Whether a page or files are still held, so the panel keeps Clear in reach without a link.
       const held = ["none", "consumed"].includes(transfer.phase()) ? {} : { filesHeld: true };
+      const last = await currentOutcome();
+      if (last && last.state !== "open" && (!pending || pending.reviewLink === last.reviewLink))
+        return {
+          ok: true,
+          reviewLink: last.reviewLink,
+          expiresAtMs: pending?.deadline ?? last.deadline,
+          outcome:
+            last.state === "unknown" && submitting === last.reviewLink ? "running" : last.state,
+          ...(last.job ? { job: last.job } : {}),
+          ...held,
+        };
       return pending
-        ? { ok: true, reviewLink: pending.reviewLink, expiresAtMs: pending.deadline, ...held }
+        ? {
+            ok: true,
+            reviewLink: pending.reviewLink,
+            expiresAtMs: pending.deadline,
+            ...named(pending.reviewLink),
+            ...held,
+          }
         : Date.now() < preparingUntil
           ? { ok: true, preparingUntilMs: preparingUntil, ...held }
           : { ok: true, ...held };
@@ -1396,6 +1491,16 @@ export function installNativeTransferBackground(options: {
       running.abort();
       return true;
     },
+    /** The employer confirmed an application the candidate submitted after a run. */
+    confirmed(applicationId: string) {
+      void currentOutcome().then((last) => {
+        if (
+          last &&
+          parseHandoffLink(last.reviewLink, options.webOrigin)?.applicationId === applicationId
+        )
+          rememberOutcome(last.reviewLink, "submitted");
+      });
+    },
     /** Has the run in progress start again from the page on screen; false when none is running. */
     async restartRun() {
       return (
@@ -1407,6 +1512,7 @@ export function installNativeTransferBackground(options: {
     },
     async apply(reviewLink: string, fillOnly = false, skipDraftOffer = false, skipChoices = false) {
       await waitForResume();
+      const earlier = await currentOutcome();
       let owned: ReturnType<typeof transfer.consumeSelected>;
       try {
         owned = transfer.consumeSelected(reviewLink);
@@ -1415,6 +1521,12 @@ export function installNativeTransferBackground(options: {
         throw Object.assign(unavailable(), { stage: `selection-or-resume:${transfer.phase()}` });
       }
       let unspent = false;
+      const link = owned.selection.reviewLink;
+      const fence = cleared;
+      // Written before anything can be submitted: if the worker is lost, this is what is left.
+      const marker = fillOnly ? undefined : rememberOutcome(link, "unknown");
+      if (!fillOnly) submitting = link;
+      let ended: Outcome["state"] = fillOnly ? "open" : "unknown";
       const cancel = new AbortController();
       running = cancel;
       runPage = { tabId: owned.selection.tabId, documentId: owned.selection.documentId };
@@ -1459,6 +1571,13 @@ export function installNativeTransferBackground(options: {
             if (!sameNativeTransferBinding(proof, selection)) throw unavailable();
           },
         });
+        if (!fillOnly)
+          ended =
+            result.ok && "outcome" in result && result.outcome === "confirmed"
+              ? "submitted"
+              : outcomeUnknown(result)
+                ? "unknown"
+                : "open";
         // Refused before any attempt existed (the page was not ready): nothing was spent.
         unspent = !result.ok && "stage" in result && result.stage === "page-not-ready";
         if (unspent) {
@@ -1482,10 +1601,20 @@ export function installNativeTransferBackground(options: {
           return rest;
         }
         return result;
+      } catch (error) {
+        // Only thrown before the run began: whatever happens later is its result.
+        ended = "open";
+        throw Object.assign(error instanceof Error ? error : unavailable(), { stage: "run-start" });
       } finally {
         clearInterval(awake);
         endStepChoices();
         if (running === cancel) running = undefined;
+        if (!fillOnly) submitting = undefined;
+        // Cleared, or a new account, meanwhile: nothing is remembered for it.
+        const mine = fillOnly
+          ? !unspent && !(earlier?.reviewLink === link && earlier.state !== "open")
+          : outcome === marker;
+        if (fence === cleared && mine) rememberOutcome(link, ended);
         if (unspent) owned.release();
         else owned.dispose();
       }

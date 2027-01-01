@@ -9,9 +9,20 @@ afterAll(() => vi.unstubAllGlobals());
 describe("extension support page", () => {
   it("explains how to add a job with the buttons the extension has", () => {
     const markup = renderToStaticMarkup(<ExtensionSupportPage />);
-    expect(markup).toContain("Inspect current tab");
-    expect(markup).toContain("Add job to shared database");
+    expect(markup).toContain("Read this page");
+    expect(markup).toContain("Share this job");
+    expect(markup).not.toMatch(/inspect|shared database/iu);
     expect(markup).not.toMatch(/development|diagnostic|acknowledgement|provider/iu);
+  });
+
+  it("explains how to fill in a form, where it works and that nothing happens without a press", () => {
+    const markup = renderToStaticMarkup(<ExtensionSupportPage />);
+    expect(markup).toContain("Fill only, I will submit");
+    expect(markup).toContain("Fill and submit my application");
+    expect(markup).toContain("Filling works in Chrome on a computer, not on a phone.");
+    expect(markup).toContain(
+      "Nothing is filled in or sent until you press one of those two buttons.",
+    );
   });
 
   it("never solicits secrets or misstates the page as monitored support", () => {
@@ -41,6 +52,6 @@ describe("extension support page", () => {
 
   it("has route-specific metadata", () => {
     expect(metadata.title).toContain("Extension help");
-    expect(metadata.description).toContain("How to add a job");
+    expect(metadata.description).toContain("fill in an application form");
   });
 });

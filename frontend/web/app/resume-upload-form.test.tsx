@@ -834,6 +834,7 @@ describe("resumeUploadGate (ADR-032)", () => {
     for (const status of ["awaiting_upload", "scanning", "parsing"] as const) {
       expect(gate([resumeDocument({ status })], 50), status).toEqual({
         blocked: true,
+        reason: "processing",
         message: "Your resume is still being processed. You can upload another when it finishes.",
       });
       expect(gate([resumeDocument({ status })]), status).toMatchObject({ blocked: true });
@@ -857,16 +858,19 @@ describe("resumeUploadGate (ADR-032)", () => {
     const parsed = resumeDocument({ status: "parsed" });
     expect(gate([parsed], 1)).toEqual({
       blocked: true,
+      reason: "plan",
       message: "Your plan includes 1 resume. Delete one to add another, or upgrade in Settings.",
     });
     expect(gate([parsed], 0)).toEqual({
       blocked: true,
+      reason: "plan",
       message: "Your plan includes 0 resumes. Delete one to add another.",
     });
     expect(gate([parsed], 2)).toEqual({ blocked: false });
     const second = resumeDocument({ id: "00000000-0000-7000-8000-000000000002" });
     expect(gate([parsed, second], 2)).toEqual({
       blocked: true,
+      reason: "plan",
       message: "Your plan includes 2 resumes. Delete one to add another.",
     });
   });
@@ -1155,5 +1159,176 @@ describe("ResumeUploadForm delete (ADR-033)", () => {
       "Deleting the resume timed out. Check your resumes and try again.",
     );
     expect(button("Delete synthetic-resume.pdf")?.disabled).toBe(false);
+  });
+});
+
+describe("replacing and viewing a stored resume (ADR-033 amendment)", () => {
+  let container: HTMLDivElement;
+  let root: Root;
+  const current = resumeDocument({ status: "parsed", fileName: "rowan-old.pdf", pageCount: 1 });
+  const newId = "019c0000-0000-7000-8000-000000000301";
+
+  beforeEach(() => {
+    vi.stubGlobal("React", React);
+    (
+      globalThis as typeof globalThis & { IS_REACT_ACT_ENVIRONMENT: boolean }
+    ).IS_REACT_ACT_ENVIRONMENT = true;
+    container = document.createElement("div");
+    document.body.append(container);
+    root = createRoot(container);
+  });
+
+  afterEach(async () => {
+    await act(async () => root.unmount());
+    container.remove();
+    vi.useRealTimers();
+    vi.restoreAllMocks();
+    vi.unstubAllGlobals();
+  });
+
+  const button = (label: string) =>
+    container.querySelector<HTMLButtonElement>(`button[aria-label="${label}"]`);
+  const list = (documents: ResumeDocument[], offered?: string) =>
+    Response.json({ documents }, offered ? { headers: { "resume-actions": offered } } : {});
+
+  async function renderWith(fetchMock: typeof fetch, limit = 1) {
+    vi.stubGlobal("fetch", fetchMock);
+    await act(async () => root.render(<ResumeUploadForm authenticated maxStoredResumes={limit} />));
+    await flushAsyncWork();
+  }
+
+  async function pickReplacement(file: File) {
+    await act(async () => button("Replace rowan-old.pdf")?.click());
+    const input = container.querySelector<HTMLInputElement>(
+      'input[aria-label="Choose the new resume file"]',
+    );
+    if (!input) throw new Error("The replacement input must be rendered");
+    Object.defineProperty(input, "files", { configurable: true, value: [file] });
+    await act(async () => input.dispatchEvent(new Event("change", { bubbles: true })));
+    await flushAsyncWork(40);
+  }
+
+  it("keeps today's page when the server offers neither", async () => {
+    await renderWith(vi.fn(async () => list([current])));
+    expect(button("Replace rowan-old.pdf")).toBeNull();
+    expect(button("View rowan-old.pdf")).toBeNull();
+    expect(button("Delete rowan-old.pdf")).not.toBeNull();
+    expect(container.textContent).toContain("+ Add resume");
+    expect(container.textContent).toContain("Your plan includes 1 resume. Delete one to add");
+  });
+
+  it("offers Replace in place of an Add button that the plan blocks", async () => {
+    await renderWith(vi.fn(async () => list([current], "replace, view")));
+    expect(button("Replace rowan-old.pdf")?.className).toBe("");
+    expect(button("View rowan-old.pdf")).not.toBeNull();
+    expect(container.textContent).not.toContain("+ Add resume");
+    expect(container.textContent).toContain("Used when you apply. 1 page, added");
+  });
+
+  it("keeps Add as the main button while the plan has room", async () => {
+    await renderWith(
+      vi.fn(async () => list([current], "replace")),
+      2,
+    );
+    expect(container.textContent).toContain("+ Add resume");
+    expect(button("Replace rowan-old.pdf")?.className).toBe("secondary-button");
+    expect(button("View rowan-old.pdf")).toBeNull();
+  });
+
+  it("offers no View for a file the server would refuse as too large", async () => {
+    const large = { ...current, sizeBytes: 2 * 1024 * 1024 + 1 };
+    await renderWith(vi.fn(async () => list([large], "replace, view")));
+    expect(button("View rowan-old.pdf")).toBeNull();
+    expect(button("Replace rowan-old.pdf")).not.toBeNull();
+  });
+
+  it.each([
+    {
+      outcome: "parsed" as const,
+      after: (added: ResumeDocument) => [added],
+      said: "Your new resume is ready and the old one is gone.",
+      oldListed: false,
+    },
+    {
+      outcome: "failed" as const,
+      after: (added: ResumeDocument) => [added, current],
+      said: "We could not use the new file. Your current resume is still in use.",
+      oldListed: true,
+    },
+  ])("names the old resume and keeps it until the new one is $outcome", async (scenario) => {
+    vi.useFakeTimers();
+    vi.spyOn(crypto.subtle, "digest").mockResolvedValue(new Uint8Array(32).buffer);
+    const registered = registeredResume(newId, "rowan-new.pdf", "https://storage.example.test/r");
+    registered.document.createdAt = new Date().toISOString();
+    const added = {
+      ...registered.document,
+      status: scenario.outcome,
+      ...(scenario.outcome === "failed" ? { failureCode: "parse_failed" as const } : {}),
+    };
+    const bodies: unknown[] = [];
+    let reads = 0;
+    await renderWith(
+      vi.fn(async (input, init) => {
+        if (input === "https://storage.example.test/r") return new Response(null, { status: 204 });
+        if (init?.method === "POST") {
+          bodies.push(JSON.parse(String(init.body)));
+          return jsonResponse(registered, 201);
+        }
+        reads += 1;
+        return list(reads === 1 ? [current] : scenario.after(added), "replace, view");
+      }) as typeof fetch,
+    );
+    await pickReplacement(
+      syntheticPdf("rowan-new.pdf", async () => new Uint8Array([1, 2, 3]).buffer),
+    );
+    expect(bodies).toEqual([expect.objectContaining({ replacesDocumentId: current.id })]);
+    expect(container.textContent).toContain("Your current resume stays in use until we have read");
+    expect(container.textContent).toContain("rowan-old.pdf");
+    expect(button("Replace rowan-old.pdf")?.disabled).toBe(true);
+
+    await act(async () => vi.advanceTimersByTimeAsync(2_000));
+    await flushAsyncWork();
+    expect(container.textContent).toContain(scenario.said);
+    expect(container.textContent?.includes("rowan-old.pdf")).toBe(scenario.oldListed);
+  });
+
+  it("leaves the old resume alone when the new file is refused", async () => {
+    vi.spyOn(crypto.subtle, "digest").mockResolvedValue(new Uint8Array(32).buffer);
+    const methods: string[] = [];
+    await renderWith(
+      vi.fn(async (_input, init) => {
+        methods.push(init?.method ?? "GET");
+        return init?.method === "POST"
+          ? jsonResponse({ code: "resume_not_replaceable" }, 409)
+          : list([current], "replace");
+      }) as typeof fetch,
+    );
+    await pickReplacement(syntheticPdf("n.pdf", async () => new Uint8Array([1]).buffer));
+    expect(container.textContent).toContain("This resume can no longer be replaced.");
+    expect(container.textContent).toContain("rowan-old.pdf");
+    expect(methods).toEqual(["GET", "POST"]);
+  });
+
+  it("does not show a file that is not the one in the list", async () => {
+    const calls: string[] = [];
+    await renderWith(
+      vi.fn(async (input) => {
+        calls.push(String(input));
+        if (input === "/api/platform/resumes") return list([current], "view");
+        return jsonResponse({
+          documentId: current.id,
+          fileName: current.fileName,
+          format: "pdf",
+          mediaType: "application/pdf",
+          sha256: "b".repeat(64),
+          sizeBytes: 3,
+          contentBase64: "AQID",
+        });
+      }) as typeof fetch,
+    );
+    await act(async () => button("View rowan-old.pdf")?.click());
+    await vi.waitFor(() => expect(container.textContent).toContain("Could not open the file."));
+    expect(calls[1]).toBe(`/api/platform/resumes/${current.id}/file`);
+    expect(container.querySelector(".resume-pdf")).toBeNull();
   });
 });

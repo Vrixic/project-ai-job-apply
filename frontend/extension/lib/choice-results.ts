@@ -1,3 +1,5 @@
+import type { ResultLine } from "./run-result";
+
 /**
  * What AI did with the choice questions the fill left to the candidate (ADR-061), shown in the panel.
  * Standard answers are already chosen on the page and are listed to be checked; a restricted answer
@@ -79,41 +81,64 @@ export function isChoiceResult(value: unknown): value is ChoiceResult {
 }
 
 /**
- * The sentence for the panel's status line; the list below it carries the detail. Once the candidate
- * has answered every proposal, `confirmed` says how many were chosen on the page.
+ * What happened to the choice questions, one line for each thing. Once the candidate has answered
+ * every proposal, `confirmed` says how many were chosen on the page.
  */
+export function choiceLines(
+  result: ChoiceResult,
+  confirmed?: { chosen: number; declined: number },
+): ResultLine[] {
+  if (result.asked === 0) return [];
+  if (result.unavailable && result.applied.length === 0 && result.proposals.length === 0)
+    return [
+      {
+        kind: "left",
+        text:
+          result.unavailable === "signin"
+            ? "AI could not answer the choice questions: sign in to the extension and press Fill again."
+            : "AI answers for the choice questions are not available right now, so they are yours to answer.",
+      },
+    ];
+  const lines: ResultLine[] = [];
+  const saved = result.applied.filter((entry) => entry.saved).length;
+  const chosen = result.applied.length - saved;
+  if (saved)
+    lines.push({
+      kind: "check",
+      text: `${saved} ${saved === 1 ? "answer was" : "answers were"} filled from your Profile.`,
+    });
+  if (chosen)
+    lines.push({
+      kind: "check",
+      text: `AI chose ${chosen} ${chosen === 1 ? "answer" : "answers"}: check ${chosen === 1 ? "it" : "them"} on the page and change any that is wrong.`,
+    });
+  if (confirmed?.chosen)
+    lines.push({
+      kind: "check",
+      text: `${confirmed.chosen} ${confirmed.chosen === 1 ? "answer" : "answers"} you confirmed ${confirmed.chosen === 1 ? "is" : "are"} on the page.`,
+    });
+  if (result.proposals.length && !confirmed)
+    lines.push({
+      kind: "left",
+      text: `${result.proposals.length} ${result.proposals.length === 1 ? "answer waits" : "answers wait"} for your confirmation below.`,
+    });
+  const own = result.left + (confirmed?.declined ?? 0);
+  if (own > 0)
+    lines.push({
+      kind: "left",
+      text: `${own} choice ${own === 1 ? "question still needs" : "questions still need"} your own answer.`,
+    });
+  return lines;
+}
+
+/** The same as one sentence, for the status line while a run goes on. */
 export function choiceSummary(
   result: ChoiceResult,
   confirmed?: { chosen: number; declined: number },
 ): string {
-  if (result.asked === 0) return "";
-  if (result.unavailable && result.applied.length === 0 && result.proposals.length === 0)
-    return result.unavailable === "signin"
-      ? " AI could not answer the choice questions: sign in to the extension and press Fill again."
-      : " AI answers for the choice questions are not available right now, so they are yours to answer.";
-  const parts: string[] = [];
-  const saved = result.applied.filter((entry) => entry.saved).length;
-  const chosen = result.applied.length - saved;
-  if (saved)
-    parts.push(`${saved} ${saved === 1 ? "answer was" : "answers were"} filled from your Profile.`);
-  if (chosen)
-    parts.push(
-      `AI chose ${chosen} ${chosen === 1 ? "answer" : "answers"}: check ${chosen === 1 ? "it" : "them"} on the page and change any that is wrong.`,
-    );
-  if (confirmed?.chosen)
-    parts.push(
-      `${confirmed.chosen} ${confirmed.chosen === 1 ? "answer" : "answers"} you confirmed ${confirmed.chosen === 1 ? "is" : "are"} on the page.`,
-    );
-  if (result.proposals.length && !confirmed)
-    parts.push(
-      `${result.proposals.length} ${result.proposals.length === 1 ? "answer waits" : "answers wait"} for your confirmation below.`,
-    );
-  const own = result.left + (confirmed?.declined ?? 0);
-  if (own > 0)
-    parts.push(
-      `${own} choice ${own === 1 ? "question still needs" : "questions still need"} your own answer.`,
-    );
-  return parts.length ? ` ${parts.join(" ")}` : "";
+  return choiceLines(result, confirmed)
+    .map(({ text }) => ` ${text}`)
+    .join("");
 }
 
 export interface ChoiceResultsView {

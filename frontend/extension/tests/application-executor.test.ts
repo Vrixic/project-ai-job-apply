@@ -448,7 +448,7 @@ it.each([
 it("hands an unconfirmed attempt to the submission watch, and never a confirmed one", async () => {
   const pressed = setup("submit-pressed");
   const outcome = await pressed.run();
-  expect(outcome).toMatchObject({ outcome: "review_required" });
+  expect(outcome).toMatchObject({ outcome: "review_required", submitPressed: true });
   expect(pressed.handedOver.mock.calls).toEqual([[{ attemptId: ATTEMPT, submitPressed: true }]]);
   // The note is for the watch, not for the candidate.
   expect(JSON.stringify(outcome)).not.toContain(SUBMIT_PRESSED);
@@ -511,6 +511,8 @@ it("still reports a dispatched attempt whose run ran out of budget, so the appli
       outcome: "review_required",
       result: "unrecognized_response",
     });
+    // The page never answered, so nobody can say that submit was not pressed.
+    expect(await run).not.toHaveProperty("submitPressed");
     expect(fixture.commands).toHaveLength(1);
     expect(fixture.results).toEqual([{ kind: "unrecognized_response" }]);
     expect(fixture.posts.filter((path) => path.endsWith("/result"))).toHaveLength(1);

@@ -4,76 +4,77 @@
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1" />
     <meta name="theme-color" content="#c9efdb" />
-    <title>ApplyDash job capture</title>
+    <title>ApplyDash</title>
     <link rel="stylesheet" href="popup.css" />
   </head>
   <body>
-    <a class="skip-link" href="#main-content">Skip to job capture</a>
+    <a class="skip-link" href="#main-content">Skip to the main part</a>
     <main id="main-content" tabindex="-1" aria-busy="false">
       <header>
-        <p class="eyebrow">Public job preview</p>
-        <h1>Add this job</h1>
-        <p class="lede">Inspect the page you choose, review its public fields, then add it to the shared job database.</p>
+        <h1>Share this job</h1>
+        <p class="lede">We check it, then add it to search.</p>
       </header>
 
-      <section class="card session-card" aria-labelledby="session-heading">
-        <div class="section-heading">
-          <h2 id="session-heading">Session</h2>
-          <span id="auth-status" class="status" aria-live="polite">Checking…</span>
-        </div>
-        <p id="detail" class="detail" aria-live="polite">Inspection works without signing in.</p>
-        <div class="actions compact">
-          <button id="login" type="button" hidden>Sign in</button>
-          <button id="refresh" class="secondary" type="button" hidden>Refresh session</button>
-          <button id="logout" class="quiet" type="button" hidden>Sign out</button>
-        </div>
-      </section>
-
       <div class="inspection-action">
-        <button id="inspect" class="primary-action" type="button">Inspect current tab</button>
-        <p id="inspect-hint" aria-live="polite">Creates a local preview from supported public job fields.</p>
+        <button id="inspect" class="primary-action" type="button">Read this page</button>
+        <p id="inspect-hint" aria-live="polite">Open a job page, then press the button to see what would be shared.</p>
       </div>
 
       <section id="application-handoff" class="card" aria-labelledby="application-handoff-heading" hidden>
-        <h2 id="application-handoff-heading">Application review handoff</h2>
+        <h2 id="application-handoff-heading">Your application</h2>
+        <p data-handoff-company class="company" hidden></p>
         <p data-handoff-status role="status" aria-live="polite"></p>
-        <button type="button" data-native-open-form hidden>Open the application form</button>
-        <button type="button" data-native-fill hidden>Fill for my review (do not submit)</button>
-        <button type="button" data-native-apply hidden>Fill and submit my application</button>
+        <div data-handoff-result hidden></div>
+        <div data-handoff-actions class="handoff-actions">
+          <button type="button" class="secondary" data-native-open-form hidden>Open the application form</button>
+          <button type="button" data-native-apply hidden>Fill and submit my application</button>
+          <button type="button" class="secondary" data-native-fill hidden>Fill only, I will submit</button>
+        </div>
+        <p data-native-promise hidden>We never answer attestations or signatures for you. If anything unexpected appears, nothing is submitted.</p>
+        <div data-handoff-content></div>
         <!-- Set by the panel when Apply is pressed on the website. Never typed. -->
         <input id="application-review-link" type="hidden" />
-        <button type="button" data-handoff-load>Load approved answers</button>
-        <button type="button" data-handoff-form>Copy employer question structure</button>
-        <button type="button" data-native-select hidden>Use this employer page for my application</button>
-        <button type="button" data-native-clear hidden>Clear approved file transfer</button>
-        <p data-native-instructions hidden>Press Fill and submit. This fills your approved answers, attaches your resume and submits the application once. If the form has required questions only you can answer, you choose: have AI write them from your profile, or fill the rest and answer and submit yourself. Sensitive questions (attestations, signatures) are always yours. If a challenge or anything unexpected appears, nothing is submitted and you finish by hand. An uncertain result requires review.</p>
-        <p>Question capture is explicit and excludes entered answers. Clipboard copies remain under your control.</p>
-        <button type="button" data-handoff-clear>Clear application preview</button>
-        <div data-handoff-content></div>
-        <p>Draft documents stay in ApplyDash. Copying creates clipboard content under your control; the platform cannot delete copies you paste or submit.</p>
+        <details class="more-options" data-handoff-more>
+          <summary>More options</summary>
+          <p data-handoff-support hidden></p>
+          <div data-handoff-tools class="handoff-actions">
+            <button type="button" class="secondary" data-native-select hidden>Use this employer page</button>
+            <button type="button" class="secondary" data-handoff-load>Load approved answers</button>
+            <button type="button" class="secondary" data-handoff-form>Copy employer question structure</button>
+            <button type="button" class="secondary" data-native-clear hidden>Clear approved file transfer</button>
+            <button type="button" class="secondary" data-handoff-clear>Close this application</button>
+          </div>
+          <p data-native-instructions hidden>Fill and submit fills in your approved answers, attaches your resume and submits the application once. If the form has required questions only you can answer, you choose: have AI write them from your profile, or fill the rest and answer and submit yourself. Sensitive questions (attestations, signatures) are always yours. If a challenge or anything unexpected appears, nothing is submitted and you finish by hand. If it is not clear whether it went through, you check it yourself.</p>
+          <p>Question capture happens only when you press it and excludes entered answers. Clipboard copies remain under your control.</p>
+          <p>Draft documents stay in ApplyDash. Copying creates clipboard content under your control; ApplyDash cannot delete copies you paste or submit.</p>
+        </details>
       </section>
 
       <section id="preview" class="card preview-card" aria-labelledby="preview-heading" hidden>
-        <div class="section-heading preview-heading">
-          <div>
-            <h2 id="preview-heading" tabindex="-1">Job preview</h2>
-            <p id="selection-summary" class="selection-summary" aria-live="polite"></p>
-          </div>
-          <span class="status">Local preview</span>
-        </div>
-
+        <h2 id="preview-heading" tabindex="-1">The job on this page</h2>
+        <p id="selection-summary" class="selection-summary" aria-live="polite"></p>
         <div id="field-list" class="field-list"></div>
+        <p id="delivery-readiness" class="delivery-readiness" role="status" aria-live="polite"></p>
+        <button id="contribute" class="primary-action" type="button" disabled>Share this job</button>
+        <p class="supporting-copy">Only what is shown here is sent. <span id="review-step">We check the job with its provider before adding it to search.</span></p>
+        <p id="contribute-outcome" class="contribute-outcome" tabindex="-1" hidden></p>
+      </section>
 
-        <section class="delivery-actions" aria-labelledby="delivery-heading">
-          <h3 id="delivery-heading">Add to shared jobs</h3>
-          <p id="delivery-readiness" class="delivery-readiness" role="status" aria-live="polite"></p>
-          <p class="supporting-copy">All available public job fields enter the review queue. <span id="review-step">Provider verification happens before publication.</span></p>
-          <button id="contribute" type="button" disabled>Add job to shared database</button>
-          <p id="contribute-outcome" class="contribute-outcome" tabindex="-1" hidden></p>
-        </section>
+      <section class="session-card" aria-label="Account">
+        <div class="section-heading">
+          <span id="auth-status" class="status" aria-live="polite">Checking…</span>
+          <div class="actions compact">
+            <button id="login" type="button" hidden>Sign in</button>
+            <button id="refresh" class="quiet" type="button" hidden>Refresh session</button>
+            <button id="logout" class="quiet" type="button" hidden>Sign out</button>
+          </div>
+        </div>
+        <p id="detail" class="detail" aria-live="polite"></p>
       </section>
 
       <!-- DEVELOPMENT_DIAGNOSTICS_START -->
+      <details id="developer-options" class="more-options">
+        <summary>More options</summary>
       <details id="queue-panel" class="disclosure queue-disclosure">
         <summary>
           <h2 class="summary-heading">Delivery queue</h2>
@@ -104,6 +105,8 @@
         </div>
       </details>
 
+      </details>
+
       <dialog id="appeal-dialog" aria-labelledby="appeal-heading">
         <form id="appeal-form" method="dialog">
           <h2 id="appeal-heading">Appeal contribution decision</h2>
@@ -124,7 +127,20 @@
       </dialog>
       <!-- DEVELOPMENT_DIAGNOSTICS_END -->
 
-      <p class="privacy">No raw page, browsing history, cookies, form values, tokens, or private notes are collected.</p>
+      <section class="privacy" aria-label="Privacy">
+        <p>Reading a job or a form's questions never includes what you typed.</p>
+        <details class="more-options">
+          <summary>What ApplyDash can see</summary>
+          <ul>
+            <li>To share a job, ApplyDash reads a page only after you click its icon there or press Read this page.</li>
+            <li>No raw page, browsing history, cookies, form values, tokens, or private notes are collected.</li>
+            <li data-application-fact hidden>While an application is open, ApplyDash looks at the employer page to find its form, and after a fill to see whether the employer confirms that you submitted.</li>
+            <li data-application-fact hidden>Your approved answers are shown for a short time and are held in the extension's memory only. Copying one creates a clipboard copy under your control.</li>
+            <li data-application-fact hidden>While it fills a form, ApplyDash sees which questions already have an answer. The form's questions and their options can be sent to ApplyDash so that AI can suggest an answer; what you typed is not.</li>
+            <li data-application-fact hidden>An answer you give on the page during a fill can be offered to you for next time. It is saved to your Profile only when you press Save. That is the one form value ApplyDash keeps.</li>
+          </ul>
+        </details>
+      </section>
     </main>
     <script type="module" src="popup.js"></script>
   </body>

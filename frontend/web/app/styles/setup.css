@@ -1,0 +1,353 @@
+/* Getting ready to apply, and the Profile: its menu, parts, folds, found skills and Save bar. */
+
+/* The steps before a first application, on their own page and in the window Apply opens. */
+
+.setup-progress {
+  margin: 20px 0 10px;
+  font-weight: 600;
+}
+
+.setup-steps {
+  margin: 0 0 20px;
+  padding: 0;
+  border-bottom: 1px solid var(--line);
+  list-style: none;
+}
+
+.setup-steps li {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  min-height: 44px;
+  padding: 14px 0;
+  border-top: 1px solid var(--line);
+}
+
+.setup-steps li > div {
+  display: grid;
+  flex: 1 1 auto;
+  gap: 2px;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.setup-steps li > div > span {
+  color: var(--text-muted);
+  font-size: 0.875rem;
+}
+
+.setup-steps strong {
+  font-weight: 600;
+}
+
+.setup-steps strong a {
+  color: var(--text);
+}
+
+.setup-steps .button-link {
+  flex: none;
+}
+
+.setup-quiet {
+  border-color: var(--field-border);
+  background: var(--surface);
+  color: var(--text);
+}
+
+.setup-quiet:hover {
+  border-color: var(--accent);
+  background: var(--tint);
+}
+
+.setup-mark {
+  flex: none;
+  width: 24px;
+  height: 24px;
+  fill: none;
+  stroke: var(--field-border);
+  stroke-width: 1.5;
+}
+
+[data-done] > .setup-mark {
+  fill: var(--accent);
+  stroke: var(--accent);
+}
+
+[data-done] > .setup-mark path {
+  fill: none;
+  stroke: var(--on-accent);
+  stroke-width: 2;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+
+.setup-skip,
+.setup-return a {
+  display: inline-flex;
+  align-items: center;
+  min-height: 44px;
+  font-weight: 500;
+}
+
+.setup-return {
+  margin: 0 0 8px;
+}
+
+/* Profile: one menu on a phone, the list beside the page on a wide screen. */
+
+.profile-menu select {
+  font-weight: 600;
+}
+
+.profile-part-links {
+  display: none;
+}
+
+.profile-part + .profile-part,
+[data-needs] + [data-needs] > .profile-part,
+.profile-part + .preference-form {
+  margin-top: 28px;
+  padding-top: 28px;
+  border-top: 1px solid var(--line);
+}
+
+.preference-form > .profile-part > h3 {
+  margin: 0 0 14px;
+}
+
+.profile-part > .section-heading :is(h2, h3) {
+  margin: 0;
+}
+
+.profile-part h3 {
+  font-size: 1.1875rem;
+}
+
+.profile-part h4 {
+  margin: 0 0 4px;
+}
+
+/* Reading starts at a heading that a link led to, so it is not under the edge of the window. */
+.profile-area :is(h2, h3)[tabindex="-1"] {
+  scroll-margin-top: 20px;
+}
+
+.profile-entry-delete {
+  padding: 14px 16px;
+  border-radius: var(--radius-card);
+  background: var(--tint);
+}
+
+.profile-entry-form .profile-entry-delete {
+  margin: 0;
+}
+
+.profile-entry-delete p {
+  margin: 0;
+  overflow-wrap: anywhere;
+}
+
+/* Details asked now and then, one line each until pressed. */
+
+.profile-intro {
+  margin: 0;
+}
+
+.profile-fold {
+  border-top: 1px solid var(--line);
+}
+
+.profile-fold + .profile-fold {
+  margin-top: -16px;
+}
+
+.profile-fold summary {
+  position: relative;
+  display: grid;
+  gap: 2px;
+  min-height: 44px;
+  padding: 12px 34px 12px 0;
+  cursor: pointer;
+  list-style: none;
+}
+
+.profile-fold summary::-webkit-details-marker {
+  display: none;
+}
+
+.profile-fold summary::after {
+  position: absolute;
+  top: 50%;
+  right: 8px;
+  width: 8px;
+  height: 8px;
+  border: solid var(--text-muted);
+  border-width: 0 2px 2px 0;
+  transform: translateY(-70%) rotate(45deg);
+  content: "";
+}
+
+.profile-fold[open] summary::after {
+  transform: translateY(-30%) rotate(225deg);
+}
+
+.profile-fold summary strong {
+  font-weight: 600;
+}
+
+.profile-fold summary span {
+  color: var(--text-muted);
+  font-size: 0.875rem;
+  overflow-wrap: anywhere;
+}
+
+.profile-entry-form .profile-fold fieldset {
+  margin: 4px 0 24px;
+}
+
+.profile-fold-label {
+  margin: 0;
+  font-weight: 500;
+}
+
+/* Skills found in a resume: a word is ticked until it is pressed. */
+
+.profile-drafts .found-skills {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin: 12px 0;
+}
+
+.found-skills li {
+  max-width: 100%;
+}
+
+.found-skills button {
+  max-width: 100%;
+  padding: 6px 16px;
+  border-color: var(--field-border);
+  background: var(--surface);
+  color: var(--text);
+  font-weight: 500;
+  overflow-wrap: anywhere;
+  text-align: left;
+}
+
+.found-skills button:hover:not(:disabled) {
+  border-color: var(--accent);
+  background: var(--surface);
+}
+
+.found-skills button[aria-pressed="true"] {
+  border-color: var(--accent);
+  background: var(--tint);
+  box-shadow: inset 0 0 0 1px var(--accent);
+}
+
+.found-skills svg {
+  flex: none;
+  width: 18px;
+  height: 18px;
+  fill: none;
+  stroke: var(--accent);
+  stroke-width: 2.4;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+
+.profile-drafts > button.link-button {
+  display: flex;
+  min-height: 44px;
+  margin: 0;
+}
+
+/* The Save bar floats over the dock while something is not saved. */
+
+.unsaved-bar {
+  position: fixed;
+  right: 12px;
+  bottom: calc(88px + env(safe-area-inset-bottom));
+  left: 12px;
+  z-index: 41;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  max-width: 480px;
+  min-height: 58px;
+  margin: 0 auto;
+  padding: 6px 8px 6px 20px;
+  border: 1px solid var(--line);
+  border-radius: 29px;
+  background: var(--surface);
+  box-shadow: var(--shadow-float);
+}
+
+.unsaved-bar output {
+  margin: 0;
+  font-weight: 500;
+  overflow-wrap: anywhere;
+}
+
+.unsaved-bar button {
+  flex: none;
+}
+
+/* Room so the bar never covers the last field, or one that is moved to by keyboard. */
+html:has(.unsaved-bar:not([hidden])) {
+  scroll-padding-bottom: 180px;
+}
+
+.profile-area:has(.unsaved-bar:not([hidden])) > [role="tabpanel"] {
+  padding-bottom: 104px;
+}
+
+@media (min-width: 1000px) {
+  .profile-menu {
+    display: none;
+  }
+
+  .dashboard-content > .profile-area > .setup-return {
+    grid-column: 1 / -1;
+    width: fit-content;
+  }
+
+  /* On mint, where muted and link colors are harder to read. */
+  .profile-area > .setup-return a {
+    color: var(--text);
+  }
+
+  .profile-part-links {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 8px;
+    margin: 0 0 24px;
+  }
+
+  .profile-part-links button {
+    padding: 6px 16px;
+    border-color: var(--field-border);
+    background: var(--surface);
+    color: var(--text);
+    font-weight: 500;
+  }
+
+  .profile-part-links button:hover {
+    border-color: var(--accent);
+    background: var(--tint);
+  }
+}
+
+@media (max-width: 999px) {
+  .profile-area > .profile-tablist {
+    display: none;
+  }
+}
+
+/* The page's own heading, at the size of the headings on the other signed-in pages. */
+.get-ready > h1 {
+  font-size: 1.375rem;
+  line-height: 1.25;
+  letter-spacing: -0.01em;
+}

@@ -199,30 +199,32 @@ export async function findLiveApplication(
   }
 }
 
-const appliedApplicationsMaxPages = 20;
-const appliedApplicationsPageSize = 50;
+const applicationListMaxPages = 20;
+const applicationListPageSize = 50;
 
-/**
- * Every one of the candidate's applications with a confirmed `applied` status, newest first. The
- * search contract has no status filter, so this pages through everything (bounded) and keeps only
- * the confirmed ones. `ok: false` means the lookup itself failed and the caller must not assume
- * there are none.
- */
-export async function listAppliedApplications(options: ApplicationsCallOptions = {}): Promise<
+export type ApplicationListResult =
   | {
       ok: true;
       applications: Application[];
       /** By application: the job as it was when the application was started. */
       jobs: ReadonlyMap<string, ApplicationJobCopy>;
     }
-  | { ok: false }
-> {
+  | { ok: false };
+
+/**
+ * Every one of the candidate's applications except cancelled ones, newest first. The search contract
+ * has no status filter, so this pages through everything (bounded). `ok: false` means the lookup
+ * itself failed and the caller must not assume there are none.
+ */
+export async function listApplications(
+  options: ApplicationsCallOptions = {},
+): Promise<ApplicationListResult> {
   const send = options.fetch ?? fetch;
   const applications: Application[] = [];
   const jobs = new Map<string, ApplicationJobCopy>();
   const seenCursors = new Set<string>();
   let cursor: string | undefined;
-  for (let page = 0; page < appliedApplicationsMaxPages; page += 1) {
+  for (let page = 0; page < applicationListMaxPages; page += 1) {
     let value: unknown;
     try {
       const response = await send("/api/platform/applications/search", {
@@ -232,7 +234,7 @@ export async function listAppliedApplications(options: ApplicationsCallOptions =
         ...(options.signal ? { signal: options.signal } : {}),
         headers: { "content-type": "application/json" },
         body: JSON.stringify({
-          limit: appliedApplicationsPageSize,
+          limit: applicationListPageSize,
           ...(cursor ? { cursor } : {}),
         }),
       });
@@ -244,7 +246,9 @@ export async function listAppliedApplications(options: ApplicationsCallOptions =
     const items = (value as { items?: unknown } | undefined)?.items;
     if (!Array.isArray(items)) return { ok: false };
     for (const item of items) {
-      if (item && typeof item === "object" && (item as { status?: unknown }).status === "applied") {
+      const status =
+        item && typeof item === "object" ? (item as { status?: unknown }).status : undefined;
+      if (typeof status === "string" && status !== "cancelled") {
         applications.push(item as Application);
       }
     }
@@ -254,12 +258,24 @@ export async function listAppliedApplications(options: ApplicationsCallOptions =
     }
     const nextCursor = (value as { nextCursor?: unknown } | undefined)?.nextCursor;
     if (typeof nextCursor !== "string" || nextCursor.length === 0) break;
-    if (seenCursors.has(nextCursor) || page === appliedApplicationsMaxPages - 1)
-      return { ok: false };
+    if (seenCursors.has(nextCursor) || page === applicationListMaxPages - 1) return { ok: false };
     seenCursors.add(nextCursor);
     cursor = nextCursor;
   }
   return { ok: true, applications, jobs };
+}
+
+/** Only the applications with a confirmed `applied` status, with the same failure rule. */
+export async function listAppliedApplications(
+  options: ApplicationsCallOptions = {},
+): Promise<ApplicationListResult> {
+  const result = await listApplications(options);
+  return result.ok
+    ? {
+        ...result,
+        applications: result.applications.filter((entry) => entry.status === "applied"),
+      }
+    : result;
 }
 
 /**

@@ -110,6 +110,38 @@ describe("Auth0 web configuration", () => {
     ).toThrow(AuthConfigurationError);
   });
 
+  it("returns to the exact places a sign-in may lead back to, and home from anywhere else", () => {
+    const job = "/jobs?job=018f92b0-4ad7-7b1d-8f44-b7ae694c85c2";
+    const landing = (returnTo?: unknown, error: unknown = null) =>
+      auth0CallbackResponse(error, "http://localhost:3000", returnTo).headers.get("location");
+    for (const allowed of [
+      job,
+      "/settings?account=export",
+      "/settings?account=delete",
+      "/settings?account=delete&request=019c2b89-79b2-7000-8000-000000000005",
+    ]) {
+      expect(landing(allowed)).toBe(`http://localhost:3000${allowed}`);
+    }
+    for (const refused of [
+      undefined,
+      "https://evil.example.test/jobs",
+      "//evil.example.test",
+      "/\\evil.example.test",
+      `https://evil.example.test${job}`,
+      `${job}&next=https://evil.example.test`,
+      `${job}\n`,
+      "/jobs?job=not-a-job",
+      "/settings?account=other",
+      "/auth/logout",
+      "/api/platform/data-exports",
+    ]) {
+      expect(landing(refused), String(refused)).toBe("http://localhost:3000/");
+    }
+    expect(landing(job, new Error("x"))).toBe(
+      "http://localhost:3000/?auth_error=authentication_failed",
+    );
+  });
+
   it("redirects callback failures without reflecting provider error details", async () => {
     const response = auth0CallbackResponse(
       new Error("provider-controlled error containing sensitive or reflected input"),

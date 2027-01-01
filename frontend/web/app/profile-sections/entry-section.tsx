@@ -2,17 +2,19 @@
 
 import type { ProfileImportDraft } from "@ai-job-apply/api-contracts";
 import { useCallback, useEffect, useRef, useState } from "react";
+import { inDateOrder } from "../../lib/profile-order";
 import {
+  alignStoredOrder,
   createEntry,
   deleteEntry,
   discardDraft,
   loadEntries,
   ProfileSectionRequestError,
-  reorderEntries,
   saveDraft,
   updateEntry,
 } from "./api";
 import { EntryForm } from "./entry-form";
+import { FoundSkills } from "./found-skills";
 import {
   createBody,
   emptyValues,
@@ -22,6 +24,8 @@ import {
   patchBody,
   valuesFrom,
 } from "./sections";
+import { partHeadingId } from "./tabs";
+import { useAskFirst } from "./unsaved";
 
 type Editing =
   | { kind: "new" }
@@ -34,28 +38,55 @@ function errorText(error: unknown): string {
     : "Your profile is temporarily unavailable.";
 }
 
-/** Saved entries of one Profile section, with add, edit, delete, reorder and resume-import review. */
+/**
+ * Saved entries of one Profile section, with add, edit, delete and resume-import review. Work
+ * and education are always newest first.
+ */
 export function EntrySection({
   section,
   authenticated,
   drafts,
   onDraftsChanged,
+  part = false,
 }: {
   section: ProfileSectionConfig;
   authenticated: boolean;
   drafts: readonly ProfileImportDraft[];
-  onDraftsChanged: () => void;
+  onDraftsChanged: () => void | Promise<void>;
+  /** True when the section shares its page with others, under a heading of their own. */
+  part?: boolean;
 }) {
   const [entries, setEntries] = useState<ProfileEntryRecord[]>([]);
   const [loading, setLoading] = useState(authenticated);
   // Until the saved entries are known, the section never looks empty or offers to add to them.
   const [loaded, setLoaded] = useState(false);
   const [editing, setEditing] = useState<Editing>();
-  const [confirmingDelete, setConfirmingDelete] = useState<string>();
   const [busy, setBusy] = useState(false);
   const [message, setMessage] = useState<string>();
   const [formError, setFormError] = useState<string>();
   const mounted = useRef(true);
+  const askFirst = useAskFirst();
+  const root = useRef<HTMLElement>(null);
+  // Where focus goes once the form is gone: the entry it was opened from, or the Add button.
+  const openedFrom = useRef<string | undefined>(undefined);
+  const wasEditing = useRef(false);
+  useEffect(() => {
+    if (wasEditing.current && !editing)
+      (
+        root.current?.querySelector<HTMLElement>(`[data-edit="${openedFrom.current}"]`) ??
+        root.current?.querySelector<HTMLElement>("[data-add]")
+      )?.focus();
+    wasEditing.current = editing !== undefined;
+  }, [editing]);
+
+  function open(next: Editing) {
+    askFirst(`entry-${section.key}`, () => {
+      setFormError(undefined);
+      setMessage(undefined);
+      openedFrom.current = next.kind === "record" ? next.record.id : undefined;
+      setEditing(next);
+    });
+  }
 
   useEffect(() => {
     mounted.current = true;
@@ -69,14 +100,16 @@ export function EntrySection({
       const records = await loadEntries(section);
       if (mounted.current) {
         setEntries(
-          section.shown
-            ? records.filter(
-                (record) => section.shown?.(record as unknown as Record<string, unknown>) !== false,
-              )
-            : records,
+          section.dated
+            ? inDateOrder(records)
+            : records.filter(
+                (record) =>
+                  !section.shown || section.shown(record as unknown as Record<string, unknown>),
+              ),
         );
         setLoaded(true);
       }
+      void alignStoredOrder(section, records);
     } catch (error) {
       if (mounted.current) setMessage(errorText(error));
     } finally {
@@ -96,25 +129,31 @@ export function EntrySection({
     void refresh();
   }, [authenticated, refresh]);
 
-  async function run(action: () => Promise<void>, failureStaysInForm = false) {
+  async function run(
+    action: () => Promise<void>,
+    failureStaysInForm = false,
+  ): Promise<true | string> {
     setBusy(true);
     setMessage(undefined);
     setFormError(undefined);
     try {
       await action();
+      return true;
     } catch (error) {
-      if (!mounted.current) return;
-      if (failureStaysInForm) setFormError(errorText(error));
-      else setMessage(errorText(error));
+      const text = errorText(error);
+      if (!mounted.current) return text;
+      if (failureStaysInForm) setFormError(text);
+      else setMessage(text);
+      return text;
     } finally {
       if (mounted.current) setBusy(false);
     }
   }
 
-  function submit(values: FormValues) {
+  async function submit(values: FormValues): Promise<true | string> {
     const current = editing;
-    if (!current) return;
-    void run(async () => {
+    if (!current) return true;
+    return run(async () => {
       if (current.kind === "new") {
         await createEntry(section, createBody(section, values));
         setMessage(`Saved ${section.singular}.`);
@@ -128,7 +167,7 @@ export function EntrySection({
         setMessage(`Saved ${section.singular}.`);
       } else {
         await saveDraft(current.draft.id, { values: createBody(section, values) });
-        onDraftsChanged();
+        void onDraftsChanged();
         setMessage(`Saved ${section.singular} from your resume.`);
       }
       if (!mounted.current) return;
@@ -140,27 +179,17 @@ export function EntrySection({
   function remove(record: ProfileEntryRecord) {
     void run(async () => {
       await deleteEntry(section, record);
-      setConfirmingDelete(undefined);
+      if (!mounted.current) return;
+      setEditing(undefined);
       setMessage(`Deleted ${section.singular}.`);
       await refresh();
-    });
-  }
-
-  function move(index: number, offset: -1 | 1) {
-    const target = index + offset;
-    if (target < 0 || target >= entries.length) return;
-    const ids = entries.map((entry) => entry.id);
-    [ids[index], ids[target]] = [ids[target] as string, ids[index] as string];
-    void run(async () => {
-      const reordered = await reorderEntries(section, ids);
-      if (mounted.current) setEntries(reordered);
-    });
+    }, true);
   }
 
   function saveAsIs(draft: ProfileImportDraft) {
     void run(async () => {
       await saveDraft(draft.id, {});
-      onDraftsChanged();
+      void onDraftsChanged();
       setMessage(`Saved ${section.singular} from your resume.`);
       await refresh();
     });
@@ -189,7 +218,7 @@ export function EntrySection({
         );
       } finally {
         if (saved > 0) {
-          onDraftsChanged();
+          void onDraftsChanged();
           await refresh();
         }
       }
@@ -199,7 +228,7 @@ export function EntrySection({
   function discard(draft: ProfileImportDraft) {
     void run(async () => {
       await discardDraft(draft.id);
-      onDraftsChanged();
+      void onDraftsChanged();
       setMessage("Removed the imported suggestion.");
     });
   }
@@ -207,15 +236,39 @@ export function EntrySection({
   if (!authenticated) return null;
   const full = entries.length >= section.limit;
 
+  const Heading = part ? "h3" : "h2";
+  const Subheading = part ? "h4" : "h3";
+
   return (
-    <section aria-labelledby={`profile-${section.key}-heading`}>
+    <section
+      ref={root}
+      className={part ? "profile-part" : undefined}
+      aria-labelledby={partHeadingId(section.key)}
+      data-loading={loading || undefined}
+    >
       <div className="section-heading">
-        <h2 id={`profile-${section.key}-heading`}>{section.title}</h2>
+        <Heading id={partHeadingId(section.key)} tabIndex={-1}>
+          {section.title}
+        </Heading>
       </div>
 
-      {loaded && drafts.length > 0 && (
+      {loaded && drafts.length > 0 && section.key === "skill" && (
+        <FoundSkills
+          drafts={drafts}
+          room={section.limit - entries.length}
+          heading={Subheading}
+          onSettled={async (text) => {
+            await onDraftsChanged();
+            await refresh();
+            if (!mounted.current) return;
+            setMessage(text);
+            document.getElementById(partHeadingId(section.key))?.focus({ preventScroll: true });
+          }}
+        />
+      )}
+      {loaded && drafts.length > 0 && section.key !== "skill" && (
         <section className="profile-drafts" aria-label={`${section.title} found in your resume`}>
-          <h3>Found in your resume</h3>
+          <Subheading>Found in your resume</Subheading>
           <p className="field-help">
             These are suggestions. Nothing is part of your profile until you save it.
           </p>
@@ -239,10 +292,7 @@ export function EntrySection({
                     </button>
                     <button
                       type="button"
-                      onClick={() => {
-                        setFormError(undefined);
-                        setEditing({ kind: "draft", draft });
-                      }}
+                      onClick={() => open({ kind: "draft", draft })}
                       disabled={busy || full}
                     >
                       Edit first
@@ -278,7 +328,7 @@ export function EntrySection({
         <p>{section.empty}</p>
       ) : (
         <ul className="profile-entry-list">
-          {entries.map((entry, index) => {
+          {entries.map((entry) => {
             const summary = section.summary(entry as unknown as Record<string, unknown>);
             return (
               <li className="profile-entry" key={entry.id}>
@@ -289,64 +339,13 @@ export function EntrySection({
                 <div className="profile-entry-actions">
                   <button
                     type="button"
+                    data-edit={entry.id}
                     aria-label={`Edit ${summary.primary}`}
-                    onClick={() => {
-                      setFormError(undefined);
-                      setEditing({ kind: "record", record: entry });
-                    }}
+                    onClick={() => open({ kind: "record", record: entry })}
                     disabled={busy}
                   >
                     Edit
                   </button>
-                  {section.ordered && (
-                    <>
-                      <button
-                        type="button"
-                        aria-label={`Move ${summary.primary} up`}
-                        onClick={() => move(index, -1)}
-                        disabled={busy || index === 0}
-                      >
-                        Up
-                      </button>
-                      <button
-                        type="button"
-                        aria-label={`Move ${summary.primary} down`}
-                        onClick={() => move(index, 1)}
-                        disabled={busy || index === entries.length - 1}
-                      >
-                        Down
-                      </button>
-                    </>
-                  )}
-                  {confirmingDelete === entry.id ? (
-                    <>
-                      <button
-                        type="button"
-                        className="danger-button"
-                        aria-label={`Confirm delete ${summary.primary}`}
-                        onClick={() => remove(entry)}
-                        disabled={busy}
-                      >
-                        Confirm delete
-                      </button>
-                      <button
-                        type="button"
-                        onClick={() => setConfirmingDelete(undefined)}
-                        disabled={busy}
-                      >
-                        Keep
-                      </button>
-                    </>
-                  ) : (
-                    <button
-                      type="button"
-                      aria-label={`Delete ${summary.primary}`}
-                      onClick={() => setConfirmingDelete(entry.id)}
-                      disabled={busy}
-                    >
-                      Delete
-                    </button>
-                  )}
                 </div>
               </li>
             );
@@ -376,14 +375,22 @@ export function EntrySection({
           error={formError}
           onSubmit={submit}
           onCancel={() => setEditing(undefined)}
+          onDelete={
+            editing.kind === "record"
+              ? {
+                  name: section.summary(editing.record as unknown as Record<string, unknown>)
+                    .primary,
+                  run: () => remove(editing.record),
+                }
+              : undefined
+          }
         />
       ) : (
         <button
           type="button"
-          onClick={() => {
-            setFormError(undefined);
-            setEditing({ kind: "new" });
-          }}
+          data-add
+          className={part ? "secondary-button" : undefined}
+          onClick={() => open({ kind: "new" })}
           disabled={busy || full || loading}
         >
           Add {section.singular}

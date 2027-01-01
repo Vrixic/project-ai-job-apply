@@ -224,9 +224,18 @@ async function background(
     sender: chrome.runtime.MessageSender,
     respond: (response: BackgroundResponse) => void,
   ) => boolean;
+  let iconListener: (tab: unknown) => void = () => undefined;
   const browser = {
+    action: {
+      onClicked: {
+        addListener: vi.fn((listener: typeof iconListener) => {
+          iconListener = listener;
+        }),
+      },
+    },
     runtime: {
       id: "synthetic-extension",
+      sendMessage: vi.fn(async () => undefined),
       getManifest: () => ({ version: "0.2.0" }),
       getURL: (path: string) => `chrome-extension://synthetic-extension/${path}`,
       onMessage: {
@@ -265,6 +274,7 @@ async function background(
     originalQueue,
     originalReceipts,
     browser,
+    clickIcon: (url = currentCapture.sourceUrl) => iconListener({ id: 7, windowId: 11, url }),
     send: (message: unknown) =>
       new Promise<BackgroundResponse>((resolve) => {
         messageListener(
@@ -335,6 +345,24 @@ describe("warm background worker signed-policy readiness", () => {
       expect(query).toEqual({ active: true, windowId: 11 });
     for (const args of worker.browser.windows.getLastFocused.mock.calls)
       expect(args).toEqual([{ windowTypes: ["normal", "popup"] }]);
+  });
+
+  it("reads a page for a click on the icon there, once, and never without one", async () => {
+    const worker = await background(vi.fn<typeof fetch>(), true);
+    const reads = worker.browser.scripting.executeScript;
+    const ask = () => worker.send({ action: "capture_clicked" });
+    // The panel asks whenever it opens; without a click nothing is read.
+    expect(await ask()).not.toHaveProperty("capture");
+    expect(reads).not.toHaveBeenCalled();
+    worker.clickIcon();
+    expect(await ask()).toMatchObject({ ok: true, capture: { title: capture.title } });
+    expect(reads).toHaveBeenCalledTimes(1);
+    expect(await ask()).not.toHaveProperty("capture");
+    expect(reads).toHaveBeenCalledTimes(1);
+    // The candidate went to another page before it was read: that one was not clicked.
+    worker.clickIcon("https://job-boards.greenhouse.io/synthetic/jobs/999");
+    expect(await ask()).not.toHaveProperty("capture");
+    expect(reads).toHaveBeenCalledTimes(1);
   });
 
   it.each(["missing", "rejected", "devtools", "no_tab", "ambiguous_tabs"])(
@@ -485,7 +513,7 @@ describe("warm background worker signed-policy readiness", () => {
     });
     expect(result.ok).toBe(false);
     expect(result.error).toBe(
-      "Job details exceed the 64 KiB delivery limit. This job cannot be added. No shortened text was shared.",
+      "The job details are too large to send. This job cannot be shared. No shortened text was shared.",
     );
     expect(fetcher).not.toHaveBeenCalled();
     expect(worker.local.get(PENDING_QUEUE_KEY)).toEqual(worker.originalQueue);

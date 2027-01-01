@@ -217,7 +217,7 @@ describe("generated material client", () => {
     expect(copies[1]).toContain("Sign in again");
     expect(copies[2]).toContain("could not be loaded right now");
     expect(copies.join(" ")).not.toContain("secret-detail");
-    expect(nativeMaterialReadFailureCopy(new Error("x"))).toContain("Generate it again");
+    expect(nativeMaterialReadFailureCopy(new Error("x"))).toContain("Make it again");
   });
 
   it("stops reading when the caller aborts", async () => {

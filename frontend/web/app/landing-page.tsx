@@ -60,7 +60,7 @@ export function LandingPage({
               Sign in
             </a>
             <a className="landing-cta-button" href="/auth/login?screen_hint=signup">
-              Join now
+              Create free account
             </a>
           </div>
         </div>
@@ -85,7 +85,7 @@ export function LandingPage({
             one, and fills in the application form for you.
           </p>
           <a className="landing-cta-button landing-cta-large" href="/auth/login?screen_hint=signup">
-            Try it free
+            Create free account
           </a>
         </div>
         <section className="landing-how" aria-labelledby="landing-how-heading">
@@ -116,7 +116,7 @@ export function LandingPage({
       <section className="landing-final-cta">
         <h2>Ready to apply smarter?</h2>
         <a className="landing-cta-button landing-cta-large" href="/auth/login?screen_hint=signup">
-          Create your free account
+          Create free account
         </a>
       </section>
     </main>

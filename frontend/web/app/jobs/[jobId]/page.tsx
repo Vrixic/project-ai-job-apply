@@ -1,11 +1,19 @@
 // biome-ignore-all lint/security/noDangerouslySetInnerHtml: JobPosting is strict validated data serialized as JSON with HTML-opening characters escaped.
 import type { PublicJobDetailResponse } from "@ai-job-apply/api-contracts";
+import { resolveProductBrand } from "@ai-job-apply/config/brand";
 import type { Metadata } from "next";
 import { notFound, redirect } from "next/navigation";
 import { getPublicJobDetail } from "../../../lib/public-job-read";
 import { loadPublicWebSettings } from "../../../lib/public-web-origin";
+import { applyWithAccountPath } from "../../../lib/sign-in-return";
+import { PublicJobDescription } from "./public-job-description";
 
 export const dynamic = "force-dynamic";
+
+const productBrand = resolveProductBrand({
+  name: process.env.NEXT_PUBLIC_PRODUCT_BRAND_NAME,
+  candidateDomain: process.env.NEXT_PUBLIC_PRODUCT_BRAND_DOMAIN,
+});
 
 interface PublicJobPageProps {
   params: Promise<{ jobId: string }>;
@@ -137,21 +145,22 @@ export default async function PublicJobPage({ params }: PublicJobPageProps) {
             <dd>{new Date(job.lastVerifiedAt).toLocaleDateString("en-US", { timeZone: "UTC" })}</dd>
           </div>
         </dl>
-        <section aria-labelledby="description-heading">
-          <h2 id="description-heading">Job description</h2>
-          <p className="public-job-description">{job.description}</p>
-        </section>
+        <div className="public-job-apply">
+          <a className="button-link" href={applyWithAccountPath(result.detail.canonicalJobId)}>
+            Apply with {productBrand.name}
+          </a>
+          <p>Free. We fill in the form, you check it and submit.</p>
+          {job.applicationUrl ? (
+            <a className="link-action" href={job.applicationUrl} rel="external nofollow">
+              Apply on the employer&apos;s site
+            </a>
+          ) : null}
+        </div>
+        <PublicJobDescription description={job.description} companyName={job.companyName} />
         <p className="public-job-notice">
           These details may have changed since they were last checked. Confirm them with the
           employer before applying.
         </p>
-        {job.applicationUrl ? (
-          <p>
-            <a href={job.applicationUrl} rel="external nofollow">
-              Apply on the employer&apos;s site
-            </a>
-          </p>
-        ) : null}
         <p>
           <a href="/">Go to the home page</a>
         </p>

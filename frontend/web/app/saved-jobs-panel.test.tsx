@@ -3,7 +3,17 @@
 import React, { act } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { forgetSavedJob } from "../lib/known-saved-jobs";
 import { SAVED_JOBS_CHANGED_EVENT, SavedJobsPanel } from "./saved-jobs-panel";
+
+// The real link schedules its own prefetch timers, which these tests count.
+vi.mock("next/link", async () => {
+  const react = await import("react");
+  return {
+    default: ({ href, children, ...rest }: { href: string; children?: React.ReactNode }) =>
+      react.createElement("a", { href, ...rest }, children),
+  };
+});
 
 const savedJob = {
   id: "00000000-0000-7000-8000-000000000001",
@@ -84,6 +94,34 @@ describe("SavedJobsPanel", () => {
     await act(async () => remove?.dispatchEvent(new MouseEvent("click", { bubbles: true })));
     expect(fetchMock.mock.calls[1]?.[0]).toBe(`/api/platform/saved-jobs/${savedJob.id}`);
     expect(container.textContent).not.toContain("Synthetic Engineer");
+  });
+
+  it("says how an empty list fills up and leads to the search", async () => {
+    vi.stubGlobal("fetch", vi.fn<typeof fetch>().mockResolvedValue(Response.json({ items: [] })));
+    await act(async () => root.render(<SavedJobsPanel authenticated />));
+    await act(async () => {});
+    expect(container.textContent).toContain("No saved jobs yet");
+    expect(container.textContent).toContain("Press Save job on any job to keep it here.");
+    expect(container.querySelector("a")?.getAttribute("href")).toBe("/jobs");
+  });
+
+  it("drops a job taken off the list elsewhere even if the fresh read fails", async () => {
+    vi.stubGlobal(
+      "fetch",
+      vi
+        .fn<typeof fetch>()
+        .mockResolvedValueOnce(Response.json({ items: [savedJob] }))
+        .mockResolvedValueOnce(Response.json({ code: "unavailable" }, { status: 503 })),
+    );
+    await act(async () => root.render(<SavedJobsPanel authenticated />));
+    await act(async () => {});
+    expect(container.textContent).toContain("Synthetic Engineer");
+    forgetSavedJob(savedJob.requestedJobId);
+    await act(async () => void window.dispatchEvent(new Event(SAVED_JOBS_CHANGED_EVENT)));
+    await act(async () => {});
+    expect(container.textContent).not.toContain("Synthetic Engineer");
+    expect(container.textContent).not.toContain("No saved jobs yet");
+    expect(container.textContent).toContain("Try again");
   });
 
   it("makes rapid remove activation synchronously single-flight", async () => {

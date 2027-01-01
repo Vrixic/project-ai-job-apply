@@ -1,5 +1,6 @@
 import { Auth0Client } from "@auth0/nextjs-auth0/server";
 import { NextResponse } from "next/server";
+import { safeSignInReturnPath } from "./sign-in-return";
 
 const requiredKeys = [
   "AUTH0_DOMAIN",
@@ -107,8 +108,12 @@ export function validateAppBaseUrl(value: string): string {
   return value;
 }
 
-export function auth0CallbackResponse(error: unknown, appBaseUrl: string): NextResponse {
-  const target = new URL("/", appBaseUrl);
+export function auth0CallbackResponse(
+  error: unknown,
+  appBaseUrl: string,
+  returnTo?: unknown,
+): NextResponse {
+  const target = new URL(error ? "/" : safeSignInReturnPath(returnTo), appBaseUrl);
   if (error) {
     target.searchParams.set("auth_error", "authentication_failed");
   }
@@ -146,7 +151,8 @@ export function getAuth0Client(environment: Environment = process.env): Auth0Cli
     },
     enableAccessTokenEndpoint: false,
     logoutStrategy: "oidc",
-    onCallback: async (error) => auth0CallbackResponse(error, appBaseUrl),
+    onCallback: async (error, context) =>
+      auth0CallbackResponse(error, appBaseUrl, context.returnTo),
     signInReturnToPath: "/",
     session: {
       // The cookie is written at sign-in and at each renewal only. Writing it on every request let a

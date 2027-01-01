@@ -1,9 +1,12 @@
 "use client";
 
 import type { CanonicalJobDetail } from "@ai-job-apply/api-contracts";
+import { resolveProductBrand } from "@ai-job-apply/config/brand";
 import { useContext, useEffect, useId, useRef, useState } from "react";
 import { createPortal } from "react-dom";
+import { findLiveApplication } from "../lib/applications-client";
 import { parseJobDetail } from "../lib/job-detail";
+import { mayHaveBeenSent } from "./application-list-state";
 import { ApplicationsWorkspace } from "./applications-workspace";
 import { JobDescriptionView } from "./job-description-view";
 import { JobPostingSlot } from "./job-posting-slot";
@@ -12,6 +15,11 @@ import { JobReportControl } from "./job-report-control";
 // Applications is shown only when the deployment turns the surface on at build time; the platform
 // still refuses callers whose token lacks the Applications permissions.
 const applicationsUiEnabled = process.env.NEXT_PUBLIC_APPLICATIONS_UI === "enabled";
+
+const brandName = resolveProductBrand({
+  name: process.env.NEXT_PUBLIC_PRODUCT_BRAND_NAME,
+  candidateDomain: process.env.NEXT_PUBLIC_PRODUCT_BRAND_DOMAIN,
+}).name;
 
 const requestTimeoutMilliseconds = 20_000;
 const unavailableMessage = "Job details are temporarily unavailable. Try again.";
@@ -46,6 +54,26 @@ function failureMessage(status: number): string {
   if (status === 403) return "Your session is not allowed to view job details and sources.";
   if (status === 404) return "This posting is no longer available.";
   return unavailableMessage;
+}
+
+/**
+ * The apply step for a job whose posting is gone, only while an earlier application still
+ * waits for the candidate to say whether they submitted it. Nothing new can be started from here.
+ */
+function UnansweredApplication({ jobId }: { jobId: string }) {
+  const [applicationId, setApplicationId] = useState<string>();
+  useEffect(() => {
+    const controller = new AbortController();
+    setApplicationId(undefined);
+    void findLiveApplication(jobId, { signal: controller.signal }).then((found) => {
+      if (controller.signal.aborted || !found.ok || !found.application) return;
+      if (mayHaveBeenSent(found.application)) setApplicationId(found.application.id);
+    });
+    return () => controller.abort();
+  }, [jobId]);
+  return applicationId ? (
+    <ApplicationsWorkspace jobId={jobId} applicationId={applicationId} requireBasics />
+  ) : null;
 }
 
 /**
@@ -109,6 +137,21 @@ export function JobDetailView({
       heading.current?.focus();
     }
   }, [authenticated, result]);
+
+  // The browser tab is named after the open job, so several open jobs can be told apart.
+  const tabTitle =
+    result?.phase === "ready"
+      ? `${result.detail.title}, ${result.detail.company.name} | ${brandName}`
+      : undefined;
+  useEffect(() => {
+    if (!tabTitle) return;
+    const before = document.title;
+    document.title = tabTitle;
+    return () => {
+      // Another page may have named itself already.
+      if (document.title === tabTitle) document.title = before;
+    };
+  }, [tabTitle]);
 
   async function load() {
     if (!scopeRef.current.authenticated || activeRequest.current) return;
@@ -233,7 +276,11 @@ export function JobDetailView({
                 <p role="alert" data-job-gone={result.gone ? "true" : undefined}>
                   {result.message}
                 </p>
-                {result.gone ? null : (
+                {result.gone ? (
+                  applicationsUiEnabled ? (
+                    <UnansweredApplication jobId={jobId} />
+                  ) : null
+                ) : (
                   <button className="secondary-button" type="button" onClick={() => void load()}>
                     Try again
                   </button>

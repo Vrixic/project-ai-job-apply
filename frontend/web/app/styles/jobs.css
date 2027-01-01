@@ -1,4 +1,4 @@
-/* Jobs: search, the job table, saved and applied jobs, and the open job. */
+/* Jobs: search, the job table, saved jobs, applications, and the open job. */
 
 .dashboard-content > .jobs-page {
   max-width: none;
@@ -11,7 +11,7 @@
   content: none;
 }
 
-/* Search, Saved, Applied: sits in the top bar on every screen size. */
+/* Search, Saved, Applications: sits in the top bar on every screen size. */
 
 .dashboard-subtabs {
   position: absolute;
@@ -89,7 +89,7 @@
 }
 
 .job-filter-narrow {
-  flex: 0 0 130px;
+  flex: 0 0 150px;
 }
 
 .job-filter > span {
@@ -135,6 +135,14 @@
   display: none;
 }
 
+.job-filters-clear {
+  flex: none;
+  align-self: center;
+  min-height: 44px;
+  margin-right: 14px;
+  padding: 0 4px;
+}
+
 .jobs-message {
   margin: 0 20px 10px;
   color: var(--text-on-page);
@@ -153,6 +161,43 @@
 .jobs-message > button {
   display: block;
   margin-top: 14px;
+}
+
+.jobs-message strong {
+  display: block;
+  color: var(--text);
+  font-size: 1.0625rem;
+  font-weight: 600;
+  overflow-wrap: anywhere;
+}
+
+/* An empty list says how it fills up. */
+.jobs-empty {
+  padding: 12px 8px;
+}
+
+.jobs-empty :is(h3, p) {
+  margin: 0;
+}
+
+.jobs-empty .button-link {
+  margin-top: 14px;
+}
+
+/* Saved: pressed, and can be pressed again. */
+.save-toggle[aria-pressed="true"] {
+  background: var(--tint);
+}
+
+.save-toggle svg {
+  width: 18px;
+  height: 18px;
+  margin-left: -4px;
+  fill: none;
+  stroke: currentcolor;
+  stroke-width: 2.2;
+  stroke-linecap: round;
+  stroke-linejoin: round;
 }
 
 /* A job that is gone cannot be saved. */
@@ -242,6 +287,35 @@
   font-variant-numeric: tabular-nums;
 }
 
+.job-row-status > span {
+  display: inline-block;
+  padding: 3px 12px;
+  border-radius: var(--radius-pill);
+  background: var(--tint);
+  color: var(--accent);
+  font-size: 0.875rem;
+  font-weight: 500;
+}
+
+.job-row-status > span[data-urgent="true"] {
+  color: var(--warning);
+}
+
+.applications-heading {
+  margin: 0;
+  padding: 8px;
+  border-bottom: 1px solid var(--line);
+  font-size: 1.125rem;
+}
+
+.job-results + .applications-heading {
+  margin-top: 28px;
+}
+
+.applications .job-results li:first-child {
+  border-top: 0;
+}
+
 .job-row-note {
   color: var(--text-muted);
   font-size: 0.875rem;
@@ -324,7 +398,13 @@
     grid-row: 2;
   }
 
-  .job-row-action .secondary-button {
+  /* The table's column head says it. */
+  .jobs:not([data-job]) .job-row-date .row-date-word,
+  .job-search .row-date-word {
+    display: none;
+  }
+
+  .job-row-action button {
     min-height: 36px;
     padding: 0 14px;
     font-size: 0.9375rem;
@@ -443,6 +523,36 @@
 .jobs[data-job] .job-row-meta .job-row-department,
 .jobs[data-job] .job-row-action {
   display: none;
+}
+
+/* Applications: what each one waits for, with its button beside it, at every width. */
+.jobs:not([data-job]) .applications .job-row {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 2px 16px;
+  padding: 14px 8px;
+}
+
+.jobs:not([data-job]) .applications .job-row > :is(h3, .job-row-meta, .job-row-status) {
+  display: block;
+  grid-row: auto;
+  grid-column: 1;
+}
+
+.jobs:not([data-job]) .applications .job-row-meta {
+  color: var(--text-muted);
+}
+
+.jobs .applications .job-row-status {
+  grid-column: 1;
+  margin-top: 6px;
+}
+
+.jobs:not([data-job]) .applications .job-row-action {
+  grid-row: 1 / span 3;
+  grid-column: 2;
+  margin: 0;
 }
 
 /* The open job */
@@ -714,11 +824,11 @@
 
   .dashboard-subtab {
     min-height: 44px;
-    padding: 0 12px;
+    padding: 0 9px;
   }
 
   .app-shell:has(.dashboard-subtabs) .app-topbar-brand {
-    max-width: calc(100% - 238px);
+    max-width: calc(100% - 248px);
     overflow: hidden;
     text-overflow: ellipsis;
     white-space: nowrap;
@@ -822,6 +932,7 @@
   }
 
   .jobs-toolbar[data-filters="closed"] .job-filter:not(.job-filter-keywords),
+  .jobs-toolbar[data-filters="closed"] .job-filters-clear,
   .jobs-toolbar[data-filters="closed"][data-search="done"] .job-filter-secondary {
     display: none;
   }
@@ -853,6 +964,24 @@
 
   .jobs-more {
     margin-inline: 0;
+  }
+
+  .jobs-empty {
+    padding-inline: 0;
+  }
+
+  .applications-heading {
+    padding-inline: 0;
+  }
+
+  .jobs:not([data-job]) .applications .job-row {
+    padding-inline: 0;
+  }
+
+  .job-filters-clear {
+    grid-column: 1 / -1;
+    justify-self: start;
+    margin: 0 0 0 18px;
   }
 
   .jobs-hint,
@@ -986,11 +1115,11 @@
 
 @media (max-width: 380px) {
   .dashboard-subtab {
-    padding: 0 10px;
+    padding: 0 7px;
   }
 
   .app-shell:has(.dashboard-subtabs) .app-topbar-brand {
-    max-width: calc(100% - 222px);
+    max-width: calc(100% - 231px);
     font-size: 1.125rem;
   }
 }
