@@ -14,11 +14,14 @@ const MAXIMUM_PIXEL_RATIO = 2;
 export function ResumePdfViewer({
   bytes,
   label,
+  maximumPages = MAXIMUM_PAGES,
   onRendered,
   onFailed,
 }: {
   bytes: Uint8Array;
   label: string;
+  /** A resume we wrote is short. The person's own file may be longer. */
+  maximumPages?: number;
   onRendered(): void;
   onFailed(): void;
 }) {
@@ -43,7 +46,7 @@ export function ResumePdfViewer({
         destroy = () => task.destroy();
         const document = await task.promise;
         if (cancelled) return;
-        if (document.numPages < 1 || document.numPages > MAXIMUM_PAGES) throw Error("PdfPages");
+        if (document.numPages < 1 || document.numPages > maximumPages) throw Error("PdfPages");
         const width = element.clientWidth || 640;
         const ratio = Math.min(window.devicePixelRatio || 1, MAXIMUM_PIXEL_RATIO);
         const canvases: HTMLCanvasElement[] = [];
@@ -74,7 +77,7 @@ export function ResumePdfViewer({
         if (copy.byteLength) copy.fill(0);
       });
     };
-  }, [bytes]);
+  }, [bytes, maximumPages]);
 
   return (
     <div

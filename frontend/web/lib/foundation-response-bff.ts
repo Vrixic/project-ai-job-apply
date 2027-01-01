@@ -1,10 +1,13 @@
 import { compileComponentValidator } from "@ai-job-apply/api-contracts";
 
 const MAXIMUM_FOUNDATION_RESPONSE_BYTES = 1024 * 1024;
+/** A 2 MiB file in base64, with its few other fields. */
+const MAXIMUM_RESUME_FILE_RESPONSE_BYTES = 3 * 1024 * 1024;
 const FOUNDATION_RESPONSE_TIMEOUT_MILLISECONDS = 10_000;
 const JSON_CONTENT_TYPE_PATTERN = /^application\/json(?:\s*;\s*charset=utf-8)?$/i;
 
 export type FoundationResponseSchemaName =
+  | "ApplicationUploadedResumeFile"
   | "CanonicalJobDetail"
   | "EntitlementSummary"
   | "BillingSessionLink"
@@ -42,6 +45,7 @@ const validators = new Map<
   FoundationResponseSchemaName,
   ReturnType<typeof compileComponentValidator>
 >([
+  ["ApplicationUploadedResumeFile", compileComponentValidator("ApplicationUploadedResumeFile")],
   ["CanonicalJobDetail", compileComponentValidator("CanonicalJobDetail")],
   ["EntitlementSummary", compileComponentValidator("EntitlementSummary")],
   ["BillingSessionLink", compileComponentValidator("BillingSessionLink")],
@@ -138,6 +142,7 @@ async function boundedBody(
   response: Response,
   signal: AbortSignal | undefined,
   timeoutMilliseconds: number,
+  maximumBytes: number,
 ): Promise<Uint8Array> {
   if (!response.body) throw new Error("The response body is unavailable");
   const reader = response.body.getReader();
@@ -177,7 +182,7 @@ async function boundedBody(
         complete = true;
         break;
       }
-      if (part.value.byteLength > MAXIMUM_FOUNDATION_RESPONSE_BYTES - total) {
+      if (part.value.byteLength > maximumBytes - total) {
         throw new Error("The response body is too large");
       }
       total += part.value.byteLength;
@@ -207,20 +212,24 @@ export async function validateFoundationResponse(
 ): Promise<Response> {
   if (!response.ok) return response;
 
+  const maximumBytes =
+    schemaName === "ApplicationUploadedResumeFile"
+      ? MAXIMUM_RESUME_FILE_RESPONSE_BYTES
+      : MAXIMUM_FOUNDATION_RESPONSE_BYTES;
   const declaredLength = response.headers.get("content-length");
   if (
     response.status !== expectedStatus ||
     !JSON_CONTENT_TYPE_PATTERN.test(response.headers.get("content-type") ?? "") ||
     response.headers.get("transfer-encoding") !== null ||
     (declaredLength !== null &&
-      (!/^\d+$/.test(declaredLength) || Number(declaredLength) > MAXIMUM_FOUNDATION_RESPONSE_BYTES))
+      (!/^\d+$/.test(declaredLength) || Number(declaredLength) > maximumBytes))
   ) {
     cancelBody(response.body);
     return unavailable();
   }
 
   try {
-    const bytes = await boundedBody(response, signal, timeoutMilliseconds);
+    const bytes = await boundedBody(response, signal, timeoutMilliseconds, maximumBytes);
     if (
       bytes.byteLength === 0 ||
       (declaredLength !== null && Number(declaredLength) !== bytes.byteLength)

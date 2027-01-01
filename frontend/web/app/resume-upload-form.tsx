@@ -8,8 +8,17 @@ import type {
 } from "@ai-job-apply/api-contracts";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { candidateSafeProblemMessage } from "../lib/candidate-safe-problem";
+import {
+  noResumeActions,
+  RESUME_ACTIONS_HEADER,
+  type ResumeActions,
+  readResumeActions,
+} from "../lib/resume-actions";
+import { ResumeFileDialog } from "./resume-file-dialog";
 
 const MAXIMUM_RESUME_BYTES = 5 * 1024 * 1024;
+/** The largest original the server hands back. A larger one keeps its other buttons. */
+const MAXIMUM_VIEWABLE_BYTES = 2 * 1024 * 1024;
 const PDF = "application/pdf" as const;
 const DOCX = "application/vnd.openxmlformats-officedocument.wordprocessingml.document" as const;
 const resumeReadTimeoutMilliseconds = 20_000;
@@ -26,6 +35,7 @@ const resumeDeleteTimeoutMessage =
 const resumeDeleteFailureMessage = "Could not delete the resume. Try again.";
 const resumeDeletedMessage = "Resume deleted. You can upload a new one.";
 const resumeFileInputId = "resume-file-input";
+const resumeSectionId = "resume-intake";
 
 /** A resume can be deleted only once processing has ended (ADR-033). */
 function isDeletableResume(document: ResumeDocument): boolean {
@@ -46,7 +56,11 @@ class ResumeReadTimeoutError extends Error {
   }
 }
 
-async function request<T>(path: string, init: RequestInit = {}): Promise<T> {
+async function request<T>(
+  path: string,
+  init: RequestInit = {},
+  onResponse?: (response: Response) => void,
+): Promise<T> {
   const response = await fetch(path, {
     ...init,
     cache: "no-store",
@@ -55,7 +69,17 @@ async function request<T>(path: string, init: RequestInit = {}): Promise<T> {
   if (!response.ok) {
     throw new ResumeUploadCandidateError(await candidateSafeProblemMessage(response, "resume"));
   }
+  onResponse?.(response);
   return (await response.json()) as T;
+}
+
+function addedOn(instant: string, now = new Date()): string {
+  const date = new Date(instant);
+  return date.toLocaleDateString("en-US", {
+    month: "short",
+    day: "numeric",
+    ...(date.getFullYear() === now.getFullYear() ? {} : { year: "numeric" }),
+  });
 }
 
 function approvedMediaType(file: File): typeof PDF | typeof DOCX {
@@ -126,15 +150,16 @@ export function resumeUploadGate(
   documents: readonly ResumeDocument[],
   maxStoredResumes: number | undefined,
   now = Date.now(),
-): { blocked: false } | { blocked: true; message: string } {
+): { blocked: false } | { blocked: true; reason: "processing" | "plan"; message: string } {
   if (recoverableResumeIds(documents, now).length > 0) {
-    return { blocked: true, message: uploadInProgressMessage };
+    return { blocked: true, reason: "processing", message: uploadInProgressMessage };
   }
   if (maxStoredResumes !== undefined) {
     const stored = documents.filter((document) => document.status === "parsed").length;
     if (stored >= maxStoredResumes) {
       return {
         blocked: true,
+        reason: "plan",
         message: `Your plan includes ${maxStoredResumes} resume${maxStoredResumes === 1 ? "" : "s"}. Delete one to add another${maxStoredResumes === 1 ? ", or upgrade in Settings" : ""}.`,
       };
     }
@@ -208,6 +233,12 @@ export function ResumeUploadForm({
   const [confirmingDeleteId, setConfirmingDeleteId] = useState<string>();
   const [deletingId, setDeletingId] = useState<string>();
   const [focusTarget, setFocusTarget] = useState<string>();
+  const [actions, setActions] = useState<ResumeActions>(noResumeActions);
+  const [viewing, setViewing] = useState<ResumeDocument>();
+  const replaceInput = useRef<HTMLInputElement>(null);
+  const replaceTarget = useRef<string | undefined>(undefined);
+  /** New upload to the resume it takes over from, while the new one is being read. */
+  const replacements = useRef(new Map<string, string>());
   const [message, setMessage] = useState<string>();
   const [readFailure, setReadFailure] = useState<string>();
   const authenticatedRef = useRef(authenticated);
@@ -292,9 +323,15 @@ export function ResumeUploadForm({
       }, resumeReadTimeoutMilliseconds);
       try {
         return await Promise.race([
-          request<ResumeDocumentCollection>("/api/platform/resumes", {
-            signal: controller.signal,
-          }),
+          request<ResumeDocumentCollection>(
+            "/api/platform/resumes",
+            { signal: controller.signal },
+            (response) => {
+              if (!controller.signal.aborted) {
+                setActions(readResumeActions(response.headers?.get(RESUME_ACTIONS_HEADER)));
+              }
+            },
+          ),
           deadline,
         ]);
       } finally {
@@ -335,6 +372,8 @@ export function ResumeUploadForm({
             setDocuments(result.documents);
             let parsed = false;
             let terminalWithoutParsedFacts = false;
+            let replaced = false;
+            let replacementFailed = false;
             for (const document of result.documents) {
               if (
                 pollingTargets.current.has(document.id) &&
@@ -343,14 +382,25 @@ export function ResumeUploadForm({
                 pollingTargets.current.resolve(document.id);
                 parsed ||= document.status === "parsed";
                 terminalWithoutParsedFacts ||= document.status !== "parsed";
+                const replacedId = replacements.current.get(document.id);
+                if (replacedId !== undefined) {
+                  replacements.current.delete(document.id);
+                  const oldStays = result.documents.some(({ id }) => id === replacedId);
+                  replaced ||= document.status === "parsed" && !oldStays;
+                  replacementFailed ||= document.status !== "parsed" && oldStays;
+                }
               }
             }
             if (parsed) {
               setMessage(
-                "Your resume is ready. Any details we found are waiting for you in your Profile.",
+                `${replaced ? "Your new resume is ready and the old one is gone." : "Your resume is ready."} Any details we found are waiting for you in your Profile.`,
               );
             } else if (terminalWithoutParsedFacts) {
-              setMessage("We could not use this resume. The reason is shown next to it.");
+              setMessage(
+                replacementFailed
+                  ? "We could not use the new file. Your current resume is still in use. The reason is shown next to the new one."
+                  : "We could not use this resume. The reason is shown next to it.",
+              );
             }
             if (pollingTargets.current.roundComplete(round)) {
               completed = true;
@@ -441,6 +491,9 @@ export function ResumeUploadForm({
     abortSessionRequests();
     pollingTargets.current.clear();
     pollingGeneration.current = undefined;
+    replacements.current.clear();
+    setActions(noResumeActions);
+    setViewing(undefined);
 
     if (!authenticated) {
       setDocuments([]);
@@ -483,7 +536,9 @@ export function ResumeUploadForm({
   // Moving focus is explicit because the control that had it is replaced or removed by the change.
   useEffect(() => {
     if (!focusTarget) return;
-    window.document.getElementById(focusTarget)?.focus();
+    (
+      window.document.getElementById(focusTarget) ?? window.document.getElementById(resumeSectionId)
+    )?.focus();
     setFocusTarget(undefined);
   }, [focusTarget]);
 
@@ -533,7 +588,7 @@ export function ResumeUploadForm({
     }
   }
 
-  async function upload(selectedFile: File | undefined) {
+  async function upload(selectedFile: File | undefined, replacesDocumentId?: string) {
     const generation = sessionGeneration.current;
     if (!selectedFile || !sessionIsCurrent(generation) || activeUpload.current) return;
     const controller = createSessionController(generation);
@@ -587,6 +642,7 @@ export function ResumeUploadForm({
         mediaType,
         sizeBytes: selectedFile.size,
         sha256: digest,
+        ...(replacesDocumentId === undefined ? {} : { replacesDocumentId }),
       };
       const registered = await settleUploadStage(
         () =>
@@ -625,7 +681,14 @@ export function ResumeUploadForm({
       }
       documentRevision.current += 1;
       setDocuments((current) => [registered.document, ...current]);
-      setMessage("Resume uploaded. We are checking it and reading it now.");
+      if (replacesDocumentId !== undefined) {
+        replacements.current.set(registered.document.id, replacesDocumentId);
+      }
+      setMessage(
+        replacesDocumentId === undefined
+          ? "Resume uploaded. We are checking it and reading it now."
+          : "New file uploaded. Your current resume stays in use until we have read it.",
+      );
       void pollUntilTerminal([registered.document.id], generation);
     } catch (error) {
       if (
@@ -662,42 +725,76 @@ export function ResumeUploadForm({
   const visibleFile = authenticated ? file : undefined;
   const visibleLoading = authenticated && loading;
   const visibleUploading = authenticated && uploading;
+  const parsedCount = visibleDocuments.filter(({ status }) => status === "parsed").length;
+  const atPlanLimit = maxStoredResumes !== undefined && parsedCount >= maxStoredResumes;
+  const canReplace = authenticated && actions.replace;
+  // A button that cannot work is left out where Replace does the job instead.
+  const showAdd = !(canReplace && atPlanLimit);
+  const replaceIsMain = !showAdd && parsedCount === 1;
   const visibleMessage = authenticated ? message : undefined;
   const visibleReadFailure = authenticated ? readFailure : undefined;
 
   return (
-    <section className="resume-intake" aria-label="Your source resumes">
+    <section
+      id={resumeSectionId}
+      className="resume-intake"
+      aria-label="Your source resumes"
+      tabIndex={-1}
+    >
       <div className="resume-intake-header">
         <form className="resume-add" onSubmit={(event) => event.preventDefault()}>
-          <label className="resume-add-trigger" htmlFor={resumeFileInputId}>
-            {visibleUploading ? "Uploading…" : "+ Add resume"}
-          </label>
-          <input
-            ref={fileInput}
-            id={resumeFileInputId}
-            className="resume-add-input"
-            type="file"
-            accept=".pdf,.docx,application/pdf,application/vnd.openxmlformats-officedocument.wordprocessingml.document"
-            onChange={(event) => {
-              const selected = event.target.files?.[0];
-              if (authenticatedRef.current) {
-                setFile(selected);
-                if (selected) void upload(selected);
-              } else {
-                event.target.value = "";
-                setFile(undefined);
-              }
-            }}
-            disabled={!authenticated || visibleUploading || uploadGate.blocked}
-            required
-          />
+          {showAdd && (
+            <>
+              <label className="resume-add-trigger" htmlFor={resumeFileInputId}>
+                {visibleUploading ? "Uploading…" : "+ Add resume"}
+              </label>
+              <input
+                ref={fileInput}
+                id={resumeFileInputId}
+                className="resume-add-input"
+                type="file"
+                accept=".pdf,.docx,application/pdf,application/vnd.openxmlformats-officedocument.wordprocessingml.document"
+                onChange={(event) => {
+                  const selected = event.target.files?.[0];
+                  if (authenticatedRef.current) {
+                    setFile(selected);
+                    if (selected) void upload(selected);
+                  } else {
+                    event.target.value = "";
+                    setFile(undefined);
+                  }
+                }}
+                disabled={!authenticated || visibleUploading || uploadGate.blocked}
+                required
+              />
+            </>
+          )}
           {visibleFile && !visibleUploading && (
             <span className="resume-add-filename" aria-live="polite">
               Selected file: {visibleFile.name}
             </span>
           )}
-          {uploadGate.blocked && <p role="status">{uploadGate.message}</p>}
+          {uploadGate.blocked && (showAdd || uploadGate.reason === "processing") && (
+            <p role="status">{uploadGate.message}</p>
+          )}
         </form>
+        {canReplace && (
+          <input
+            ref={replaceInput}
+            className="resume-add-input"
+            type="file"
+            aria-label="Choose the new resume file"
+            tabIndex={-1}
+            accept=".pdf,.docx,application/pdf,application/vnd.openxmlformats-officedocument.wordprocessingml.document"
+            onChange={(event) => {
+              const selected = event.target.files?.[0];
+              const replaced = replaceTarget.current;
+              replaceTarget.current = undefined;
+              if (selected && replaced) void upload(selected, replaced);
+              event.target.value = "";
+            }}
+          />
+        )}
       </div>
 
       {visibleLoading && visibleDocuments.length === 0 ? (
@@ -718,13 +815,14 @@ export function ResumeUploadForm({
                   {statusLabels[document.status]}
                 </span>
                 <small>
-                  {(document.sizeBytes / 1024).toFixed(0)} KB
-                  {document.pageCount
-                    ? ` · ${document.pageCount} ${document.pageCount === 1 ? "page" : "pages"}`
-                    : ""}
+                  {document.status === "parsed" && parsedCount === 1 ? "Used when you apply. " : ""}
                   {document.failureCode
-                    ? ` · ${failureLabels[document.failureCode] ?? "Try another file"}`
+                    ? `${failureLabels[document.failureCode] ?? "Try another file"}. `
                     : ""}
+                  {document.pageCount
+                    ? `${document.pageCount} ${document.pageCount === 1 ? "page" : "pages"}, added `
+                    : "Added "}
+                  {addedOn(document.createdAt)}
                 </small>
               </div>
               {isDeletableResume(document) &&
@@ -756,19 +854,51 @@ export function ResumeUploadForm({
                     </button>
                   </fieldset>
                 ) : (
-                  <button
-                    type="button"
-                    id={`resume-delete-${document.id}`}
-                    className="secondary-button"
-                    aria-label={`Delete ${document.fileName}`}
-                    onClick={() => {
-                      setConfirmingDeleteId(document.id);
-                      setFocusTarget(`resume-delete-cancel-${document.id}`);
-                    }}
-                    disabled={deletingId !== undefined}
-                  >
-                    Delete
-                  </button>
+                  <div className="button-row">
+                    {canReplace && document.status === "parsed" && (
+                      <button
+                        type="button"
+                        className={replaceIsMain ? undefined : "secondary-button"}
+                        aria-label={`Replace ${document.fileName}`}
+                        onClick={() => {
+                          replaceTarget.current = document.id;
+                          replaceInput.current?.click();
+                        }}
+                        disabled={
+                          visibleUploading ||
+                          deletingId !== undefined ||
+                          (uploadGate.blocked && uploadGate.reason === "processing")
+                        }
+                      >
+                        {visibleUploading && replaceIsMain ? "Uploading…" : "Replace"}
+                      </button>
+                    )}
+                    {actions.view &&
+                      document.status === "parsed" &&
+                      document.sizeBytes <= MAXIMUM_VIEWABLE_BYTES && (
+                        <button
+                          type="button"
+                          className="secondary-button"
+                          aria-label={`View ${document.fileName}`}
+                          onClick={() => setViewing(document)}
+                        >
+                          View
+                        </button>
+                      )}
+                    <button
+                      type="button"
+                      id={`resume-delete-${document.id}`}
+                      className="secondary-button"
+                      aria-label={`Delete ${document.fileName}`}
+                      onClick={() => {
+                        setConfirmingDeleteId(document.id);
+                        setFocusTarget(`resume-delete-cancel-${document.id}`);
+                      }}
+                      disabled={deletingId !== undefined}
+                    >
+                      Delete
+                    </button>
+                  </div>
                 ))}
             </li>
           ))}
@@ -789,6 +919,9 @@ export function ResumeUploadForm({
       )}
 
       {visibleMessage && <output>{visibleMessage}</output>}
+      {authenticated && viewing && (
+        <ResumeFileDialog document={viewing} onClose={() => setViewing(undefined)} />
+      )}
     </section>
   );
 }

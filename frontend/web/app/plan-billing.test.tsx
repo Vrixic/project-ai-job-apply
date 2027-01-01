@@ -80,7 +80,10 @@ describe("PlanBilling", () => {
       Response.json({ url: "https://checkout.stripe.com/c/pay/cs_test" }, { status: 201 }),
     );
     const navigate = await render();
-    expect(container.textContent).toContain("Free: 1 resume. Pro: more resumes, same features.");
+    expect(container.textContent).toContain("You are on Free: 1 resume.");
+    expect(container.textContent).toContain(
+      "Pro: 2 resumes, $25 a month. Everything else is the same.",
+    );
     expect(button(/check payment status/i)).toBeUndefined();
     expect(button(/manage subscription/i)).toBeUndefined();
     await act(async () => button(/upgrade to pro/i)?.click());

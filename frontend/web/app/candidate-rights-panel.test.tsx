@@ -55,9 +55,29 @@ describe("CandidateRightsPanel", () => {
     root = createRoot(container);
   });
 
+  /** The page as it is when the person comes back from signing in for this part. */
+  async function renderReturned(step: "export" | "delete", requestId?: string) {
+    window.history.replaceState(
+      null,
+      "",
+      `/settings?account=${step}${requestId ? `&request=${requestId}` : ""}`,
+    );
+    await act(async () => root.render(<CandidateRightsPanel authenticated />));
+    await act(async () => undefined);
+  }
+  const link = (label: string) => {
+    const found = Array.from(container.querySelectorAll("a")).find(
+      (element) =>
+        element.getAttribute("aria-label") === label || element.textContent?.trim() === label,
+    );
+    if (!found) throw new Error(`Missing link: ${label}`);
+    return new URL(found.getAttribute("href") ?? "", "https://app.example.test");
+  };
+
   afterEach(async () => {
     await act(async () => root.unmount());
     container.remove();
+    window.history.replaceState(null, "", "/");
     vi.restoreAllMocks();
     vi.unstubAllGlobals();
   });
@@ -65,6 +85,72 @@ describe("CandidateRightsPanel", () => {
   it("renders no candidate-rights controls outside an authenticated session", async () => {
     await act(async () => root.render(<CandidateRightsPanel authenticated={false} />));
     expect(container.textContent).toBe("");
+  });
+
+  it("shows both choices first and asks for a new sign-in with a second step for either", async () => {
+    const fetchMock = vi.fn<typeof fetch>();
+    vi.stubGlobal("fetch", fetchMock);
+    await act(async () => root.render(<CandidateRightsPanel authenticated />));
+    expect(container.querySelectorAll("button, input")).toHaveLength(0);
+    for (const [label, step] of [
+      ["Download your data", "export"],
+      ["Delete account", "delete"],
+    ] as const) {
+      const target = link(label);
+      expect(target.pathname).toBe("/auth/login");
+      expect(target.searchParams.get("returnTo")).toBe(`/settings?account=${step}`);
+      expect(target.searchParams.get("max_age")).toBe("0");
+      expect(target.searchParams.get("acr_values")).toContain("multi-factor");
+    }
+    expect(fetchMock).not.toHaveBeenCalled();
+  });
+
+  it("comes back to the chosen part and starts nothing by itself", async () => {
+    const fetchMock = vi.fn<typeof fetch>();
+    vi.stubGlobal("fetch", fetchMock);
+    await renderReturned("export");
+    expect(button(container, "Request my data export").disabled).toBe(false);
+    expect(window.location.search).toBe("");
+    expect(document.activeElement).toBe(container.querySelector(".candidate-rights"));
+    await act(async () => root.unmount());
+    root = createRoot(container);
+    await renderReturned("delete");
+    expect(container.textContent).toContain(
+      "Once you confirm, your account is locked at once and your data is permanently deleted.",
+    );
+    expect(container.textContent).toContain("Backup copies are removed later, as they expire.");
+    expect(container.textContent).toContain(
+      "I understand that confirmed account deletion cannot be undone.",
+    );
+    expect(button(container, "Start account deletion").disabled).toBe(true);
+    expect(fetchMock).not.toHaveBeenCalled();
+  });
+
+  it("goes on with a request already made, by reading it and nothing else", async () => {
+    const fetchMock = vi
+      .fn<typeof fetch>()
+      .mockImplementation(async () => Response.json(requestedDeletion));
+    vi.stubGlobal("fetch", fetchMock);
+    await renderReturned("delete", deletionRequestId);
+    expect(fetchMock.mock.calls.map(([url, init]) => [url, init?.method])).toEqual([
+      [`/api/platform/account-deletion-requests/${deletionRequestId}`, "GET"],
+    ]);
+    expect(button(container, "Permanently delete my account").disabled).toBe(true);
+    expect(link("Confirm it is you before deleting").searchParams.get("returnTo")).toBe(
+      `/settings?account=delete&request=${deletionRequestId}`,
+    );
+  });
+
+  it("asks for a new sign-in when the server says this one is too old", async () => {
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async () => Response.json({}, { status: 401 })),
+    );
+    await renderReturned("export");
+    await click(button(container, "Request my data export"));
+    expect(container.querySelector('[role="alert"]')?.textContent).toContain("new sign-in");
+    expect(link("Sign in again").searchParams.get("returnTo")).toBe("/settings?account=export");
+    expect(link("Sign in again").searchParams.get("max_age")).toBe("0");
   });
 
   it("requests, checks, and exposes only a contract-valid bounded export grant", async () => {
@@ -87,8 +173,7 @@ describe("CandidateRightsPanel", () => {
         }),
       );
     vi.stubGlobal("fetch", fetchMock);
-    await act(async () => root.render(<CandidateRightsPanel authenticated />));
-    expect(container.textContent).toContain("Confirm it is you");
+    await renderReturned("export");
 
     await click(button(container, "Request my data export"));
     expect(fetchMock.mock.calls[0]?.[0]).toBe("/api/platform/data-exports");
@@ -109,7 +194,7 @@ describe("CandidateRightsPanel", () => {
       .mockResolvedValueOnce(Response.json(requestedDeletion))
       .mockResolvedValueOnce(new Response(null, { status: 204 }));
     vi.stubGlobal("fetch", fetchMock);
-    await act(async () => root.render(<CandidateRightsPanel authenticated />));
+    await renderReturned("delete");
 
     const start = button(container, "Start account deletion");
     expect(start.disabled).toBe(true);
@@ -143,7 +228,7 @@ describe("CandidateRightsPanel", () => {
       .mockResolvedValueOnce(Response.json(requestedDeletion))
       .mockResolvedValueOnce(Response.json(confirmed));
     vi.stubGlobal("fetch", fetchMock);
-    await act(async () => root.render(<CandidateRightsPanel authenticated />));
+    await renderReturned("delete");
     const checkbox = container.querySelector<HTMLInputElement>('input[type="checkbox"]');
     if (!checkbox) throw new Error("Missing acknowledgement checkbox");
     await click(checkbox);

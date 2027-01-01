@@ -69,6 +69,36 @@
   overflow-wrap: anywhere;
 }
 
+.resume-intake:focus {
+  outline: none;
+}
+
+.screening-dialog.resume-file-dialog {
+  width: min(92vw, 760px);
+}
+
+.resume-file-dialog h3 {
+  overflow-wrap: anywhere;
+}
+
+.resume-file-dialog .resume-pdf {
+  max-height: 60vh;
+  margin: 0 0 16px;
+  overflow: auto;
+  border-radius: var(--radius-card);
+  background: var(--tint);
+}
+
+.resume-file-dialog .resume-pdf-page {
+  display: block;
+  width: 100%;
+  height: auto;
+}
+
+.resume-file-dialog .resume-pdf-page + .resume-pdf-page {
+  margin-top: 12px;
+}
+
 .fact-list,
 .inbox-list,
 .profile-entry-list,
@@ -458,6 +488,28 @@
   content: "";
 }
 
+.inbox-empty {
+  margin-top: 16px;
+}
+
+.inbox-empty h3 {
+  margin: 0 0 4px;
+}
+
+.inbox-empty p {
+  margin: 0 0 16px;
+}
+
+.notification-note {
+  margin: 4px 0 0;
+  color: var(--text-muted);
+  font-size: 0.9375rem;
+}
+
+.notification-note[role="alert"] {
+  color: var(--danger);
+}
+
 .inbox-flag {
   display: inline-block;
   margin-left: 6px;
@@ -568,6 +620,60 @@
   min-height: 44px;
 }
 
+.candidate-rights:focus {
+  outline: none;
+}
+
+.candidate-rights-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px 20px;
+  padding: 14px 0;
+  border-top: 1px solid var(--line);
+}
+
+.candidate-rights-card + .candidate-rights-row {
+  margin-top: 16px;
+}
+
+.candidate-rights-row h3,
+.candidate-rights-row p {
+  margin: 0;
+}
+
+.candidate-rights-row > a {
+  flex: none;
+}
+
+.quiet-link {
+  border-color: var(--field-border);
+  background: var(--surface);
+  color: var(--text);
+}
+
+.quiet-link:hover {
+  border-color: var(--accent);
+  background: var(--tint);
+}
+
+.danger-link {
+  border-color: var(--danger);
+  background: var(--danger);
+  color: #ffffff;
+}
+
+.danger-link:hover {
+  border-color: #6f130c;
+  background: #6f130c;
+}
+
+.candidate-rights-note {
+  margin: 12px 0 0;
+  color: var(--text-muted);
+  font-size: 0.9375rem;
+}
+
 .candidate-rights-actions {
   display: grid;
   justify-items: start;
@@ -676,15 +782,43 @@ main:not(.landing-page) > :first-child {
   font-weight: 500;
 }
 
-.public-job-description {
+.public-job-apply {
+  display: grid;
+  justify-items: start;
+  gap: 10px;
+}
+
+.public-job-apply p {
+  margin: 0;
+}
+
+.public-job-apply .link-action {
+  display: inline-flex;
+  align-items: center;
+  min-height: 44px;
+}
+
+.public-job-page .job-description-heading h3 {
+  margin: 0;
+  font-size: 1.375rem;
+}
+
+.public-job-page .job-description-group {
+  margin: 0;
+  padding: 14px 0;
+  border-top: 1px solid var(--line);
+  font-size: 1.0625rem;
   overflow-wrap: anywhere;
-  white-space: pre-wrap;
+}
+
+@media (max-width: 480px) {
+  .public-job-apply .button-link {
+    width: 100%;
+  }
 }
 
 .public-job-notice {
-  margin-top: 28px;
-  padding-top: 18px;
-  border-top: 1px solid var(--line);
+  margin-top: 24px;
   color: var(--text-muted);
   font-size: 0.9375rem;
 }

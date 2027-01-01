@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useState } from "react";
+import { PRO_PLAN } from "../lib/pro-plan";
 import { useEntitlementSummary } from "./use-entitlement-summary";
 
 type Action = "checkout" | "portal" | "sync";
@@ -124,7 +125,7 @@ export function PlanBilling({
       {summary && (
         <>
           <p>
-            <strong>{summary.plan === "pro" ? "Pro" : "Free"}</strong>
+            You are on <strong>{summary.plan === "pro" ? "Pro" : "Free"}</strong>
             {summary.plan === "pro" && summary.accessThrough && (
               <>
                 {" "}
@@ -133,8 +134,13 @@ export function PlanBilling({
               </>
             )}
             {limit === undefined ? "." : `: ${resumes(limit)}.`}
-            {summary.plan === "free" ? " Pro: more resumes, same features." : null}
           </p>
+          {summary.plan === "free" && (
+            <p>
+              <strong>Pro</strong>: {resumes(PRO_PLAN.storedResumes)}, {PRO_PLAN.monthlyPrice} a
+              month. Everything else is the same.
+            </p>
+          )}
           {summary.accessState === "grace" && summary.graceThrough && (
             <p role="alert">
               You keep Pro until{" "}

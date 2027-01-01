@@ -4,7 +4,7 @@ import type {
   NotificationDeliveryStatus,
   NotificationPreferences,
 } from "@ai-job-apply/api-contracts";
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 
 type View =
   | { status: "loading" }
@@ -18,6 +18,21 @@ interface Draft {
   start: string;
   end: string;
 }
+
+/** One switch or the pair of times, and how saving it went. */
+interface Notice {
+  about: "email" | "quiet";
+  state: "saving" | "saved" | "failed" | "changed";
+  /** What to send again, for times the person typed. */
+  retry?: Partial<Draft>;
+}
+
+const noticeText: Readonly<Record<Notice["state"], string>> = {
+  saving: "Saving…",
+  saved: "Saved.",
+  failed: "Could not save, so nothing changed. Try again.",
+  changed: "These settings were changed somewhere else. This is how they are now.",
+};
 
 export function minutesToTime(minutes: number): string {
   const hours = String(Math.floor(minutes / 60)).padStart(2, "0");
@@ -54,6 +69,8 @@ async function call(
   const response = await fetch(`/api/platform/notifications${path}`, {
     method,
     cache: "no-store",
+    // A change saves itself, so it must still arrive when the person leaves the page right away.
+    keepalive: method === "PUT" && path === "/preferences",
     ...(body === undefined
       ? {}
       : { headers: { "content-type": "application/json" }, body: JSON.stringify(body) }),
@@ -68,8 +85,10 @@ async function call(
 export function NotificationSettings({ authenticated }: { authenticated: boolean }) {
   const [view, setView] = useState<View>({ status: "loading" });
   const [draft, setDraft] = useState<Draft>();
-  const [busy, setBusy] = useState(false);
-  const [message, setMessage] = useState<string>();
+  const [notice, setNotice] = useState<Notice>();
+  /** What the server holds. Every save starts from this, one after another. */
+  const saved = useRef<NotificationPreferences | undefined>(undefined);
+  const queue = useRef<Promise<void>>(Promise.resolve());
 
   const load = useCallback(async () => {
     try {
@@ -86,6 +105,7 @@ export function NotificationSettings({ authenticated }: { authenticated: boolean
         return setView({ status: "error" });
       const delivery = (await deliveryResponse.json()) as NotificationDeliveryStatus;
       const preferences = (await preferencesResponse.json()) as NotificationPreferences;
+      saved.current = preferences;
       setView({ status: "ready", delivery, preferences });
       setDraft(draftFrom(preferences));
     } catch {
@@ -96,19 +116,6 @@ export function NotificationSettings({ authenticated }: { authenticated: boolean
   useEffect(() => {
     if (authenticated) void load();
   }, [authenticated, load]);
-
-  async function run(action: () => Promise<string | undefined>) {
-    setBusy(true);
-    setMessage(undefined);
-    try {
-      const result = await action();
-      if (result) setMessage(result);
-    } catch {
-      setMessage("Something went wrong. Try again shortly.");
-    } finally {
-      setBusy(false);
-    }
-  }
 
   if (!authenticated || view.status === "absent") return null;
   if (view.status === "loading") return <p role="status">Loading notification settings...</p>;
@@ -126,33 +133,110 @@ export function NotificationSettings({ authenticated }: { authenticated: boolean
     );
   }
 
-  const { delivery, preferences } = view;
+  const { delivery } = view;
   const email = delivery.email;
   const emailVerified = email?.state === "verified";
-  const unchanged = JSON.stringify(draft) === JSON.stringify(draftFrom(preferences));
   const startMinute = timeToMinutes(draft.start);
   const endMinute = timeToMinutes(draft.end);
   const quietInvalid =
     draft.quietEnabled &&
     (startMinute === undefined || endMinute === undefined || startMinute === endMinute);
 
-  const save = () =>
-    run(async () => {
-      const response = await call("PUT", "/preferences", {
-        expectedVersion: preferences.version,
-        emailEnabled: draft.emailEnabled && emailVerified,
-        quietHours: {
-          enabled: draft.quietEnabled,
-          startMinute: startMinute ?? preferences.quietHours.startMinute,
-          endMinute: endMinute ?? preferences.quietHours.endMinute,
-          timeZone: draft.quietEnabled ? browserTimeZone() : preferences.quietHours.timeZone,
-        },
-      });
-      await load();
-      if (response.status === 409)
-        return "These settings changed elsewhere. Review them and save again.";
-      return response.status === 200 ? "Saved." : "Could not save. Try again shortly.";
+  /** Saves one change on top of what the server holds. A switch that cannot be saved goes back. */
+  function save(about: Notice["about"], change: Partial<Draft>, typed = false) {
+    setDraft((current) => (current ? { ...current, ...change } : current));
+    setNotice({ about, state: "saving" });
+    queue.current = queue.current.then(async () => {
+      const held = saved.current;
+      if (!held) return;
+      const next = { ...draftFrom(held), ...change };
+      let status = 0;
+      try {
+        const response = await call("PUT", "/preferences", {
+          expectedVersion: held.version,
+          emailEnabled: next.emailEnabled && emailVerified,
+          quietHours: {
+            enabled: next.quietEnabled,
+            startMinute: timeToMinutes(next.start) ?? held.quietHours.startMinute,
+            endMinute: timeToMinutes(next.end) ?? held.quietHours.endMinute,
+            timeZone: next.quietEnabled ? browserTimeZone() : held.quietHours.timeZone,
+          },
+        });
+        status = response.status;
+        if (status === 200) {
+          saved.current = (await response.json()) as NotificationPreferences;
+          return setNotice({ about, state: "saved" });
+        }
+      } catch {
+        // Treated like any other failed save.
+      }
+      if (status === 409) {
+        await load();
+        return setNotice({ about, state: "changed" });
+      }
+      if (!typed) {
+        const before = draftFrom(held);
+        setDraft((current) =>
+          current
+            ? {
+                ...current,
+                ...("emailEnabled" in change ? { emailEnabled: before.emailEnabled } : {}),
+                ...("quietEnabled" in change ? { quietEnabled: before.quietEnabled } : {}),
+              }
+            : current,
+        );
+      }
+      setNotice({ about, state: "failed", ...(typed ? { retry: change } : {}) });
     });
+  }
+
+  /** Times are saved together when the person leaves a field, and only as a valid pair. */
+  function saveTimes() {
+    const held = saved.current;
+    if (!held || !draft?.quietEnabled || quietInvalid) return;
+    const before = draftFrom(held);
+    if (before.quietEnabled && before.start === draft.start && before.end === draft.end) return;
+    save("quiet", { quietEnabled: true, start: draft.start, end: draft.end }, true);
+  }
+
+  function switchQuietHours(enabled: boolean) {
+    const pair = draft ? [timeToMinutes(draft.start), timeToMinutes(draft.end)] : [];
+    const valid = pair[0] !== undefined && pair[1] !== undefined && pair[0] !== pair[1];
+    if (enabled && !valid) {
+      // Nothing to save yet: the two times have to be chosen first.
+      setDraft((current) => (current ? { ...current, quietEnabled: true } : current));
+      setNotice(undefined);
+      return;
+    }
+    save(
+      "quiet",
+      enabled && draft
+        ? { quietEnabled: true, start: draft.start, end: draft.end }
+        : { quietEnabled: enabled },
+    );
+  }
+
+  const noticeFor = (about: Notice["about"]) =>
+    notice?.about === about ? (
+      <p
+        className="notification-note"
+        role={notice.state === "failed" || notice.state === "changed" ? "alert" : "status"}
+      >
+        {notice.retry ? "Could not save the times." : noticeText[notice.state]}
+        {notice.retry && (
+          <>
+            {" "}
+            <button
+              type="button"
+              className="link-button"
+              onClick={() => notice.retry && save(about, notice.retry, true)}
+            >
+              Try again
+            </button>
+          </>
+        )}
+      </p>
+    ) : null;
 
   return (
     <section className="notification-settings" aria-labelledby="notification-settings-heading">
@@ -170,7 +254,7 @@ export function NotificationSettings({ authenticated }: { authenticated: boolean
           <input
             type="checkbox"
             checked={draft.emailEnabled}
-            onChange={(event) => setDraft({ ...draft, emailEnabled: event.target.checked })}
+            onChange={(event) => save("email", { emailEnabled: event.target.checked })}
           />{" "}
           Email me at <strong>{email.address}</strong> when something new is in my inbox
         </label>
@@ -187,12 +271,14 @@ export function NotificationSettings({ authenticated }: { authenticated: boolean
         </p>
       )}
 
+      {noticeFor("email")}
+
       <h3>Quiet hours</h3>
       <label>
         <input
           type="checkbox"
           checked={draft.quietEnabled}
-          onChange={(event) => setDraft({ ...draft, quietEnabled: event.target.checked })}
+          onChange={(event) => switchQuietHours(event.target.checked)}
         />{" "}
         Hold email notifications during these hours
       </label>
@@ -204,6 +290,7 @@ export function NotificationSettings({ authenticated }: { authenticated: boolean
               type="time"
               value={draft.start}
               onChange={(event) => setDraft({ ...draft, start: event.target.value })}
+              onBlur={saveTimes}
             />
           </label>
           <label>
@@ -212,26 +299,20 @@ export function NotificationSettings({ authenticated }: { authenticated: boolean
               type="time"
               value={draft.end}
               onChange={(event) => setDraft({ ...draft, end: event.target.value })}
+              onBlur={saveTimes}
             />
           </label>
           <p>
             Times use your browser&apos;s time zone ({browserTimeZone()}). Items that need attention
             right away still arrive.
           </p>
-          {quietInvalid && <p role="alert">Choose two different times.</p>}
+          {quietInvalid && (
+            <p role="alert">Choose two different times. Nothing is saved until you do.</p>
+          )}
         </div>
       )}
 
-      <div className="button-row">
-        <button
-          type="button"
-          disabled={busy || unchanged || quietInvalid}
-          onClick={() => void save()}
-        >
-          Save notification settings
-        </button>
-      </div>
-      <div aria-live="polite">{message && <p role="status">{message}</p>}</div>
+      {!quietInvalid && noticeFor("quiet")}
     </section>
   );
 }

@@ -8,12 +8,18 @@ import {
   compileComponentValidator,
 } from "@ai-job-apply/api-contracts";
 import { useEffect, useRef, useState } from "react";
-import { candidateRightsReauthenticationPath } from "../lib/candidate-rights-reauthentication";
+import {
+  type CandidateRightsStep,
+  candidateRightsReauthenticationPath,
+  returnedCandidateRightsStep,
+} from "../lib/candidate-rights-reauthentication";
 
 const validateExport = compileComponentValidator("CandidateDataExport");
 const validateExportAccess = compileComponentValidator("CandidateDataExportAccess");
 const validateDeletion = compileComponentValidator("AccountDeletionRequest");
 const requestTimeoutMilliseconds = 20_000;
+/** The parts of Settings above this one load after it and push it down. */
+const settleMilliseconds = 3_000;
 
 const exportStateText: Readonly<Record<CandidateDataExport["state"], string>> = {
   queued: "Your export is waiting to start.",
@@ -96,6 +102,10 @@ export function CandidateRightsPanel({ authenticated }: { authenticated: boolean
   const [confirmation, setConfirmation] = useState("");
   const [busy, setBusy] = useState<string | null>(null);
   const [message, setMessage] = useState("");
+  /** The part the person chose before signing in again. Nothing is asked for until they press it. */
+  const [step, setStep] = useState<CandidateRightsStep>();
+  const [signInNeeded, setSignInNeeded] = useState(false);
+  const section = useRef<HTMLElement>(null);
   const generation = useRef(0);
   const exportIntent = useRef<Intent | null>(null);
   const requestDeletionIntent = useRef<Intent | null>(null);
@@ -110,6 +120,8 @@ export function CandidateRightsPanel({ authenticated }: { authenticated: boolean
       setAcknowledged(false);
       setConfirmation("");
       setMessage("");
+      setStep(undefined);
+      setSignInNeeded(false);
       exportIntent.current = null;
       requestDeletionIntent.current = null;
       confirmDeletionIntent.current = null;
@@ -121,14 +133,17 @@ export function CandidateRightsPanel({ authenticated }: { authenticated: boolean
     const owner = generation.current;
     setBusy(name);
     setMessage("");
+    setSignInNeeded(false);
     try {
       await work(owner);
     } catch (error) {
       if (owner !== generation.current) return;
+      if (error instanceof Error && error.message === "reauthenticate") {
+        setSignInNeeded(true);
+        return;
+      }
       setMessage(
-        error instanceof Error && error.message === "reauthenticate"
-          ? "Use “Confirm it is you” above, then try again."
-          : "This is temporarily unavailable. Your last request may still be going through; it is safe to try again.",
+        "This is temporarily unavailable. Your last request may still be going through; it is safe to try again.",
       );
     } finally {
       if (owner === generation.current) setBusy(null);
@@ -160,21 +175,7 @@ export function CandidateRightsPanel({ authenticated }: { authenticated: boolean
     });
 
   const refreshExport = () => {
-    if (!dataExport) return;
-    void run("export-refresh", async (owner) => {
-      const result = await exactJson<CandidateDataExportAccess>(
-        `/api/platform/data-exports/${dataExport.export.id}`,
-        { method: "GET" },
-        validateExportAccess,
-      );
-      if (owner !== generation.current) return;
-      setDataExport(result);
-      setMessage(
-        result.export.state === "ready"
-          ? "The download link works for a limited time."
-          : "Export status checked.",
-      );
-    });
+    if (dataExport) void readExport(dataExport.export.id);
   };
 
   const createDeletion = () =>
@@ -249,108 +250,203 @@ export function CandidateRightsPanel({ authenticated }: { authenticated: boolean
 
   const refreshDeletion = () => {
     if (!deletion) return;
-    void run("deletion-refresh", async (owner) => {
+    void readDeletion(deletion.id, (state) => `Account deletion is ${state.replaceAll("_", " ")}.`);
+  };
+
+  const readExport = (exportId: string) =>
+    run("export-refresh", async (owner) => {
+      const result = await exactJson<CandidateDataExportAccess>(
+        `/api/platform/data-exports/${exportId}`,
+        { method: "GET" },
+        validateExportAccess,
+      );
+      if (owner !== generation.current) return;
+      setDataExport(result);
+      setMessage(
+        result.export.state === "ready"
+          ? "The download link works for a limited time."
+          : "Export status checked.",
+      );
+    });
+
+  const readDeletion = (requestId: string, after: (state: string) => string) =>
+    run("deletion-refresh", async (owner) => {
       const result = await exactJson<AccountDeletionRequest>(
-        `/api/platform/account-deletion-requests/${deletion.id}`,
+        `/api/platform/account-deletion-requests/${requestId}`,
         { method: "GET" },
         validateDeletion,
       );
       if (owner !== generation.current) return;
       setDeletion(result);
-      setMessage(`Account deletion is ${result.state.replaceAll("_", " ")}.`);
+      setMessage(after(result.state));
     });
-  };
+
+  // Back from signing in: open the part the person chose, and read a request they already made.
+  // biome-ignore lint/correctness/useExhaustiveDependencies: runs once on arrival.
+  useEffect(() => {
+    if (!authenticated) return;
+    const returned = returnedCandidateRightsStep(window.location.search);
+    if (!returned) return;
+    window.history.replaceState(window.history.state, "", window.location.pathname);
+    setStep(returned.step);
+    if (returned.requestId) {
+      if (returned.step === "export") void readExport(returned.requestId);
+      else void readDeletion(returned.requestId, () => "");
+    }
+    const element = section.current;
+    element?.focus({ preventScroll: true });
+    const show = () => element?.scrollIntoView?.({ block: "start" });
+    show();
+    if (typeof ResizeObserver === "undefined") return;
+    const observer = new ResizeObserver(show);
+    observer.observe(window.document.body);
+    const stop = () => {
+      observer.disconnect();
+      for (const event of ["wheel", "touchmove", "keydown", "pointerdown"]) {
+        window.removeEventListener(event, stop);
+      }
+    };
+    for (const event of ["wheel", "touchmove", "keydown", "pointerdown"]) {
+      window.addEventListener(event, stop, { passive: true });
+    }
+    window.setTimeout(stop, settleMilliseconds);
+  }, [authenticated]);
 
   if (!authenticated) return null;
 
-  return (
-    <section className="candidate-rights" aria-labelledby="candidate-rights-heading">
-      <h2 id="candidate-rights-heading">Your data and account</h2>
-      <p>
-        For your safety, these need a recent sign-in. Deleting your account also needs a second
-        sign-in step, such as a code.
-      </p>
-      <a href={candidateRightsReauthenticationPath}>Confirm it is you</a>
-      <div className="candidate-rights-card">
-        <h3>Download your data</h3>
-        <p>Get a copy of the data we hold about you.</p>
-        {!dataExport ? (
-          <button type="button" disabled={busy !== null} onClick={() => void createExport()}>
-            Request my data export
-          </button>
-        ) : (
-          <div className="candidate-rights-actions">
-            <p>{exportStateText[dataExport.export.state]}</p>
-            <button type="button" disabled={busy !== null} onClick={refreshExport}>
-              Check export status
-            </button>
-            {dataExport.download && (
-              <a href={dataExport.download.url} rel="noreferrer" download>
-                Download my export
-              </a>
-            )}
-          </div>
-        )}
-      </div>
+  const requestId = step === "export" ? dataExport?.export.id : deletion?.id;
 
-      <div className="candidate-rights-card danger-zone">
-        <h3>Delete account</h3>
-        <p>
-          Once you confirm, your account is locked at once and your data is permanently deleted.
-          Backup copies are removed later, as they expire.
-        </p>
-        {!deletion ? (
-          <>
-            <label className="acknowledgement">
-              <input
-                type="checkbox"
-                checked={acknowledged}
-                onChange={(event) => setAcknowledged(event.target.checked)}
-              />
-              I understand that confirmed account deletion cannot be undone.
-            </label>
-            <button
-              type="button"
-              disabled={!acknowledged || busy !== null}
-              onClick={() => void createDeletion()}
-            >
-              Start account deletion
+  return (
+    <section
+      ref={section}
+      className="candidate-rights"
+      aria-labelledby="candidate-rights-heading"
+      tabIndex={-1}
+    >
+      <h2 id="candidate-rights-heading">Your data and account</h2>
+      {step === "export" ? (
+        <div className="candidate-rights-card">
+          <h3>Download your data</h3>
+          <p>Get a copy of the data we hold about you.</p>
+          {!dataExport ? (
+            <button type="button" disabled={busy !== null} onClick={() => void createExport()}>
+              Request my data export
             </button>
-          </>
-        ) : (
-          <div className="candidate-rights-actions">
-            <p>Deletion status: {deletion.state.replaceAll("_", " ")}</p>
-            {deletion.state === "requested" && (
-              <>
-                <label>
-                  Type DELETE_MY_ACCOUNT to confirm
-                  <input
-                    value={confirmation}
-                    autoComplete="off"
-                    onChange={(event) => setConfirmation(event.target.value)}
-                  />
-                </label>
-                <a href={candidateRightsReauthenticationPath}>Confirm it is you before deleting</a>
-                <button
-                  type="button"
-                  disabled={confirmation !== "DELETE_MY_ACCOUNT" || busy !== null}
-                  onClick={confirmDeletion}
-                >
-                  Permanently delete my account
-                </button>
-                <button type="button" disabled={busy !== null} onClick={cancelDeletion}>
-                  Cancel deletion request
-                </button>
-              </>
-            )}
-            {deletion.state !== "requested" && (
-              <button type="button" disabled={busy !== null} onClick={refreshDeletion}>
-                Check deletion status
+          ) : (
+            <div className="candidate-rights-actions">
+              <p>{exportStateText[dataExport.export.state]}</p>
+              <button type="button" disabled={busy !== null} onClick={refreshExport}>
+                Check export status
               </button>
-            )}
+              {dataExport.download && (
+                <a href={dataExport.download.url} rel="noreferrer" download>
+                  Download my export
+                </a>
+              )}
+            </div>
+          )}
+        </div>
+      ) : (
+        <div className="candidate-rights-row">
+          <div>
+            <h3>Download your data</h3>
+            <p>A copy of the data we hold about you.</p>
           </div>
-        )}
-      </div>
+          <a
+            className="button-link quiet-link"
+            aria-label="Download your data"
+            href={candidateRightsReauthenticationPath("export")}
+          >
+            Download
+          </a>
+        </div>
+      )}
+
+      {step === "delete" ? (
+        <div className="candidate-rights-card danger-zone">
+          <h3>Delete account</h3>
+          <p>
+            Once you confirm, your account is locked at once and your data is permanently deleted.
+            Backup copies are removed later, as they expire.
+          </p>
+          {!deletion ? (
+            <>
+              <label className="acknowledgement">
+                <input
+                  type="checkbox"
+                  checked={acknowledged}
+                  onChange={(event) => setAcknowledged(event.target.checked)}
+                />
+                I understand that confirmed account deletion cannot be undone.
+              </label>
+              <button
+                type="button"
+                disabled={!acknowledged || busy !== null}
+                onClick={() => void createDeletion()}
+              >
+                Start account deletion
+              </button>
+            </>
+          ) : (
+            <div className="candidate-rights-actions">
+              <p>Deletion status: {deletion.state.replaceAll("_", " ")}</p>
+              {deletion.state === "requested" && (
+                <>
+                  <label>
+                    Type DELETE_MY_ACCOUNT to confirm
+                    <input
+                      value={confirmation}
+                      autoComplete="off"
+                      onChange={(event) => setConfirmation(event.target.value)}
+                    />
+                  </label>
+                  <a href={candidateRightsReauthenticationPath("delete", deletion.id)}>
+                    Confirm it is you before deleting
+                  </a>
+                  <button
+                    type="button"
+                    disabled={confirmation !== "DELETE_MY_ACCOUNT" || busy !== null}
+                    onClick={confirmDeletion}
+                  >
+                    Permanently delete my account
+                  </button>
+                  <button type="button" disabled={busy !== null} onClick={cancelDeletion}>
+                    Cancel deletion request
+                  </button>
+                </>
+              )}
+              {deletion.state !== "requested" && (
+                <button type="button" disabled={busy !== null} onClick={refreshDeletion}>
+                  Check deletion status
+                </button>
+              )}
+            </div>
+          )}
+        </div>
+      ) : (
+        <div className="candidate-rights-row">
+          <div>
+            <h3>Delete account</h3>
+            <p>Permanent. We explain each step first.</p>
+          </div>
+          <a
+            className="button-link danger-link"
+            aria-label="Delete account"
+            href={candidateRightsReauthenticationPath("delete")}
+          >
+            Delete
+          </a>
+        </div>
+      )}
+      <p className="candidate-rights-note">
+        For your safety, we ask you to sign in again first, with a second step such as a code.
+      </p>
+      {signInNeeded && step && (
+        <p role="alert">
+          For your safety, this needs a new sign-in.{" "}
+          <a href={candidateRightsReauthenticationPath(step, requestId)}>Sign in again</a>
+        </p>
+      )}
       {message && <output aria-live="polite">{message}</output>}
     </section>
   );

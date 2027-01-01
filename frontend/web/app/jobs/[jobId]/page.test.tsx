@@ -133,6 +133,34 @@ describe("public job page", () => {
     ).toBeUndefined();
   });
 
+  it("leads to sign-up and back to this job, above the employer link and the folded description", async () => {
+    const canonical: PublicJobDetailResponse = {
+      ...detail,
+      requestedJobId: canonicalId,
+      isAlias: false,
+      job: {
+        ...detail.job,
+        description: "Responsibilities\n- Build tools\n\nBenefits\n- Paid leave",
+        applicationUrl: "https://jobs.example.test/apply",
+      },
+    };
+    mocks.getPublicJobDetail.mockResolvedValue({ kind: "available", detail: canonical });
+    const markup = renderToStaticMarkup(
+      await PublicJobPage({ params: Promise.resolve({ jobId: canonicalId }) }),
+    );
+    const order = [
+      `href="/auth/login?screen_hint=signup&amp;returnTo=%2Fjobs%3Fjob%3D${canonicalId}"`,
+      "Free. We fill in the form, you check it and submit.",
+      'href="https://jobs.example.test/apply" rel="external nofollow"',
+      "<details",
+      "These details may have changed",
+    ].map((text) => markup.indexOf(text));
+    expect(order.every((index) => index >= 0)).toBe(true);
+    expect(order).toEqual([...order].sort((a, b) => a - b));
+    // A closed section is still in the page for search engines.
+    expect(markup).toContain("Paid leave");
+  });
+
   it("uses generic not-found only for typed absence", async () => {
     mocks.getPublicJobDetail.mockResolvedValue({ kind: "absent" });
     await expect(

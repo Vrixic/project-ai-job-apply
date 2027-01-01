@@ -60,6 +60,10 @@ const resumeCodeCopy: ReadonlyMap<string, string> = new Map([
     "This resume is still being processed. You can delete it when processing finishes.",
   ],
   [
+    "resume_not_replaceable",
+    "This resume can no longer be replaced. Refresh the page and try again.",
+  ],
+  [
     "entitlement_unavailable",
     "Your plan details are temporarily unavailable. Try uploading again shortly.",
   ],

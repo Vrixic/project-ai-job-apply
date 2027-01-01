@@ -220,6 +220,15 @@ function profileAnswer() {
 }
 
 const validValues: Record<FoundationResponseSchemaName, unknown> = {
+  ApplicationUploadedResumeFile: {
+    documentId: "00000000-0000-7000-8000-000000000012",
+    fileName: "synthetic.pdf",
+    format: "pdf",
+    mediaType: "application/pdf",
+    sha256: "a".repeat(64),
+    sizeBytes: 3,
+    contentBase64: "AQID",
+  },
   NotificationDeliveryStatus: {
     email: { address: "person@example.com", state: "verified" },
   },

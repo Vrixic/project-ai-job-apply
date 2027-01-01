@@ -1,4 +1,6 @@
 import { logAccessTokenUnavailable } from "./access-token-failure";
+import { RESUME_ACTIONS_HEADER } from "./resume-actions";
+
 interface PlatformAuthSession {
   getAccessToken(): Promise<{ token: string }>;
   getSession(): Promise<unknown | null>;
@@ -89,6 +91,10 @@ const declaredProblems = new Map<string, Readonly<DeclaredProblem>>([
   [
     "409:resume_not_deletable",
     { code: "resume_not_deletable", title: "A resume is still being processed" },
+  ],
+  [
+    "409:resume_not_replaceable",
+    { code: "resume_not_replaceable", title: "The resume cannot be replaced" },
   ],
   [
     "409:job_search_catalog_changed",
@@ -493,6 +499,10 @@ export async function forwardPlatformRequest(
     }
     if (correlationId) {
       headers.set("x-correlation-id", correlationId);
+    }
+    const resumeActions = response.headers.get(RESUME_ACTIONS_HEADER);
+    if (resumeActions) {
+      headers.set(RESUME_ACTIONS_HEADER, resumeActions);
     }
     return new Response(response.body, { status: response.status, headers });
   } finally {
