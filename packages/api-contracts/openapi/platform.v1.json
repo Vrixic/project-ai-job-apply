@@ -9881,6 +9881,17 @@
             "type": "integer",
             "minimum": 1,
             "maximum": 365
+          },
+          "workModes": {
+            "type": "array",
+            "minItems": 1,
+            "maxItems": 3,
+            "uniqueItems": true,
+            "items": {
+              "type": "string",
+              "enum": ["remote", "hybrid", "on_site"]
+            },
+            "description": "Jobs whose posting offers any of these. A job that offers several matches each of them. A job whose posting does not say matches none."
           }
         },
         "additionalProperties": false
@@ -9899,8 +9910,20 @@
           },
           "sort": {
             "type": "string",
-            "enum": ["relevance", "freshness"],
-            "default": "relevance"
+            "enum": ["relevance", "freshness", "added"],
+            "default": "relevance",
+            "description": "freshness orders by when a job was last checked. added orders by when it was added to ApplyDash, newest first."
+          },
+          "include": {
+            "type": "array",
+            "minItems": 1,
+            "maxItems": 1,
+            "uniqueItems": true,
+            "items": {
+              "type": "string",
+              "enum": ["workModes"]
+            },
+            "description": "Ask for `workModes` on each job. Without it the page holds only the fields older clients know."
           },
           "pageSize": {
             "type": "integer",
@@ -10030,6 +10053,17 @@
             "type": "boolean",
             "enum": [true],
             "description": "Present only when every live source is a page a user shared and no employer system confirmed it. Absent otherwise."
+          },
+          "workModes": {
+            "type": "array",
+            "minItems": 1,
+            "maxItems": 3,
+            "uniqueItems": true,
+            "items": {
+              "type": "string",
+              "enum": ["remote", "hybrid", "on_site"]
+            },
+            "description": "Every way of working the posting itself offers. Returned only for include workModes, and absent when the posting does not say."
           }
         },
         "additionalProperties": false
@@ -14206,6 +14240,11 @@
             "type": "string",
             "enum": ["generate", "uploaded"],
             "description": "generate (default) also requests the one-off generated resume. uploaded builds the packet with the candidate's own uploaded resume and requests no generation."
+          },
+          "resumeDocumentId": {
+            "type": "string",
+            "format": "uuid",
+            "description": "Which of the candidate's own uploaded resumes to use, only with resume uploaded. Omit it for the newest one."
           },
           "vaultSelections": {
             "type": "array",

@@ -2238,15 +2238,20 @@ export interface components {
             company?: string;
             location?: string;
             verifiedWithinDays?: number;
+            /** @description Jobs whose posting offers any of these. A job that offers several matches each of them. A job whose posting does not say matches none. */
+            workModes?: ("remote" | "hybrid" | "on_site")[];
         };
         JobSearchRequest: {
             query?: string;
             filters?: components["schemas"]["JobSearchFilters"];
             /**
+             * @description freshness orders by when a job was last checked. added orders by when it was added to ApplyDash, newest first.
              * @default relevance
              * @enum {string}
              */
-            sort: "relevance" | "freshness";
+            sort: "relevance" | "freshness" | "added";
+            /** @description Ask for `workModes` on each job. Without it the page holds only the fields older clients know. */
+            include?: "workModes"[];
             /** @default 20 */
             pageSize: number;
             cursor?: string;
@@ -2291,6 +2296,8 @@ export interface components {
              * @enum {boolean}
              */
             unconfirmedShare?: true;
+            /** @description Every way of working the posting itself offers. Returned only for include workModes, and absent when the posting does not say. */
+            workModes?: ("remote" | "hybrid" | "on_site")[];
         };
         JobSearchPage: {
             items: components["schemas"]["CanonicalJobSummary"][];
@@ -3414,6 +3421,11 @@ export interface components {
              * @enum {string}
              */
             resume?: "generate" | "uploaded";
+            /**
+             * Format: uuid
+             * @description Which of the candidate's own uploaded resumes to use, only with resume uploaded. Omit it for the newest one.
+             */
+            resumeDocumentId?: string;
             vaultSelections?: {
                 /** Format: uuid */
                 id: string;
