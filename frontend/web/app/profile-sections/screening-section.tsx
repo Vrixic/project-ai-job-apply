@@ -16,6 +16,7 @@ import {
 } from "../../lib/screening-questions";
 import { createEntry, deleteEntry, loadEntries, updateEntry } from "./api";
 import { PROFILE_SECTIONS } from "./sections";
+import { type PartId, partHeadingId } from "./tabs";
 
 const section = PROFILE_SECTIONS.applicationAnswer;
 const NOT_ANSWERED = "";
@@ -26,12 +27,17 @@ const NOT_ANSWERED = "";
  * chosen. An optional question can be set back to "Not answered", which removes the saved answer.
  */
 function ProfileQuestionsSection({
+  place,
+  part = false,
   title,
   intro,
   questions,
   authenticated,
   onSaved,
 }: {
+  place: PartId;
+  /** True when the questions share their page with others, under a heading of their own. */
+  part?: boolean;
   title: string;
   intro: string;
   questions: readonly ProfileQuestion[];
@@ -92,11 +98,18 @@ function ProfileQuestionsSection({
   }
 
   const disabled = busy || !authenticated || !loaded;
+  const Heading = part ? "h3" : "h2";
 
   return (
-    <section aria-labelledby={`${id}-heading`}>
+    <section
+      className={part ? "profile-part" : undefined}
+      aria-labelledby={partHeadingId(place)}
+      data-loading={(authenticated && !loaded && !loadFailed) || undefined}
+    >
       <div className="section-heading">
-        <h2 id={`${id}-heading`}>{title}</h2>
+        <Heading id={partHeadingId(place)} tabIndex={-1}>
+          {title}
+        </Heading>
       </div>
       <p className="field-help">{intro}</p>
       {!loaded && loadFailed ? (
@@ -119,7 +132,7 @@ function ProfileQuestionsSection({
           const saved = profileQuestionValue(item, savedAnswerFor(records, item.question)?.answer);
           const fieldId = `${id}-${item.fieldKey}`;
           return (
-            <li key={item.fieldKey}>
+            <li key={item.fieldKey} data-needs={item.fieldKey}>
               <label htmlFor={fieldId}>
                 {item.label}
                 {item.required || item.group === "equal_employment" ? null : (
@@ -231,7 +244,9 @@ export function ScreeningSection({
 }) {
   return (
     <ProfileQuestionsSection
-      title="Screening questions"
+      place="screening"
+      part
+      title="Permission to work"
       intro="Employers ask these on almost every application. Answer once; the extension fills them exactly as you choose."
       questions={SCREENING_QUESTIONS}
       authenticated={authenticated}
@@ -243,6 +258,7 @@ export function ScreeningSection({
 export function EqualEmploymentSection({ authenticated }: { authenticated: boolean }) {
   return (
     <ProfileQuestionsSection
+      place="equalEmployment"
       title="Equal employment"
       intro="Voluntary self-identification that many employers ask for. Every question is optional, and answering never affects whether you can apply."
       questions={EQUAL_EMPLOYMENT_QUESTIONS}

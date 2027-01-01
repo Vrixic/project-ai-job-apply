@@ -17,11 +17,14 @@ import {
   hydrateJobPreferenceFields,
   type JobPreferenceFields,
   legacySponsorshipMessage,
+  normalizePreferenceValues,
   toggleOrderedChoice,
   type WorkMode,
 } from "../../preference-form-state";
 import { PROFILE_CHANGED_EVENT } from "../../profile-sections/api";
 import { ProfileArea } from "../../profile-sections/profile-area";
+import { partHeadingId } from "../../profile-sections/tabs";
+import { UnsavedForm } from "../../profile-sections/unsaved";
 
 const workModeOptions: ReadonlyArray<{ value: WorkMode; label: string }> = [
   { value: "remote", label: "Remote" },
@@ -84,6 +87,15 @@ interface PreferenceSaveOwner {
   timedOut: boolean;
 }
 
+/** The fields as they would be saved, so a blank row or a spare space is not a change. */
+function savedForm(fields: JobPreferenceFields): string {
+  return JSON.stringify({
+    ...fields,
+    locations: normalizePreferenceValues(fields.locations),
+    noticePeriod: (fields.noticePeriod ?? "").trim(),
+  });
+}
+
 class ApiRequestError extends Error {
   constructor(
     message: string,
@@ -141,6 +153,7 @@ export function ProfilePageClient({
   const [preferenceFields, setPreferenceFields] = useState<JobPreferenceFields>(() =>
     emptyJobPreferenceFields(),
   );
+  const [savedFields, setSavedFields] = useState<string>();
   const [loadingPreferences, setLoadingPreferences] = useState(authenticated);
   const [preferenceLoadFailed, setPreferenceLoadFailed] = useState(false);
   const [saving, setSaving] = useState(false);
@@ -243,6 +256,7 @@ export function ProfilePageClient({
 
   const replacePreferenceFields = useCallback((fields: JobPreferenceFields) => {
     setPreferenceFields(fields);
+    setSavedFields(savedForm(fields));
     setLocationRowIds(fields.locations.map(() => `location-${++locationRowSequence.current}`));
   }, []);
 
@@ -378,23 +392,29 @@ export function ProfilePageClient({
     setLocationRowIds((current) => current.filter((_, itemIndex) => itemIndex !== index));
   }
 
-  async function save(event: FormEvent<HTMLFormElement>) {
-    event.preventDefault();
-    if (preferenceLoadFailed || loadingPreferences || activePreferenceSave.current) return;
+  const unsaved =
+    !loadingPreferences &&
+    !preferenceLoadFailed &&
+    savedFields !== undefined &&
+    savedForm(preferenceFields) !== savedFields;
+
+  async function save(): Promise<true | string> {
+    if (preferenceLoadFailed || loadingPreferences || activePreferenceSave.current)
+      return "Try again in a moment.";
     setMessage(undefined);
     const result = buildJobPreferenceRequest(preferenceFields);
     if (!result.ok) {
       preferenceSaveIntent.current = undefined;
       setMessage(result.message);
-      return;
+      return result.message;
     }
     const serializedBody = JSON.stringify(result.request);
     const owner = beginPreferenceSave(serializedBody);
-    if (!owner) return;
+    if (!owner) return "Try again in a moment.";
     setSaving(true);
     try {
       const response = await runPreferenceSave(owner);
-      if (!ownsPreferenceSave(owner)) return;
+      if (!ownsPreferenceSave(owner)) return true;
       clearPreferenceSaveIntent(owner);
       replacePreferenceFields(hydrateJobPreferenceFields(response.preferences));
       window.dispatchEvent(new Event(PROFILE_CHANGED_EVENT));
@@ -404,18 +424,20 @@ export function ProfilePageClient({
         // Best-effort only; the dev-only isolation tool degrades gracefully without it.
       }
       setMessage("Preferences saved.");
+      return true;
     } catch (error) {
-      if (!ownsPreferenceSave(owner)) return;
+      if (!ownsPreferenceSave(owner)) return preferenceSaveFailureMessage;
       if (error instanceof ApiRequestError && error.status < 500) {
         clearPreferenceSaveIntent(owner);
       }
-      setMessage(
+      const reason =
         owner.timedOut || error instanceof PreferenceSaveTimeoutError
           ? preferenceSaveTimeoutMessage
           : error instanceof ApiRequestError
             ? error.message
-            : preferenceSaveFailureMessage,
-      );
+            : preferenceSaveFailureMessage;
+      setMessage(reason);
+      return reason;
     } finally {
       if (isActivePreferenceSave(owner)) {
         activePreferenceSave.current = undefined;
@@ -426,125 +448,143 @@ export function ProfilePageClient({
 
   const preferencesPanel = (
     <>
-      <form className="preference-form" aria-label="Job preferences" onSubmit={save}>
-        <fieldset className="repeatable-field" disabled={preferenceControlsDisabled}>
-          <legend>Locations</legend>
-          <span className="field-help">Optional, up to ten</span>
-          {locationRowIds.map((rowId, index) => (
-            <div className="repeatable-row" key={rowId}>
+      <UnsavedForm id="preferences" tab="jobAnswers" dirty={unsaved} save={save} />
+      <form
+        className="preference-form"
+        aria-label="Job preferences"
+        data-loading={loadingPreferences || undefined}
+        onSubmit={(event: FormEvent<HTMLFormElement>) => {
+          event.preventDefault();
+          void save();
+        }}
+      >
+        <div className="profile-part">
+          <h3 id={partHeadingId("preferences")} tabIndex={-1}>
+            Start date and moving
+          </h3>
+          <fieldset disabled={preferenceControlsDisabled}>
+            <legend className="visually-hidden">Start date and moving</legend>
+            <div className="paired-fields">
               <label>
-                <span className="visually-hidden">Location {index + 1}</span>
-                <input
-                  maxLength={120}
-                  value={preferenceFields.locations[index] ?? ""}
-                  onChange={(event) => updateLocation(index, event.target.value)}
-                  required
-                />
-              </label>
-              <button
-                type="button"
-                aria-label={`Remove location ${index + 1}`}
-                onClick={() => removeLocation(index)}
-              >
-                Remove
-              </button>
-            </div>
-          ))}
-          <button
-            type="button"
-            onClick={addLocation}
-            disabled={preferenceFields.locations.length >= 10}
-          >
-            Add location
-          </button>
-        </fieldset>
-        <fieldset disabled={preferenceControlsDisabled}>
-          <legend>Work modes</legend>
-          <span className="field-help">Select every mode you would accept</span>
-          <div className="choice-group">
-            {workModeOptions.map((option) => (
-              <label className="choice-option" key={option.value}>
-                <input
-                  type="checkbox"
-                  checked={preferenceFields.workModes.includes(option.value)}
+                Open to relocation
+                <select
+                  data-needs="relocation preferences"
+                  value={preferenceFields.relocation ?? ""}
                   onChange={(event) =>
                     setPreferenceFields((current) => ({
                       ...current,
-                      workModes: toggleOrderedChoice(
-                        workModeValues,
-                        current.workModes,
-                        option.value,
-                        event.target.checked,
-                      ),
+                      relocation: event.target.value as "" | "yes" | "no",
+                    }))
+                  }
+                >
+                  <option value="">Not answered</option>
+                  <option value="yes">Yes</option>
+                  <option value="no">No</option>
+                </select>
+              </label>
+              <label>
+                Earliest start date
+                <span>Optional if you give a notice period</span>
+                <input
+                  type="date"
+                  data-needs="start"
+                  value={preferenceFields.availableStartDate ?? ""}
+                  onChange={(event) =>
+                    setPreferenceFields((current) => ({
+                      ...current,
+                      availableStartDate: event.target.value,
                     }))
                   }
                 />
-                {option.label}
               </label>
+              <label>
+                Notice period
+                <span>Optional if you give a start date</span>
+                <select
+                  value={preferenceFields.noticePeriod ?? ""}
+                  onChange={(event) =>
+                    setPreferenceFields((current) => ({
+                      ...current,
+                      noticePeriod: event.target.value,
+                    }))
+                  }
+                >
+                  <option value="">Not answered</option>
+                  {withSaved(NOTICE_PERIOD_OPTIONS, preferenceFields.noticePeriod ?? "").map(
+                    (option) => (
+                      <option key={option} value={option}>
+                        {option}
+                      </option>
+                    ),
+                  )}
+                </select>
+              </label>
+            </div>
+          </fieldset>
+        </div>
+        <div className="profile-part">
+          <h3 id={partHeadingId("locations")} tabIndex={-1}>
+            Locations
+          </h3>
+          <fieldset className="repeatable-field" disabled={preferenceControlsDisabled}>
+            <legend className="visually-hidden">Locations</legend>
+            <span className="field-help">Optional, up to ten</span>
+            {locationRowIds.map((rowId, index) => (
+              <div className="repeatable-row" key={rowId}>
+                <label>
+                  <span className="visually-hidden">Location {index + 1}</span>
+                  <input
+                    maxLength={120}
+                    value={preferenceFields.locations[index] ?? ""}
+                    onChange={(event) => updateLocation(index, event.target.value)}
+                    required
+                  />
+                </label>
+                <button
+                  type="button"
+                  aria-label={`Remove location ${index + 1}`}
+                  onClick={() => removeLocation(index)}
+                >
+                  Remove
+                </button>
+              </div>
             ))}
-          </div>
-        </fieldset>
-        <fieldset disabled={preferenceControlsDisabled}>
-          <legend>Moving and starting</legend>
-          <span className="field-help">
-            Applications ask these often. Your answers here are used on every application.
-          </span>
-          <div className="paired-fields">
-            <label>
-              Open to relocation
-              <select
-                value={preferenceFields.relocation ?? ""}
-                onChange={(event) =>
-                  setPreferenceFields((current) => ({
-                    ...current,
-                    relocation: event.target.value as "" | "yes" | "no",
-                  }))
-                }
-              >
-                <option value="">Not answered</option>
-                <option value="yes">Yes</option>
-                <option value="no">No</option>
-              </select>
-            </label>
-            <label>
-              Earliest start date
-              <span>Optional if you give a notice period</span>
-              <input
-                type="date"
-                value={preferenceFields.availableStartDate ?? ""}
-                onChange={(event) =>
-                  setPreferenceFields((current) => ({
-                    ...current,
-                    availableStartDate: event.target.value,
-                  }))
-                }
-              />
-            </label>
-            <label>
-              Notice period
-              <span>Optional if you give a start date</span>
-              <select
-                value={preferenceFields.noticePeriod ?? ""}
-                onChange={(event) =>
-                  setPreferenceFields((current) => ({
-                    ...current,
-                    noticePeriod: event.target.value,
-                  }))
-                }
-              >
-                <option value="">Not answered</option>
-                {withSaved(NOTICE_PERIOD_OPTIONS, preferenceFields.noticePeriod ?? "").map(
-                  (option) => (
-                    <option key={option} value={option}>
-                      {option}
-                    </option>
-                  ),
-                )}
-              </select>
-            </label>
-          </div>
-        </fieldset>
-        <button type="submit" disabled={preferenceControlsDisabled}>
+            <button
+              type="button"
+              onClick={addLocation}
+              disabled={preferenceFields.locations.length >= 10}
+            >
+              Add location
+            </button>
+          </fieldset>
+          <fieldset disabled={preferenceControlsDisabled}>
+            <legend>Work modes</legend>
+            <span className="field-help">Select every mode you would accept, at least one</span>
+            <div className="choice-group">
+              {workModeOptions.map((option) => (
+                <label className="choice-option" key={option.value}>
+                  <input
+                    type="checkbox"
+                    checked={preferenceFields.workModes.includes(option.value)}
+                    onChange={(event) =>
+                      setPreferenceFields((current) => ({
+                        ...current,
+                        workModes: toggleOrderedChoice(
+                          workModeValues,
+                          current.workModes,
+                          option.value,
+                          event.target.checked,
+                        ),
+                      }))
+                    }
+                  />
+                  {option.label}
+                </label>
+              ))}
+            </div>
+          </fieldset>
+        </div>
+        <button type="submit" className="secondary-button" disabled={preferenceControlsDisabled}>
           {loadingPreferences ? "Loading…" : saving ? "Saving…" : "Save preferences"}
         </button>
         {message && <output aria-live="polite">{message}</output>}

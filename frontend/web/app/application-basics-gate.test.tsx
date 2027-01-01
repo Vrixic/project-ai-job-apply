@@ -41,26 +41,30 @@ const missing = [
 ];
 
 describe("ApplicationBasicsDialog", () => {
-  it("links to the first Profile tab that still has something to fill in", () => {
+  it("links to the part of the Profile that still has something to fill in", () => {
     expect(profileHrefFor(missing)).toBe("/profile?tab=personal&from=apply");
     expect(profileHrefFor([missing[1] as (typeof missing)[number]])).toBe(
       "/profile?tab=screening&from=apply",
     );
     expect(profileHrefFor([])).toBe("/profile");
     expect(profileHrefFor([{ key: "resume", label: "A resume", section: "resume" }])).toBe(
-      "/resume",
+      "/resume?from=apply",
     );
   });
-  it("tells the candidate to complete their screening and names what is missing", () => {
+  it("shows the steps, with one button for the first one that is not done, in this tab", () => {
     const view = show(basics({ missing }));
     const dialog = view.querySelector("dialog") as HTMLDialogElement;
     expect(dialog.hasAttribute("open")).toBe(true);
     expect(dialog.textContent).toContain("Finish your profile to apply");
-    expect(dialog.textContent).toContain("Your phone number");
-    expect(dialog.textContent).toContain("Are you legally authorized to work?");
-    const link = dialog.querySelector("a.button-link");
-    expect(link?.textContent).toBe("Go to my profile");
-    expect(link?.getAttribute("href")).toBe("/profile?tab=personal&from=apply");
+    expect(dialog.textContent).toContain("1 of 3 done");
+    expect(dialog.textContent).toContain("Still needed: phone");
+    const links = Array.from(dialog.querySelectorAll("a"));
+    expect(links.map((link) => link.getAttribute("href"))).toEqual([
+      "/profile?tab=personal&from=apply",
+      "/profile?tab=screening&from=apply",
+    ]);
+    expect(links.some((link) => link.target)).toBe(false);
+    expect(dialog.querySelectorAll("a.button-link")).toHaveLength(1);
   });
   it("closes on request", () => {
     const onClose = vi.fn();

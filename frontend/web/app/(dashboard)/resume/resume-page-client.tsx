@@ -1,6 +1,7 @@
 "use client";
 
 import { ResumeUploadForm } from "../../resume-upload-form";
+import { SetupReturnLink } from "../../setup-return-link";
 import { useEntitlementSummary } from "../../use-entitlement-summary";
 
 export function ResumePageClient({ authenticated }: { authenticated: boolean }) {
@@ -10,6 +11,7 @@ export function ResumePageClient({ authenticated }: { authenticated: boolean }) 
 
   return (
     <section aria-labelledby="resume-heading">
+      <SetupReturnLink />
       <h2 id="resume-heading">Resume</h2>
       <p>
         Details found in your resume appear as suggestions in your profile. Nothing joins your

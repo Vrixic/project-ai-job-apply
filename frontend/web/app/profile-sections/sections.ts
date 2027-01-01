@@ -36,12 +36,13 @@ export interface ProfileSectionConfig {
   title: string;
   singular: string;
   collectionKey: "entries" | "answers";
-  ordered: boolean;
+  /** Shown and stored newest first. */
+  dated: boolean;
   limit: number;
   fields: readonly FieldConfig[];
   empty: string;
   summary(record: Record<string, unknown>): { primary: string; secondary?: string };
-  /** False for a record another tab owns, which this tab does not list. */
+  /** False for a record another part of the Profile owns, which this one does not list. */
   shown?(record: Record<string, unknown>): boolean;
 }
 
@@ -74,7 +75,7 @@ export const PROFILE_SECTIONS: Readonly<Record<SectionKey, ProfileSectionConfig>
     title: "Education",
     singular: "education entry",
     collectionKey: "entries",
-    ordered: true,
+    dated: true,
     limit: 20,
     empty: "No education saved yet.",
     fields: [
@@ -110,7 +111,7 @@ export const PROFILE_SECTIONS: Readonly<Record<SectionKey, ProfileSectionConfig>
     title: "Work experience",
     singular: "job",
     collectionKey: "entries",
-    ordered: true,
+    dated: true,
     limit: 30,
     empty: "No work experience saved yet.",
     fields: [
@@ -144,7 +145,7 @@ export const PROFILE_SECTIONS: Readonly<Record<SectionKey, ProfileSectionConfig>
     title: "Skills",
     singular: "skill",
     collectionKey: "entries",
-    ordered: true,
+    dated: false,
     limit: 100,
     empty: "No skills saved yet.",
     fields: [
@@ -162,12 +163,12 @@ export const PROFILE_SECTIONS: Readonly<Record<SectionKey, ProfileSectionConfig>
   applicationAnswer: {
     key: "applicationAnswer",
     path: "application-answers",
-    title: "Application answers",
+    title: "Saved answers",
     singular: "answer",
     collectionKey: "answers",
-    ordered: false,
+    dated: false,
     limit: 200,
-    empty: "No reusable answers saved yet.",
+    empty: "No answers saved yet.",
     fields: [
       {
         name: "question",
@@ -180,7 +181,7 @@ export const PROFILE_SECTIONS: Readonly<Record<SectionKey, ProfileSectionConfig>
       { name: "answer", label: "Answer", type: "textarea", required: true, maxLength: 2000 },
     ],
     summary: (record) => ({ primary: text(record.question), secondary: text(record.answer) }),
-    // The Screening, Equal employment and Salary tabs own their answers.
+    // Job answers and Equal employment own their answers.
     shown: (record) => !isProfileQuestion(text(record.question), SALARY_QUESTION),
   },
 };
